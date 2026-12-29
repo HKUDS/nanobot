@@ -12,6 +12,28 @@ public struct BrandMark: View {
     }
 }
 
+/// The cat on a solid disc with a soft shadow, as the WebUI's top bar has it. Not on the bar's glass:
+/// glass draws a rim that is dark at the sides and fades out above and below, and around a disc this
+/// small that reads as an oval.
+public struct BrandButtonStyle: ButtonStyle {
+    /// At night as light as the bar's glass beside it.
+    private static let disc = Color(light: 0xFFFFFF, dark: 0x363636)
+
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        BrandMark()
+            .frame(width: 26, height: 26)
+            .frame(width: 44, height: 44)
+            // Drawn as a picture: an iPad's sidebar turns a plain fill in its bar nearly black at night.
+            .background { Circle().fill(Self.disc).drawingGroup() }
+            .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
+            .contentShape(.circle)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
 /// Warm full-screen gradient for first-run and empty screens.
 public struct WarmBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme

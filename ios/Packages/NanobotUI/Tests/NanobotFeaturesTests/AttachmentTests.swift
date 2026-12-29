@@ -153,9 +153,9 @@ private func properties(_ url: URL) throws -> [CFString: Any] {
     }
 
     private func attach(_ names: String...) async throws {
-        chat.attach(try names.map { PickedFile.document(try shelf.image($0, .png, 40, 30)) })
-        for _ in 0..<500 where chat.isPreparing { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(!chat.isPreparing)
+        chat.composing.attach(try names.map { PickedFile.document(try shelf.image($0, .png, 40, 30)) })
+        for _ in 0..<500 where chat.composing.isPreparing { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!chat.composing.isPreparing)
     }
 
     private var bubbles: [String] {
@@ -165,10 +165,24 @@ private func properties(_ url: URL) throws -> [CFString: Any] {
         }
     }
 
+    @Test func aDraftHandedOnWhileItsFileIsReadArrivesWhole() async throws {
+        let shelf = try Shelf()
+        let workspace = Workspace(gateway: FakeGateway())
+        let (from, to) = (workspace.chat(for: "a"), workspace.chat(for: "b"))
+        from.draft = "look"
+        from.composing.attach([.document(try shelf.image("a.png", .png, 40, 30))])
+        #expect(from.composing.isPreparing)
+        from.handDraft(to: to)
+        #expect(from.composing.isEmpty)
+        #expect(await eventually { !to.composing.isPreparing }, "it would hold the message back for good")
+        #expect(to.draft == "look")
+        #expect(to.attachments.map(\.attachment.name) == ["a.png"])
+    }
+
     @Test func aPhotoShowsAtOnceAndNeedsNoText() async throws {
-        #expect(!chat.hasDraft)
+        #expect(chat.composing.isEmpty)
         try await attach("a.png")
-        #expect(chat.hasDraft)
+        #expect(!chat.composing.isEmpty)
         gateway.holdsUploads = true
         chat.send()
         #expect(chat.attachments.isEmpty)
@@ -315,16 +329,16 @@ private func properties(_ url: URL) throws -> [CFString: Any] {
         try await attach("a.png", "b.png", "c.png")
         #expect(chat.attachments.map(\.attachment.name) == ["a.png", "b.png"])
         #expect(workspace.toast?.text == "A message can carry up to 2 files.")
-        #expect(chat.freeSlots == 0)
-        chat.detach(chat.attachments[0].id)
-        #expect(chat.freeSlots == 1)
+        #expect(chat.composing.freeSlots == 0)
+        chat.composing.detach(chat.attachments[0].id)
+        #expect(chat.composing.freeSlots == 1)
     }
 
     @Test func aFileThatCantBeSentLeavesTheComposerAndSaysWhy() async throws {
-        chat.attach([.document(try shelf.file("a.zip", Data("x".utf8)))])
-        #expect(chat.isPreparing)
+        chat.composing.attach([.document(try shelf.file("a.zip", Data("x".utf8)))])
+        #expect(chat.composing.isPreparing)
         chat.send()
-        for _ in 0..<500 where chat.isPreparing { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<500 where chat.composing.isPreparing { try await Task.sleep(for: .milliseconds(10)) }
         #expect(chat.attachments.isEmpty)
         #expect(gateway.sent.isEmpty)
         #expect(workspace.toast?.text.hasPrefix("a.zip can't be sent.") == true)

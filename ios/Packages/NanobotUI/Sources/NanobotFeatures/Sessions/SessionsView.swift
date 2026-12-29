@@ -5,6 +5,9 @@ import SwiftUI
 /// The WebUI's overview on a phone: project tabs, then live topics and one quiet list per project.
 struct SessionsView: View {
     @Bindable var workspace: Workspace
+    /// Whether the list has the screen to itself. Beside a topic, that topic's composer is enough.
+    let isAlone: Bool
+    @Binding var shown: String?
     let signOut: () -> Void
     @State private var showsSettings = false
     @State private var showsActive = false
@@ -13,7 +16,10 @@ struct SessionsView: View {
     @State private var renaming: Topic?
     @State private var pendingDelete: [Topic] = []
     @FocusState private var searchFocused: Bool
-    @State private var screen = ScreenMetrics()
+    @State private var screenHeight: CGFloat = 0
+    @State private var barsHeight: CGFloat = 0
+    /// On the screen, wherever the keyboard has moved it.
+    @State private var composerTop: CGFloat?
     @Environment(\.theme) private var theme
 
     private var store: SessionsStore { workspace.sessions }
@@ -21,7 +27,7 @@ struct SessionsView: View {
 
     var body: some View {
         let catalog = self.catalog
-        List(selection: $workspace.selection) {
+        List(selection: $shown) {
             // A saved list can be all archived, and says nothing then.
             if store.phase == .loading, !store.showsArchive, catalog.open.isEmpty {
                 TopicPlaceholders()
@@ -35,12 +41,13 @@ struct SessionsView: View {
         .environment(\.defaultMinListRowHeight, 44)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, heroInset, for: .scrollContent)
-        .onGeometryChange(for: ScreenMetrics.self) { proxy in
-            ScreenMetrics(
-                height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
-                top: proxy.safeAreaInsets.top
-            )
-        } action: { screen = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barsHeight = $0 }
+        .background {
+            // The whole screen, so that the first card stays where it is when the keyboard comes up.
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }.ignoresSafeArea()
+        }
+        // The rows end behind the composer: over a scene they'd show again in the gap below it.
+        .mask { ListFade(from: showsComposer ? composerTop : nil).ignoresSafeArea() }
         .sceneLens(.open)
         .overlay { emptyState(catalog) }
         .refreshable { await store.load() }
@@ -49,10 +56,16 @@ struct SessionsView: View {
             VStack(spacing: 8) {
                 if !store.selection.isEmpty { SelectionBar(workspace: workspace, catalog: catalog, pendingDelete: $pendingDelete) }
                 ConnectionBanner(status: workspace.status, isUpdating: store.isUpdating)
+                if showsComposer {
+                    NewTopicComposer(workspace: workspace, project: catalog.startingProject(in: store.scope))
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
+                        .transition(.opacity)
+                }
             }
-            .padding(.bottom, 8)
-            .animation(.snappy, value: store.selection.isEmpty)
+            .padding(.bottom, showsComposer ? 0 : 8)
+            .animation(.snappy, value: showsComposer)
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Topics")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
@@ -77,6 +90,11 @@ struct SessionsView: View {
         .renameAlert($renaming) { topic, title in
             Task { await workspace.rename(topic, to: title) }
         }
+    }
+
+    /// Out of the way while the list is searched, picked from or shows the archive.
+    private var showsComposer: Bool {
+        isAlone && !isSearching && !store.showsArchive && store.selection.isEmpty
     }
 
     // MARK: Open topics
@@ -113,12 +131,12 @@ struct SessionsView: View {
         }
     }
 
-    /// Over a style's scene the first card starts lower, leaving the scene's horizon in view, as the
-    /// WebUI's overview does on a phone. Searching gives the space back to the list. Selecting doesn't:
+    /// Over a style's scene the first card starts lower, leaving some of it in view, as the WebUI's
+    /// overview does on a phone. Searching gives the space back to the list. Selecting doesn't:
     /// the rows would move between one tap and the next.
     private var heroInset: CGFloat {
         guard let scene = theme.scene, !isSearching, !store.showsArchive else { return 0 }
-        return max(0, screen.height * scene.horizon - screen.top)
+        return max(0, screenHeight * scene.horizon - barsHeight)
     }
 
     private func rows(_ topics: [Topic]) -> some View {
@@ -197,16 +215,11 @@ struct SessionsView: View {
     @ToolbarContentBuilder
     private func toolbar(_ catalog: TopicCatalog) -> some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button {
-                store.scope = .all
-                store.showsArchive = false
-                store.selection = []
-            } label: {
-                BrandMark().frame(width: 26, height: 26)
-            }
-            .accessibilityLabel("Home")
+            Button("nanobot settings") { showsSettings = true }
+                .buttonStyle(BrandButtonStyle())
+                .accessibilityLabel("nanobot settings")
         }
-        .sharedBackgroundVisibility(.visible)
+        .sharedBackgroundVisibility(.hidden)
         if !catalog.live.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showsActive = true } label: {
@@ -261,15 +274,17 @@ struct SessionsView: View {
         case .loaded where catalog.open.isEmpty:
             VStack(spacing: 14) {
                 QuietEmpty(text: "No active sessions")
-                Button {
-                    Task { await workspace.newChat() }
-                } label: {
-                    Label("New topic", systemImage: "square.and.pencil")
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 6)
+                if !showsComposer {
+                    Button {
+                        Task { await workspace.newChat() }
+                    } label: {
+                        Label("New topic", systemImage: "square.and.pencil")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(!workspace.isConnected)
                 }
-                .buttonStyle(.glass)
-                .disabled(!workspace.isConnected)
             }
         case .loaded where catalog.sections(in: store.scope, matching: store.query).isEmpty
             && (store.scope != .all || catalog.live(matching: store.query).isEmpty):
@@ -280,9 +295,22 @@ struct SessionsView: View {
     }
 }
 
-private struct ScreenMetrics: Equatable {
-    var height: CGFloat = 0
-    var top: CGFloat = 0
+/// Shows everything down to the composer's top, and fades out behind it.
+private struct ListFade: View {
+    let from: CGFloat?
+
+    var body: some View {
+        GeometryReader { proxy in
+            if let from {
+                VStack(spacing: 0) {
+                    Rectangle().frame(height: max(0, from - proxy.frame(in: .global).minY))
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 48)
+                }
+            } else {
+                Rectangle()
+            }
+        }
+    }
 }
 
 /// Plain rows on the canvas; frosted cards over a scene.

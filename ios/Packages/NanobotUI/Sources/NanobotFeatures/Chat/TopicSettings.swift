@@ -75,7 +75,8 @@ public final class TopicSettings {
         }
     }
 
-    let chatId: String
+    /// nil for a topic that has yet to start. What's chosen for it stays here until it does.
+    let chatId: String?
     /// A switch of models on its way. Messages wait for it, or they'd run on the old one.
     private(set) var switching: String?
     private(set) var isChangingAccess = false
@@ -90,7 +91,7 @@ public final class TopicSettings {
     @ObservationIgnored private let report: @MainActor (ToastMessage) -> Void
 
     init(
-        chatId: String, gateway: any GatewayService, sessions: SessionsStore, catalog: ModelCatalog,
+        chatId: String?, gateway: any GatewayService, sessions: SessionsStore, catalog: ModelCatalog,
         report: @escaping @MainActor (ToastMessage) -> Void
     ) {
         self.chatId = chatId
@@ -100,7 +101,7 @@ public final class TopicSettings {
         self.report = report
     }
 
-    private var listed: SessionSummary? { sessions.session(for: chatId) }
+    private var listed: SessionSummary? { chatId.flatMap(sessions.session(for:)) }
 
     /// nil until the gateway's presets have loaded.
     var preset: ModelPreset? {
@@ -122,6 +123,16 @@ public final class TopicSettings {
         return TurnSettings(options: optionsChoice?.value, scope: accessChoice == nil ? nil : scope)
     }
 
+    /// What was chosen for a topic that has yet to start; nil where it follows the gateway.
+    var startingPreset: String? { presetChoice?.value }
+    var startingOptions: ModelOptions? { optionsChoice?.value }
+
+    func startingScope(in project: TopicProject?) -> WorkspaceScope? {
+        // Like the WebUI, the narrower access where the gateway hasn't said which is its default.
+        if let project { return WorkspaceScope(projectPath: project.path, access: access ?? .restricted) }
+        return accessChoice == nil ? nil : scope
+    }
+
     private var options: ModelOptions { optionsChoice?.value ?? listed?.modelOptions ?? ModelOptions() }
 
     private var scope: WorkspaceScope? {
@@ -137,6 +148,11 @@ public final class TopicSettings {
 
     func selectPreset(_ name: String) async {
         guard switching == nil, name != preset?.name else { return }
+        guard let chatId else {
+            presetChoice = Choice(name, listed: catalog.settings?.defaultPreset, after: nil, isOut: false)
+            optionsChoice = nil
+            return
+        }
         switching = name
         defer { switching = nil }
         do {
@@ -159,6 +175,10 @@ public final class TopicSettings {
 
     func selectAccess(_ mode: AccessMode) async {
         guard !isChangingAccess, var scope, scope.access != mode else { return }
+        guard let chatId else {
+            accessChoice = Choice(mode, listed: sessions.defaultScope?.access, after: nil, isOut: false)
+            return
+        }
         isChangingAccess = true
         defer { isChangingAccess = false }
         scope.access = mode
@@ -181,7 +201,8 @@ public final class TopicSettings {
         if let choice = accessChoice, !choice.older.contains(listed.access) { accessChoice = nil }
     }
 
-    private func choose(_ options: ModelOptions, isOut: Bool) {
+    /// `isOut` if the gateway has them already; otherwise the next message brings them.
+    func choose(_ options: ModelOptions, isOut: Bool = false) {
         optionsChoice = Choice(options, listed: listed?.modelOptions ?? ModelOptions(), after: optionsChoice, isOut: isOut)
     }
 }

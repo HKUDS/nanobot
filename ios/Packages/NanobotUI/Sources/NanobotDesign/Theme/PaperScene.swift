@@ -26,7 +26,7 @@ struct PaperBase: View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
             if dark {
-                context.fillLinear(rect, angle: 180, [CSSStop(0x2425_2AFF, 0), CSSStop(0x1E20_24FF, 0.5), CSSStop(0x1C1D_1EFF, 1)])
+                context.fillLinear(rect, angle: 180, [CSSStop(0x2424_24FF, 0), CSSStop(0x1F1F_1FFF, 0.5), CSSStop(0x1B1B_1BFF, 1)])
                 context.fillFarthestCorner(rect, at: UnitPoint(x: 0.05, y: 0.75), [CSSStop(0x83A0_C118, 0), CSSStop(nil, 0.55)])
                 context.fillFarthestCorner(rect, at: UnitPoint(x: 0.96, y: 0.05), [CSSStop(0xC480_4A23, 0), CSSStop(nil, 0.6)])
                 context.fillLinear(rect, angle: 122, [

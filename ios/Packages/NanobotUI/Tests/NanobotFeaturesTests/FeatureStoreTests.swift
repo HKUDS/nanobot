@@ -124,12 +124,14 @@ final class FakeGateway: GatewayService {
         return catalog[model]
     }
     var selectError: GatewayError?
+    private(set) var selected: [(name: String, chatId: String)] = []
     /// Switches wait for `releaseSwitch()`.
     var holdsSwitches = false
     private var heldSwitch: CheckedContinuation<Void, Never>?
     func selectPreset(_ name: String, chatId: String) async throws -> String {
         if holdsSwitches { await withCheckedContinuation { heldSwitch = $0 } }
         if let selectError { throw selectError }
+        selected.append((name, chatId))
         return name
     }
     func releaseSwitch() {
@@ -182,7 +184,21 @@ final class FakeGateway: GatewayService {
         try data.write(to: file)
         return file
     }
-    func newChat() async throws -> String { "fresh" }
+    var newChatError: GatewayError?
+    /// New chats wait for `releaseNewChat()`.
+    var holdsNewChats = false
+    private var heldNewChat: CheckedContinuation<Void, Never>?
+    private(set) var newChatScopes: [WorkspaceScope?] = []
+    func newChat(in scope: WorkspaceScope?) async throws -> String {
+        newChatScopes.append(scope)
+        if holdsNewChats { await withCheckedContinuation { heldNewChat = $0 } }
+        if let newChatError { throw newChatError }
+        return "fresh"
+    }
+    func releaseNewChat() {
+        heldNewChat?.resume()
+        heldNewChat = nil
+    }
     func attach(chatId: String) async throws { attached.append(chatId) }
 
     var attachmentLimits = AttachmentLimits()
@@ -485,7 +501,7 @@ func eventually(_ condition: () -> Bool) async -> Bool {
         await settle()
         let chat = workspace.chat(for: "c")
         chat.draft = "/st"
-        #expect(chat.suggestions.map(\.command) == ["/stop"])
+        #expect(chat.composing.suggestions.map(\.command) == ["/stop"])
     }
 }
 

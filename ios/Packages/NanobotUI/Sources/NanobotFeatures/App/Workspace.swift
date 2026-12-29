@@ -4,6 +4,12 @@ import NanobotModel
 import NanobotProtocol
 import Observation
 
+/// A topic that has yet to start: its first message, and how it will run.
+struct NewTopic {
+    let message: MessageDraft
+    let settings: TopicSettings
+}
+
 /// One signed-in gateway: its connection, the chat list, and the chats open on this device.
 ///
 /// The only subscriber to the gateway's events; it routes each to the stores it concerns, so
@@ -19,6 +25,10 @@ public final class Workspace {
     /// The gateway's default model, kept current when the WebUI switches it.
     public private(set) var defaultModelName: String?
     public private(set) var isCreatingChat = false
+    /// The topic being created is for the message in `newTopic`.
+    private(set) var isStartingTopic = false
+    /// The home screen's composer: a topic that starts with its first message.
+    private(set) var newTopic: NewTopic!
     public var selection: String?
     public var toast: ToastMessage?
 
@@ -33,6 +43,7 @@ public final class Workspace {
         status = gateway.status
         defaultModelName = gateway.defaultModelName
         media = MediaStore(gateway: gateway) { [weak self] message in self?.toast = message }
+        newTopic = makeNewTopic()
         sessions.onListed = { [weak self] in
             guard let self else { return }
             for (chatId, chat) in chats {
@@ -61,7 +72,6 @@ public final class Workspace {
 
     public func chat(for chatId: String) -> ChatStore {
         if let chat = chats[chatId] { return chat }
-        let report: @MainActor (ToastMessage) -> Void = { [weak self] message in self?.toast = message }
         let settings = TopicSettings(chatId: chatId, gateway: gateway, sessions: sessions, catalog: models, report: report)
         let chat = ChatStore(
             chatId: chatId, gateway: gateway, media: media, settings: settings, commands: commands, report: report,
@@ -78,13 +88,64 @@ public final class Workspace {
         isCreatingChat = true
         defer { isCreatingChat = false }
         do {
-            let chatId = try await gateway.newChat()
-            sessions.insertNew(chatId: chatId)
+            let chatId = try await gateway.newChat(in: nil)
+            sessions.insertNew(SessionSummary(key: "websocket:\(chatId)", chatId: chatId, lastActivity: .now))
             selection = chatId
         } catch {
             toast = ToastMessage("Couldn't start a topic. \(error.localizedDescription)")
         }
     }
+
+    /// Starts a topic with the message in the home screen's composer, which keeps it if that fails.
+    func startTopic(in project: TopicProject? = nil) async {
+        let message = newTopic.message, settings = newTopic.settings
+        guard !isCreatingChat, !message.isEmpty, !message.isPreparing else { return }
+        // There is no turn to stop yet, and a topic that opens with it would be an empty one.
+        if SlashCommand.lifecycle(of: message.text, in: commands) == "stop_active_turn" {
+            message.text = ""
+            return
+        }
+        isCreatingChat = true
+        isStartingTopic = true
+        defer {
+            isCreatingChat = false
+            isStartingTopic = false
+        }
+        let onScreen = selection
+        let scope = settings.startingScope(in: project)
+        do {
+            let chatId = try await gateway.newChat(in: scope)
+            var session = SessionSummary(
+                key: "websocket:\(chatId)", chatId: chatId, lastActivity: .now,
+                projectPath: scope?.projectPath ?? "", access: scope?.access)
+            if let preset = settings.startingPreset {
+                do {
+                    session.modelPreset = try await gateway.selectPreset(preset, chatId: chatId)
+                } catch {
+                    // It would stay behind on the gateway, empty.
+                    Task { [gateway, session] in try? await gateway.deleteChat(session) }
+                    throw error
+                }
+            }
+            sessions.insertNew(session)
+            chat(for: chatId).begin(with: message, options: settings.startingOptions)
+            newTopic = makeNewTopic()
+            // Another topic opened meanwhile stays on screen.
+            if selection == onScreen { selection = chatId }
+        } catch GatewayError.rejected("workspace_scope_rejected") {
+            toast = ToastMessage("Couldn't start a topic. The gateway didn't accept its folder or access.")
+        } catch {
+            toast = ToastMessage("Couldn't start a topic. \(error.localizedDescription)")
+        }
+    }
+
+    private func makeNewTopic() -> NewTopic {
+        NewTopic(
+            message: MessageDraft(gateway: gateway, media: media, commands: commands, report: report),
+            settings: TopicSettings(chatId: nil, gateway: gateway, sessions: sessions, catalog: models, report: report))
+    }
+
+    private var report: @MainActor (ToastMessage) -> Void { { [weak self] message in self?.toast = message } }
 
     /// The topic on screen was deleted by another client: a new one takes over what was being written.
     func carryOnElsewhere(from chat: ChatStore) async {
@@ -201,6 +262,7 @@ public final class Workspace {
     private func loadCommands() async {
         guard let commands = try? await gateway.commands() else { return }
         self.commands = commands
-        for chat in chats.values { chat.commands = commands }
+        newTopic.message.commands = commands
+        for chat in chats.values { chat.composing.commands = commands }
     }
 }

@@ -182,9 +182,8 @@ public final class SessionsStore {
         try await saveSidebar(sidebar.renaming(key, to: title))
     }
 
-    func insertNew(chatId: String) {
-        let session = SessionSummary(key: "websocket:\(chatId)", chatId: chatId, lastActivity: .now)
-        created[chatId] = session
+    func insertNew(_ session: SessionSummary) {
+        created[session.chatId] = session
         sessions.append(session)
     }
 

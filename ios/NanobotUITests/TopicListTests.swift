@@ -108,6 +108,8 @@ final class TopicListTests: XCTestCase {
         for style in ["Paper", "Sunset"] {
             choose(style)
             attach("\(style) topics")
+            // Over a scene the list starts further down, so its end is behind the composer until it's scrolled up.
+            app.swipeUp()
             app.staticTexts["Speed up the WebUI test suite"].tap()
             XCTAssertTrue(app.descendants(matching: .any)["composer"].waitForExistence(timeout: 5))
             attach("\(style) topic")

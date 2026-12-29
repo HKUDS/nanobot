@@ -106,7 +106,8 @@ public protocol GatewayService: AnyObject, Sendable {
     func updateSidebarState(_ state: SidebarState) async throws -> SidebarState
     func setArchived(_ keys: [String], archived: Bool) async throws
 
-    func newChat() async throws -> String
+    /// Where its tools work and what they may touch; nil leaves both to the gateway.
+    func newChat(in scope: WorkspaceScope?) async throws -> String
     /// Returns once the gateway has subscribed this socket to the chat, so a history page read
     /// afterwards misses nothing the socket does not deliver.
     func attach(chatId: String) async throws

@@ -10,13 +10,8 @@ public enum ThemeScene: Equatable, Sendable {
     case paper
     case sunset
 
-    /// How far down the screen the overview's first card starts, leaving the scene's horizon in view.
-    public var horizon: Double {
-        switch self {
-        case .paper: 0.3
-        case .sunset: 0.44
-        }
-    }
+    /// How far down the screen the overview's first card starts, leaving the sky and Sunset's sun in view.
+    public var horizon: Double { 0.3 }
 }
 
 /// How a screen sees the scene behind it.
@@ -134,12 +129,12 @@ struct SceneVeil: View {
             // Messages keep to the plain canvas, as the WebUI's reading view does.
             theme.colors.canvas
         case (.reading, .paper):
-            theme.colors.canvas.opacity(phone ? 0.4 : 0.55)
+            theme.colors.canvas.opacity(phone ? 0.5 : 0.56)
         case (.reading, .sunset):
-            // The WebUI's reading sky under the picture at 54% (41% at dusk), the picture faded by
+            // The WebUI's reading sky under the picture at 44% (34% at dusk), the picture faded by
             // `linear-gradient(to top, #0008, black 28%, #000b 75%)`.
             let dark = scheme == .dark
-            let shown = dark ? 0.41 : 0.54
+            let shown = dark ? 0.34 : 0.44
             LinearGradient(
                 colors: dark ? [Color(rgba: 0x1D1E_21FF), Color(rgba: 0x2521_20FF)]
                     : [Color(rgba: 0xEEF3_F8FF), Color(rgba: 0xFFF1_DFFF)],

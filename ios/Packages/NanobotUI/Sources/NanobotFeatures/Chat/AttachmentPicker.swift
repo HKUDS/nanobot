@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The composer's "+": photos from the library or the camera, and files.
 struct AttachmentButton: View {
-    let store: ChatStore
+    let draft: MessageDraft
     @State private var showsLibrary = false
     @State private var showsCamera = false
     @State private var showsFiles = false
@@ -14,10 +14,10 @@ struct AttachmentButton: View {
     var body: some View {
         Menu {
             Button("Photo Library", systemImage: "photo.on.rectangle") { showsLibrary = true }
-                .disabled(store.freeSlots == 0)
+                .disabled(draft.freeSlots == 0)
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button("Take Photo", systemImage: "camera") { showsCamera = true }
-                    .disabled(store.freeSlots == 0)
+                    .disabled(draft.freeSlots == 0)
             }
             Button("Choose Files", systemImage: "folder") { showsFiles = true }
         } label: {
@@ -30,18 +30,18 @@ struct AttachmentButton: View {
         .tint(.secondary)
         .accessibilityLabel("Add photos or files")
         .photosPicker(
-            isPresented: $showsLibrary, selection: $photos, maxSelectionCount: max(1, store.freeSlots), selectionBehavior: .ordered,
+            isPresented: $showsLibrary, selection: $photos, maxSelectionCount: max(1, draft.freeSlots), selectionBehavior: .ordered,
             matching: .images, preferredItemEncoding: .current)
         .onChange(of: photos) { _, picked in
             guard !picked.isEmpty else { return }
             photos = []
-            store.attach(picked.map(PickedFile.photo))
+            draft.attach(picked.map(PickedFile.photo))
         }
         .fileImporter(isPresented: $showsFiles, allowedContentTypes: FilePreparer.documentTypes, allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { store.attach(urls.map(PickedFile.document)) }
+            if case .success(let urls) = result { draft.attach(urls.map(PickedFile.document)) }
         }
         .fullScreenCover(isPresented: $showsCamera) {
-            CameraPicker { image in store.attach([.shot(image)]) }.ignoresSafeArea()
+            CameraPicker { image in draft.attach([.shot(image)]) }.ignoresSafeArea()
         }
     }
 }

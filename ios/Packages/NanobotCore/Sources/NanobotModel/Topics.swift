@@ -175,6 +175,13 @@ public struct TopicCatalog: Sendable, Equatable {
         }
     }
 
+    /// The project a topic started under a scope belongs to; nil is the general one, as for every project.
+    public func startingProject(in scope: TopicScope) -> TopicProject? {
+        guard case .project(let id) = scope, let project = projects.first(where: { $0.project.id == id })?.project,
+              !project.isGeneral, !project.path.isEmpty else { return nil }
+        return project
+    }
+
     public func live(matching query: String = "") -> [Topic] {
         live.filter { Self.matches($0, query) }
     }

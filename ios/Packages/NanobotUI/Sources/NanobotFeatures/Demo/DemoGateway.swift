@@ -201,7 +201,8 @@ public final class DemoGateway: GatewayService {
         String(source.dropFirst("/api/media/demo/".count).prefix { $0 != "#" })
     }
 
-    public func newChat() async throws -> String {
+    public func newChat(in scope: WorkspaceScope?) async throws -> String {
+        try await Task.sleep(for: .milliseconds(200))
         let chatId = "demo-\(UUID().uuidString.prefix(6).lowercased())"
         emit(.attached(chatId: chatId, requestId: nil))
         return chatId

@@ -43,10 +43,8 @@ public final class ChatStore {
     /// Haptic triggers.
     public private(set) var sentCount = 0
     public private(set) var finishedCount = 0
-    public var draft = ""
-    /// Files the next message will carry, in the order they were picked.
-    public private(set) var attachments: [DraftAttachment] = []
-    public var commands: [SlashCommand]
+    /// The next message, as the composer holds it.
+    public private(set) var composing: MessageDraft
 
     /// A message on its way, as it was in the composer.
     private struct Prompt {
@@ -104,71 +102,22 @@ public final class ChatStore {
         self.gateway = gateway
         self.media = media
         self.settings = settings
-        self.commands = commands
+        composing = MessageDraft(gateway: gateway, media: media, commands: commands, report: report)
         self.report = report
         self.checkList = checkList
         self.onSend = onSend
     }
 
-    public var suggestions: [SlashCommand] { SlashCommand.suggestions(for: draft, in: commands) }
-
-    public var hasDraft: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+    public var draft: String {
+        get { composing.text }
+        set { composing.text = newValue }
     }
 
-    /// Files are still being read or shrunk; the message waits for them.
-    public var isPreparing: Bool { attachments.contains { $0.file == nil } }
-
-    /// How many more files other than videos the next message can carry.
-    var freeSlots: Int { max(0, gateway.attachmentLimits.count - attachments.count { $0.attachment.kind != .video }) }
+    public var attachments: [DraftAttachment] { composing.attachments }
 
     /// Whether this message is uploading, or waiting for one that is.
     func isUploading(turnId: String?) -> Bool {
         outbox.contains { !$0.attachments.isEmpty } && outbox.contains { $0.turnId == turnId }
-    }
-
-    /// Adds picked files to the draft. Each shows at once and is ready once it has been read.
-    func attach(_ picks: [PickedFile]) {
-        var free = freeSlots
-        for pick in picks {
-            if pick.kind != .video {
-                guard free > 0 else {
-                    report(ToastMessage(gateway.attachmentLimits.countProblem))
-                    break
-                }
-                free -= 1
-            }
-            let waiting = DraftAttachment(attachment: MediaAttachment(kind: pick.kind, name: pick.name, source: nil))
-            attachments.append(waiting)
-            Task { await prepare(pick, for: waiting.id) }
-        }
-    }
-
-    func detach(_ id: DraftAttachment.ID) {
-        guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
-        media.discard(attachments.remove(at: index))
-    }
-
-    private func prepare(_ pick: PickedFile, for id: DraftAttachment.ID) async {
-        do {
-            let limits = gateway.attachmentLimits
-            var ready = try await media.prepare(pick, limits: limits)
-            guard let index = attachments.firstIndex(where: { $0.id == id }) else {
-                media.discard(ready)
-                return
-            }
-            ready.id = id
-            if let problem = limits.problem(with: attachments.compactMap(\.file) + [ready.file].compactMap(\.self)) {
-                media.discard(ready)
-                throw PreparationError.tooLarge(problem)
-            }
-            attachments[index] = ready
-        } catch {
-            // Taken out meanwhile: nobody is waiting for it.
-            guard attachments.contains(where: { $0.id == id }) else { return }
-            attachments.removeAll { $0.id == id }
-            report(ToastMessage(error.localizedDescription))
-        }
     }
 
     /// Opening twice is harmless: views call this from `.task`. The load doesn't end with theirs: when a
@@ -269,9 +218,9 @@ public final class ChatStore {
 
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard hasDraft, !isPreparing, settings.switching == nil, deletedTitle == nil else { return }
+        guard !composing.isEmpty, !composing.isPreparing, settings.switching == nil, deletedTitle == nil else { return }
         // As in the WebUI, a stop is the Stop button, not a message; everything else shows as sent.
-        if SlashCommand.lifecycle(of: text, in: commands) == "stop_active_turn" {
+        if SlashCommand.lifecycle(of: text, in: composing.commands) == "stop_active_turn" {
             draft = ""
             stop()
             return
@@ -283,8 +232,7 @@ public final class ChatStore {
         }
         let prompt = Prompt(
             turnId: UUID().uuidString.lowercased(), text: text, attachments: attachments, settings: settings.forMessage())
-        draft = ""
-        attachments = []
+        composing.clear()
         show(prompt)
         unconfirmed.append(prompt)
         outbox.append(prompt)
@@ -341,11 +289,17 @@ public final class ChatStore {
         reloadSoon()
     }
 
+    /// Starts this topic with a message written elsewhere, thinking as much as was chosen for it there.
+    func begin(with message: MessageDraft, options: ModelOptions?) {
+        composing = message
+        if let options { settings.choose(options) }
+        send()
+    }
+
+    /// Whole, so that files still being read arrive there too.
     func handDraft(to other: ChatStore) {
-        other.draft = draft
-        other.attachments = attachments
-        draft = ""
-        attachments = []
+        other.composing = composing
+        composing = MessageDraft(gateway: gateway, media: media, commands: composing.commands, report: report)
     }
 
     /// The topic is being deleted, or its gateway signed out of. What hasn't gone out stays here: the
@@ -539,8 +493,7 @@ public final class ChatStore {
         guard !prompts.isEmpty else { return }
         unconfirmed.removeAll { turnIds.contains($0.turnId) }
         change { for turnId in turnIds { $0.discardLocalUser(turnId: turnId) } }
-        draft = (prompts.map(\.text) + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        attachments = prompts.flatMap(\.attachments) + attachments
+        composing.putBack(prompts.map(\.text), prompts.flatMap(\.attachments))
         if let reason { report(ToastMessage(reason)) }
         sendNext()
     }

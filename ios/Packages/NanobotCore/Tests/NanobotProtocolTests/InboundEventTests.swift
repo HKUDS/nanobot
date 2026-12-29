@@ -85,6 +85,9 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
         #expect(try event(#"{"event":"error","detail":"command_unavailable","chat_id":"c","request_id":"r"}"#)
             == .error(chatId: "c", detail: "command_unavailable", turnId: nil, requestId: "r"))
         #expect(try frame(.newChat(requestId: "r"))["request_id"] as? String == "r")
+        #expect(try frame(.newChat(requestId: "r"))["workspace_scope"] == nil, "the gateway's default")
+        let scoped = try frame(.newChat(requestId: "r", scope: WorkspaceScope(projectPath: "/code", access: .full)))
+        #expect(scoped["workspace_scope"] as? [String: String] == ["project_path": "/code", "access_mode": "full"])
     }
 
     @Test func decodesToolEventsFromProgressMessages() throws {

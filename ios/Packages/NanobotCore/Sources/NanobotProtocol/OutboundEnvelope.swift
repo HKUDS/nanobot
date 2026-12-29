@@ -14,7 +14,8 @@ public struct UploadedFile: Sendable, Equatable {
 /// Client → gateway frames, matching the TUI's `OutboundEvent` subset this app sends.
 public enum OutboundEnvelope: Sendable, Equatable {
     /// `requestId` comes back on the `attached` (or `error`) that answers it.
-    case newChat(requestId: String)
+    /// Without a `scope` the chat works in the gateway's default folder, with its default access.
+    case newChat(requestId: String, scope: WorkspaceScope? = nil)
     case attach(chatId: String)
     /// `locale` lets the gateway localize slash-command replies.
     /// `options` and `scope` go along only when they were changed here and the gateway may not have them yet.
@@ -32,8 +33,10 @@ public enum OutboundEnvelope: Sendable, Equatable {
 
     var frame: JSONValue {
         switch self {
-        case .newChat(let requestId):
-            return ["type": "new_chat", "request_id": .string(requestId)]
+        case .newChat(let requestId, let scope):
+            var frame: [String: JSONValue] = ["type": "new_chat", "request_id": .string(requestId)]
+            if let scope { frame["workspace_scope"] = scope.frame }
+            return .object(frame)
         case .attach(let chatId):
             return ["type": "attach", "chat_id": .string(chatId)]
         case .message(let chatId, let content, let turnId, let locale, let media, let options, let scope):

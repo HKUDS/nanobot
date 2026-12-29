@@ -6,8 +6,25 @@ import SwiftUI
 struct SunsetScene: View {
     let stage: Stage
 
+    /// The WebUI's phone composition has its horizon at 40%, where the topics would start in the middle of
+    /// a screen that also holds a composer. The app draws it this much taller and cuts that off the top, so
+    /// the sun clears a list that starts at `ThemeScene.horizon`.
+    private static let raised = 0.22
+
     var body: some View {
         let size = stage.size
+        if stage.portrait {
+            composition(CGSize(width: size.width, height: size.height * (1 + Self.raised)))
+                .offset(y: -size.height * Self.raised)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .clipped()
+        } else {
+            composition(size)
+        }
+    }
+
+    @ViewBuilder
+    private func composition(_ size: CGSize) -> some View {
         if stage.portrait && stage.dark {
             // The horizon moves up to 40%; the near forest, scaled up, carries on below it.
             let sky = CGSize(width: size.width, height: size.height * 4 / 7)

@@ -124,7 +124,7 @@ public final class LiveGateway: GatewayService {
         _ = try await request("sessions.archive", payload: ["keys": .array(keys.map(JSONValue.string)), "archived": .bool(archived)])
     }
 
-    public func newChat() async throws -> String {
+    public func newChat(in scope: WorkspaceScope?) async throws -> String {
         guard pendingNewChat == nil else { throw GatewayError.rejected("A new topic is already being created") }
         let requestId = Self.requestId()
         // Wait before sending: `attached` can be handled before `send` returns.
@@ -132,7 +132,7 @@ public final class LiveGateway: GatewayService {
             pendingNewChat = (requestId, continuation)
             Task {
                 do {
-                    try await socket.send(.newChat(requestId: requestId))
+                    try await socket.send(.newChat(requestId: requestId, scope: scope))
                 } catch {
                     settleNewChat(requestId, .failure(error))
                 }

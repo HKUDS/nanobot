@@ -31,25 +31,59 @@ public struct RootView: View {
 struct WorkspaceView: View {
     @Bindable var workspace: Workspace
     let signOut: () -> Void
+    /// Follows `workspace.selection`, on a phone only once the keyboard is gone. If the home screen is
+    /// covered with the keyboard still up, SwiftUI no longer lifts its composer over the next one.
+    @State private var shown: String?
+    @State private var hasKeyboard = false
+    @Environment(\.horizontalSizeClass) private var width
+
+    init(workspace: Workspace, signOut: @escaping () -> Void) {
+        self.workspace = workspace
+        self.signOut = signOut
+        _shown = State(initialValue: workspace.selection)
+    }
 
     var body: some View {
         NavigationSplitView {
-            SessionsView(workspace: workspace, signOut: signOut)
+            // Asked out here: inside the split view, a sidebar calls itself compact on an iPad too.
+            SessionsView(workspace: workspace, isAlone: width == .compact, shown: opened, signOut: signOut)
                 // One scene behind every column, slower while a topic is open.
-                .themeScene(slow: workspace.selection != nil)
+                .themeScene(slow: shown != nil)
         } detail: {
-            if let chatId = workspace.selection {
-                ChatScreen(store: workspace.chat(for: chatId), workspace: workspace)
-                    .id(chatId)
+            if let shown {
+                ChatScreen(store: workspace.chat(for: shown), workspace: workspace)
+                    .id(shown)
             } else {
                 NoChatSelected(workspace: workspace)
             }
         }
         .toast($workspace.toast)
+        .onChange(of: workspace.selection) { _, next in
+            guard next != nil, shown == nil, hasKeyboard, width == .compact else { return shown = next }
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            Task {
+                // In case it never says that it's gone.
+                try? await Task.sleep(for: .seconds(1))
+                shown = workspace.selection
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in hasKeyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            hasKeyboard = false
+            shown = workspace.selection
+        }
+    }
+
+    /// Going back closes the topic at once.
+    private var opened: Binding<String?> {
+        Binding { shown } set: { next in
+            workspace.selection = next
+            if next == nil { shown = nil }
+        }
     }
 }
 
-/// iPad's empty detail column.
+/// iPad's empty detail column, where a topic can start.
 struct NoChatSelected: View {
     let workspace: Workspace
 
@@ -59,12 +93,11 @@ struct NoChatSelected: View {
             Text("Pick up a topic, or start one")
         } description: {
             Text("Topics live on your gateway, so they continue wherever you left them.")
-        } actions: {
-            Button("New topic", systemImage: "square.and.pencil") {
-                Task { await workspace.newChat() }
-            }
-            .buttonStyle(.glassProminent)
-            .disabled(!workspace.isConnected)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaBar(edge: .bottom) {
+            NewTopicComposer(
+                workspace: workspace, project: workspace.sessions.catalog.startingProject(in: workspace.sessions.scope))
         }
         .sceneLens(.open)
     }
