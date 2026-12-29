@@ -2,8 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RotateCcw } from "@/icons";
 import {
-  ReadOnlyRow, SettingsGroup, SettingsRow, SettingsSectionTitle, StatusPill,
+  ReadOnlyRow, RestartStateBadge, SettingsGroup, SettingsRow, SettingsSectionTitle, StatusPill,
 } from "@/components/settings/shared/SettingsControls";
+import { activeRestartReasons } from "@/components/settings/restart-attribution";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
@@ -24,6 +25,7 @@ type RuntimeSettingsProps = {
   onRestart?: () => void;
   isRestarting?: boolean;
   requiresRestartPending: boolean;
+  sectionRestartPending?: boolean;
   langfuseFeature?: NanobotFeatureInfo;
   capabilitiesLoading: boolean;
   capabilityAction: string | null;
@@ -69,6 +71,9 @@ function RuntimeSettingsInner(props: RuntimeSettingsProps) {
   useSettingsError("runtime:langfuse:install", ownsError ? capabilityError : null, install);
   useSettingsError("runtime:observability", runtimeConfig.errors.observability);
   const configured = settings.observability?.configured;
+  const restartReasons = activeRestartReasons(settings);
+  const langfusePending = restartReasons.includes(LANGFUSE_TRACING_FIELD.path)
+    || restartReasons.includes("feature:langfuse");
   const langfuse = props.capabilitiesLoading ? "loading"
     : props.langfuseFeature?.installed ? configured ? "configured" : "needs-setup"
     : installing ? "installing" : "install";
@@ -147,6 +152,8 @@ function RuntimeSettingsInner(props: RuntimeSettingsProps) {
           <SettingsRow
             targetId="runtime-agents.defaults.langfuse_enabled"
             title="Langfuse"
+            requiresRestart={LANGFUSE_TRACING_FIELD.requiresRestart}
+            pendingRestart={langfusePending}
             description={configured ? t("settings.observability.configured")
               : t("settings.observability.environment", "Set LANGFUSE_SECRET_KEY and LANGFUSE_PUBLIC_KEY, then restart nanobot.")}
           >
@@ -177,7 +184,14 @@ function RuntimeSettingsInner(props: RuntimeSettingsProps) {
         </SettingsGroup>
       </section>
       <section>
-        <SettingsSectionTitle>{t("settings.sections.system")}</SettingsSectionTitle>
+        {props.sectionRestartPending ? (
+          <div className="settings-section-heading mb-5">
+            <SettingsSectionTitle>{t("settings.sections.system")}</SettingsSectionTitle>
+            <RestartStateBadge state="pending" />
+          </div>
+        ) : (
+          <SettingsSectionTitle>{t("settings.sections.system")}</SettingsSectionTitle>
+        )}
         <SettingsGroup>
           {!native && (
             <ReadOnlyRow targetId="runtime:gateway" title={t("settings.rows.gateway", "Gateway")}

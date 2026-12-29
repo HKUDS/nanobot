@@ -4,7 +4,8 @@ import { CircleAlert, ShieldCheck } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
-import { SettingsGroup, SettingsRow, SettingsSectionTitle, StatusPill } from "@/components/settings/shared/SettingsControls";
+import { activeRestartReasons, isSandboxAdvancedPending } from "@/components/settings/restart-attribution";
+import { RestartStateBadge, SettingsGroup, SettingsRow, SettingsSectionTitle, StatusPill } from "@/components/settings/shared/SettingsControls";
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,9 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
   const enabledField = field("tools.exec.enable");
   const sandboxField = field("tools.exec.sandbox");
   const launcherField = field("tools.exec.sandbox_launcher");
+  const restartReasons = activeRestartReasons(settings);
+  const advancedPending = isSandboxAdvancedPending(settings);
+  const launcherPending = restartReasons.includes(launcherField.path);
   const enabled = state.value(enabledField.path) !== false;
   const backend = String(state.value(sandboxField.path));
   const dirty = RUNTIME_CONFIG_FIELDS.some((item) =>
@@ -85,13 +89,22 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
     setProbe(next?.revision === saved.revision ? { result: next } : { result, phase: "error" });
   };
   return <section ref={section} tabIndex={-1} className="scroll-mt-6" aria-label={tx("title")}>
-    <SettingsSectionTitle>{tx("title")}</SettingsSectionTitle>
+    {advancedPending ? (
+      <div className="settings-section-heading mb-5">
+        <SettingsSectionTitle>{tx("title")}</SettingsSectionTitle>
+        <RestartStateBadge state="pending" />
+      </div>
+    ) : (
+      <SettingsSectionTitle>{tx("title")}</SettingsSectionTitle>
+    )}
     <SettingsGroup>
-      <SettingsRow title={enabledLabel}>
+      <SettingsRow title={enabledLabel} requiresRestart={enabledField.requiresRestart}
+        pendingRestart={restartReasons.includes(enabledField.path)}>
         <ToggleButton checked={enabled} disabled={busy} label={enabledLabel}
           onChange={(value) => state.commit(enabledField, value)} />
       </SettingsRow>
-      <SettingsRow title={tx("method")}>
+      <SettingsRow title={tx("method")} requiresRestart={sandboxField.requiresRestart}
+        pendingRestart={restartReasons.includes(sandboxField.path)}>
         <ProviderPicker providers={options} value={backend || "none"} emptyLabel={tx("off")}
           triggerProps={{
             id: "runtime-tools.exec.sandbox",
@@ -138,7 +151,10 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
             if (!launcherDisabled && launcherDirty) void state.save(SANDBOX_LAUNCHER_GROUP);
           }}
         >
-          <label htmlFor="runtime-tools.exec.sandbox_launcher" className="text-control-label">{tx("path")}</label>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-restart-state={launcherPending ? "pending" : "required"}>
+            <label htmlFor="runtime-tools.exec.sandbox_launcher" className="text-control-label">{tx("path")}</label>
+            <RestartStateBadge state={launcherPending ? "pending" : "required"} />
+          </div>
           <p id="sandbox-launcher-help" className="mb-3 mt-1 text-caption leading-5 text-muted-foreground">{tx("pathHelp")}</p>
           <div className="flex flex-wrap items-center gap-2">
             <Input ref={launcherInput} id="runtime-tools.exec.sandbox_launcher"

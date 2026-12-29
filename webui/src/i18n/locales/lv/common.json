@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "Saglabājiet izmaiņas, pēc tam restartējiet nanobot, lai tās piemērotu.",
       "savedRestartApply": "Izmaiņas stājas spēkā pēc restartēšanas",
       "restartLater": "Vēlāk",
+      "requiresRestart": "Nepieciešama restartēšana",
+      "pendingRestart": "Gaida restartēšanu",
       "hostApiUnavailable": "Šīs darbības ir pieejamas tikai darbvirsmas lietotnē.",
       "logsOpened": "Žurnālu mape atvērta.",
       "logsOpenFailed": "Neizdevās atvērt žurnālu mapi.",

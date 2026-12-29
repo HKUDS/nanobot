@@ -26,6 +26,7 @@ export function SettingsAdvancedOptions({ children, ...options }: OpenOptions & 
 
 export function SettingsFeature({
   title, enabled, onChange, disabled, initialOpen = false, openSignal, targetId, error, children, onClose,
+  requiresRestart = false, pendingRestart = false,
 }: OpenOptions & {
   title: string;
   enabled: boolean;
@@ -35,6 +36,8 @@ export function SettingsFeature({
   error?: string;
   children?: ReactNode;
   onClose?: () => void;
+  requiresRestart?: boolean;
+  pendingRestart?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(initialOpen && enabled);
@@ -73,8 +76,16 @@ export function SettingsFeature({
         if (!next) onClose?.();
       }}>
       <SettingsGroup>
-        <SettingsRow targetId={targetId} title={children
-          ? trigger(title, "flex min-h-9 w-full items-center rounded-lg text-start") : title}>
+        <SettingsRow
+          targetId={targetId}
+          requiresRestart={requiresRestart}
+          pendingRestart={pendingRestart}
+          title={children
+            ? trigger(title, requiresRestart || pendingRestart
+              ? "inline-flex min-h-9 max-w-full items-center rounded-lg text-start"
+              : "flex min-h-9 w-full items-center rounded-lg text-start")
+            : title}
+        >
           {children ? trigger(t("settings.configure"),
             "mr-3 shrink-0 rounded-lg px-2 py-1 text-ui text-muted-foreground settings-hover hover:text-foreground",
             configureButton) : null}

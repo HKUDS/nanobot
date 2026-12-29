@@ -16,7 +16,7 @@ import {
   SystemIcon,
   type IconComponent,
 } from "@/icons";
-import { useContext, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
+import { useContext, useId, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
 import { HoverChevron } from "@/components/ui/control-chevron";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { HostNavigationContext, HostSwitcher } from "@/components/remote/HostSwitcher";
@@ -76,6 +76,7 @@ interface SettingsSidebarProps extends Partial<SidebarSearchProps> {
   onRestart?: () => void;
   isRestarting?: boolean;
   restartPending?: boolean;
+  pendingRestartSections?: readonly SettingsSectionKey[];
   isNativeHost?: boolean;
   hideHostSwitcher?: boolean;
   hideBackButton?: boolean;
@@ -95,32 +96,55 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
   const navSection = sectionGroup(props.activeSection);
   const navLabel = t("settings.sidebar.ariaLabel");
+  const pendingSectionSet = new Set(props.pendingRestartSections ?? []);
+  const pendingRestartLabel = t("settings.status.pendingRestart", "Pending restart");
+  const pendingDescriptionId = useId();
   const sections = SETTINGS_NAV_ITEMS.map(({ key, icon, fallback }) => ({
-    key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
+    key, icon, active: key === navSection, pendingRestart: pendingSectionSet.has(key),
+    label: t(`settings.nav.${key}`, { defaultValue: fallback }),
   }));
-  const items = sections.map(({ key, icon: Icon, active, label }) => {
+  const items = sections.map(({ key, icon: Icon, active, pendingRestart: sectionPending, label }) => {
     const select = () => props.onSelectSection(key);
     const current = active ? "page" : undefined;
+    const describedBy = sectionPending ? pendingDescriptionId : undefined;
     if (mobile) {
       return (
-        <DropdownMenuItem key={key} aria-current={current} onSelect={select}
+        <DropdownMenuItem key={key} aria-current={current} aria-describedby={describedBy}
+          data-restart-pending={sectionPending ? "true" : undefined} onSelect={select}
           className={cn(MENU_ROW, active ? "bg-sidebar-accent text-foreground" : "text-sidebar-content")}
         >
           <Icon aria-hidden />
           <span className="min-w-0 flex-1 truncate">{label}</span>
+          {sectionPending && (
+            <span
+              data-restart-pending-dot=""
+              title={pendingRestartLabel}
+              className="settings-restart-dot h-2 w-2 shrink-0 rounded-full"
+              aria-hidden="true"
+            />
+          )}
           {active && <Check aria-hidden />}
         </DropdownMenuItem>
       );
     }
     return (
       <button key={key} type="button" ref={active ? activeNavItemRef : undefined}
-        aria-current={current} onClick={select}
+        aria-current={current} aria-describedby={describedBy}
+        data-restart-pending={sectionPending ? "true" : undefined} onClick={select}
         className={cn(SIDEBAR_ROW, SIDEBAR_SELECTION_ITEM_CLASS,
           active ? "text-sidebar-accent-foreground" : "hover-action text-sidebar-content")}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden />
         <span className="truncate">{label}</span>
-        <HoverChevron className="ms-auto" />
+        {sectionPending && (
+          <span
+            data-restart-pending-dot=""
+            title={pendingRestartLabel}
+            className="settings-restart-dot ms-auto h-2 w-2 shrink-0 rounded-full"
+            aria-hidden="true"
+          />
+        )}
+        <HoverChevron className={sectionPending ? "ms-0" : "ms-auto"} />
       </button>
     );
   });
@@ -201,6 +225,7 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
           </div>
         )}
         <nav aria-label={navLabel} className="w-full">
+          {pendingSectionSet.size > 0 && <span id={pendingDescriptionId} className="sr-only">{pendingRestartLabel}</span>}
           <SidebarSelectionHighlight
             targetRef={activeNavItemRef}
             activeId={navSection}
@@ -219,11 +244,13 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     );
   }
 
-  const activeLabel = (sections.find(item => item.active) ?? sections[0]).label;
+  const activeSectionItem = sections.find(item => item.active) ?? sections[0];
+  const activeLabel = activeSectionItem.label;
   return (
     <aside className={cn("shrink-0 bg-settings-canvas",
       props.hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
+      {pendingSectionSet.size > 0 && <span id={pendingDescriptionId} className="sr-only">{pendingRestartLabel}</span>}
       <div className={cn("grid h-11 items-center px-[var(--page-gutter)]", search && switcher
         ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem] [@media(pointer:coarse)]:grid-cols-[5.75rem_minmax(0,1fr)_5.75rem]"
         : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] [@media(pointer:coarse)]:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]")}
@@ -236,9 +263,19 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
           <DropdownMenuTrigger asChild>
             <Button ref={menuTrigger} type="button" variant="ghost"
               aria-label={`${t("settings.sidebar.title")}: ${activeLabel}`}
+              aria-describedby={activeSectionItem.pendingRestart ? pendingDescriptionId : undefined}
+              data-restart-pending={activeSectionItem.pendingRestart ? "true" : undefined}
               className="h-9 min-w-0 max-w-full justify-self-center gap-1.5 px-2.5 text-control-label"
             >
               <span className="truncate">{activeLabel}</span>
+              {activeSectionItem.pendingRestart && (
+                <span
+                  data-restart-pending-dot=""
+                  title={pendingRestartLabel}
+                  className="settings-restart-dot h-2 w-2 shrink-0 rounded-full"
+                  aria-hidden="true"
+                />
+              )}
               <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
             </Button>
           </DropdownMenuTrigger>

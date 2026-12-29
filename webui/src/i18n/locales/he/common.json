@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "שמרו את השינויים והפעילו מחדש את nanobot כדי להחיל אותם.",
       "savedRestartApply": "השינויים ייכנסו לתוקף לאחר הפעלה מחדש",
       "restartLater": "מאוחר יותר",
+      "requiresRestart": "דורש הפעלה מחדש",
+      "pendingRestart": "ממתין להפעלה מחדש",
       "hostApiUnavailable": "הפעולות האלה זמינות ביישום למחשב בלבד.",
       "logsOpened": "תיקיית היומנים נפתחה.",
       "logsOpenFailed": "פתיחת תיקיית היומנים נכשלה.",

@@ -971,6 +971,8 @@
       "restartAfterSaving": "儲存變更後，重新啟動 nanobot 使其生效。",
       "savedRestartApply": "修改需要重新啟動後生效",
       "restartLater": "稍後",
+      "requiresRestart": "需重新啟動",
+      "pendingRestart": "待重新啟動生效",
       "hostApiUnavailable": "這些操作僅能在桌面應用程式中使用。",
       "logsOpened": "已開啟日誌資料夾。",
       "logsOpenFailed": "無法開啟日誌資料夾。",

@@ -971,6 +971,8 @@
       "restartAfterSaving": "Enregistrez les changements, puis redémarrez quand vous êtes prêt.",
       "savedRestartApply": "Les modifications prendront effet après le redémarrage",
       "restartLater": "Plus tard",
+      "requiresRestart": "Redémarrage requis",
+      "pendingRestart": "En attente de redémarrage",
       "hostApiUnavailable": "Ces actions sont disponibles uniquement dans l’application de bureau.",
       "logsOpened": "Dossier des journaux ouvert.",
       "logsOpenFailed": "Impossible d’ouvrir le dossier des journaux.",

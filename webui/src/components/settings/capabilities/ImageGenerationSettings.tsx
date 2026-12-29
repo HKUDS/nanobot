@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { imageGenerationNumbersValid, limits } from "@/application/settings/editors/capabilities";
 import { ProviderParameterFields } from "@/components/settings/models/ProviderParameterFields";
 import { ModelIdPicker, ProviderPicker, optionRowsWithCurrent } from "@/components/settings/shared/ModelControls";
+import { activeRestartReasons } from "@/components/settings/restart-attribution";
 import { NumberInput, ReadOnlyRow, RestartSettingsFooter, SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import { BlurMorph } from "@/components/ui/motion-primitives";
@@ -25,6 +26,7 @@ interface ImageProps extends MediaCapability<ImageGenerationSettingsUpdate> {
 export function ImageGenerationSettings(props: ImageProps) {
   const { t } = useTranslation();
   const { form, settings, saving, dirty } = props;
+  const restartReasons = activeRestartReasons(settings);
   const image = settings.image_generation;
   const findProvider = (name: string) => image.providers.find((row) => row.name === name);
   const selected = findProvider(form.provider);
@@ -50,6 +52,8 @@ export function ImageGenerationSettings(props: ImageProps) {
   return <div className="settings-stack" {...events}>
     <section>
       <MediaGroup kind="image" editor={props} providers={image.providers} selected={selected}
+        togglePendingRestart={restartReasons.includes("tools.image_generation.enabled")}
+        providerPendingRestart={restartReasons.includes("tools.image_generation.provider") || restartReasons.includes("tools.image_generation.connection")}
         onToggle={(enabled) => select({ enabled })} onSelect={selectProvider} footer={<RestartSettingsFooter {...footer} />}>
         <SettingsRow title={t("settings.rows.imageProviderBase", "Provider URL")}>
           <BlurMorph contentKey={selected?.name ?? "none"} inline className="max-w-[320px]">
@@ -58,7 +62,8 @@ export function ImageGenerationSettings(props: ImageProps) {
             </span>
           </BlurMorph>
         </SettingsRow>
-        <SettingsRow targetId="image:model" title={t("settings.rows.imageModel", "Image model")}>
+        <SettingsRow targetId="image:model" title={t("settings.rows.imageModel", "Image model")}
+          pendingRestart={restartReasons.includes("tools.image_generation.model")}>
           <ModelIdPicker
             token={props.token}
             settings={settings}
@@ -71,10 +76,12 @@ export function ImageGenerationSettings(props: ImageProps) {
             onChange={(model) => select({ model })}
           />
         </SettingsRow>
-        <SettingsRow targetId="image:aspect-ratio" title={t("settings.rows.defaultAspectRatio", "Default aspect ratio")}>
+        <SettingsRow targetId="image:aspect-ratio" title={t("settings.rows.defaultAspectRatio", "Default aspect ratio")}
+          pendingRestart={restartReasons.includes("tools.image_generation.default_aspect_ratio")}>
           {optionPicker("defaultAspectRatio", t("settings.image.selectAspect", "Select aspect"))}
         </SettingsRow>
-        <SettingsRow targetId="image:size" title={t("settings.rows.defaultImageSize", "Default size")}>
+        <SettingsRow targetId="image:size" title={t("settings.rows.defaultImageSize", "Default size")}
+          pendingRestart={restartReasons.includes("tools.image_generation.default_image_size")}>
           {optionPicker("defaultImageSize", t("settings.image.selectSize", "Select size"))}
         </SettingsRow>
         <SettingsAdvancedOptions openSignal={props.advancedOpenSignal}>
@@ -89,7 +96,8 @@ export function ImageGenerationSettings(props: ImageProps) {
               />
             </div>
           )}
-          <SettingsRow targetId="image:max-images" title={t("settings.rows.maxImagesPerTurn", "Max images per request")}>
+          <SettingsRow targetId="image:max-images" title={t("settings.rows.maxImagesPerTurn", "Max images per request")}
+            pendingRestart={restartReasons.includes("tools.image_generation.max_images_per_turn")}>
             <NumberInput value={form.maxImagesPerTurn} min={1} max={limits.maxImagesPerTurn}
               onChange={(maxImagesPerTurn) => change({ maxImagesPerTurn })} />
           </SettingsRow>

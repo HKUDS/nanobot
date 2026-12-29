@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "Spara ändringarna och starta sedan om nanobot för att verkställa dem.",
       "savedRestartApply": "Ändringarna träder i kraft efter omstart",
       "restartLater": "Senare",
+      "requiresRestart": "Kräver omstart",
+      "pendingRestart": "Väntar på omstart",
       "hostApiUnavailable": "De här åtgärderna är bara tillgängliga i skrivbordsappen.",
       "logsOpened": "Öppnade loggmappen.",
       "logsOpenFailed": "Kunde inte öppna loggmappen.",

@@ -183,6 +183,8 @@ describe("i18n", () => {
     "settings.values.notConfigured",
     "settings.status.loading",
     "settings.status.unsaved",
+    "settings.status.requiresRestart",
+    "settings.status.pendingRestart",
     "settings.actions.save",
     "settings.actions.saving",
     "settings.about.checking",

@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "Zapisz zmiany, a następnie uruchom nanobota ponownie, aby je zastosować.",
       "savedRestartApply": "Zmiany zaczną obowiązywać po ponownym uruchomieniu",
       "restartLater": "Później",
+      "requiresRestart": "Wymaga restartu",
+      "pendingRestart": "Oczekuje na restart",
       "hostApiUnavailable": "Te działania są dostępne tylko w aplikacji desktopowej.",
       "logsOpened": "Otwarto folder dzienników.",
       "logsOpenFailed": "Nie udało się otworzyć folderu dzienników.",

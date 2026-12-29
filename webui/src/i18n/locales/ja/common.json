@@ -971,6 +971,8 @@
       "restartAfterSaving": "変更を保存してから、準備ができたら再起動してください。",
       "savedRestartApply": "変更は再起動後に反映されます",
       "restartLater": "後で",
+      "requiresRestart": "再起動が必要",
+      "pendingRestart": "再起動待ち",
       "hostApiUnavailable": "この操作はデスクトップアプリでのみ利用できます。",
       "logsOpened": "ログフォルダーを開きました。",
       "logsOpenFailed": "ログフォルダーを開けませんでした。",

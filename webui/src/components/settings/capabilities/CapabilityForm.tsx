@@ -73,6 +73,8 @@ export function MediaGroup<T extends { enabled: boolean; provider: string }>(pro
   selected?: MediaProvider;
   onToggle: (enabled: boolean) => void;
   onSelect: (name: string) => void;
+  togglePendingRestart?: boolean;
+  providerPendingRestart?: boolean;
   children: ReactNode;
   footer: ReactNode;
 }) {
@@ -86,12 +88,13 @@ export function MediaGroup<T extends { enabled: boolean; provider: string }>(pro
       ? t("settings.sections.imageGeneration", "Image generation")
       : t("settings.sections.voiceInput", "Voice input")}</SettingsSectionTitle>}
     <SettingsGroup>
-      {!embedded && <SettingsRow title={title} description={image ? undefined : t("settings.help.transcription",
+      {!embedded && <SettingsRow title={title} pendingRestart={props.togglePendingRestart} description={image ? undefined : t("settings.help.transcription",
         "Transcribe microphone input before sending it. Chat channel voice messages use the same settings.")}>
         <CapabilityToggle title={title} checked={form.enabled} onChange={props.onToggle} />
       </SettingsRow>}
       <AnimatedPresencePanel open={embedded || form.enabled}>
         <SettingsRow targetId={`${kind}:provider`}
+          pendingRestart={props.providerPendingRestart}
           title={image ? t("settings.rows.imageProvider", "Image provider") : t("settings.rows.transcriptionProvider", "Provider")}
           description={image && selected?.uses_images_api ? t("settings.image.imagesApiHint") : undefined}>
           <ProviderPicker providers={props.providers} value={form.provider} onChange={props.onSelect}

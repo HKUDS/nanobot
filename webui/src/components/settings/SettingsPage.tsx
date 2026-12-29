@@ -26,6 +26,10 @@ import { TokenUsagePage } from "./TokenUsagePage";
 import { NotificationSettings } from "./notifications/NotificationSettings";
 import { standaloneSectionTitle } from "./SettingsSidebar";
 import { GatewaySettingsSidebar } from "./GatewaySettingsSidebar";
+import {
+  activeRestartReasons, hasSpecificSectionReason, isImageCapabilityPending,
+  isVoiceCapabilityPending, isWebCapabilityPending, pendingRestartSections,
+} from "./restart-attribution";
 import { buildSettingsSearchItems, type SettingsSearchDestination } from "./settings-search-index";
 import { clearSettingsSearchHighlight, revealSettingsSearchTarget } from "./settings-search-reveal";
 import { NanobotFeatureInstallDialog, SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice } from "./shared/SettingsControls";
@@ -251,7 +255,11 @@ export function SettingsPage(props: SettingsPageProps) {
   const isRestarting = props.isRestarting || controller.hostEngineApplying;
   const restart = { onRestart: restartViaSettingsSurface, isRestarting };
   const inlineRestart = { onRestart: showSidebar ? undefined : restartViaSettingsSurface, isRestarting };
-  const restartReasons = settings?.restart_required_reasons ?? [];
+  const restartReasons = activeRestartReasons(settings);
+  const pendingSections = useMemo(
+    () => pendingRestartSections(settings, { sandboxSupported }),
+    [settings, sandboxSupported],
+  );
   const sectionPending = (section: string) => !showSidebar && Boolean(settings?.restart_required_sections.includes(section));
   const restartReasonKey = settings?.requires_restart ? restartReasons.join("|") : null;
   const [dismissedRestartKey, setDismissedRestartKey] = useState<string | null>(null);
@@ -403,6 +411,9 @@ export function SettingsPage(props: SettingsPageProps) {
           {...restart}
           isNativeHostSurface={nativeHost}
           requiresRestartPending={!showSidebar && restartReasons.includes("tools.webui_allow_local_service_access")}
+          pendingLocalServiceRestart={restartReasons.includes("tools.webui_allow_local_service_access")}
+          sectionPendingRestart={pendingSections.includes("advanced")
+            && !hasSpecificSectionReason(settings, "advanced", { sandboxSupported })}
         />}
       </RuntimeConfigSettings>
     );
@@ -499,6 +510,7 @@ export function SettingsPage(props: SettingsPageProps) {
               title={t("settings.rows.imageGeneration")}
               enabled={image.form.enabled}
               disabled={isRestarting || image.saving}
+              pendingRestart={isImageCapabilityPending(settings)}
               onChange={enabled => image.onChangeForm(prev => ({ ...prev, enabled }))}
             >
               <div className="settings-stack">
@@ -519,6 +531,7 @@ export function SettingsPage(props: SettingsPageProps) {
               title={t("settings.rows.transcription")}
               enabled={voice.form.enabled}
               disabled={isRestarting || voice.saving}
+              pendingRestart={isVoiceCapabilityPending(settings)}
               onChange={enabled => voice.onChangeForm(prev => ({ ...prev, enabled }))}
             >
               <TranscriptionSettings {...voice} {...embedded("voice")} onOpenProviders={openProviders} />
@@ -529,6 +542,7 @@ export function SettingsPage(props: SettingsPageProps) {
               title={t("settings.runtimeConfig.groups.web.title")}
               enabled={webEnabled === true}
               disabled={isRestarting || runtime.saving === "web" || !settings.runtime_config}
+              pendingRestart={isWebCapabilityPending(settings)}
               onChange={enabled => runtime.toggle("tools.web.enable", enabled)}
             >
               <div className="settings-stack">
@@ -549,6 +563,8 @@ export function SettingsPage(props: SettingsPageProps) {
               title={t("settings.runtimeConfig.fields.agents_defaults_dream_enabled.label")}
               enabled={runtime.value("agents.defaults.dream.enabled") === true}
               disabled={isRestarting || runtime.saving === "memory" || !settings.runtime_config}
+              requiresRestart
+              pendingRestart={restartReasons.includes("agents.defaults.dream.enabled")}
               error={runtime.errors.memory}
               onChange={enabled => runtime.toggle("agents.defaults.dream.enabled", enabled)}
             />
@@ -571,6 +587,8 @@ export function SettingsPage(props: SettingsPageProps) {
               runtimeConfig={runtime}
               settings={settings}
               requiresRestartPending={sectionPending("runtime")}
+              sectionRestartPending={pendingSections.includes("runtime")
+                && !hasSpecificSectionReason(settings, "runtime", { sandboxSupported })}
               langfuseFeature={featureCatalog.find(feature => feature.name === "langfuse")}
               capabilitiesLoading={systemState.nanobotFeaturesLoading}
               capabilityAction={systemState.nanobotFeatureAction}
@@ -687,6 +705,7 @@ export function SettingsPage(props: SettingsPageProps) {
           onRestart={settings ? restartViaSettingsSurface : undefined}
           isRestarting={isRestarting}
           restartPending={settings?.requires_restart}
+          pendingRestartSections={pendingSections}
           isNativeHost={nativeHost}
           hideHostSwitcher={hideHostSwitcher}
           hideBackButton={hideBackButton}

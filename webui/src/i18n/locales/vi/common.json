@@ -971,6 +971,8 @@
       "restartAfterSaving": "Lưu thay đổi, rồi khởi động lại khi sẵn sàng.",
       "savedRestartApply": "Thay đổi sẽ có hiệu lực sau khi khởi động lại",
       "restartLater": "Để sau",
+      "requiresRestart": "Cần khởi động lại",
+      "pendingRestart": "Chờ khởi động lại",
       "hostApiUnavailable": "Các thao tác này chỉ có trong ứng dụng trên máy tính.",
       "logsOpened": "Đã mở thư mục nhật ký.",
       "logsOpenFailed": "Không thể mở thư mục nhật ký.",

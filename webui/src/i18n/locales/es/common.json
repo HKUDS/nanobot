@@ -971,6 +971,8 @@
       "restartAfterSaving": "Guarda los cambios y reinicia cuando puedas.",
       "savedRestartApply": "Los cambios surtirán efecto tras reiniciar",
       "restartLater": "Más tarde",
+      "requiresRestart": "Requiere reinicio",
+      "pendingRestart": "Pendiente de reinicio",
       "hostApiUnavailable": "Estas acciones solo están disponibles en la aplicación de escritorio.",
       "logsOpened": "Carpeta de registros abierta.",
       "logsOpenFailed": "No se pudo abrir la carpeta de registros.",

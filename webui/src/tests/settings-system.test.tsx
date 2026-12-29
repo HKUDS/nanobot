@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { pendingRestartSections } from "@/components/settings/restart-attribution";
 import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
 import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
 import { ClientProvider } from "@/providers/ClientProvider";
@@ -120,6 +121,155 @@ describe("Settings system domains", () => {
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
     expect(screen.queryByText("Changes take effect after restart")).not.toBeInTheDocument();
     expect(restart).toBeVisible();
+    expect(within(sidebar).getByRole("button", { name: "System" })).toHaveAttribute("data-restart-pending", "true");
+    expect(within(sidebar).getByRole("button", { name: "Capabilities" })).toHaveAttribute("data-restart-pending", "true");
+    expect(within(sidebar).getByRole("button", { name: "Advanced" })).not.toHaveAttribute("data-restart-pending");
+  });
+
+  it("marks restart-required rows upfront and retains desktop pending-restart badges after clicking Later until restart completes", async () => {
+    const base = settingsPayload();
+    const initial = {
+      ...base,
+      surface: "native" as const,
+      runtime_surface: "native" as const,
+      runtime_capabilities: { can_restart_engine: true, can_open_logs: true, can_export_diagnostics: true },
+      runtime_config: {
+        "agents.defaults.langfuse_enabled": false,
+        "agents.defaults.dream.enabled": true,
+        "agents.defaults.max_tool_iterations": 200,
+        "tools.exec.enable": true,
+        "tools.web.enable": true,
+        "tools.restrict_to_workspace": false,
+        "network.proxy": "http://127.0.0.1:7890",
+        "gateway.host": "127.0.0.1",
+        "gateway.port": 18790,
+        "gateway.restart_mode": "auto",
+      },
+    };
+    const afterToggle = {
+      ...initial,
+      advanced: { ...initial.advanced, webui_allow_local_service_access: false },
+      requires_restart: true,
+      restart_required_sections: ["runtime"],
+      restart_required_reasons: ["tools.webui_allow_local_service_access"],
+    };
+    const afterRestart = {
+      ...afterToggle,
+      requires_restart: false,
+      restart_required_sections: [],
+      restart_required_reasons: [],
+    };
+    const restartEngine = vi.fn(async () => "fresh-token");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      if (String(input) === "/api/settings" && auth === "Bearer fresh-token") {
+        return jsonResponse(afterRestart);
+      }
+      return new Promise<Response>(() => {});
+    }));
+    requestMutationMock.mockResolvedValueOnce(afterToggle);
+
+    renderSettingsView({
+      initialSection: "advanced",
+      initialSettings: initial,
+      showSidebar: true,
+      onNativeEngineRestart: restartEngine,
+    });
+
+    const sidebar = screen.getByRole("complementary");
+    const advancedNav = within(sidebar).getByRole("button", { name: "Advanced" });
+    const systemNav = within(sidebar).getByRole("button", { name: "System" });
+    const capabilitiesNav = within(sidebar).getByRole("button", { name: "Capabilities" });
+    expect(advancedNav).not.toHaveAttribute("data-restart-pending");
+    expect(systemNav).not.toHaveAttribute("data-restart-pending");
+
+    const localServiceRow = screen.getByRole("switch", { name: "Local services" }).closest<HTMLElement>(".settings-row")!;
+    const defaultAccessRow = screen.getByText("Default access").closest<HTMLElement>(".settings-row")!;
+    const gatewayPortRow = screen.getByRole("spinbutton", { name: "Gateway port" }).closest<HTMLElement>(".settings-row")!;
+    const restartModeRow = screen.getByRole("combobox", { name: "Restart mode" }).closest<HTMLElement>(".settings-row")!;
+    const toolRoundsRow = screen.getByRole("spinbutton", { name: "Tool rounds" }).closest<HTMLElement>(".settings-row")!;
+    const workspaceRow = screen.getByRole("switch", { name: "Workspace restriction" }).closest<HTMLElement>(".settings-row")!;
+    const proxyRegion = screen.getByRole("region", { name: "Shared proxy" });
+
+    expect(localServiceRow).toHaveAttribute("data-restart-state", "required");
+    expect(within(localServiceRow).getByText("Requires restart")).toBeVisible();
+    expect(gatewayPortRow).toHaveAttribute("data-restart-state", "required");
+    expect(within(gatewayPortRow).getByText("Requires restart")).toBeVisible();
+    expect(workspaceRow).toHaveAttribute("data-restart-state", "required");
+    expect(within(proxyRegion).getByText("Requires restart")).toBeVisible();
+    expect(defaultAccessRow).not.toHaveAttribute("data-restart-state");
+    expect(restartModeRow).not.toHaveAttribute("data-restart-state");
+    expect(toolRoundsRow).not.toHaveAttribute("data-restart-state");
+
+    fireEvent.click(systemNav);
+    const langfuseRow = screen.getByRole("switch", { name: "Allow Langfuse tracing" }).closest<HTMLElement>(".settings-row")!;
+    const shellRow = screen.getByRole("switch", { name: "Shell tool" }).closest<HTMLElement>(".settings-row")!;
+    expect(langfuseRow).toHaveAttribute("data-restart-state", "required");
+    expect(shellRow).toHaveAttribute("data-restart-state", "required");
+
+    fireEvent.click(capabilitiesNav);
+    const memoryRow = screen.getByRole("switch", { name: "Memory consolidation" }).closest<HTMLElement>(".settings-row")!;
+    const webRow = screen.getByRole("switch", { name: "Web access" }).closest<HTMLElement>(".settings-row")!;
+    expect(memoryRow).toHaveAttribute("data-restart-state", "required");
+    expect(webRow).not.toHaveAttribute("data-restart-state");
+
+    fireEvent.click(advancedNav);
+    fireEvent.click(screen.getByRole("switch", { name: "Local services" }));
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByText("Changes take effect after restart")).not.toBeInTheDocument();
+
+    expect(advancedNav).toHaveAttribute("data-restart-pending", "true");
+    expect(advancedNav).toHaveAccessibleDescription("Pending restart");
+    expect(advancedNav.querySelector("[data-restart-pending-dot]")).not.toBeNull();
+    expect(systemNav).not.toHaveAttribute("data-restart-pending");
+
+    const updatedLocalRow = screen.getByRole("switch", { name: "Local services" }).closest<HTMLElement>(".settings-row")!;
+    expect(updatedLocalRow).toHaveAttribute("data-restart-state", "pending");
+    expect(within(updatedLocalRow).getByText("Pending restart")).toBeVisible();
+    expect(within(updatedLocalRow).queryByText("Requires restart")).not.toBeInTheDocument();
+    const unmodifiedPortRow = screen.getByRole("spinbutton", { name: "Gateway port" }).closest<HTMLElement>(".settings-row")!;
+    expect(unmodifiedPortRow).toHaveAttribute("data-restart-state", "required");
+
+    fireEvent.click(systemNav);
+    expect(advancedNav).toHaveAttribute("data-restart-pending", "true");
+    fireEvent.click(advancedNav);
+    const returnedLocalRow = screen.getByRole("switch", { name: "Local services" }).closest<HTMLElement>(".settings-row")!;
+    expect(returnedLocalRow).toHaveAttribute("data-restart-state", "pending");
+    expect(within(returnedLocalRow).getByText("Pending restart")).toBeVisible();
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Restart" }));
+    await waitFor(() => expect(restartEngine).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(advancedNav).not.toHaveAttribute("data-restart-pending"));
+    expect(returnedLocalRow).toHaveAttribute("data-restart-state", "required");
+    expect(within(returnedLocalRow).getByText("Requires restart")).toBeVisible();
+    expect(within(returnedLocalRow).queryByText("Pending restart")).not.toBeInTheDocument();
+
+    expect(pendingRestartSections({
+      ...base,
+      requires_restart: true,
+      restart_required_sections: ["runtime"],
+      restart_required_reasons: ["gateway.port", "agents.defaults.langfuse_enabled", "agents.defaults.dream.enabled"],
+    })).toEqual(["advanced", "runtime", "capabilities"]);
+    expect(pendingRestartSections({
+      ...base,
+      requires_restart: true,
+      restart_required_sections: ["runtime"],
+      restart_required_reasons: ["channel:discord"],
+    })).toEqual(["channels"]);
+    expect(pendingRestartSections({
+      ...base,
+      requires_restart: true,
+      restart_required_sections: ["runtime", "image"],
+      restart_required_reasons: [],
+    })).toEqual(["runtime", "capabilities"]);
+    expect(pendingRestartSections({
+      ...base,
+      requires_restart: false,
+      restart_required_sections: ["runtime"],
+      restart_required_reasons: ["gateway.port"],
+    })).toEqual([]);
   });
 
   it("announces transient desktop utility failures once per action and keeps the exported path", async () => {

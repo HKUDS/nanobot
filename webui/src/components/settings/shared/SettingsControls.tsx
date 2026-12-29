@@ -156,16 +156,58 @@ type RowProps = {
   title: ReactNode;
   description?: string;
   targetId?: string;
+  requiresRestart?: boolean;
+  pendingRestart?: boolean;
 };
 
-export function SettingsRow({ title, description, targetId, children }: RowProps & { children?: ReactNode }) {
-  const titleId = useId();
+export function RestartStateBadge({ state, className }: {
+  state: "required" | "pending";
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const pending = state === "pending";
   return (
-    <div className="settings-row" data-settings-target={targetId}>
+    <span
+      data-restart-badge={state}
+      className={cn(
+        "inline-flex shrink-0 select-none items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 transition-colors duration-200",
+        pending ? "settings-restart-badge-pending" : "bg-muted/75 text-muted-foreground",
+        className,
+      )}
+    >
+      {pending ? (
+        <span className="settings-restart-dot h-1.5 w-1.5 shrink-0 rounded-full" aria-hidden="true" />
+      ) : null}
+      <span>
+        {pending
+          ? t("settings.status.pendingRestart", "Pending restart")
+          : t("settings.status.requiresRestart", "Requires restart")}
+      </span>
+    </span>
+  );
+}
+
+export function SettingsRow({
+  title, description, targetId, requiresRestart = false, pendingRestart = false, children,
+}: RowProps & { children?: ReactNode }) {
+  const titleId = useId();
+  const titleNode = description ? <SettingsHint description={description}>{title}</SettingsHint> : title;
+  const restartState = pendingRestart ? "pending" : requiresRestart ? "required" : undefined;
+  return (
+    <div className="settings-row" data-settings-target={targetId} data-restart-state={restartState}>
       <div className="min-w-0">
-        <div id={titleId} className="select-none text-control-label text-foreground">
-          {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
-        </div>
+        {restartState ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div id={titleId} className="min-w-0 select-none text-control-label text-foreground">
+              {titleNode}
+            </div>
+            <RestartStateBadge state={restartState} />
+          </div>
+        ) : (
+          <div id={titleId} className="select-none text-control-label text-foreground">
+            {titleNode}
+          </div>
+        )}
       </div>
       {children ? <RowFieldContext.Provider value={{ titleId, description }}>
         <div className="settings-control">{children}</div>

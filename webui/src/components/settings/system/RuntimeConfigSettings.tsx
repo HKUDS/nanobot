@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice, RestartSettingsFooter } from "@/components/settings/shared/SettingsControls";
+import { SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice, RestartSettingsFooter, RestartStateBadge } from "@/components/settings/shared/SettingsControls";
+import { activeRestartReasons } from "@/components/settings/restart-attribution";
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
@@ -306,10 +307,11 @@ export function RuntimeConfigSettings({
     {children}
   </div>;
   const groups = RUNTIME_CONFIG_GROUPS.filter((group) => group.page === page);
+  const restartReasons = activeRestartReasons(settings);
   const restartPending = RUNTIME_CONFIG_FIELDS.some((field) =>
     (groups.some((group) => group.id === field.group)
       || (page === "advanced" && field.group === SANDBOX_LAUNCHER_GROUP))
-    && settings.restart_required_reasons.includes(field.path));
+    && restartReasons.includes(field.path));
   return (
     <div className="settings-stack">
       {restartPending && onRestart ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
@@ -331,11 +333,21 @@ export function RuntimeConfigSettings({
         const inlineError = invalidField && invalidField.path !== "network.proxy"
           && !["idle-compaction", "boolean", "toggle", "list"].includes(invalidField.kind);
         const error = sandbox && state.invalidField === "tools.exec.sandbox" ? undefined : state.errors[group.id];
+        const proxyPending = group.id === "proxy" && restartReasons.includes("network.proxy");
         const section = (
           <section key={group.id} aria-label={title}>
-            {!sandbox ? <SettingsSectionTitle>{group.id === "proxy"
-              ? <SettingsHint description={tr("fields.network_proxy.help")}>{title}</SettingsHint>
-              : title}</SettingsSectionTitle> : null}
+            {!sandbox ? (
+              group.id === "proxy" ? (
+                <div className="settings-section-heading mb-5">
+                  <SettingsSectionTitle>
+                    <SettingsHint description={tr("fields.network_proxy.help")}>{title}</SettingsHint>
+                  </SettingsSectionTitle>
+                  <RestartStateBadge state={proxyPending ? "pending" : "required"} />
+                </div>
+              ) : (
+                <SettingsSectionTitle>{title}</SettingsSectionTitle>
+              )
+            ) : null}
             <form noValidate onSubmit={event => { event.preventDefault(); save(); }}
               onBlur={event => {
                 if (event.relatedTarget && event.currentTarget.contains(event.relatedTarget)) return;
@@ -352,10 +364,12 @@ export function RuntimeConfigSettings({
                     const invalid = field === invalidField;
                     const feedback = invalid && error ? { id: errorId, message: error } : undefined;
                     const change = (next: Draft) => state.change(field, next);
+                    const fieldPendingRestart = restartReasons.includes(field.path);
                     if (field.kind === "idle-compaction") return (
                       <IdleCompactionControl key={field.path} id={id} value={value}
                         savedMinutes={Number(settings.runtime_config?.[field.path])}
                         disabled={disabled} errorId={invalid ? errorId : undefined}
+                        pendingRestart={fieldPendingRestart}
                         onChange={change} onCommit={next => state.commit(field, next)} />
                     );
                     const key = field.path.replaceAll(".", "_");
@@ -368,14 +382,15 @@ export function RuntimeConfigSettings({
                       "aria-describedby": `${id}-help${invalid ? ` ${errorId}` : ""}`,
                     };
                     if (field.path === "network.proxy") return (
-                      <div key={field.path} data-settings-highlight-host="" className="px-4 py-4 sm:px-5">
+                      <div key={field.path} data-settings-highlight-host="" data-restart-state={fieldPendingRestart ? "pending" : "required"} className="px-4 py-4 sm:px-5">
                         {description}
                         <SharedProxyEditor value={value} addressProps={common}
                           disabled={locked || state.saving !== null} onChange={change} />
                       </div>
                     );
                     return (
-                      <SettingsRow key={field.path} title={text} description={help}>
+                      <SettingsRow key={field.path} title={text} description={help}
+                        requiresRestart={field.requiresRestart} pendingRestart={fieldPendingRestart}>
                         {description}
                         {field.kind === "boolean" || field.kind === "toggle" ? (
                           <ToggleButton {...common} checked={current === (field.kind === "toggle" ? field.options?.[1] : true)} label={text}

@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "Save changes, then restart nanobot to apply them.",
       "savedRestartApply": "Changes take effect after restart",
       "restartLater": "Later",
+      "requiresRestart": "Requires restart",
+      "pendingRestart": "Pending restart",
       "hostApiUnavailable": "These actions are only available in the desktop app.",
       "logsOpened": "Opened logs folder.",
       "logsOpenFailed": "Could not open logs folder.",

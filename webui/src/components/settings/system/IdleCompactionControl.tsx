@@ -7,13 +7,14 @@ import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 
 export function IdleCompactionControl({
-  id, value, savedMinutes, disabled, errorId, onChange, onCommit,
+  id, value, savedMinutes, disabled, errorId, pendingRestart = false, onChange, onCommit,
 }: {
   id: string;
   value: string;
   savedMinutes: number;
   disabled: boolean;
   errorId?: string;
+  pendingRestart?: boolean;
   onChange: (next: string) => void;
   onCommit: (next: string) => void;
 }) {
@@ -27,7 +28,7 @@ export function IdleCompactionControl({
   }, [savedMinutes]);
   const toggleId = `${id}-enabled`;
   return <>
-    <SettingsRow title={tr("label")} description={tr("help")}>
+    <SettingsRow title={tr("label")} description={tr("help")} pendingRestart={pendingRestart}>
       <ToggleButton id={toggleId} checked={enabled} disabled={disabled} label={tr("label")}
         onChange={(next) => {
           if (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0) {

@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "Salve as alterações e reinicie quando estiver pronto.",
       "savedRestartApply": "As alterações entram em vigor após reiniciar",
       "restartLater": "Mais tarde",
+      "requiresRestart": "Requer reinicialização",
+      "pendingRestart": "Reinicialização pendente",
       "hostApiUnavailable": "Estas ações estão disponíveis apenas no aplicativo para desktop.",
       "logsOpened": "Pasta de logs aberta.",
       "logsOpenFailed": "Não foi possível abrir a pasta de logs.",

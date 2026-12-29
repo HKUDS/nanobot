@@ -1180,6 +1180,8 @@
       "restartAfterSaving": "保存修改后，重启 nanobot 使其生效。",
       "savedRestartApply": "修改需要重启后生效",
       "restartLater": "稍后",
+      "requiresRestart": "需重启",
+      "pendingRestart": "待重启生效",
       "hostApiUnavailable": "这些操作仅在桌面应用中可用。",
       "logsOpened": "已打开日志文件夹。",
       "logsOpenFailed": "无法打开日志文件夹。",

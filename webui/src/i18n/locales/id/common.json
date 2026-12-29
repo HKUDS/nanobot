@@ -971,6 +971,8 @@
       "restartAfterSaving": "Simpan perubahan, lalu mulai ulang saat siap.",
       "savedRestartApply": "Perubahan berlaku setelah mulai ulang",
       "restartLater": "Nanti",
+      "requiresRestart": "Perlu mulai ulang",
+      "pendingRestart": "Menunggu mulai ulang",
       "hostApiUnavailable": "Tindakan ini hanya tersedia di aplikasi desktop.",
       "logsOpened": "Folder log dibuka.",
       "logsOpenFailed": "Tidak dapat membuka folder log.",
