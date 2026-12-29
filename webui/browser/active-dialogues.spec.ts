@@ -900,6 +900,14 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
 
       const actions = panel.getByRole("group", { name: "Overnight bug fix" });
       const pinBug = panel.getByTestId("active-dialogue-pin-websocket:topic-1");
+      const waitForActionsExpanded = async () => {
+        await expect.poll(() => actions.evaluate((node) => {
+          const drawer = node.querySelector<HTMLElement>(".topic-actions");
+          if (!drawer) return false;
+          const settled = drawer.getAnimations().every((animation) => animation.playState === "finished");
+          return settled && drawer.getBoundingClientRect().width > 0 && drawer.clientWidth + 1 >= drawer.scrollWidth;
+        })).toBe(true);
+      };
       await expect(actions).toHaveCSS("width", "0px");
       await topicRows.nth(1).focus();
       await page.keyboard.press("Tab");
@@ -909,6 +917,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await page.keyboard.press("Tab");
       await expect(actions).toHaveCSS("width", "0px");
       await topicRows.nth(1).hover();
+      await waitForActionsExpanded();
       await pinBug.hover();
       await expect(page.getByRole("tooltip", { name: "Pin topic" })).toBeVisible();
       await pinBug.click();
@@ -937,6 +946,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await expect(panel.locator('li[role="separator"]')).toHaveCount(0);
 
       await topicRows.first().hover();
+      await waitForActionsExpanded();
       await pinBug.click();
       await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: false });
       await expect(panel).toHaveCount(0);

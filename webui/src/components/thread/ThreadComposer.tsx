@@ -680,7 +680,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       modelOptionsControl={props.modelOptionsControl}
       onMenuOpenChange={props.onModelMenuOpenChange}
       disabled={sendDisabled}
-      onPresetChange={onModelPresetChange && ((name, options) => trackPending("model", onModelPresetChange(name, options)))}
+      onPresetChange={onModelPresetChange && ((name, options) => trackPending(
+        "model",
+        options === undefined ? onModelPresetChange(name) : onModelPresetChange(name, options),
+      ))}
       onManageModels={props.onManageModels}
       onRequestComposerFocus={() => textareaRef.current?.focus()}
       provider={props.modelProvider}
