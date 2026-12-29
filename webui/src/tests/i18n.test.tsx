@@ -655,6 +655,7 @@ describe("i18n", () => {
           "settings.apps.filterCli",
           "settings.providers.hk",
           "thread.composer.context.tokenUsage",
+          "thread.promptNavigator.matchPosition",
           "message.agentActivity.actionTarget",
         ]);
         const localeMultiWordAllowlist: Record<string, Set<string>> = {

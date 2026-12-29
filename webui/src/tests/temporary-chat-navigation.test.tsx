@@ -224,6 +224,7 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
       MissionControlView.preload(),
       LazyThreadShell.preload(),
       preloadThreadShellSubtrees(),
+      import("@/components/SessionSearchDialog"),
     ]);
   });
 
@@ -263,7 +264,9 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
     }));
     render(<App />);
     await screen.findByTestId("workspace-top-bar");
-    fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Commands" }));
+    fireEvent.click(await screen.findByRole("option", { name: "New topic" }));
     await screen.findByLabelText("Message input");
     await act(async () => { release(); });
     expect(window.location.hash).toBe("#/new");

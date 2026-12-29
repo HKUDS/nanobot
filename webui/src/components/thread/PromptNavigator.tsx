@@ -307,7 +307,10 @@ export const PromptNavigator = memo(function PromptNavigator({
         "hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
         selected && "bg-foreground/[0.055] dark:bg-white/[0.07]",
       )}
-      onClick={() => jump(prompt, clickOccurrence)} onFocus={select} onMouseEnter={select}>
+      onClick={() => jump(prompt, clickOccurrence)} onFocus={select}
+      onPointerMove={event => {
+        if (event.pointerType === "mouse" && !selected) select();
+      }}>
       <div className="truncate text-control-label text-foreground">
         <SearchMark text={prompt.preview || prompt.label} query={search.query} />
       </div>

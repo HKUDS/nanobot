@@ -666,7 +666,14 @@ describe("prompt-navigator", () => {
     ]} onJumpToPrompt={jump} />);
     await user.click(screen.getByRole("button", { name: "Message navigation" }));
     expect(screen.getByRole("button", { name: "All messages" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(2);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.mouseEnter(options[1]);
+    fireEvent.pointerMove(options[1], { pointerType: "touch" });
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.pointerMove(options[1], { pointerType: "mouse" });
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: "My prompts" }));
     expect(screen.getAllByRole("option")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "All messages" }));

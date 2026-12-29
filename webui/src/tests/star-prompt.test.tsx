@@ -50,6 +50,7 @@ afterEach(() => {
 async function enter() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(STAR_PROMPT_DEFER_MS);
+    await vi.advanceTimersByTimeAsync(0);
   });
 }
 
@@ -59,9 +60,10 @@ async function clickStarLink(link: HTMLElement) {
 }
 
 it("defers cold-open claim, skips active text editors, persists Maybe later cooldown, and stays hidden on decline/error", async () => {
+  vi.useRealTimers();
   const star = vi.fn();
   const dismiss = vi.fn();
-  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+  const user = userEvent.setup();
   render(<StarPromptView open saving={false} error={false} onOpenChange={vi.fn()}
     onStar={star} onDismissForever={dismiss} />);
   await clickStarLink(screen.getByRole("link", { name: "Star on GitHub" }));
@@ -70,6 +72,7 @@ it("defers cold-open claim, skips active text editors, persists Maybe later cool
   expect(dismiss).toHaveBeenCalledTimes(1);
   expect(action).not.toHaveBeenCalled();
   await resetSubtest();
+  vi.useFakeTimers();
 
   // Never pops immediately upon WebSocket connect.
   const view = render(<StarPrompt ready />);
@@ -232,12 +235,13 @@ it("localizes the complete invitation across all supported locales", async () =>
 });
 
 it("persists dismissal and restores focus after close button or Escape and keeps decorative artwork safe on load error", async () => {
-  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+  const user = userEvent.setup();
   for (const method of ["close button", "Escape"] as const) {
     const view = render(<><button>Previous control</button><StarPrompt ready={false} /></>);
     screen.getByRole("button", { name: "Previous control" }).focus();
     view.rerender(<><button>Previous control</button><StarPrompt ready /></>);
     await enter();
+    vi.useRealTimers();
     expect(screen.getByRole("heading", { name: "Glad we could help." }), method).toHaveFocus();
     if (method === "Escape") await user.keyboard("{Escape}");
     else await user.click(screen.getByRole("button", { name: "Close" }));
@@ -247,6 +251,7 @@ it("persists dismissal and restores focus after close button or Escape and keeps
     expect(localStorage.getItem(STAR_PROMPT_STORAGE_KEY), method).toBe("forever");
 
     view.unmount();
+    vi.useFakeTimers();
     render(<StarPrompt ready />);
     await enter();
     expect(action, `after reload (${method})`).toHaveBeenCalledTimes(2);
