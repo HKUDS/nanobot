@@ -107,6 +107,35 @@
     opacity: 1;
   }
 
+  @media (prefers-contrast: no-preference) and (not (prefers-reduced-transparency: reduce)) {
+    /* Blend once over the static art and motion scene, behind all panes and controls. */
+    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) [data-thread-art] {
+      isolation: isolate;
+
+      &::before, & > .theme-scene, &::after { z-index: -1; }
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: url("../assets/film-grain.webp") 0 0 / var(--film-grain-size, 384px);
+        mix-blend-mode: overlay;
+        opacity: 0.125125;
+      }
+
+      &[data-thread-art="reading"]::after { opacity: 0.0585; }
+    }
+
+    html[data-theme-style="paper"] [data-thread-art="hero"]::after { opacity: 0.141375; }
+
+    /* Keep the tile close to one texture pixel per device pixel. */
+    @media (min-resolution: 1.15dppx) { :root { --film-grain-size: 307.2px; } }
+    @media (min-resolution: 1.4dppx) { :root { --film-grain-size: 256px; } }
+    @media (min-resolution: 1.75dppx) { :root { --film-grain-size: 192px; } }
+    @media (min-resolution: 2.5dppx) { :root { --film-grain-size: 144px; } }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     html[data-theme-style] [data-thread-art]::before,
     .theme-scene,
