@@ -35,7 +35,7 @@ describe("App layout", () => {
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       expect(
-        await screen.findByRole("heading", { name: "Apps" }),
+        await screen.findByRole("heading", { level: 1, name: "Channels" }),
       ).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Channels" })).toHaveAttribute("aria-pressed", "true");
       expect(within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Channels");

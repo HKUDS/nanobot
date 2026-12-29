@@ -61,7 +61,7 @@ export function CapabilityToggle({ title, checked, onChange }: {
 }
 
 export interface MediaCapability<T> extends ProviderCapability<T> {
-  onOpenProviders: () => void;
+  onOpenProviders: (provider?: string) => void;
 }
 
 type MediaProvider = SettingsPayload["image_generation"]["providers"][number];
@@ -106,7 +106,7 @@ export function MediaGroup<T extends { enabled: boolean; provider: string }>(pro
             <StatusPill tone={selected?.configured ? "success" : "neutral"}>
               {selected?.configured ? t("settings.values.configured", "Configured") : t("settings.values.notConfigured", "Not configured")}
             </StatusPill>
-            {!selected?.configured && <Button size="sm" variant="outline" onClick={editor.onOpenProviders} className="rounded-full">
+            {!selected?.configured && <Button size="sm" variant="outline" onClick={() => editor.onOpenProviders(selected?.name || form.provider || undefined)} className="rounded-full">
               {t(`settings.${kind}.configureProvider`, "Configure provider")}
             </Button>}
           </div>

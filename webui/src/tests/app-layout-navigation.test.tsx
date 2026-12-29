@@ -309,8 +309,14 @@ describe("App layout", () => {
 
     await resetAppScenario();
     {
-      const payload = { ...baseSettingsPayload(), transcription: { ...DEFAULT_TRANSCRIPTION_SETTINGS, language: "en" } };
+      const payload = {
+        ...baseSettingsPayload(),
+        providers: [{ name: "groq", label: "Groq", configured: false }],
+        transcription: { ...DEFAULT_TRANSCRIPTION_SETTINGS, language: "en" },
+      };
       mockFetchRoutes({ "/api/settings": payload });
+      requestMutationSpy.mockRejectedValueOnce(new Error("Save failed"));
+      requestMutationSpy.mockResolvedValueOnce({ ...payload, transcription: { ...payload.transcription, language: "ja" } });
       window.history.replaceState(null, "", "/#/settings?section=voice");
       render(<App />);
       await act(async () => { await import("@/components/settings/SettingsView"); });
@@ -318,12 +324,21 @@ describe("App layout", () => {
       fireEvent.focus(language);
       fireEvent.change(language, { target: { value: "ja" } });
       fireEvent.click(screen.getByRole("button", { name: "Configure provider" }));
-      expect(await screen.findByText("Model presets")).toBeInTheDocument();
-      expect(window.location.hash).toBe("#/settings?section=models");
-      expect(requestMutationSpy).not.toHaveBeenCalled();
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Capabilities" }));
-      fireEvent.click(within(screen.getByRole("region", { name: "Transcription" })).getByRole("button", { name: "Configure" }));
+      await waitFor(() => expect(requestMutationSpy).toHaveBeenCalledWith(
+        "settings.transcription.update", expect.objectContaining({ language: "ja" }), 20_000,
+      ));
+      const guard = await screen.findByRole("dialog", { name: "Unsaved changes" });
+      expect(window.location.hash).toBe("#/settings?section=voice");
+      fireEvent.click(within(guard).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
       expect(screen.getByPlaceholderText("Auto")).toHaveValue("ja");
+
+      fireEvent.click(screen.getByRole("button", { name: "Configure provider" }));
+      await waitFor(() => expect(window.location.hash).toBe("#/settings?section=models"));
+      const groqDialog = await screen.findByRole("dialog", { name: "Groq" });
+      expect(groqDialog).toBeInTheDocument();
+      fireEvent.click(within(groqDialog).getByRole("button", { name: "Close" }));
+      expect(await screen.findByText("Model presets")).toBeInTheDocument();
     }
 
     for (const saved of [true, false]) {
@@ -645,6 +660,7 @@ describe("App layout", () => {
       expect(await screen.findByRole("searchbox", { name: "Search channels" })).toBe(search);
       expect(search).toHaveValue("");
       expect(window.location.hash).toBe("#/apps?section=channels");
+      expect(screen.getByRole("heading", { level: 1, name: "Channels" })).toBeInTheDocument();
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Channels");
       expect(document.title).toBe("Apps");
       fireEvent.change(search, { target: { value: "telegram" } });
@@ -734,6 +750,7 @@ describe("App layout", () => {
         );
       });
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Skills");
+      expect(screen.getByRole("heading", { level: 1, name: "Skills" })).toBeInTheDocument();
       expect(document.title).toBe("Apps");
     }
   }, 15_000);
@@ -852,6 +869,7 @@ describe("App layout", () => {
       expect(topBar).toBeInTheDocument();
       expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Skills");
+      expect(screen.getByRole("heading", { level: 1, name: "Skills" })).toBeInTheDocument();
       expect(document.title).toBe("Apps");
 
       fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
@@ -1159,4 +1177,51 @@ describe("App layout", () => {
       expect(screen.getByText("react-testing")).toBeInTheDocument();
     }
   }, 25_000);
+
+  it("keeps the active view open when re-selected from the top-bar menu and bridges Settings sidebar back to Automations", async () => {
+    mockFetchRoutes({
+      "/api/settings": baseSettingsPayload(),
+      "/api/webui/automations": { jobs: [] },
+      "/api/settings/nanobot-features": { features: [], enabled_count: 0 },
+    });
+    render(<App />);
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    const topBar = getTopBar();
+
+    await clickTopBarMenuItem(/^Settings/, topBar);
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(window.location.hash).toBe("#/settings");
+
+    const settingsMenu = await openTopBarGlobalMenu(topBar);
+    const activeSettings = within(settingsMenu).getByRole("menuitem", { name: /^Settings/ });
+    expect(activeSettings).toHaveAttribute("aria-current", "page");
+    fireEvent.click(activeSettings);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(window.location.hash).toBe("#/settings");
+    expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeInTheDocument();
+
+    fireEvent.click(within(nav).getByRole("button", { name: "Automations" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Automations" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/automations");
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Automations");
+
+    const automationsMenu = await openTopBarGlobalMenu(topBar);
+    const activeAutomations = within(automationsMenu).getByRole("menuitem", { name: /^Automations/ });
+    expect(activeAutomations).toHaveAttribute("aria-current", "page");
+    fireEvent.click(activeAutomations);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(window.location.hash).toBe("#/automations");
+    expect(screen.getByRole("heading", { level: 1, name: "Automations" })).toBeInTheDocument();
+
+    await clickTopBarMenuItem(/^Channels/, topBar);
+    expect(await screen.findByRole("heading", { level: 1, name: "Channels" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/apps?section=channels");
+    const channelsMenu = await openTopBarGlobalMenu(topBar);
+    const activeChannels = within(channelsMenu).getByRole("menuitem", { name: /^Channels/ });
+    expect(activeChannels).toHaveAttribute("aria-current", "page");
+    fireEvent.click(activeChannels);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(window.location.hash).toBe("#/apps?section=channels");
+    expect(screen.getByRole("heading", { level: 1, name: "Channels" })).toBeInTheDocument();
+  });
 });

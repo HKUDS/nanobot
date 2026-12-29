@@ -98,7 +98,9 @@ export function readShellRoute(): ShellRoute {
       const focus = params.get("focus");
       let settingsFocus: SettingsFocusTarget | undefined;
       if (section === "advanced" && (focus === "sandbox" || focus === "sandbox-launcher")) settingsFocus = focus;
-      if (section === "models" && focus?.startsWith("image-input:")) settingsFocus = focus as `image-input:${string}`;
+      if (section === "models" && (focus?.startsWith("image-input:") || focus?.startsWith("provider:"))) {
+        settingsFocus = focus as `image-input:${string}` | `provider:${string}`;
+      }
       return { ...origin, view: shellViewForSettingsSection(section), settingsSection: section, settingsFocus };
     }
     default: return chat;

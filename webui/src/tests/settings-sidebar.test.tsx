@@ -333,20 +333,27 @@ describe("settings-sidebar", () => {
       }
     });
 
-    it("omits standalone workspace sections from both desktop sidebar and mobile menu", async () => {
+    it("bridges standalone workspace sections in both desktop sidebar and mobile menu", async () => {
       const resize = mockMobileMedia();
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
-      render(<Sidebar />);
+      const onSelectSection = vi.fn();
+      render(<Sidebar onSelectSection={onSelectSection} />);
       await user.click(screen.getByRole("button", { name: "Settings: Models" }));
       const menu = screen.getByRole("menu", { name: "Settings sections" });
       for (const label of ["Channels", "Apps", "Skills", "Automations"]) {
-        expect(within(menu).queryByRole("menuitem", { name: label })).not.toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: label })).toBeInTheDocument();
       }
+      await user.click(within(menu).getByRole("menuitem", { name: "Automations" }));
+      expect(onSelectSection).toHaveBeenCalledWith("automations");
       resize(false);
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      const nav = screen.getByRole("navigation", { name: "Settings sections" });
+      expect(within(nav).getByRole("separator")).toBeInTheDocument();
       for (const label of ["Channels", "Apps", "Skills", "Automations"]) {
-        expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
+        expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
       }
+      await user.click(within(nav).getByRole("button", { name: "Channels" }));
+      expect(onSelectSection).toHaveBeenCalledWith("channels");
     });
   });
 });

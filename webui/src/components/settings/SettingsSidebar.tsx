@@ -3,15 +3,19 @@ import {
   Activity,
   AdvancedIcon,
   AppearanceIcon,
+  AppsIcon,
+  AutomationsIcon,
   Bell,
   CapabilitiesIcon,
   Check,
   ChevronDown,
   ChevronLeft,
   LogOut,
+  MessageCircleMore,
   ModelsIcon,
   OverviewIcon,
   RestartIcon,
+  SkillsIcon,
   StopIcon,
   SystemIcon,
   type IconComponent,
@@ -57,12 +61,17 @@ const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; 
   { key: "about", icon: AboutIcon, fallback: "About" },
 ];
 
+const WORKSPACE_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
+  { key: "channels", icon: MessageCircleMore, fallback: "Channels" },
+  { key: "apps", icon: AppsIcon, fallback: "Apps" },
+  { key: "skills", icon: SkillsIcon, fallback: "Skills" },
+  { key: "automations", icon: AutomationsIcon, fallback: "Automations" },
+];
+
 export function standaloneSectionTitle(section: SettingsSectionKey): string {
-  if (section === "apps") return "Apps";
-  if (section === "automations") return "Automations";
-  if (section === "skills") return "Skills";
-  if (section === "channels") return "Channels";
-  return SETTINGS_NAV_ITEMS.find((item) => item.key === section)?.fallback ?? "Settings";
+  return WORKSPACE_NAV_ITEMS.find((item) => item.key === section)?.fallback
+    ?? SETTINGS_NAV_ITEMS.find((item) => item.key === section)?.fallback
+    ?? "Settings";
 }
 
 interface SettingsSidebarProps extends Partial<SidebarSearchProps> {
@@ -95,10 +104,13 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
   const navSection = sectionGroup(props.activeSection);
   const navLabel = t("settings.sidebar.ariaLabel");
-  const sections = SETTINGS_NAV_ITEMS.map(({ key, icon, fallback }) => ({
+  const mapSections = (list: typeof SETTINGS_NAV_ITEMS) => list.map(({ key, icon, fallback }) => ({
     key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
   }));
-  const items = sections.map(({ key, icon: Icon, active, label }) => {
+  const settingsSections = mapSections(SETTINGS_NAV_ITEMS);
+  const workspaceSections = mapSections(WORKSPACE_NAV_ITEMS);
+  const sections = [...settingsSections, ...workspaceSections];
+  const renderNavItem = ({ key, icon: Icon, active, label }: typeof settingsSections[number]) => {
     const select = () => props.onSelectSection(key);
     const current = active ? "page" : undefined;
     if (mobile) {
@@ -123,7 +135,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
         <HoverChevron className="ms-auto" />
       </button>
     );
-  });
+  };
+  const settingsItems = settingsSections.map(renderNavItem);
+  const workspaceItems = workspaceSections.map(renderNavItem);
 
   const { searchItems, onSelectSearchDestination, onSearchEnglishLoaded } = props;
   const search = searchItems && onSelectSearchDestination && (
@@ -208,7 +222,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
             highlightClassName="settings-current-indicator bg-sidebar-accent-foreground"
             className="relative hidden space-y-1 lg:block"
           >
-            {items}
+            {settingsItems}
+            <div role="separator" className="!my-3 border-t border-border/35 dark:border-white/[0.06]" />
+            {workspaceItems}
           </SidebarSelectionHighlight>
         </nav>
         <div className="mt-4 grid gap-1 border-t border-border/35 pt-4 dark:border-white/[0.06]">
@@ -246,7 +262,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
             aria-label={navLabel} aria-labelledby={undefined}
             className="w-60 max-w-[calc(100vw-1.5rem)] data-[state=open]:slide-in-from-top-1 data-[state=closed]:slide-out-to-top-1 data-[state=open]:duration-150 data-[state=closed]:duration-100 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none"
           >
-            {items}
+            {settingsItems}
+            <DropdownMenuSeparator />
+            {workspaceItems}
             {actions}
           </DropdownMenuContent>
         </DropdownMenu>

@@ -98,12 +98,14 @@ interface ModelProps {
   editCompletion: EditCompletion;
   token: string;
   imageInputPreset?: string;
+  requestedProvider?: { provider?: string; nonce: number } | null;
+  onProviderRequestHandled?: () => void;
   error?: string | null;
   settings: SettingsPayload;
   dirty: boolean;
   onAddProvider: (trigger: HTMLButtonElement | null, onAdded: (provider: string) => void) => void;
   onConfigureProvider: (provider: string, trigger: HTMLButtonElement | null) => void;
-  onManageProviders: (trigger: HTMLButtonElement) => void;
+  onManageProviders: (trigger: HTMLButtonElement | null) => void;
   onDeleteConfiguration: (preset: Preset, onDeleted: () => void) => void;
 }
 
@@ -135,7 +137,10 @@ function presetList(settings: SettingsPayload, state: ModelSettingsState) {
 }
 
 export function ModelsSettings(props: ModelProps) {
-  const { modelState, modelActions, token, settings, editCompletion: edits, dirty, error, imageInputPreset } = props;
+  const {
+    modelState, modelActions, token, settings, editCompletion: edits, dirty, error, imageInputPreset,
+    requestedProvider, onProviderRequestHandled,
+  } = props;
   const { form, patchModel, saving, modelCallOrder: callOrder, modelPresetCreating: creating,
     modelConfigurationSaving: creatingSaving, modelMigrationSaving: migrationSaving, modelPresetNameError } = modelState;
   const { changeModelCallOrder, providerEditor: { onProviderOAuthLogin } } = modelActions;
@@ -152,7 +157,9 @@ export function ModelsSettings(props: ModelProps) {
   const presetNameInput = useRef<HTMLInputElement>(null);
   const modelPickerWrap = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLButtonElement>(null);
+  const manageProvidersTrigger = useRef<HTMLButtonElement>(null);
   const openedImagePreset = useRef<string>();
+  const handledProviderRequest = useRef<number | null>(null);
   const focusImageInput = useRef(false);
   const activeRow = editorRowKey ?? rows.find(row => row.name === selectedPreset?.name)?.key;
   const creation = useRef<{ suggestion?: string; contextInitialized?: boolean; outputEdited?: boolean }>({});
@@ -286,6 +293,17 @@ export function ModelsSettings(props: ModelProps) {
     if (!row?.preset) return;
     focusImageInput.current = true;
     openPreset(row.preset, row.key);
+  });
+  useEffect(() => {
+    if (!requestedProvider || handledProviderRequest.current === requestedProvider.nonce) return;
+    handledProviderRequest.current = requestedProvider.nonce;
+    onProviderRequestHandled?.();
+    const trigger = manageProvidersTrigger.current;
+    const requested = requestedProvider.provider?.trim();
+    const target = requested ? settings.providers.find(provider => provider.name === requested) : undefined;
+    if (target) props.onConfigureProvider(target.name, trigger);
+    else if (requested) props.onAddProvider(trigger, () => {});
+    else props.onManageProviders(trigger);
   });
 
   function closeEditor() {
@@ -709,7 +727,7 @@ export function ModelsSettings(props: ModelProps) {
               {newLabel}
             </Button>
           )}
-          <Button type="button" variant="link" size="sm" data-settings-target="models:providers"
+          <Button ref={manageProvidersTrigger} type="button" variant="link" size="sm" data-settings-target="models:providers"
             className={cn(footerLink, "shrink-0")} onClick={event => props.onManageProviders(event.currentTarget)}>
             {t("settings.providers.manageProviders")}
           </Button>

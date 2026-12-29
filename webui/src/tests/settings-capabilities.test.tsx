@@ -310,13 +310,37 @@ describe("Settings capabilities", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
 
     await resetScenario();
-    renderSettingsView({ initialSection: "capabilities", initialSettings: settingsPayload() });
+    const deepLinkPayload = settingsPayload();
+    deepLinkPayload.providers = [{ name: "openrouter", label: "OpenRouter", configured: false }];
+    renderSettingsView({ initialSection: "capabilities", initialSettings: deepLinkPayload });
     fireEvent.click(screen.getByRole("switch", { name: "Image generation" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Image generation" })).getByRole("button", { name: "Configure provider" }));
-    expect(screen.getByRole("button", { name: "Models" })).toHaveAttribute("aria-current", "page");
-    fireEvent.click(screen.getByRole("button", { name: "Capabilities" }));
+    const dirtyGuard = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dirtyGuard).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Image generation" })).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Image generation" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Capabilities" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("switch", { name: "Image generation" })).toBeChecked();
     expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(within(screen.getByRole("region", { name: "Image generation" })).getByRole("button", { name: "Configure" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Image generation" })).getByRole("button", { name: "Configure provider" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard changes" }));
+    const openRouterAfterDiscard = await screen.findByRole("dialog", { name: "OpenRouter" });
+    fireEvent.click(within(openRouterAfterDiscard).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "OpenRouter" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Models" })).toHaveAttribute("aria-current", "page");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    await resetScenario();
+    const cleanDeepLinkPayload = settingsPayload();
+    cleanDeepLinkPayload.providers = [{ name: "openrouter", label: "OpenRouter", configured: false }];
+    renderSettingsView({ initialSection: "capabilities", initialSettings: cleanDeepLinkPayload });
+    fireEvent.click(within(screen.getByRole("region", { name: "Image generation" })).getByRole("button", { name: "Configure" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Image generation" })).getByRole("button", { name: "Configure provider" }));
+    expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "OpenRouter" })).toBeInTheDocument();
 
     await resetScenario();
     const rejectedPayload = settingsPayload();

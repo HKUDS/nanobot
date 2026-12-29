@@ -807,10 +807,19 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       ["apps", "channels"],
       ["automations", undefined],
     ] as const) {
-      render(topBar({ view, activeSettingsSection }));
+      const onOpenSettings = vi.fn();
+      render(topBar({ view, activeSettingsSection, onOpenSettings }));
       const globalMenu = screen.getByTestId("topbar-global-menu");
       expect(globalMenu.querySelector("span"), `view=${view}`).not.toBeNull();
       expect(globalMenu.className, `view=${view}`).toMatch(/(^|\s)text-foreground(\s|$)/);
+      if (view === "settings") {
+        await user.click(globalMenu);
+        const activeSettings = screen.getByRole("menuitem", { name: /^Settings/ });
+        expect(activeSettings).toHaveAttribute("aria-current", "page");
+        await user.click(activeSettings);
+        expect(onOpenSettings).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      }
       cleanup();
     }
 

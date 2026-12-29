@@ -421,7 +421,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                 </div>}
                 {!nav.workspace && (
                   <div className="absolute inset-0 flex flex-col">
-                    {view === "remote" ? <LazyRemoteConnectionsPage hostChromeInset={hostChromeInset} onBackToChat={onBackToChat} />
+                    {view === "remote" ? <LazyRemoteConnectionsPage hostChromeInset={false} onBackToChat={onBackToChat} />
                     : <Suspense fallback={<StartupShell embedded />}>
                       <SettingsView
                         {...nav.settings}
@@ -452,7 +452,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                 )}
               </div>
               {managing && !embedded && <div className="absolute inset-0 flex flex-col">
-                <LazyRemoteConnectionsPage hostChromeInset={hostChromeInset} onBackToChat={back} />
+                <LazyRemoteConnectionsPage hostChromeInset={false} onBackToChat={back} />
               </div>}
             </main>
           </div>

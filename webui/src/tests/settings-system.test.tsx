@@ -313,12 +313,17 @@ describe("Settings system domains", () => {
   });
 
   it("applies standalone feature page framing, accessible headings, selected categories, and regular page width", () => {
-    for (const initialSection of ["apps", "skills", "automations", "channels"] as const) {
+    for (const [initialSection, headingName] of [
+      ["apps", "Apps"],
+      ["skills", "Skills"],
+      ["automations", "Automations"],
+      ["channels", "Channels"],
+    ] as const) {
       renderSettingsView({ initialSection, initialSettings: settingsPayload(), showSidebar: false });
       const page = screen.getByTestId("settings-section-transition");
       expect(page, initialSection).toHaveClass("settings-feature-page");
       expect(page, initialSection).toHaveClass("settings-breadcrumb-page");
-      const heading = within(page).getByRole("heading", { level: 1 });
+      const heading = within(page).getByRole("heading", { level: 1, name: headingName });
       expect(heading.parentElement, initialSection).toHaveClass("settings-feature-header");
       expect(heading, initialSection).not.toHaveAttribute("aria-hidden");
       if (initialSection === "skills") {

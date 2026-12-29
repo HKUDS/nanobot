@@ -7,7 +7,7 @@ import { PersistentToast, ToastViewport, useToast } from "@/components/ui/toast"
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { useSettledSearch } from "@/components/ui/search";
-import { imageInputPresetFromFocus, isAppsSection, sectionGroup, type AppsSectionKey, type SettingsExitGuard,
+import { imageInputPresetFromFocus, isAppsSection, providerFromFocus, sectionGroup, type AppsSectionKey, type SettingsExitGuard,
   type SettingsFocusTarget, type SettingsSectionKey } from "./contracts";
 import { SettingsFeature } from "./shared/SettingsFeature";
 import { SharedProxySetupDialog } from "./shared/SharedProxySetupDialog";
@@ -94,10 +94,12 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
 
   const select = useCallback((section: SettingsSectionKey, onSelected?: () => void) => {
     if (section === activeSection) return onSelected?.();
+    const surface = (key: SettingsSectionKey) => isAppsSection(key) ? "apps" : key === "automations" ? "automations" : "settings";
+    const scope = surface(section) === surface(activeSection) ? sectionGroup(activeSection) : undefined;
     navigate(() => {
       selectSection(section);
       onSelected?.();
-    }, sectionGroup(activeSection), true);
+    }, scope, true);
   }, [activeSection, navigate, selectSection]);
 
   function cancel() {
@@ -242,11 +244,31 @@ export function SettingsPage(props: SettingsPageProps) {
   const configureProxy = settings?.runtime_config && !String(settings.runtime_config["network.proxy"] ?? "").trim()
     ? () => setProxySetupOpen(true) : undefined;
   const presetDeletedCallback = useRef<(() => void) | null>(null);
+  const standaloneHeadingRef = useRef<HTMLHeadingElement>(null);
   const [providerPanel, setProviderPanel] = useState<ProviderSettingsEntry | null>(null);
+  const [providerRequest, setProviderRequest] = useState<{ provider?: string; nonce: number } | null>(null);
+  const providerRequestNonce = useRef(0);
+  const focusProvider = providerFromFocus(focusTarget);
+  const handledFocusProvider = useRef<string | undefined>(undefined);
   const providerSetupOrigin = useRef<{
     trigger: HTMLButtonElement | null;
     onAdded?: (provider: string) => void;
   } | null>(null);
+  useEffect(() => {
+    if (!focusProvider) {
+      handledFocusProvider.current = undefined;
+      return;
+    }
+    if (sectionGroup(activeSection) !== "models" || focusProvider === handledFocusProvider.current) return;
+    handledFocusProvider.current = focusProvider;
+    setProviderRequest({ provider: focusProvider, nonce: ++providerRequestNonce.current });
+  }, [activeSection, focusProvider]);
+  useEffect(() => {
+    if (sectionGroup(activeSection) !== "models") {
+      setProviderPanel(null);
+      setProviderRequest(null);
+    }
+  }, [activeSection]);
   const nativeHost = (settings?.surface ?? settings?.runtime_surface) === "native";
   const isRestarting = props.isRestarting || controller.hostEngineApplying;
   const restart = { onRestart: restartViaSettingsSurface, isRestarting };
@@ -376,6 +398,8 @@ export function SettingsPage(props: SettingsPageProps) {
               onRequestDelete={job => deletion.stage(job, () => systemActions.handleAutomationAction("delete", job))}
               onChangeChat={systemActions.handleAutomationChat}
               onManageModels={() => select("models")}
+              hideHeading={!showSidebar}
+              headingRef={!showSidebar ? standaloneHeadingRef : undefined}
               returnToDetailJob={automationDetailReturn}
               onReturnToDetailHandled={() => setAutomationDetailReturn(null)}
             />
@@ -428,6 +452,8 @@ export function SettingsPage(props: SettingsPageProps) {
               editCompletion={controller.modelEdits}
               token={token}
               imageInputPreset={imageInputPresetFromFocus(focusTarget)}
+              requestedProvider={providerRequest}
+              onProviderRequestHandled={() => setProviderRequest(null)}
               error={error}
               settings={settings}
               dirty={controller.modelDirty}
@@ -450,6 +476,7 @@ export function SettingsPage(props: SettingsPageProps) {
               }}
             />
             {providerPanel && <ProvidersSettings
+              key={providerPanel.kind === "edit" ? `edit:${providerPanel.provider}` : providerPanel.kind}
               {...modelActions.providerEditor}
               onConfigureProxy={configureProxy}
               entry={providerPanel}
@@ -485,7 +512,9 @@ export function SettingsPage(props: SettingsPageProps) {
           advancedOpenSignal: reveal?.featureDialog === id && reveal.openAdvanced ? reveal.nonce : undefined,
           requiresRestartPending: sectionPending(id),
         });
-        const openProviders = () => controller.selectSection("models");
+        const openProviders = (provider?: string) => select("models", () => {
+          setProviderRequest({ provider, nonce: ++providerRequestNonce.current });
+        });
         const webEnabled = settings.runtime_config ? runtime.value("tools.web.enable") : settings.web.enable;
         return (
           <section className="settings-stack">
@@ -708,7 +737,7 @@ export function SettingsPage(props: SettingsPageProps) {
           )}
         >
           {!showSidebar && (
-            <div className={activeSection === "automations" ? "lg:hidden" : "settings-feature-header mb-7"}>
+            <div className="settings-feature-header mb-7">
               {!hideBackButton && (
                 <button
                   type="button"
@@ -719,9 +748,13 @@ export function SettingsPage(props: SettingsPageProps) {
                   {t("settings.backToChat")}
                 </button>
               )}
-              {activeSection !== "automations" && <h1 className="text-[24px] font-normal leading-tight tracking-normal text-foreground sm:text-[28px]">
-                {t(`settings.nav.${sectionKey}`, { defaultValue: standaloneSectionTitle(activeSection) })}
-              </h1>}
+              <h1
+                ref={standaloneHeadingRef}
+                tabIndex={activeSection === "automations" ? -1 : undefined}
+                className="text-[24px] font-normal leading-tight tracking-normal text-foreground outline-none sm:text-[28px]"
+              >
+                {t(`settings.nav.${activeSection}`, { defaultValue: standaloneSectionTitle(activeSection) })}
+              </h1>
             </div>
           )}
           {controller.loading && !sectionReady ? (

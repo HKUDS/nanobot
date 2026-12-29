@@ -74,12 +74,13 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [commands, draft, enabled, local, onBackToChat, searchMode, searchOpen, setSearchOpen, workspace]);
 
-  // Keyboard shortcuts always open a destination. Clicking its active top-bar item toggles back.
-  function toggle(section: SettingsSectionKey) {
+  // Keyboard shortcuts and top-bar menu items navigate to a destination; selecting the active view stays put.
+  function open(section: SettingsSectionKey) {
     return () => {
       if (!managing && view === shellViewForSettingsSection(section) && (view !== "apps" || route.settingsSection === section)) {
-        onBackToChat();
-      } else openSettings(section);
+        return;
+      }
+      openSettings(section);
     };
   }
   return {
@@ -88,11 +89,11 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
     topBar: {
       onOpenSearch: () => openSearch("sessions"),
       onOpenShortcuts: enabled ? commands.shortcuts : undefined,
-      onOpenApps: toggle("apps"),
-      onOpenSkills: toggle("skills"),
-      onOpenChannels: toggle("channels"),
-      onOpenAutomations: toggle("automations"),
-      onOpenSettings: toggle("overview"),
+      onOpenApps: open("apps"),
+      onOpenSkills: open("skills"),
+      onOpenChannels: open("channels"),
+      onOpenAutomations: open("automations"),
+      onOpenSettings: open("overview"),
       onOpenUpdates: () => openSettings("about"),
       onSettingsIntent: () => void SettingsView.preload(),
     },

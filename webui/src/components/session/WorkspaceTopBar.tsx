@@ -433,7 +433,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     const Icon = global && "Icon" in item ? item.Icon : null;
     const shortcut = global && !mobile && (id === "apps" || id === "automations" || id === "settings") ? id : undefined;
     return (
-      <DropdownMenuItem key={id} aria-current={current ? "page" : undefined} onSelect={item.onSelect}
+      <DropdownMenuItem key={id} aria-current={current ? "page" : undefined} onSelect={current ? undefined : item.onSelect}
         aria-keyshortcuts={shortcut && shortcutAria(shortcut)}
         className={global ? cn(current && "font-medium text-foreground") : navigationItemClass(current)}
       >

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, ReactNode, RefObject } from "react";
 import type { TFunction } from "i18next";
 import {
   CircleAlert,
@@ -90,6 +90,8 @@ type AutomationsSettingsProps = {
     modelPreset?: string | null,
   ) => boolean | void | Promise<boolean | void>;
   onManageModels?: () => void;
+  hideHeading?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement>;
   returnToDetailJob?: SessionAutomationJob | null;
   onReturnToDetailHandled?: () => void;
   onChangeChat?: ChangeAutomationChat;
@@ -124,6 +126,7 @@ function AutomationsSettingsInner({
   settingsSnapshot = null,
   onFilterChange, onAction,
   onRequestEdit, onRequestDelete, onStartChat, onManageModels,
+  hideHeading = false, headingRef,
   returnToDetailJob = null, onReturnToDetailHandled,
   onChangeChat,
 }: AutomationsSettingsProps) {
@@ -291,11 +294,13 @@ function AutomationsSettingsInner({
 
   return (
     <div className="automations-page">
-      <header className="settings-feature-header mb-7">
-        <h1 ref={pageTitle} tabIndex={-1} className="text-[24px] font-normal leading-tight tracking-normal text-foreground outline-none sm:text-[28px]">
-          {tx("settings.nav.automations", "Automations")}
-        </h1>
-      </header>
+      {!hideHeading && (
+        <header className="settings-feature-header mb-7">
+          <h1 ref={pageTitle} tabIndex={-1} className="text-[24px] font-normal leading-tight tracking-normal text-foreground outline-none sm:text-[28px]">
+            {tx("settings.nav.automations", "Automations")}
+          </h1>
+        </header>
+      )}
 
       <div className="settings-stack">
         {onStartChat ? (
@@ -446,7 +451,7 @@ function AutomationsSettingsInner({
           if (detailOpen) return;
           setInspectedJob(null);
           const target = selectedTrigger.current?.isConnected
-            ? selectedTrigger.current : pageTitle.current;
+            ? selectedTrigger.current : (headingRef?.current ?? pageTitle.current);
           target?.focus({ preventScroll: true });
           const next = afterDetailClose.current;
           afterDetailClose.current = null;

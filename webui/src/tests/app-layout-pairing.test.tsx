@@ -515,7 +515,10 @@ describe("App layout", () => {
         expires_in: 300,
         runtime_surface: "native",
       });
-      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
 
       render(<App />);
 
@@ -527,6 +530,16 @@ describe("App layout", () => {
       await clickTopBarMenuItem(/^Settings/, topBar);
       const settingsNav = await screen.findByRole("navigation", { name: "Settings sections" });
       expect(settingsNav.closest("aside")).not.toHaveClass("pt-[4.25rem]");
+      expect(screen.getByTestId("settings-section-transition")).not.toHaveClass("pt-[4.25rem]");
+
+      act(() => {
+        window.history.replaceState(null, "", "#/remote");
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      await screen.findByRole("button", { name: "Connect to remote nanobot" });
+      expect(
+        screen.getByRole("region", { name: "Remote connections" }).querySelector('[data-settings-section="remote"]'),
+      ).not.toHaveClass("pt-[4.25rem]");
     }
 
     await resetAppScenario();
