@@ -1914,7 +1914,7 @@ describe("ThreadMessages", () => {
 
   it("copies full selection without clearing it and notifies honestly when quoting selections over 4,000 characters", async () => {
     await preloadMarkdownText();
-    const longContent = "x".repeat(MAX_QUOTED_CONTEXT_CHARS + 250);
+    const longContent = `${"x".repeat(MAX_QUOTED_CONTEXT_CHARS)}\u00a0${"x".repeat(249)}`;
     const onQuoteSelection = vi.fn();
     const copySpy = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValue(true);
 
@@ -1933,7 +1933,7 @@ describe("ThreadMessages", () => {
       </ToastProvider>,
     );
 
-    const paragraph = await screen.findByText(longContent);
+    const paragraph = await screen.findByText(longContent, { selector: "p", normalizer: text => text });
     const textNode = paragraph.firstChild!;
     const range = document.createRange();
     range.setStart(textNode, 0);

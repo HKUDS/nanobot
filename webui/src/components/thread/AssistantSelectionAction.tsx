@@ -77,9 +77,10 @@ function readSelection(container: HTMLElement | null, toolbar: HTMLElement | nul
 
   const ink = !toolbar && selection.rangeCount === 1 ? selectionInk(range, "selection") : null;
   if (dragging) return ink ? { ink } : null;
-  const fullText = selection.toString().replace(/\u00a0/g, " ").replace(/\r\n?/g, "\n").trim();
-  if (!fullText) return null;
-  const { text, truncated } = truncateQuoteText(fullText, MAX_QUOTED_CONTEXT_CHARS);
+  const fullText = selection.toString();
+  const quote = fullText.replace(/\u00a0/g, " ").replace(/\r\n?/g, "\n").trim();
+  if (!quote) return null;
+  const { text, truncated } = truncateQuoteText(quote, MAX_QUOTED_CONTEXT_CHARS);
   const action: SelectionAction = { fullText, text, truncated, range, selectable };
   if (toolbar) return { action };
 
