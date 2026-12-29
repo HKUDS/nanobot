@@ -2740,12 +2740,23 @@ describe("ThreadViewport", () => {
     const scroller = getScroller(container);
     mockScrollGeometry(scroller, 2_000, 600, 1_380);
     const answerText = screen.getByText("Streaming response line");
+    const dispatchWheel = (deltaY: number, buttons?: number) => {
+      const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });
+      // happy-dom 16's WheelEvent extends UIEvent instead of MouseEvent and drops MouseEvent.buttons.
+      if (buttons !== undefined) Object.defineProperty(event, "buttons", { value: buttons });
+      fireEvent(scroller, event);
+    };
 
     takeUserControl.mockClear();
     fireEvent.pointerDown(answerText, { button: 0, pointerType: "mouse" });
     expect(takeUserControl).toHaveBeenCalledTimes(1);
 
-    fireEvent.wheel(scroller, { deltaY: 120, buttons: 1 });
+    dispatchWheel(120, 1);
+    scroller.scrollTop = 1_385;
+    fireEvent.scroll(scroller);
+    expect(observeScroll).toHaveLastReturnedWith("user");
+
+    dispatchWheel(120);
     scroller.scrollTop = 1_390;
     fireEvent.scroll(scroller);
     expect(observeScroll).toHaveLastReturnedWith("user");
@@ -2761,7 +2772,7 @@ describe("ThreadViewport", () => {
     } as unknown as Selection);
     try {
       fireEvent.pointerUp(window, { button: 0, pointerType: "mouse" });
-      fireEvent.wheel(scroller, { deltaY: 120 });
+      dispatchWheel(120, 0);
       scroller.scrollTop = 1_395;
       fireEvent.scroll(scroller);
       expect(observeScroll).toHaveLastReturnedWith("user");
@@ -2773,7 +2784,18 @@ describe("ThreadViewport", () => {
         focusNode: null,
       } as unknown as Selection);
       document.dispatchEvent(new Event("selectionchange"));
-      fireEvent.wheel(scroller, { deltaY: 120 });
+      dispatchWheel(120, 0);
+      scroller.scrollTop = 1_400;
+      fireEvent.scroll(scroller);
+      expect(observeScroll).toHaveLastReturnedWith("automatic");
+
+      takeUserControl.mockClear();
+      fireEvent.pointerDown(answerText, { button: 0, pointerType: "mouse" });
+      expect(takeUserControl).toHaveBeenCalledTimes(1);
+      scroller.scrollTop = 1_390;
+      fireEvent.scroll(scroller);
+      expect(observeScroll).toHaveLastReturnedWith("user");
+      dispatchWheel(120, 0);
       scroller.scrollTop = 1_400;
       fireEvent.scroll(scroller);
       expect(observeScroll).toHaveLastReturnedWith("automatic");

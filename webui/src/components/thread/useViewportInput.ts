@@ -84,6 +84,7 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
   const { signal } = listeners;
   let pointerHeld = false;
   const syncHold = () => {
+    if (signal.aborted) return;
     scroll.setAutoFollowSuppressed(pointerHeld || hasViewportSelection(el));
   };
   if (hasViewportSelection(el)) syncHold();
@@ -94,7 +95,7 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
   };
   el.addEventListener("scroll", () => scroll.scroll(el), { signal, passive: true });
   el.addEventListener("wheel", event => {
-    if (pointerHeld && (event.buttons & 1) === 0) releasePointer();
+    if (pointerHeld && typeof event.buttons === "number" && (event.buttons & 1) === 0) releasePointer();
     if (event.defaultPrevented || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)
       || nestedScroller(event.target, el, event.deltaY)) return;
     const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
@@ -181,6 +182,7 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
     touch.detach?.();
     touch.detach = undefined;
     if (pointerHeld || hasViewportSelection(el)) scroll.setAutoFollowSuppressed(false);
+    pointerHeld = false;
     listeners.abort();
   };
 }
