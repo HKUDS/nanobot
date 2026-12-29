@@ -82,7 +82,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
   const roll = {
     initial: { ...hidden, y: rising ? "80%" : "-80%" },
     animate: { ...clear, y: "0%" },
-    exit: { ...hidden, position: "absolute", inset: 0, y: rising ? "-80%" : "80%", pointerEvents: "none" },
+    exit: { ...hidden, y: rising ? "-80%" : "80%", pointerEvents: "none" },
     transition: MOTION_SPRINGS.snappy,
   } as const;
   return (
@@ -91,9 +91,9 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
         const slot = `slot-${chars.length - 1 - index}`;
         if (!/[0-9]/.test(char)) return <span key={`${slot}-sep`} className="inline-block whitespace-pre">{char}</span>;
         return (
-          <span key={slot} className="relative inline-flex overflow-hidden align-baseline">
+          <span key={slot} className="relative inline-grid overflow-hidden align-baseline">
             <AnimatePresence initial={false}>
-              <m.span key={char} {...roll} className="inline-block">{char}</m.span>
+              <m.span key={char} {...roll} className="col-start-1 row-start-1 inline-block">{char}</m.span>
             </AnimatePresence>
           </span>
         );

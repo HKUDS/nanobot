@@ -1035,9 +1035,25 @@ describe("motion-primitives", () => {
         MotionGlobalConfig.skipAnimations = skip;
         const { container, rerender, unmount } = render(<RollingNumber value={42} />);
         expect(container.firstElementChild?.textContent).toBe("42");
+        if (!skip) {
+          const slots = container.querySelectorAll(".inline-grid");
+          expect(slots).toHaveLength(2);
+          for (const slot of slots) {
+            expect(slot.firstElementChild).toHaveClass("col-start-1", "row-start-1");
+          }
+        }
 
         rerender(<RollingNumber value={105} />);
         if (skip) expect(container.firstElementChild?.textContent).toBe("105");
+        else {
+          const slots = container.querySelectorAll(".inline-grid");
+          expect(slots).toHaveLength(3);
+          for (const slot of slots) {
+            for (const digit of Array.from(slot.children)) {
+              expect(digit).toHaveClass("col-start-1", "row-start-1");
+            }
+          }
+        }
 
         rerender(<RollingNumber value={9} />);
         if (skip) expect(container.firstElementChild?.textContent).toBe("9");

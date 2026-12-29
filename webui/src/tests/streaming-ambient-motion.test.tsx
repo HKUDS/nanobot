@@ -180,7 +180,8 @@ describe("NAN-1037 streaming clarity, paused ambient reading motion, and throttl
       flushFrame(100);
 
       expect(drawArrays).toHaveBeenCalledTimes(1);
-      expect(canvas.dataset.ready).toBe("");
+      expect(canvas.hasAttribute("data-ready")).toBe(true);
+      expect(canvas.getAttribute("data-ready")).toBe("");
       expect(uniform1f).toHaveBeenLastCalledWith("time", 1.2);
       expect(frames.size).toBe(0);
       expect(setTimeoutSpy).not.toHaveBeenCalled();
@@ -219,8 +220,7 @@ describe("NAN-1037 streaming clarity, paused ambient reading motion, and throttl
     expect(ACTIVITY_WHEEL_ROLL_DURATION_S).toBeGreaterThanOrEqual(0.24);
 
     const restoreMedia = mockReducedMotion(false);
-    vi.useFakeTimers();
-    vi.setSystemTime(1_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 
     try {
       const { rerender } = render(
@@ -261,8 +261,7 @@ describe("NAN-1037 streaming clarity, paused ambient reading motion, and throttl
 
   it("updates same-key rows immediately, cancels reverted bursts, and honors reduced motion and visibility", () => {
     const restoreMedia = mockReducedMotion(true);
-    vi.useFakeTimers();
-    vi.setSystemTime(2_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 
     try {
       const { rerender } = render(
