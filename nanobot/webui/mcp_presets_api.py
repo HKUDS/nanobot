@@ -620,6 +620,7 @@ def attach_mcp_runtime_snapshot(
     icons = snapshot.icons
     projected = dict(payload)
     projected["plugin_server_icons"] = {name: icons.get(name, []) for name in payload["plugin_server_icons"]}
+    installed_servers: set[str] = set(payload["plugin_server_icons"])
     raw_rows: object = payload.get("presets", [])
     preset_rows = cast(list[object], raw_rows) if isinstance(raw_rows, list) else []
     rows: list[Any] = []
@@ -640,8 +641,11 @@ def attach_mcp_runtime_snapshot(
             row["icons"] = [
                 icon for server in row["mcp_server_names"] for icon in icons.get(server, [])
             ] if row["enabled"] else []
+        elif row.get("installed"):
+            installed_servers.add(name)
+            row["icons"] = icons.get(name, [])
         else:
-            row["icons"] = icons.get(name, []) if row.get("installed") else []
+            row["icons"] = []
         oauth_authorization_failed = (
             status == "failed"
             and row.get("auth") == "oauth"
@@ -657,6 +661,9 @@ def attach_mcp_runtime_snapshot(
             row.pop("runtime_status", None)
         rows.append(row)
     projected["presets"] = rows
+    projected["tool_icons"] = {
+        name: tools for name, tools in snapshot.tool_icons.items() if name in installed_servers
+    }
     return projected
 
 

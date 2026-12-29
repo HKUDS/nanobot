@@ -54,6 +54,9 @@ class MCPRuntimeSnapshot:
     statuses: Mapping[str, str]
     icons: Mapping[str, list[MCPIcon]] = field(default_factory=dict[str, list[MCPIcon]])
     proxy: Mapping[str, MCPProxyEvidence] = field(default_factory=dict[str, MCPProxyEvidence])
+    tool_icons: Mapping[str, dict[str, list[MCPIcon]]] = field(
+        default_factory=dict[str, dict[str, list[MCPIcon]]]
+    )
 
 
 _MAX_ICONS = 8

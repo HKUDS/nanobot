@@ -203,6 +203,7 @@ def _sanitize_name(name: str) -> str:
 NANOBOT_OP_SERVER = "nanobot_op"
 _NANOBOT_OP_PREFIX = f"mcp_{NANOBOT_OP_SERVER}_"
 _MAX_TOOL_NAME_LENGTH = 64
+_MAX_TOOL_ICON_BYTES_PER_SERVER = 256 * 1024
 _HASH_LENGTH = 8
 
 
@@ -713,6 +714,7 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         server_info: MCPServerInfo,
     ):
         self.server_info = server_info
+        self.icons: list[MCPIcon] = []
         self._original_name = tool_def.name
         self._name = _sanitize_mcp_tool_name(f"mcp_{server_name}_{tool_def.name}")
         self._description = tool_def.description or tool_def.name
@@ -739,6 +741,10 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
     @property
     def parameters(self) -> dict[str, Any]:
         return self._parameters
+
+    @property
+    def server_name(self) -> str:
+        return self._server_name
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         return Schema.validate_json_schema_value(params, self._input_schema)
@@ -1127,6 +1133,8 @@ async def connect_mcp_servers(
                     page = await session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
                     tool_defs.extend(page.tools)
 
+            remote_url = None if transport_type == "stdio" else cfg.url
+            icon_budget = _MAX_TOOL_ICON_BYTES_PER_SERVER
             enabled_tools = set(cfg.enabled_tools)
             allow_all_tools = "*" in enabled_tools
             # The SDK can cancel discovery after tools/list, so publish only once it completes.
@@ -1151,6 +1159,13 @@ async def connect_mcp_servers(
                     logger.warning("MCP: skipping '{}' from '{}'; reserved gateway namespace", wrapped_name, name)
                     continue
                 wrapper = MCPToolWrapper(session, name, tool_def, tool_timeout=cfg.tool_timeout, server_info=server_info)
+                if icon_budget > 0 and (icons := getattr(tool_def, "icons", None)):
+                    for icon in server_icons(icons, remote_url=remote_url):
+                        # Charge the full wire key per icon, including JSON overhead, before retaining it.
+                        icon_budget -= len(json.dumps({wrapped_name: [icon]}))
+                        if icon_budget < 0:
+                            break
+                        wrapper.icons.append(icon)
                 pending.append(("tool", wrapper))
                 if enabled_tools:
                     if tool_def.name in enabled_tools:
@@ -1224,10 +1239,7 @@ async def connect_mcp_servers(
                     name,
                 )
 
-            icons = server_icons(
-                getattr(handshake, "icons", None),
-                remote_url=None if transport_type == "stdio" else cfg.url,
-            )
+            icons = server_icons(getattr(handshake, "icons", None), remote_url=remote_url)
             for kind, capability in pending:
                 registry.register(capability)
                 logger.debug("MCP: registered {} '{}' from server '{}'", kind, capability.name, name)
@@ -1396,7 +1408,18 @@ class MCPProvider:
                     proxy[name] = MCPProxyEvidence(target, "applied")
         for name, (target, _) in self._proxy_jobs.items():
             proxy[name] = MCPProxyEvidence(target, "applying")
+        tool_icons: dict[str, dict[str, list[MCPIcon]]] = {}
+        for tool_name in self._registry.tool_names:
+            tool = self._registry.get(tool_name)
+            if not isinstance(tool, MCPToolWrapper) or not tool.icons:
+                continue
+            server = tool.server_name
+            connection = self._connections.get(server)
+            prefix = _tool_prefix(server)
+            if connection and connection.active_target is not None and tool_name.startswith(prefix):
+                tool_icons.setdefault(server, {})[tool_name[len(prefix):]] = tool.icons
         return MCPRuntimeSnapshot(
+            tool_icons=tool_icons,
             proxy=proxy if not self._closing else {},
             statuses={name: status for name, status in self._runtime_statuses.items() if name in self._servers},
             icons={name: conn.icons for name, conn in self._connections.items()},
