@@ -22,6 +22,7 @@ from websockets.http11 import Request as WsRequest
 
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
+from nanobot.cli import mobile
 from nanobot.cli.mobile import app as mobile_cli_app
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
@@ -347,11 +348,93 @@ def test_mobile_cli_pair_list_and_revoke(tmp_path: Path) -> None:
     assert list_res.exit_code == 0
     assert redeemed["device_id"] in list_res.output
     assert "Pixel Test" in list_res.output
+    missing = runner.invoke(mobile_cli_app, ["revoke", "-c", str(config_path)])
+    assert missing.exit_code != 0 and "--details" in missing.output
 
     rev_res = runner.invoke(mobile_cli_app, ["revoke", redeemed["device_id"], "-c", str(config_path)])
     assert rev_res.exit_code == 0
     assert "Revoked" in rev_res.output
     assert store.verify_device(redeemed["device_id"], redeemed["device_secret"]) == "revoked"
+
+
+def test_mobile_terminal_pair_and_choose_device(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "config.json"
+    save_config(Config(), path)
+    original = path.read_bytes()
+    store = MobileDeviceStore(tmp_path / "webui")
+    runner = CliRunner()
+    monkeypatch.setattr(mobile, "_interactive_terminal", lambda: True, raising=False)
+    config = ["-c", str(path)]
+    declined = runner.invoke(mobile_cli_app, ["pair", *config], input="n\n")
+    assert "LAN" in declined.output and not store.snapshot()[1]
+    assert path.read_bytes() == original
+
+    command = ["pair", "--host", "https://phone.example.test", *config]
+    other = runner.invoke(mobile_cli_app, [*command, "--no-wait", "--no-qr"])
+    assert other.exit_code == 0 and "Deep link:" in other.output
+    other_code = other.output.split("Pairing code:")[1].split()[0]
+    other_token = decode_pairing_code(other_code)["t"]
+    codes: list[str] = []
+
+    def scan(uri: str) -> str:
+        codes.append(uri.split("?code=")[1])
+        return "TEST QR"
+
+    def tick(_: float) -> None:
+        if not store.snapshot()[0]:
+            store.redeem_pair(pair_token=other_token, device_name="Work phone")
+        else:
+            store.redeem_pair(pair_token=decode_pairing_code(codes[-1])["t"], device_name="Pixel")
+
+    monkeypatch.setattr("nanobot.webui.mobile_pairing.render_terminal_qr", scan)
+    monkeypatch.setattr(mobile, "sleep", tick, raising=False)
+    result = runner.invoke(mobile_cli_app, command)
+    assert result.exit_code == 0, result.output
+    assert "TEST QR" in result.output and "Paired Pixel" in result.output
+    assert "nbmp1." not in result.output and "Work phone" not in result.output
+    listed = runner.invoke(mobile_cli_app, ["devices", *config])
+    assert "Pixel" in listed.output and "Work phone" in listed.output and "dev_" not in listed.output
+    selected, kept = store.snapshot()[0]
+    for answer in ("n", "y"):
+        choice = runner.invoke(mobile_cli_app, ["revoke", *config], input=f"9\n1\n{answer}\n")
+        assert choice.exit_code == 0, choice.output
+        assert selected["name"] in choice.output
+        assert bool(store.removed_devices({selected["device_id"]})) == (answer == "y")
+    assert not store.removed_devices({kept["device_id"]})
+    assert selected["name"] not in runner.invoke(mobile_cli_app, ["devices", *config]).output
+    details = runner.invoke(mobile_cli_app, ["devices", "--details", *config])
+    assert selected["device_id"] in details.output and "[revoked]" in details.output
+    assert path.read_bytes() == original
+
+
+def test_mobile_terminal_renew_and_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "config.json"
+    save_config(Config(), path)
+    store = MobileDeviceStore(tmp_path / "webui")
+    monkeypatch.setattr(mobile, "_interactive_terminal", lambda: True, raising=False)
+    now = 1800000000
+    clock = MagicMock()
+    clock.time.side_effect = lambda: now
+    monkeypatch.setattr("nanobot.webui.mobile_pairing.time", clock)
+    monkeypatch.setattr(mobile, "time", lambda: now)
+    outstanding = store.start_pair(ttl_s=900)["pair_id"]
+    calls = 0
+
+    def interrupt(_: float) -> None:
+        nonlocal calls, now
+        calls += 1
+        if calls == 1:
+            now += 61
+        else:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(mobile, "sleep", interrupt, raising=False)
+    result = CliRunner().invoke(mobile_cli_app, [
+        "pair", "--host", "https://phone.example.test", "--ttl", "60", "--no-qr", "-c", str(path),
+    ], input="y\n")
+    assert result.exit_code == 130 and "Pairing cancelled" in result.output
+    assert "expired" in result.output and result.output.count("nbmp1.") == 2
+    assert [p["pair_id"] for p in store.snapshot()[1]] == [outstanding]
 
 
 @pytest.mark.asyncio
