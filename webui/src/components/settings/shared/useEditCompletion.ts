@@ -55,8 +55,10 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
       if (isDraftInput(event.target)) focused.current = true;
     },
     onBlurCapture: (event: FocusEvent<HTMLElement>) => {
-      if (!isDraftInput(event.target)) return;
-      if (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-settings-reset]")) return;
+      const group = event.target.closest("[data-settings-edit-group]");
+      if (!group && !isDraftInput(event.target)) return;
+      if (event.relatedTarget instanceof Element &&
+        (group?.contains(event.relatedTarget) || event.relatedTarget.closest("[data-settings-reset]"))) return;
       focused.current = false;
       void queue.save();
     },

@@ -760,7 +760,7 @@ describe("Settings capabilities", () => {
     );
   });
 
-  it("clears a saved optional web search API key via Edit blank without clearing prematurely on Edit click", async () => {
+  it("clears a blank optional web search API key only when focus leaves the editor", async () => {
     const optionalSavedPayload = {
       ...settingsPayload(),
       web_search: {
@@ -786,8 +786,14 @@ describe("Settings capabilities", () => {
 
     const keyInput = credential.querySelector("input")!;
     expect(keyInput).toHaveAttribute("placeholder", "Enter API key");
-    fireEvent.focus(keyInput);
-    fireEvent.blur(keyInput);
+    const user = userEvent.setup();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Show API key" })).toHaveFocus();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Keep existing" })).toHaveFocus();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.tab();
 
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(
@@ -830,6 +836,14 @@ describe("Settings capabilities", () => {
     const keyInput = screen.getByLabelText("API key");
     expect(keyInput).toHaveFocus();
     await user.type(keyInput, "sk-partial-typo");
+    await user.tab();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(keyInput).toHaveAttribute("type", "text");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Keep existing" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Hide API key" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Keep existing" }));
     expect(requestMutationMock).not.toHaveBeenCalled();
     expect(screen.getByText("sk-d...key")).toBeVisible();
@@ -838,6 +852,7 @@ describe("Settings capabilities", () => {
 
     await user.click(editButton());
     expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByLabelText("API key")).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(requestMutationMock).not.toHaveBeenCalled();
     expect(screen.getByText("sk-d...key")).toBeVisible();
@@ -866,10 +881,16 @@ describe("Settings capabilities", () => {
     };
     renderSettingsView({ initialSection: "browser", initialSettings: optionalSavedPayload });
 
-    await user.click(within(screen.getByText("kn-1...99").parentElement!).getByRole("button", { name: "Edit" }));
+    const editOptional = within(screen.getByText("kn-1...99").parentElement!).getByRole("button", { name: "Edit" });
+    await user.click(editOptional);
     expect(screen.getByLabelText("API key")).toHaveFocus();
+    await user.tab();
+    await user.keyboard("{Escape}");
+    expect(editOptional).toHaveFocus();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    await user.click(editOptional);
     await user.click(screen.getByRole("button", { name: "Keep existing" }));
-    await act(async () => {});
     expect(requestMutationMock).not.toHaveBeenCalled();
     expect(screen.getByText("kn-1...99")).toBeVisible();
   });

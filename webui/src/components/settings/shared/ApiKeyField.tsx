@@ -18,6 +18,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
 } & Pick<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "autoComplete" | "autoCapitalize" | "autoCorrect" | "spellCheck">) {
   const { t } = useTranslation();
   const motionAllowed = useMotionAllowed();
+  const groupRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const wasMasked = useRef(!!onEdit);
@@ -38,9 +39,10 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
   }
 
   useEffect(() => {
-    if (!onCancel || onEdit) return;
+    const group = groupRef.current;
+    if (!onCancel || !group || onEdit) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.target !== inputRef.current) return;
+      if (event.key !== "Escape" || event.isComposing || !event.composedPath().includes(group)) return;
       event.preventDefault();
       event.stopPropagation();
       restoreEditFocus.current = true;
@@ -62,7 +64,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
       className="h-9 rounded-full ps-4 pe-11 text-[13px]" />
   );
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div ref={groupRef} className={cn("space-y-1.5", className)} data-settings-edit-group={onEdit ? undefined : ""}>
       <div className="relative">
         {motionAllowed || onEdit ? (
           <BlurMorph variant="block" contentKey={onEdit ? "masked" : "editing"} className={onEdit ? maskedClass : undefined}>
@@ -81,7 +83,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
       </div>
       {onCancel && !onEdit && (
         <div className="flex justify-end px-1">
-          <button type="button" data-settings-reset=""
+          <button type="button"
             onMouseDown={(event) => event.preventDefault()}
             onClick={cancel}
             className="rounded-sm text-[12px] font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
