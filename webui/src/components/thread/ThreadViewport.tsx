@@ -138,7 +138,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                   threadLayout ? "thread-composer-dock pointer-events-none" : "self-center")}>
                 <div className={threadLayout
                   ? "px-[var(--page-gutter)] pb-[calc(0.25rem+env(safe-area-inset-bottom))] sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" : ""}>
-                  <div data-testid="thread-composer-motion" className="pointer-events-auto mx-auto w-full max-w-[58rem]">
+                  <div data-testid="thread-composer-motion" className="pointer-events-auto mx-auto w-full max-w-[max(58rem,var(--content-column-width))]">
                     {composer}
                   </div>
                 </div>

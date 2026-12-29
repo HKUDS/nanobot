@@ -214,7 +214,8 @@ describe("FilePreviewPanel", () => {
       language: "markdown", content, truncated: true,
     });
     render(<FilePreviewPanel sessionKey="a" path="REPORT.md" token="test" />);
-    await screen.findByRole("heading", { name: "Report" });
+    const reportHeading = await screen.findByRole("heading", { name: "Report" });
+    expect(reportHeading.closest(".markdown-content")?.parentElement).toHaveClass("mx-auto", "w-full", "max-w-[var(--content-column-width)]");
     expect(screen.getByRole("table")).toHaveTextContent("CopyOK");
     const notice = "Preview is truncated because this file is large.";
     expect(screen.getByText(notice)).toBeInTheDocument();
@@ -223,7 +224,9 @@ describe("FilePreviewPanel", () => {
     fireEvent.click(source);
     expect(source).toHaveFocus();
     expect(source).toHaveAccessibleName("Preview");
-    expect(screen.getByTestId("mock-code-block").textContent).toBe(content);
+    const mockCodeBlock = screen.getByTestId("mock-code-block");
+    expect(mockCodeBlock.textContent).toBe(content);
+    expect(mockCodeBlock.parentElement).not.toHaveClass("max-w-[var(--content-column-width)]");
     expect(CodeBlock).toHaveBeenLastCalledWith(expect.objectContaining({
       code: content, chrome: "none", showLineNumbers: true, wrapLongLines: false, viewportHighlight: true,
     }), expect.anything());

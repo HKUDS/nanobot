@@ -607,7 +607,7 @@ function ThoughtRow({ anchorIndex, text, streaming, onOpenFilePreview, onLayoutC
         ? "expandable-text order-1 min-w-0 flex-1 pt-px" : "px-1.5 pb-1 pt-0.5")}
     >
       <MarkdownText
-        className="text-[12px] leading-5 [&_li]:my-0.5 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1"
+        className="text-code-dense [&_li]:my-0.5 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1"
         streaming={streaming}
         onOpenFilePreview={onOpenFilePreview}
       >
@@ -746,13 +746,13 @@ function TerminalRow({ anchorIndex, command, fullCommand, output, prefixVerb, st
           {mounted && (
             <div data-testid="trajectory-terminal-drawer" className="trajectory-terminal-drawer my-1.5">
               {(truncated || commandClipped || !hasOutput) && (
-                <div className={cn("trajectory-terminal-head flex items-baseline gap-1.5 px-2.5 py-1.5 font-mono text-[11.5px] leading-relaxed", !hasOutput && "border-b-0")}>
+                <div className={cn("trajectory-terminal-head flex items-baseline gap-1.5 px-2.5 py-1.5 font-mono text-code-dense", !hasOutput && "border-b-0")}>
                   <span className={cn("shrink-0 select-none font-normal", error ? "text-destructive/80" : "text-[var(--traj-active)]")}>$</span>
                   <code className="min-w-0 whitespace-pre-wrap break-all text-foreground/85">{normalizedFull}</code>
                 </div>
               )}
               {hasOutput && (
-                <pre className="scrollbar-thin max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11.5px] leading-[1.55] text-foreground/75">
+                <pre className="scrollbar-thin max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-code-dense text-foreground/75">
                   {output}
                 </pre>
               )}

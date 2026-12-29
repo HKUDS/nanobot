@@ -112,6 +112,11 @@
   line-height: 18px;
   color: inherit;
 }
+.goal-island-panel,
+.goal-island-footer-panel {
+  --goal-reading-size: max(0.75rem, calc(var(--text-reading-size, 1rem) * 0.8125));
+  --goal-title-size: max(0.875rem, calc(var(--text-reading-size, 1rem) * 0.875));
+}
 .goal-island-panel {
   --goal-island-radius: 20px;
   isolation: isolate;
@@ -159,7 +164,7 @@
   color: hsl(var(--foreground) / 92%);
 }
 .goal-island-summary .markdown-content {
-  --text-reading-size: 13px;
+  --text-reading-size: var(--goal-reading-size);
   --reading-prose-measure: none;
 }
 .goal-island-summary .markdown-content h2 {
@@ -169,10 +174,10 @@
   margin: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: var(--goal-title-size);
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 20px;
+  line-height: 1.43;
 }
 .goal-island-cancel {
   background: var(--goal-cancel-bg);
@@ -205,7 +210,7 @@
   padding: 2px var(--goal-pad-x) 16px;
 }
 .goal-island-body .markdown-content {
-  --text-reading-size: 13px;
+  --text-reading-size: var(--goal-reading-size);
   --reading-line-height: 1.58;
   --reading-prose-measure: none;
   overflow-wrap: anywhere;
@@ -219,12 +224,12 @@
   align-items: flex-start;
   gap: 6px;
   color: var(--goal-blocked-color);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: var(--goal-reading-size);
+  line-height: 1.46;
 }
 .goal-island-blocked .markdown-content.goal-island-reason {
-  --text-reading-size: 13px;
-  --reading-line-height: 19px;
+  --text-reading-size: var(--goal-reading-size);
+  --reading-line-height: 1.46;
   --reading-prose-measure: none;
   --tw-prose-body: var(--goal-blocked-color);
   --tw-prose-headings: var(--goal-blocked-color);
@@ -232,8 +237,8 @@
   --tw-prose-lead: var(--goal-blocked-color);
   min-width: 0;
   color: var(--goal-blocked-color);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: var(--goal-reading-size);
+  line-height: 1.46;
 }
 .goal-island-panel[data-goal-status="blocked"] .goal-island-body[data-overflow-bottom] {
   --goal-fade-bottom: 14px;
@@ -248,7 +253,7 @@
   color: var(--goal-blocked-color);
 }
 .goal-island-blocked .goal-island-status-icon {
-  margin-top: 2.75px;
+  margin-top: 0.22em;
 }
 .goal-island-panel[data-state="open"] {
   animation: goal-island-expand 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;

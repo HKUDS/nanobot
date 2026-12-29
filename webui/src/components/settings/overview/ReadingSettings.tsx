@@ -22,6 +22,7 @@ import { ShakeBox } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { readingSizeToRem } from "@/hooks/useReadingTypography";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import {
   MAX_READING_SIZE,
@@ -321,7 +322,7 @@ export function ReadingSettings({ preferences, onChange }: {
 
     <div className="reading-typography appearance-reading-preview"
       data-reading-text-size={preferences.readingTextSize}
-      style={{ "--custom-reading-size": `${preferences.customReadingTextSize}px` } as CSSProperties}>
+      style={{ "--custom-reading-size": readingSizeToRem(preferences.customReadingTextSize) } as CSSProperties}>
       <div className="appearance-thread-canvas min-w-0 space-y-5 rounded-[calc(var(--radius-panel)-4px)] border border-border/60 bg-background p-5 dark:border-white/[0.08]">
         <MessageBubble message={userPreviewMessage} />
         <div data-reading-preview-content className="min-w-0 space-y-4">

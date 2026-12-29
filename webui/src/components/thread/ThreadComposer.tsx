@@ -921,7 +921,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         <div ref={mobileInlineThread ? props.selectionToolbarRef : undefined} className={cn(
           "thread-composer-meta mx-auto flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
           mobileWorkspaceControls ? "mt-0.5 flex-nowrap gap-x-1 pr-0" : "mt-1 flex-wrap gap-y-1",
-          isHero ? "max-w-[58rem]" : "max-w-[49.5rem]",
+          isHero ? "max-w-[58rem]" : "max-w-[var(--composer-content-width,49.5rem)]",
           paletteBeside && "col-start-1 row-start-2",
         )}>
           <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>

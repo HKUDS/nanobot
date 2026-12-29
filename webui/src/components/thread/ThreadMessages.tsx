@@ -118,16 +118,21 @@ interface OffscreenLayoutMetrics {
   fontSize: number;
 }
 
+function parseCssFontSize(raw: string, rootFontSize: number): number | null {
+  const parsed = Number.parseFloat(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return raw.endsWith("rem") ? parsed * rootFontSize : parsed;
+}
+
 function readReadingFontSize(element: HTMLElement): number {
   const style = getComputedStyle(element);
   const rootStyle = getComputedStyle(document.documentElement);
+  const rootFontSize = Number.parseFloat(rootStyle.fontSize) || 16;
   const css = (name: string) => style.getPropertyValue(name).trim() || rootStyle.getPropertyValue(name).trim();
-  const raw = css("--text-reading-size");
-  const parsed = Number.parseFloat(raw);
-  if (Number.isFinite(parsed) && parsed > 0) return raw.endsWith("rem") ? parsed * (Number.parseFloat(rootStyle.fontSize) || 16) : parsed;
-  const custom = Number.parseFloat(css("--custom-reading-size"));
-  if (Number.isFinite(custom) && custom > 0) return custom;
-  const fallback = Number.parseFloat(style.fontSize) || Number.parseFloat(rootStyle.fontSize);
+  const resolved = parseCssFontSize(css("--text-reading-size"), rootFontSize)
+    ?? parseCssFontSize(css("--custom-reading-size"), rootFontSize);
+  if (resolved !== null) return resolved;
+  const fallback = Number.parseFloat(style.fontSize) || rootFontSize;
   return Number.isFinite(fallback) && fallback > 0 ? fallback : 16;
 }
 

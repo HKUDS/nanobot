@@ -35,7 +35,7 @@ export default {
         caption: ["0.75rem", { lineHeight: "1.125rem", fontWeight: "400" }],
         title: ["1.25rem", { lineHeight: "1.75rem", fontWeight: "600" }],
         reading: ["var(--text-reading-size)", { lineHeight: "var(--reading-line-height)", fontWeight: "400" }],
-        "reading-small": ["calc(var(--text-reading-size) * 0.875)", { lineHeight: "var(--reading-line-height)", fontWeight: "400" }],
+        "reading-small": ["max(0.75rem, calc(var(--text-reading-size) * 0.875))", { lineHeight: "var(--reading-line-height)", fontWeight: "400" }],
         code: ["var(--text-code-size)", { lineHeight: "1.6", fontWeight: "400" }],
         "code-dense": ["var(--text-code-dense-size)", { lineHeight: "1.6", fontWeight: "400" }],
         composer: ["max(16px, var(--text-reading-size))", { lineHeight: "1.5", fontWeight: "400" }],

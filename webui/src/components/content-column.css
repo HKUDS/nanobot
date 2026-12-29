@@ -1,5 +1,10 @@
 :root {
-  --content-column-width: 49.5rem;
+  --content-column-base-width: 49.5rem;
+  --content-column-width: clamp(
+    var(--content-column-base-width),
+    calc(46 * var(--text-reading-size, 1rem)),
+    78rem
+  );
   --page-gutter: 0.75rem;
 }
 
