@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Aktiva ämnen",
       "count": "Aktiva ämnen: {{count}}",
-      "pin": "Fäst panel",
-      "unpin": "Lossa panel",
+      "pin": "Docka panel",
+      "unpin": "Avdocka panel",
       "pinTopic": "Fäst ämne",
       "unpinTopic": "Lossa ämne",
       "move": "Flytta panel",

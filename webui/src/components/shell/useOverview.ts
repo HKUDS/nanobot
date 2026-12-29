@@ -60,7 +60,9 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   })), [temps, t, running]);
   const activeDialogues = useActiveDialogues(client, {
     catalog: intelligence.byKey, temporary: temporaryDialogues, feed, deleting: catalog.deletingKeys,
-    archived: catalog.archivedPaneKeys, updatedChatIds: unread, visible: visibleSessionKeys, fallbackTitle: t("chat.newChat"),
+    archived: catalog.archivedPaneKeys, updatedChatIds: unread, visible: visibleSessionKeys,
+    pinnedKeys: sidebar.loading || sidebar.loadError ? undefined : visiblePins,
+    fallbackTitle: t("chat.newChat"),
   });
 
   const [scope, setScope] = useState<OverviewScope>("all");

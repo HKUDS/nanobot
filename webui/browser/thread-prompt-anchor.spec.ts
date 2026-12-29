@@ -204,7 +204,7 @@ async function verifyTopbarClearance(page: Page, viewport: { width: number; heig
     await expect(detail).toHaveCSS("pointer-events", "auto");
     await expect.poll(promptInset).toBe(48);
     await expect.poll(readHit).toEqual(clearOfControls);
-    await page.getByRole("button", { name: "Unpin panel" }).click();
+    await page.getByRole("button", { name: "Undock panel" }).click();
     await expect(detail).toHaveCSS("opacity", "1");
     await expect.poll(promptInset).toBe(48);
     await expect.poll(readHit).toEqual(clearOfControls);

@@ -45,10 +45,23 @@ export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) 
       return workbench === current.workbench ? current : { ...current, workbench };
     });
   }, [update]);
-  const onTogglePin = useCallback((key: string) => {
-    update(current => ({ ...current, pinned_keys: current.pinned_keys.includes(key)
-      ? current.pinned_keys.filter(pin => pin !== key) : [...current.pinned_keys, key] }));
-  }, [update]);
+  const onTogglePin = useCallback((key: string, pinned?: boolean) => {
+    let resolved: boolean | undefined = pinned;
+    update(current => {
+      const currentlyPinned = current.pinned_keys.includes(key);
+      const nextPinned = pinned ?? !currentlyPinned;
+      resolved = nextPinned;
+      if (nextPinned === currentlyPinned) return current;
+      return {
+        ...current,
+        pinned_keys: nextPinned
+          ? [...current.pinned_keys, key]
+          : current.pinned_keys.filter(pin => pin !== key),
+      };
+    });
+    const nextPinned = resolved ?? !state.pinned_keys.includes(key);
+    client.updateActiveDialogue(key, { pinned: nextPinned });
+  }, [client, state.pinned_keys, update]);
   const titleForSession = useCallback((session: ChatSummary) => (
     state.title_overrides[session.key] || session.title || deriveTitle(session.preview, t("chat.newChat"))
   ), [state.title_overrides, t]);

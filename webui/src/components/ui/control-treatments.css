@@ -284,7 +284,7 @@
     }
 
     .icon-action:not(:disabled):hover :is(
-      [data-icon="more-horizontal"], [data-icon="panel-left"], [data-icon="panel-right-close"], [data-icon="panels-top-left"],
+      [data-icon="more-horizontal"], [data-icon="panel-left"], [data-icon="panel-right"], [data-icon="panel-right-close"], [data-icon="panels-top-left"],
       [data-icon="columns"], [data-icon="rows"], [data-icon="grid-2x2"], [data-icon="maximize"], [data-icon="minimize"],
       [data-icon="temporary-chat"], [data-icon="attach"], [data-icon="voice"], [data-icon="prompt-navigation"]
     ) {

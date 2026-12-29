@@ -5,7 +5,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   ArchiveIcon, Check, ChevronLeft, ChevronRight, Columns2, ConversationIcon, ErrorTaskIcon, Eye,
-  GripVertical, GroupByIcon, ListFilter, MoreHorizontal, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
+  GripVertical, GroupByIcon, ListFilter, MoreHorizontal, PanelRight, PanelRightClose, Pin, QueuedTaskIcon, WorkspaceIcon,
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -802,14 +802,14 @@ function DesktopControls({ controls }: { controls: ViewControls }) {
   const { t } = useTranslation();
   const { pinned, togglePin, list: { tabIndex } } = controls;
   const label = t(pinned ? "chat.activePanel.unpin" : "chat.activePanel.pin");
-  const Icon = pinned ? PinOff : Pin;
+  const Icon = pinned ? PanelRightClose : PanelRight;
   return <>
     <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
     <ToolbarControls controls={controls} />
     <HoverHint content={label}>
       <button type="button" tabIndex={tabIndex} className={control} aria-label={label} onClick={togglePin}
         onPointerDown={pinned ? event => event.stopPropagation() : undefined}>
-        <Icon size={13.5} aria-hidden />
+        <Icon size={13.5} className="rtl:-scale-x-100" aria-hidden />
       </button>
     </HoverHint>
   </>;

@@ -486,7 +486,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
     }
     await user.click(screen.getByTestId("live-pulse-trigger"));
-    await user.click(screen.getByRole("button", { name: "Pin panel" }));
+    await user.click(screen.getByRole("button", { name: "Dock panel" }));
     for (const view of ["overview", "settings", "apps", "automations", "remote", "chat"] as const) {
       pinMounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
       expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
@@ -579,13 +579,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       expect(onNewChatInProject).toHaveBeenLastCalledWith();
       expect(onNewChat).not.toHaveBeenCalled();
 
-      await user.click(screen.getByRole("button", { name: "Unpin panel" }));
+      await user.click(screen.getByRole("button", { name: "Undock panel" }));
       expect(screen.queryByRole("region", { name: "Active topics" })).toBeNull();
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(titleButton()).toBeVisible();
 
       await user.click(screen.getByTestId("live-pulse-trigger"));
-      await user.click(screen.getByRole("button", { name: "Pin panel" }));
+      await user.click(screen.getByRole("button", { name: "Dock panel" }));
       expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(titleButton()).toBeVisible();

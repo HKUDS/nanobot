@@ -78,11 +78,12 @@ interface Inputs {
   visible: ReadonlySet<string>;
   deleting: ReadonlySet<string>;
   archived: ReadonlySet<string>;
+  pinnedKeys?: readonly string[];
   fallbackTitle?: string;
 }
 
 export function useActiveDialogues(client: DialogueClient, {
-  catalog, temporary, feed, deleting, archived, updatedChatIds, visible, fallbackTitle = "New topic",
+  catalog, temporary, feed, deleting, archived, updatedChatIds, visible, pinnedKeys, fallbackTitle = "New topic",
 }: Inputs) {
   const { sharedRows, online, views, clearVisible } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
@@ -158,23 +159,34 @@ export function useActiveDialogues(client: DialogueClient, {
       for (const key of local.keys()) if (!anchors.has(key)) anchors.set(key, tail);
     }
 
-    const rows: ActiveDialogue[] = [];
+    const pinnedSet = pinnedKeys ? new Set(pinnedKeys) : null;
+    const seenShared = new Set<string>();
+    const pinnedShared: ActiveDialogueRow[] = [];
+    const unpinnedShared: ActiveDialogueRow[] = [];
+    for (const row of sharedRows) {
+      seenShared.add(row.key);
+      const pinned = pinnedSet ? pinnedSet.has(row.key) : row.pinned;
+      (pinned ? pinnedShared : unpinnedShared).push(row);
+    }
+    if (pinnedSet) unpinnedShared.sort((a, b) => a.sequence - b.sequence);
+
+    const pinnedRows: ActiveDialogue[] = [];
+    const unpinnedRows: ActiveDialogue[] = [];
     const slots = anchors.entries();
     let slot = slots.next();
     function emitLocalBefore(sequence: number) {
       while (!slot.done && slot.value[1] < sequence) {
-        rows.push(local.get(slot.value[0])!);
+        unpinnedRows.push(local.get(slot.value[0])!);
         slot = slots.next();
       }
     }
-    for (const row of sharedRows) {
-      if (!row.pinned) emitLocalBefore(row.sequence);
-      if (deleting.has(row.key) || archived.has(row.key)) continue;
+    function buildSharedEntry(row: ActiveDialogueRow, pinned: boolean): ActiveDialogue | null {
+      if (deleting.has(row.key) || archived.has(row.key)) return null;
       const reason = row.recovery ? "recovery" : row.running ? "running" : row.queued ? "queued"
-        : row.unread ? "updated" : row.pinned ? "pinned" : timedReason(row.active_until_ms, row.viewed_until_ms);
-      if (!reason) continue;
+        : row.unread ? "updated" : pinned ? "pinned" : timedReason(row.active_until_ms, row.viewed_until_ms);
+      if (!reason) return null;
       const info = catalog.get(row.key);
-      rows.push({
+      return {
         key: row.key,
         title: info?.title ?? fallbackTitle,
         handle: info?.session.handle,
@@ -183,15 +195,46 @@ export function useActiveDialogues(client: DialogueClient, {
         reason,
         running: row.running,
         unread: row.unread,
-        pinned: row.pinned,
+        pinned,
         pinnable: true,
         workbenchTabKey: info?.workbenchTabKey ?? null,
         workbenchTabTitle: info?.workbenchTabTitle ?? null,
-      });
+      };
+    }
+    for (const row of pinnedShared) {
+      const entry = buildSharedEntry(row, true);
+      if (entry) pinnedRows.push(entry);
+    }
+    if (pinnedKeys) {
+      for (const key of pinnedKeys) {
+        if (seenShared.has(key) || deleting.has(key) || archived.has(key)) continue;
+        const info = catalog.get(key);
+        if (!info) continue;
+        pinnedRows.push({
+          key,
+          title: info.title,
+          handle: info.session.handle,
+          projectKey: info.project.key ?? undefined,
+          projectName: !info.project.isGeneral ? info.project.name : undefined,
+          reason: "pinned",
+          running: false,
+          unread: false,
+          pinned: true,
+          pinnable: true,
+          workbenchTabKey: info.workbenchTabKey ?? null,
+          workbenchTabTitle: info.workbenchTabTitle ?? null,
+        });
+      }
+    }
+    for (const row of unpinnedShared) {
+      emitLocalBefore(row.sequence);
+      const entry = buildSharedEntry(row, false);
+      if (entry) unpinnedRows.push(entry);
     }
     emitLocalBefore(Infinity);
+    const rows = pinnedRows.length ? [...pinnedRows, ...unpinnedRows] : unpinnedRows;
     return { rows, anchors, expiresAt };
-  }, [archived, catalog, completions, deleting, fallbackTitle, queued, sharedRows, temporary, tick, views]);
+  }, [archived, catalog, completions, deleting, fallbackTitle, pinnedKeys, queued, sharedRows, temporary, tick, views]);
   useLayoutEffect(() => { previousAnchors.current = anchors; }, [anchors]);
   useEffect(() => {
     if (!Number.isFinite(expiresAt)) return;

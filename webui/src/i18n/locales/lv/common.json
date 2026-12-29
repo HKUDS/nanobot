@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Aktīvās tēmas",
       "count": "Aktīvās tēmas: {{count}}",
-      "pin": "Piespraust paneli",
-      "unpin": "Atspraust paneli",
+      "pin": "Piesaistīt paneli",
+      "unpin": "Atvienot paneli",
       "pinTopic": "Piespraust tēmu",
       "unpinTopic": "Atspraust tēmu",
       "move": "Pārvietot paneli",

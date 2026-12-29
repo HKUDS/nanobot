@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Active topics",
       "count": "Active topics: {{count}}",
-      "pin": "Pin panel",
-      "unpin": "Unpin panel",
+      "pin": "Dock panel",
+      "unpin": "Undock panel",
       "pinTopic": "Pin topic",
       "unpinTopic": "Unpin topic",
       "move": "Move panel",

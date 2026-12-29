@@ -357,7 +357,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
             availableUpdate={availableUpdate}
             onOpenOverview={overview.onOpenOverview}
             onBackToChat={back}
-            onTogglePinActiveDialogue={feed.togglePin}
+            onTogglePinActiveDialogue={catalog.onTogglePin}
             onDetachPane={actions.workbench.onDetachPane}
             onArchiveSession={(key, archive) => deletion.onArchiveMany([key], archive)}
             onOverviewIntent={() => void MissionControlView.preload()}

@@ -820,6 +820,31 @@ describe("use-active-dialogues", () => {
     expect(shell.result.current.rows[0].title).toBe("新话题");
     expect(shell.result.current.rows[0].title).not.toContain("websocket:");
   });
+
+  it("unifies overview pinnedKeys into active dialogues past TTL and drops them cleanly when unpinned", () => {
+    vi.useFakeTimers();
+    const a = host();
+    const base = { ...initial, temporary: [candidate("private")], catalog: catalog("overview-only", "recent-chat") };
+    const shell = mount(a.client, { ...base, pinnedKeys: [key("overview-only"), key("missing")] });
+    const broadcast = broadcastTo(a);
+    const now = Date.now();
+    broadcast(row("recent-chat", 1, { viewed_until_ms: now + 500, pinned: false }));
+    act(() => shell.result.current.recordView(key("private"), true));
+
+    expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
+      [key("overview-only"), "pinned", true],
+      [key("recent-chat"), "viewed", false],
+      [key("private"), "viewed", false],
+    ]);
+
+    act(() => vi.advanceTimersByTime(RECENT_VIEW_MS + 1000));
+    expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
+      [key("overview-only"), "pinned", true],
+    ]);
+
+    shell.rerender({ ...base, pinnedKeys: [] });
+    expect(shell.result.current.rows).toEqual([]);
+  });
 });
 
 describe("use-session-automation-counts", () => {

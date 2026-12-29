@@ -24,7 +24,7 @@ from nanobot.webui.session_identity import (
     webui_chat_id,
 )
 from nanobot.webui.session_list_index import conversation_activity_ms
-from nanobot.webui.sidebar_state import ensure_webui_archives_imported
+from nanobot.webui.sidebar_state import WebUISidebarState, ensure_webui_archives_imported
 
 VIEW_MS = 8 * 60 * 60_000
 INTERACTION_MS = 30 * 60_000
@@ -62,7 +62,9 @@ def _panel_chat_id(key: str) -> str | None:
 
 def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str, PanelRow], *,
              active_parents: set[str], sequence: int, cold: bool,
-             target: str | None, hints: dict[str, bool]) -> tuple[list[PanelRow], bool]:
+             target: str | None, hints: dict[str, bool],
+             pinned_override: set[str] | None = None,
+             cold_pins: set[str] | frozenset[str] = frozenset()) -> tuple[list[PanelRow], bool]:
     now = time.time_ns() // 1_000_000
     rows: list[PanelRow] = []
     accepted = False
@@ -75,12 +77,16 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
         old = slots.get(key)
         row = (old.model_copy() if old and old.generation == session["generation"]
                else PanelRow(key=key, generation=session["generation"], sequence=0))
+        if cold and key in cold_pins:
+            row.pinned = True
         activity = conversation_activity_ms(session)
         row.active_until_ms = min(activity, now) + INTERACTION_MS if activity else 0
         row.running = key in active_parents or latest_live_websocket_turn(chat_id) is not None
         recovery = recovery_state_from_metadata(metadata) if webui_chat_id(key) is not None else None
         row.recovery = recovery is not None and recovery["status"] in ("awaiting_user", "failed")
         keep_slot = row.live(now) if cold else old is not None and old.live(now)
+        if pinned_override is not None:
+            row.pinned = key in pinned_override
         if key == target:
             accepted = True
             if hints.get("viewed"):
@@ -98,11 +104,13 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
 
 class ActiveDialogueFeed:
     def __init__(self, sessions: SessionManager | None, path: Path, authorized: set[ServerConnection],
-                 send: Callable[..., Awaitable[None]]) -> None:
+                 send: Callable[..., Awaitable[None]], *,
+                 sidebar_state: WebUISidebarState | None = None) -> None:
         self._sessions = sessions
         self._path = path
         self._authorized = authorized
         self._send = send
+        self._sidebar_state = sidebar_state
         self._subscribers: set[ServerConnection] = set()
         self._rows: list[PanelRow] | None = None
         self._sequence = 0
@@ -121,21 +129,24 @@ class ActiveDialogueFeed:
             return []
         return [PanelRow(**slot.model_dump()) for slot in slots]
 
-    async def command(self, connection: ServerConnection, envelope: dict[str, Any]) -> None:
+    async def command(self, connection: ServerConnection, envelope: dict[str, Any]) -> bool:
         if connection not in self._authorized or self._sessions is None:
             await self._send(connection, "error", detail="access_denied")
-            return
+            return False
         if envelope["type"] == "get_active_dialogues":
             await shield_and_drain(self._refresh(None, requester=connection))
-            return
+            return False
         key = envelope.get("key")
         hints = {k: v for k, v in envelope.items() if k not in ("type", "key")}
         if (not isinstance(key, str) or _panel_chat_id(key) is None or not hints
                 or hints.keys() - {"viewed", "queued", "unread", "pinned"} or not all(type(v) is bool for v in hints.values())
                 or hints.get("viewed", True) is not True):
             await self._send(connection, "error", detail="invalid_active_dialogue")
-        elif not await shield_and_drain(self._refresh([key], hints=hints)):
+            return False
+        if not await shield_and_drain(self._refresh([key], hints=hints)):
             await self._send(connection, "error", detail="active_dialogue_unavailable")
+            return False
+        return True
 
     async def changed(self, keys: Sequence[str], *, confirmed_removal: bool = False) -> None:
         if self._sessions is not None and (self._rows is not None or confirmed_removal):
@@ -145,8 +156,13 @@ class ActiveDialogueFeed:
         if self._sessions is not None:
             await shield_and_drain(self._refresh([key], hints={"viewed": True}))
 
+    async def sync_pins(self, pinned_keys: Sequence[str]) -> None:
+        if self._sessions is not None:
+            await shield_and_drain(self._refresh(pinned_keys, pinned_override=set(pinned_keys)))
+
     async def _refresh(self, keys: Sequence[str] | None, *, requester: ServerConnection | None = None,
-                       hints: dict[str, bool] | None = None) -> bool:
+                       hints: dict[str, bool] | None = None,
+                       pinned_override: set[str] | None = None) -> bool:
         sessions = self._sessions
         assert sessions is not None
         async with self._lock:
@@ -155,8 +171,20 @@ class ActiveDialogueFeed:
             slots = {row.key: row for row in previous}
             if cold:
                 self._sequence = max((r.sequence for r in previous), default=0)
+            cold_pins: set[str] = set()
+            if cold and self._sidebar_state is not None and pinned_override is None:
+                saved_sidebar = await self._sidebar_state.read()
+                cold_pins = set(saved_sidebar.get("pinned_keys", ()))
+            if pinned_override is not None:
+                current_pinned = {row.key for row in previous if row.pinned}
+                if pinned_override == current_pinned:
+                    return True
             target = keys[0] if hints and keys else None
-            lookup = None if keys is None and not self._subscribers else list(slots.keys() | set(keys or ()))
+            lookup = (
+                None
+                if keys is None and not self._subscribers
+                else list(slots.keys() | set(keys or ()) | cold_pins)
+            )
             await ensure_webui_archives_imported(sessions.state)
             active_parents = {
                 parent
@@ -166,11 +194,19 @@ class ActiveDialogueFeed:
             }
             rows, accepted = await sessions.state.query_metadata(
                 lambda stored: _project(stored, sessions.types, slots, active_parents=active_parents,
-                                        sequence=self._sequence, cold=cold, target=target, hints=hints or {}),
+                                        sequence=self._sequence, cold=cold, target=target, hints=hints or {},
+                                        pinned_override=pinned_override, cold_pins=cold_pins),
                 archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
             )
             if rows:
                 self._sequence = max(self._sequence, max(row.sequence for row in rows))
+            if cold and self._sidebar_state is not None and pinned_override is None:
+                for row in rows:
+                    if row.pinned and row.key not in cold_pins:
+                        try:
+                            await self._sidebar_state.set_pinned(row.key, True)
+                        except (OSError, ValueError):
+                            logger.warning("Could not sync pinned topic {} to sidebar state", row.key)
             recipients: set[ServerConnection] = set()
             if rows != previous:
                 saved = _SLOTS.dump_json(rows)

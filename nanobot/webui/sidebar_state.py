@@ -293,6 +293,7 @@ def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _persist_webui_sidebar_state(state: dict[str, Any]) -> dict[str, Any]:
+    global _sidebar_state_cache
     state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     encoded = json.dumps(
         state,
@@ -312,6 +313,8 @@ def _persist_webui_sidebar_state(state: dict[str, Any]) -> dict[str, Any]:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+    with _SIDEBAR_STATE_CACHE_LOCK:
+        _sidebar_state_cache = None
     try:
         dir_fd = os.open(path.parent, os.O_RDONLY)
     except OSError:
@@ -321,6 +324,25 @@ def _persist_webui_sidebar_state(state: dict[str, Any]) -> dict[str, Any]:
     finally:
         os.close(dir_fd)
     return state
+
+
+def set_webui_sidebar_pin(key: str, pinned: bool) -> tuple[dict[str, Any], bool]:
+    cleaned_key = _clean_string(key)
+    if cleaned_key is None:
+        return read_webui_sidebar_state(), False
+    with _SIDEBAR_STATE_WRITE_LOCK:
+        current = read_webui_sidebar_state()
+        pins = list(current["pinned_keys"])
+        if pinned:
+            if cleaned_key in pins:
+                return current, False
+            pins.append(cleaned_key)
+        else:
+            if cleaned_key not in pins:
+                return current, False
+            pins = [item for item in pins if item != cleaned_key]
+        current["pinned_keys"] = pins
+        return _persist_webui_sidebar_state(current), True
 
 
 async def ensure_webui_archives_imported(sessions: SessionState) -> None:
@@ -343,3 +365,8 @@ class WebUISidebarState:
         if self._sessions is not None:
             await ensure_webui_archives_imported(self._sessions)
         return await shield_and_drain(asyncio.to_thread(write_webui_sidebar_preferences, raw))
+
+    async def set_pinned(self, key: str, pinned: bool) -> tuple[dict[str, Any], bool]:
+        if self._sessions is not None:
+            await ensure_webui_archives_imported(self._sessions)
+        return await shield_and_drain(asyncio.to_thread(set_webui_sidebar_pin, key, pinned))

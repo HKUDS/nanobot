@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Sujets actifs",
       "count": "Sujets actifs : {{count}}",
-      "pin": "Épingler le panneau",
-      "unpin": "Désépingler le panneau",
+      "pin": "Ancrer le panneau",
+      "unpin": "Détacher le panneau",
       "pinTopic": "Épingler le sujet",
       "unpinTopic": "Désépingler le sujet",
       "move": "Déplacer le panneau",

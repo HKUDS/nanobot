@@ -391,6 +391,7 @@ class WebSocketChannel(BaseChannel):
         dialogues = ActiveDialogueFeed(
             gateway.session_manager, gateway.settings.config.path.parent / "webui" / "active-dialogues.json",
             self._webui_connections, self.webui_send_event,
+            sidebar_state=gateway.http.sidebar_state,
         )
         self._outbound = WebUIOutboundDelivery(
             self,

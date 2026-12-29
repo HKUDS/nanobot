@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Temas activos",
       "count": "Temas activos: {{count}}",
-      "pin": "Fijar panel",
-      "unpin": "Desfijar panel",
+      "pin": "Acoplar panel",
+      "unpin": "Desacoplar panel",
       "pinTopic": "Fijar tema",
       "unpinTopic": "Desfijar tema",
       "move": "Mover panel",

@@ -59,6 +59,11 @@ async function openActiveTopics(
     token: "fixture", api_token: "fixture", ws_path: "/active-dialogues-events", expires_in: 300,
     terminal: { webui: { capabilities: ["webui.core.v1"] } },
   } }));
+  let sidebarState: Record<string, unknown> = split ? {
+    workbench: { version: 1, tabs: { [`tab:${sessions[0].key}`]: {
+      explicit: true, title: "Split tab", paneKeys: [sessions[0].key, sessions[1].key], layout: "columns",
+    } } },
+  } : {};
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/remote-instances") return route.fulfill({ json: { available: true, profiles: [] } });
@@ -74,11 +79,7 @@ async function openActiveTopics(
           usage: { context_tokens: 12_000, prompt_tokens: 12_000 }, context_window_tokens: 128_000 },
       ] } });
     }
-    if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: split ? {
-      workbench: { version: 1, tabs: { [`tab:${sessions[0].key}`]: {
-        explicit: true, title: "Split tab", paneKeys: [sessions[0].key, sessions[1].key], layout: "columns",
-      } } },
-    } : {} });
+    if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: sidebarState });
     return route.fulfill({ status: 404, json: {} });
   });
   let socket: WebSocketRoute;
@@ -102,6 +103,14 @@ async function openActiveTopics(
           if (command.viewed) target.viewed_until_ms = Date.now() + 8 * 3600_000;
           ws.send(snapshot());
         }
+      } else if (command.type === "webui_request" && command.action === "sidebar.update") {
+        sidebarState = command.payload.state;
+        ws.send(JSON.stringify({
+          event: "webui_response",
+          request_id: command.request_id,
+          ok: true,
+          result: sidebarState,
+        }));
       }
     });
   });
@@ -207,14 +216,15 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
     try {
       const { start, commands } = await openActiveTopics(page, 1440, [titles[0], { title: "Telegram", handle: "cats", channel: true }, titles[2]]);
       const trigger = (count: number) => page.getByRole("button", { name: `Active topics: ${count}` });
-      const unpin = page.getByRole("button", { name: "Unpin panel" });
+      const unpin = page.getByRole("button", { name: "Undock panel" });
+      await expect(unpin.locator('svg[data-icon="panel-right-close"]')).toBeVisible();
       const pinned = page.getByRole("region", { name: "Active topics" });
       const viewAll = pinned.getByRole("button", { name: "View all" });
       const headerHeight = await pinned.locator("header").evaluate((el: HTMLElement) => el.offsetHeight);
       const footerHeight = await viewAll.evaluate(el => el.parentElement!.offsetHeight);
       expect(footerHeight).toBe(headerHeight);
       await unpin.hover();
-      await expect(page.getByRole("tooltip", { name: "Unpin panel" })).toBeVisible();
+      await expect(page.getByRole("tooltip", { name: "Undock panel" })).toBeVisible();
       await unpin.click();
       await expect(trigger(2)).toBeFocused();
       const composer = page.getByRole("textbox", { name: "Message Review release notes" });
@@ -243,9 +253,10 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       await expect(trigger(2)).toBeFocused();
       await trigger(2).click();
       await expect(popover.getByText("Active topics", { exact: true })).toBeVisible();
-      const pin = page.getByRole("button", { name: "Pin panel" });
+      const pin = page.getByRole("button", { name: "Dock panel" });
+      await expect(pin.locator('svg[data-icon="panel-right"]')).toBeVisible();
       await pin.hover();
-      await expect(page.getByRole("tooltip", { name: "Pin panel" })).toBeVisible();
+      await expect(page.getByRole("tooltip", { name: "Dock panel" })).toBeVisible();
       await pin.click();
       await expect(page.getByRole("region", { name: "Active topics" }).getByText("Active topics", { exact: true })).toBeVisible();
       const grip = page.getByRole("button", { name: "Move panel" });
@@ -291,7 +302,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
         return bounds ? bounds.y + bounds.height : 0;
       }).toBeCloseTo(800, 0);
       await expect(row).toBeVisible();
-      await expect(page.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Dock panel" })).toHaveCount(0);
       const more = mobileSheet.getByRole("button", { name: "More", exact: true }).first();
       await expect(more).toHaveCSS("width", "44px");
       await expect(more).toHaveCSS("height", "44px");
@@ -399,7 +410,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       await expect(trigger).toBeVisible();
 
       await trigger.click();
-      await page.getByRole("button", { name: "Pin panel" }).click();
+      await page.getByRole("button", { name: "Dock panel" }).click();
       await expect(floatingPanel).toBeVisible();
       await page.getByTestId("topbar-global-menu").click();
       await page.getByRole("menuitem", { name: /^Settings/ }).click();
@@ -496,7 +507,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
         panel.getByText("Active topics", { exact: true }).boundingBox(),
         groupBtn.boundingBox(),
         filterBtn.boundingBox(),
-        panel.getByRole("button", { name: "Unpin panel" }).boundingBox(),
+        panel.getByRole("button", { name: "Undock panel" }).boundingBox(),
       ])).map(b => b!);
       expect(groupBox.x).toBeGreaterThan(titleBox.x);
       expect(filterBox.x).toBeGreaterThan(groupBox.x);
@@ -598,7 +609,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       await page.keyboard.press("Tab");
       await expect(list.getByTestId("active-dialogues-filter-trigger")).toBeFocused();
       await page.keyboard.press("Tab");
-      await expect(list.getByRole("button", { name: "Pin panel" })).toBeFocused();
+      await expect(list.getByRole("button", { name: "Dock panel" })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(list.getByRole("button", { name: /Review release notes/ })).toBeFocused();
       await page.keyboard.press("Escape");
@@ -789,9 +800,9 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       expect(midSessionLuma).toBeGreaterThanOrEqual(140);
       expect(midSessionLuma).toBeLessThan(245);
 
-      await panel.getByRole("button", { name: "Unpin panel" }).click();
+      await panel.getByRole("button", { name: "Undock panel" }).click();
       await page.getByTestId("live-pulse-trigger").click();
-      await page.getByRole("button", { name: "Pin panel" }).click();
+      await page.getByRole("button", { name: "Dock panel" }).click();
       await expect(panel).toBeVisible();
 
       const overviewChunk = page.waitForResponse(

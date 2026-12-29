@@ -393,7 +393,19 @@ class WebUICommandRouter:
     ) -> None:
         command_type = envelope.get("type")
         if command_type in ("get_active_dialogues", "update_active_dialogue"):
-            await self._dialogues.command(connection, envelope)
+            accepted = await self._dialogues.command(connection, envelope)
+            if accepted and command_type == "update_active_dialogue" and type(envelope.get("pinned")) is bool:
+                key = envelope.get("key")
+                if isinstance(key, str):
+                    try:
+                        saved_state, changed = await self._http_router.sidebar_state.set_pinned(
+                            key, envelope["pinned"],
+                        )
+                    except (OSError, ValueError):
+                        logger.warning("Could not sync active topic pin {} to sidebar state", key)
+                    else:
+                        if changed:
+                            await self.broadcast_webui_event("sidebar_state_updated", state=saved_state)
             return
         if command_type == "webui_request":
             await self.start_webui_request(connection, envelope)
@@ -546,6 +558,7 @@ class WebUICommandRouter:
                 )
                 return
             await self.broadcast_webui_event("sidebar_state_updated", state=saved_state)
+            await self._dialogues.sync_pins(saved_state["pinned_keys"])
             return
         if command_type == "set_workspace_scope":
             chat_id = envelope.get("chat_id")
@@ -1428,6 +1441,10 @@ class WebUICommandRouter:
                 if 200 <= response.status_code < 300:
                     if action == "sidebar.update":
                         await self.broadcast_webui_event("sidebar_state_updated", state=response.result)
+                        if isinstance(response.result, dict):
+                            pinned_keys = response.result.get("pinned_keys")
+                            if isinstance(pinned_keys, list):
+                                await self._dialogues.sync_pins(pinned_keys)
                     elif action == "sessions.archive":
                         await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
                         await self.broadcast_webui_event("sessions_changed")

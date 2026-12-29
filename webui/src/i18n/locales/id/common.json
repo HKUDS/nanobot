@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Topik aktif",
       "count": "Topik aktif: {{count}}",
-      "pin": "Sematkan panel",
-      "unpin": "Lepas sematan panel",
+      "pin": "Tambatkan panel",
+      "unpin": "Lepas tambatan panel",
       "pinTopic": "Sematkan topik",
       "unpinTopic": "Lepas sematan topik",
       "move": "Pindahkan panel",

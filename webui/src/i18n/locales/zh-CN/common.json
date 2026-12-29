@@ -1932,7 +1932,7 @@
       "title": "活跃话题",
       "count": "活跃话题 {{count}}",
       "pin": "固定面板",
-      "unpin": "取消固定",
+      "unpin": "取消固定面板",
       "pinTopic": "置顶话题",
       "unpinTopic": "取消置顶",
       "move": "移动面板",

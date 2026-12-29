@@ -650,3 +650,28 @@ it("opens split-group submenu via ArrowRight/Escape on desktop and via explicit 
     vi.stubGlobal("matchMedia", originalMatchMedia);
   }
 });
+
+it("uses distinct panel dock and undock icons instead of repeating the topic pin icon", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+  setViewport(1440);
+  render(
+    <ActiveDialoguesPanel
+      items={[{ key: "t1", title: "Pinned topic", reason: "pinned", pinned: true, pinnable: true }]}
+      activeKey="t1"
+      onSelectSession={vi.fn()}
+      onTogglePinTopic={vi.fn()}
+      mobile={false}
+    />,
+  );
+  const undock = button(label("unpin"));
+  expect(undock.querySelector('svg[data-icon="panel-right-close"]')).not.toBeNull();
+  expect(undock.querySelector('svg[data-icon="pin"]')).toBeNull();
+  expect(undock.querySelector('svg[data-icon="pin-off"]')).toBeNull();
+  expect(screen.getByTestId("active-dialogue-pin-t1").querySelector('svg[data-icon="pin"]')).not.toBeNull();
+
+  await user.click(undock);
+  await user.click(trigger());
+  const dock = button(label("pin"));
+  expect(dock.querySelector('svg[data-icon="panel-right"]')).not.toBeNull();
+  expect(dock.querySelector('svg[data-icon="pin"]')).toBeNull();
+});

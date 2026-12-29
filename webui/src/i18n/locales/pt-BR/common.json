@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Tópicos ativos",
       "count": "Tópicos ativos: {{count}}",
-      "pin": "Fixar painel",
-      "unpin": "Desafixar painel",
+      "pin": "Acoplar painel",
+      "unpin": "Desacoplar painel",
       "pinTopic": "Fixar tópico",
       "unpinTopic": "Desafixar tópico",
       "move": "Mover painel",

@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Chủ đề đang hoạt động",
       "count": "Chủ đề đang hoạt động: {{count}}",
-      "pin": "Ghim bảng",
-      "unpin": "Bỏ ghim bảng",
+      "pin": "Neo bảng",
+      "unpin": "Bỏ neo bảng",
       "pinTopic": "Ghim chủ đề",
       "unpinTopic": "Bỏ ghim chủ đề",
       "move": "Di chuyển bảng",

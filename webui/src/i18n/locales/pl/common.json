@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "Aktywne tematy",
       "count": "Aktywne tematy: {{count}}",
-      "pin": "Przypnij panel",
-      "unpin": "Odepnij panel",
+      "pin": "Zadokuj panel",
+      "unpin": "Oddokuj panel",
       "pinTopic": "Przypnij temat",
       "unpinTopic": "Odepnij temat",
       "move": "Przenieś panel",

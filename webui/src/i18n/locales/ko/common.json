@@ -1931,8 +1931,8 @@
     "activePanel": {
       "title": "활성 주제",
       "count": "활성 주제 {{count}}개",
-      "pin": "패널 고정",
-      "unpin": "패널 고정 해제",
+      "pin": "패널 도킹",
+      "unpin": "패널 도킹 해제",
       "pinTopic": "주제 고정",
       "unpinTopic": "주제 고정 해제",
       "move": "패널 이동",

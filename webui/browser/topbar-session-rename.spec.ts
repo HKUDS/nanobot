@@ -289,7 +289,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await expect(detail).toHaveCSS("opacity", "1");
       await expect(detail).toHaveCSS("pointer-events", "auto");
 
-      await page.getByRole("button", { name: "Unpin panel" }).click();
+      await page.getByRole("button", { name: "Undock panel" }).click();
       await expect(page.getByRole("region", { name: "Active topics" })).toHaveCount(0);
       await page.mouse.move(720, 400);
       await expect(detail).toHaveCSS("opacity", "1");

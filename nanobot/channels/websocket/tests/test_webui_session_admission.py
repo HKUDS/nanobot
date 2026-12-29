@@ -572,6 +572,96 @@ async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: 
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(b, False)]
 
 
+async def test_active_dialogues_and_sidebar_pins_stay_synchronized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.webui import active_dialogue_feed as panel
+
+    root = tmp_path / "unified-pins"
+    a, b = "websocket:overview-pin", "websocket:panel-pin"
+    now = 2_000_000_000_000
+
+    with monkeypatch.context() as mp:
+        mp.setattr(panel.time, "time_ns", lambda: now * 1_000_000)
+        async with _open_runtime(root) as runtime:
+            channel, first, second = runtime.channel, runtime.connection, _Connection()
+            channel._webui_connections.add(second)
+            for key in (a, b):
+                await runtime.sessions.state.update_metadata(key, {"title": key}, create_if_missing=True)
+
+            async def command(client: _Connection, kind: str, **fields: object) -> None:
+                await channel._dispatch_envelope(client, "client", {"type": kind, **fields})
+
+            async def take(client: _Connection, event: str) -> dict[str, Any]:
+                async with asyncio.timeout(3):
+                    while True:
+                        for i, frame in enumerate(client.sent):
+                            if frame.get("event") == event:
+                                return client.sent.pop(i)
+                        await asyncio.sleep(0)
+
+            try:
+                for client in (first, second):
+                    await command(client, "get_active_dialogues")
+                    assert (await take(client, "active_dialogues"))["rows"] == []
+
+                await command(
+                    first, "webui_request", request_id="pin-overview",
+                    action="sidebar.update", payload={"state": {"pinned_keys": [a]}},
+                )
+                assert (await take(first, "webui_response"))["ok"]
+                for client in (first, second):
+                    assert (await take(client, "sidebar_state_updated"))["state"]["pinned_keys"] == [a]
+                    rows = (await take(client, "active_dialogues"))["rows"]
+                    assert [(row["key"], row["pinned"]) for row in rows] == [(a, True)]
+
+                now += panel.VIEW_MS * 2
+                await command(first, "get_active_dialogues")
+                assert [(row["key"], row["pinned"]) for row in (await take(first, "active_dialogues"))["rows"]] == [(a, True)]
+
+                await command(second, "update_active_dialogue", key=b, pinned=True)
+                for client in (first, second):
+                    rows = (await take(client, "active_dialogues"))["rows"]
+                    assert [(row["key"], row["pinned"]) for row in rows] == [(a, True), (b, True)]
+                    assert (await take(client, "sidebar_state_updated"))["state"]["pinned_keys"] == [a, b]
+
+                await command(first, "update_active_dialogue", key=b, pinned=False)
+                for client in (first, second):
+                    rows = (await take(client, "active_dialogues"))["rows"]
+                    assert [(row["key"], row["pinned"]) for row in rows] == [(a, True)]
+                    assert (await take(client, "sidebar_state_updated"))["state"]["pinned_keys"] == [a]
+
+                await command(
+                    first, "webui_request", request_id="unpin-overview",
+                    action="sidebar.update", payload={"state": {"pinned_keys": []}},
+                )
+                assert (await take(first, "webui_response"))["ok"]
+                for client in (first, second):
+                    assert (await take(client, "sidebar_state_updated"))["state"]["pinned_keys"] == []
+                    assert (await take(client, "active_dialogues"))["rows"] == []
+
+                await command(
+                    first, "webui_request", request_id="repin-overview",
+                    action="sidebar.update", payload={"state": {"pinned_keys": [a]}},
+                )
+                assert (await take(first, "webui_response"))["ok"]
+                for client in (first, second):
+                    await take(client, "sidebar_state_updated")
+                    await take(client, "active_dialogues")
+
+                fresh = panel.ActiveDialogueFeed(
+                    runtime.sessions,
+                    root / "webui" / "fresh-active-dialogues.json",
+                    {first},
+                    channel.webui_send_event,
+                    sidebar_state=channel.gateway.http.sidebar_state,
+                )
+                await fresh.command(first, {"type": "get_active_dialogues"})
+                assert [(row["key"], row["pinned"]) for row in (await take(first, "active_dialogues"))["rows"]] == [(a, True)]
+            finally:
+                await channel._cleanup_connection(second)
+
+
 _TELEGRAM_CHAT = "-100123"
 _TOPIC = f"telegram:{_TELEGRAM_CHAT}:topic:17"
 

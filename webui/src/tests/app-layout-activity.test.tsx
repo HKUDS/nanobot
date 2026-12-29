@@ -207,7 +207,7 @@ describe("App layout", () => {
         expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
         fireEvent.click(screen.getByTestId("live-pulse-trigger"));
-        fireEvent.click(screen.getByRole("button", { name: "Pin panel" }));
+        fireEvent.click(screen.getByRole("button", { name: "Dock panel" }));
         expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
 
         await openOverview();
@@ -298,6 +298,79 @@ describe("App layout", () => {
       );
       const drawer = await openOverview();
       expect(Boolean(queryDrawerButton(drawer, "Active after reload"))).toBe(!archived);
+    }
+  }, 30_000);
+
+  it("unifies topic pin state across Overview and Active topics and distinguishes the panel dock control", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    scenario.mockSessions = [
+      {
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Open chat",
+      },
+      {
+        key: "websocket:chat-b",
+        channel: "websocket",
+        chatId: "chat-b",
+        createdAt: "2026-04-16T11:00:00Z",
+        updatedAt: "2026-04-16T11:00:00Z",
+        preview: "Pinned target",
+      },
+    ];
+    try {
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      act(() => { statusHandlers.forEach(handler => handler("open")); });
+      const drawer = await openOverview();
+      await findDrawerButton(drawer, "Pinned target");
+
+      fireEvent.pointerDown(within(drawer).getByRole("button", { name: "Topic actions for Pinned target" }), { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Pin" }));
+      await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pinned_keys: ["websocket:chat-b"] }),
+      ));
+      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
+
+      fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+      const popover = screen.getByRole("dialog", { name: "Active topics" });
+      const dockButton = within(popover).getByRole("button", { name: "Dock panel" });
+      expect(dockButton.querySelector('svg[data-icon="panel-right"]')).not.toBeNull();
+      expect(dockButton.querySelector('svg[data-icon="pin"]')).toBeNull();
+      const topicPin = within(popover).getByTestId("active-dialogue-pin-websocket:chat-b");
+      expect(topicPin).toHaveAttribute("aria-pressed", "true");
+      expect(topicPin.querySelector('svg[data-icon="pin"]')).not.toBeNull();
+
+      fireEvent.click(dockButton);
+      const docked = screen.getByRole("region", { name: "Active topics" });
+      const undockButton = within(docked).getByRole("button", { name: "Undock panel" });
+      expect(undockButton.querySelector('svg[data-icon="panel-right-close"]')).not.toBeNull();
+      expect(undockButton.querySelector('svg[data-icon="pin-off"]')).toBeNull();
+
+      fireEvent.click(within(docked).getByTestId("active-dialogue-pin-websocket:chat-b"));
+      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: false });
+      await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pinned_keys: [] }),
+      ));
+      expect(within(docked).queryByTestId("active-dialogue-pin-websocket:chat-b")).not.toBeInTheDocument();
+
+      act(() => activeDialogueHandlers.forEach(handler => handler([{
+        key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
+        running: false, queued: false, recovery: false, unread: false, pinned: false,
+      }])));
+      fireEvent.click(within(docked).getByTestId("active-dialogue-pin-websocket:chat-b"));
+      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
+      await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pinned_keys: ["websocket:chat-b"] }),
+      ));
+      fireEvent.pointerDown(within(drawer).getByRole("button", { name: "Topic actions for Pinned target" }), { button: 0 });
+      expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeVisible();
+    } finally {
+      localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+      vi.unstubAllGlobals();
     }
   }, 30_000);
 });
@@ -417,7 +490,7 @@ describe("App layout", () => {
       const undo = await screen.findByRole("button", { name: "Undo" });
       expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true]]);
       expect(setSidebarStateSpy).not.toHaveBeenCalled();
-      expect(window.location.hash).toBe("#/overview");
+      expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(topicKey("b"))}`);
       expect(screen.getByText("Topic archived")).toBeVisible();
       fireEvent.click(undo);
       expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
