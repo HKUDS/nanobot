@@ -10,6 +10,9 @@ async function openAccessMenuWithKeyboard(page: Page, trigger: Locator) {
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitemradio", { name: "Workspace only" })).toBeFocused();
+  // Wait for Radix DismissableLayer to finish layer setup and attach its deferred pointerdown outside listener.
+  await expect(page.getByRole("menu")).toHaveCSS("pointer-events", "auto");
+  await page.evaluate(() => new Promise<void>(resolve => { setTimeout(() => resolve(), 0); }));
 }
 
 async function expectPointerDismissal(page: Page, trigger: Locator) {
@@ -24,83 +27,9 @@ test("permission hints, dropdown descriptions, focus modality, and composer surf
   test.setTimeout(120_000);
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
-  await page.clock.install();
-
-  const variants = [
-    ["hero", "new-chat-skeleton"],
-    ["thread", "mobile-chat-layout&project"],
-    ["locked-thread", "mobile-chat-layout&no-context"],
-  ] as const;
-
-  for (const [, fixtureQuery] of variants) {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(`/browser/fixture.html?case=${fixtureQuery}`);
-    const input = page.getByRole("textbox", { name: "Message input" });
-    const access = page.locator(".thread-composer-access");
-    const hint = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
-
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const permission of ["Full access", "Workspace only"] as const) {
-        const currentLabel = await access.getAttribute("aria-label");
-        if (!currentLabel?.includes(permission)) {
-          await access.click();
-          await page.getByRole("menuitemradio", { name: permission }).click();
-          await expect(page.getByRole("menu")).toHaveCount(0);
-        }
-        for (const draft of ["Keep this draft visible.", "Keep this draft visible.\n".repeat(6)]) {
-          await input.fill(draft);
-          await access.hover();
-          await page.clock.fastForward(1000);
-          await expect(hint).toBeVisible();
-          await expect(hint).toHaveCSS("opacity", "1");
-          const bounds = (await hint.boundingBox())!;
-          const editor = (await input.boundingBox())!;
-          const trigger = (await access.boundingBox())!;
-          expect(bounds.y >= editor.y + editor.height || bounds.y + bounds.height <= editor.y).toBe(true);
-          expect(bounds.x).toBeGreaterThanOrEqual(0);
-          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-          expect(bounds.y).toBeGreaterThanOrEqual(0);
-          expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
-          if (await hint.getAttribute("data-side") === "top") {
-            const composer = (await page.locator(".thread-composer-form").boundingBox())!;
-            expect(bounds.y + bounds.height).toBeLessThanOrEqual(composer.y - 7);
-          }
-          if (trigger.y + trigger.height + bounds.height + 16 <= 900) {
-            expect(bounds.y).toBeGreaterThanOrEqual(trigger.y + trigger.height + 7);
-          }
-          await page.keyboard.press("Escape");
-          await page.mouse.move(0, 0);
-        }
-      }
-    }
-  }
-
-  // Already on mobile-chat-layout&no-context: growing draft keeps top-side tooltip clear of the composer form
-  await page.setViewportSize({ width: 1280, height: 600 });
-  const growingInput = page.getByRole("textbox", { name: "Message input" });
-  const growingHint = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
-  await growingInput.fill("Keep this draft visible.");
-  await page.locator(".thread-composer-access").hover();
-  await page.clock.fastForward(1000);
-  await expect(growingHint).toBeVisible();
-  await expect(growingHint).toHaveAttribute("data-side", "top");
-  await page.keyboard.insertText("\nKeep this draft visible.".repeat(12));
-  await expect(growingInput).toHaveValue("Keep this draft visible." + "\nKeep this draft visible.".repeat(12));
-  await expect.poll(async () => {
-    const bounds = (await growingHint.boundingBox())!;
-    const composer = (await page.locator(".thread-composer-form").boundingBox())!;
-    return composer.y - bounds.y - bounds.height;
-  }).toBeGreaterThanOrEqual(7);
-  const growingBounds = (await growingHint.boundingBox())!;
-  expect(growingBounds.y).toBeGreaterThanOrEqual(0);
 
   // Load new-chat-skeleton once in light mode for dropdown descriptions, focus modality rules, and light composer surface
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.evaluate(() => {
-    localStorage.setItem("nanobot-webui.theme", "light");
-    document.documentElement.classList.remove("dark");
-  });
   await page.goto("/browser/fixture.html?case=new-chat-skeleton");
   await page.getByRole("main").waitFor();
   const trigger = page.locator(".thread-composer-access");
@@ -201,4 +130,80 @@ test("permission hints, dropdown descriptions, focus modality, and composer surf
     await input.fill("Keep the work in focus.");
     await expect(input).toHaveValue("Keep the work in focus.");
   }
+
+  // Permission tooltip hover checks (uses context clock, run last)
+  await page.evaluate(() => {
+    localStorage.removeItem("nanobot-webui.theme");
+    document.documentElement.classList.remove("dark");
+  });
+  await page.clock.install();
+
+  const variants = [
+    ["hero", "new-chat-skeleton"],
+    ["thread", "mobile-chat-layout&project"],
+    ["locked-thread", "mobile-chat-layout&no-context"],
+  ] as const;
+
+  for (const [, fixtureQuery] of variants) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/browser/fixture.html?case=${fixtureQuery}`);
+    const input = page.getByRole("textbox", { name: "Message input" });
+    const access = page.locator(".thread-composer-access");
+    const hint = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
+
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const permission of ["Full access", "Workspace only"] as const) {
+        const currentLabel = await access.getAttribute("aria-label");
+        if (!currentLabel?.includes(permission)) {
+          await access.click();
+          await page.getByRole("menuitemradio", { name: permission }).click();
+          await expect(page.getByRole("menu")).toHaveCount(0);
+        }
+        for (const draft of ["Keep this draft visible.", "Keep this draft visible.\n".repeat(6)]) {
+          await input.fill(draft);
+          await access.hover();
+          await page.clock.fastForward(1000);
+          await expect(hint).toBeVisible();
+          await expect(hint).toHaveCSS("opacity", "1");
+          const bounds = (await hint.boundingBox())!;
+          const editor = (await input.boundingBox())!;
+          const triggerBounds = (await access.boundingBox())!;
+          expect(bounds.y >= editor.y + editor.height || bounds.y + bounds.height <= editor.y).toBe(true);
+          expect(bounds.x).toBeGreaterThanOrEqual(0);
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+          expect(bounds.y).toBeGreaterThanOrEqual(0);
+          expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+          if (await hint.getAttribute("data-side") === "top") {
+            const composer = (await page.locator(".thread-composer-form").boundingBox())!;
+            expect(bounds.y + bounds.height).toBeLessThanOrEqual(composer.y - 7);
+          }
+          if (triggerBounds.y + triggerBounds.height + bounds.height + 16 <= 900) {
+            expect(bounds.y).toBeGreaterThanOrEqual(triggerBounds.y + triggerBounds.height + 7);
+          }
+          await page.keyboard.press("Escape");
+          await page.mouse.move(0, 0);
+        }
+      }
+    }
+  }
+
+  // Already on mobile-chat-layout&no-context: growing draft keeps top-side tooltip clear of the composer form
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const growingInput = page.getByRole("textbox", { name: "Message input" });
+  const growingHint = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
+  await growingInput.fill("Keep this draft visible.");
+  await page.locator(".thread-composer-access").hover();
+  await page.clock.fastForward(1000);
+  await expect(growingHint).toBeVisible();
+  await expect(growingHint).toHaveAttribute("data-side", "top");
+  await page.keyboard.insertText("\nKeep this draft visible.".repeat(12));
+  await expect(growingInput).toHaveValue("Keep this draft visible." + "\nKeep this draft visible.".repeat(12));
+  await expect.poll(async () => {
+    const bounds = (await growingHint.boundingBox())!;
+    const composer = (await page.locator(".thread-composer-form").boundingBox())!;
+    return composer.y - bounds.y - bounds.height;
+  }).toBeGreaterThanOrEqual(7);
+  const growingBounds = (await growingHint.boundingBox())!;
+  expect(growingBounds.y).toBeGreaterThanOrEqual(0);
 });

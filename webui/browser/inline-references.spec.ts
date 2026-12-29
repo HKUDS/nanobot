@@ -243,7 +243,7 @@ test("inline references preserve native editing across widths and themes", async
         const externalLink = page.getByRole("link", { name: "外部文档", exact: true });
         await expect(externalLink).toHaveAttribute("href", "https://example.com/reference");
         await expect(externalLink).toHaveAttribute("target", "_blank");
-        await expect(externalLink).toHaveCSS("color", theme === "light" ? "rgb(32, 119, 129)" : "rgb(145, 214, 222)");
+        await expect(externalLink).toHaveCSS("color", theme === "light" ? "rgb(32, 119, 129)" : "rgb(46, 174, 196)");
 
         const input = page.getByRole("textbox", { name: "Message input", exact: true });
         const overlay = page.locator(".thread-composer-input > div[aria-hidden]");
