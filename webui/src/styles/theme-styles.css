@@ -48,6 +48,8 @@
   html.dark[data-theme-style="custom"] {
     --muted-foreground: 0 0% 74%;
     --sidebar-muted-foreground: 0 0% 76%;
+    --content-link: #91d6de;
+    --content-link-hover: #d9ebe9;
   }
 
   html[data-theme-style] {

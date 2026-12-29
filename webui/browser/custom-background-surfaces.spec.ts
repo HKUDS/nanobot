@@ -107,6 +107,16 @@ async function openAppearance(page: Page, colorScheme: "light" | "dark") {
   return { root, custom, dialog, threadViewport, artwork };
 }
 
+test("dark wallpaper keeps Markdown at full foreground contrast at minimum fade", async ({ page }) => {
+  await installWallpaper(page, "dark");
+  await page.route("**/api/settings/background-style", route => route.fulfill({ json: { blur: 0, veil: 0 } }));
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  const root = page.locator("html[data-custom-background]");
+  await expect(root).toHaveCSS("--custom-background-tint", "0.7");
+  const message = page.getByText("Checking top bar and overview.", { exact: true });
+  await expect(message).toHaveCSS("color", await page.locator("body").evaluate(node => getComputedStyle(node).color));
+});
+
 test("custom wallpaper covers overview, remote connections, calendar, capability forms, and chat sidebars", async ({ context }) => {
   test.setTimeout(120_000);
   {

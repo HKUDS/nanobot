@@ -11,6 +11,13 @@ html[data-custom-background] {
 html[data-custom-background].dark {
   --muted-foreground: 0 0% 74%;
   --sidebar-muted-foreground: 0 0% 76%;
+  --content-link: #91d6de;
+  --content-link-hover: #d9ebe9;
+}
+
+/* The inverted prose palette is too dim over bright artwork at minimum fade. */
+html.dark:is([data-custom-background], [data-theme-style="custom"]) .thread-message-viewport .markdown-content {
+  --tw-prose-body: hsl(var(--foreground));
 }
 
 html[data-custom-background] :is(body, [data-testid="remote-management-surface"]) {

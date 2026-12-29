@@ -743,8 +743,9 @@ describe("bootstrap", () => {
         expect(plainGlass["--liquid-glass-modal-bg"]).toBe("hsl(var(--popover))");
 
         // Custom wallpaper guardrails preserve AA >= 4.5 for primary, muted, and link tokens
-        const customBgLight = { ...light, ...parseVars("src/styles/custom-background.css", "html[data-custom-background]") };
-        const customBgDark = { ...dark, ...parseVars("src/styles/custom-background.css", "html[data-custom-background].dark") };
+        const wallpaper = parseVars("src/styles/custom-background.css", "html[data-custom-background]");
+        const customBgLight = { ...light, ...wallpaper };
+        const customBgDark = { ...dark, ...wallpaper, ...parseVars("src/styles/custom-background.css", "html[data-custom-background].dark") };
         const minTint = Number(customBgLight["--custom-background-min-tint"]);
         const defaultTint = Number(customBgLight["--custom-background-tint"]);
         expect(minTint).toBeGreaterThanOrEqual(0.7);
@@ -756,7 +757,9 @@ describe("bootstrap", () => {
           expect(contrast(hexToRgb(customBgLight["--content-link"]), lightCanvas)).toBeGreaterThanOrEqual(4.5);
           expect(contrast(hslToRgb(resolveVar(customBgDark, "--foreground")), darkCanvas)).toBeGreaterThanOrEqual(4.5);
           expect(contrast(hslToRgb(resolveVar(customBgDark, "--muted-foreground")), darkCanvas)).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(hexToRgb(customBgDark["--content-link"]), darkCanvas)).toBeGreaterThanOrEqual(4.5);
+          for (const key of ["--content-link", "--content-link-hover"]) {
+            expect.soft(contrast(hexToRgb(customBgDark[key]), darkCanvas)).toBeGreaterThanOrEqual(4.5);
+          }
         }
         expect(
           contrast(
@@ -788,8 +791,9 @@ describe("bootstrap", () => {
         expect(contrast(hexToRgb(dark["--content-link"]), darkToastOverWhite)).toBeGreaterThanOrEqual(4.5);
 
         // Custom texture mode preserves AA >= 4.5 at default (12%) and threshold (20%) opacity
-        const customTexLight = { ...light, ...styleLight, ...parseVars("src/styles/theme-styles.css", 'html[data-theme-style="custom"]') };
-        const customTexDark = { ...dark, ...styleDark, ...parseVars("src/styles/theme-styles.css", 'html.dark[data-theme-style="custom"]') };
+        const texture = parseVars("src/styles/theme-styles.css", 'html[data-theme-style="custom"]');
+        const customTexLight = { ...light, ...styleLight, ...texture };
+        const customTexDark = { ...dark, ...styleDark, ...texture, ...parseVars("src/styles/theme-styles.css", 'html.dark[data-theme-style="custom"]') };
         for (const opacity of [0.12, 0.2]) {
           const lightTex = blend([0, 0, 0], hslToRgb(resolveVar(customTexLight, "--background")), opacity);
           const darkTex = blend([1, 1, 1], hslToRgb(resolveVar(customTexDark, "--background")), opacity);
@@ -798,7 +802,9 @@ describe("bootstrap", () => {
           expect(contrast(hexToRgb(customTexLight["--content-link"]), lightTex)).toBeGreaterThanOrEqual(4.5);
           expect(contrast(hslToRgb(resolveVar(customTexDark, "--foreground")), darkTex)).toBeGreaterThanOrEqual(4.5);
           expect(contrast(hslToRgb(resolveVar(customTexDark, "--muted-foreground")), darkTex)).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(hexToRgb(customTexDark["--content-link"]), darkTex)).toBeGreaterThanOrEqual(4.5);
+          for (const key of ["--content-link", "--content-link-hover"]) {
+            expect.soft(contrast(hexToRgb(customTexDark[key]), darkTex)).toBeGreaterThanOrEqual(4.5);
+          }
         }
       });
     });
