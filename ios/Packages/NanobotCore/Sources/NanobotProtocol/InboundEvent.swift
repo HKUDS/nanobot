@@ -5,7 +5,8 @@ import Foundation
 /// The gateway owns these shapes (`nanobot/webui/outbound_wire.py`); unknown events decode to
 /// `.unknown` so a newer gateway can add events without breaking the client.
 public enum InboundEvent: Sendable, Equatable {
-    case ready(chatId: String)
+    /// `upload` is where this connection may send files; the gateway forgets both together.
+    case ready(chatId: String, upload: UploadTarget? = nil)
     /// `requestId` echoes the `new_chat` that created the chat; an `attach` gets none.
     case attached(chatId: String, requestId: String?)
     case messageAccepted(MessageAccepted)
@@ -36,7 +37,7 @@ public enum InboundEvent: Sendable, Equatable {
 
     public var chatId: String? {
         switch self {
-        case .ready(let chatId), .attached(let chatId, _), .goalStatus(let chatId, _, _),
+        case .ready(let chatId, _), .attached(let chatId, _), .goalStatus(let chatId, _, _),
              .historyInvalidated(let chatId), .sessionUpdated(let chatId), .turnModelUpdated(let chatId, _),
              .contextCompaction(let chatId, _, _), .retryStatus(let chatId, _, _), .recoveryState(let chatId, _, _):
             chatId
@@ -86,6 +87,16 @@ public struct TurnPosition: Sendable, Hashable {
     }
 }
 
+public struct UploadTarget: Sendable, Equatable, Decodable {
+    public var path: String
+    public var token: String
+
+    public init(path: String, token: String) {
+        self.path = path
+        self.token = token
+    }
+}
+
 /// The gateway took a message. It runs as a turn only when `startsTurn` is set or a turn already
 /// owns the chat (`activeTurnId`); commands such as `/help` are answered inline and run none.
 public struct MessageAccepted: Sendable, Equatable, Decodable {
@@ -93,27 +104,51 @@ public struct MessageAccepted: Sendable, Equatable, Decodable {
     public var turnId: String
     public var startsTurn: Bool?
     public var activeTurnId: String?
+    /// The files that came with it, as the gateway saved them.
+    public var mediaUrls: [MediaItem]?
 
-    public init(chatId: String, turnId: String, startsTurn: Bool? = nil, activeTurnId: String? = nil) {
+    public init(
+        chatId: String, turnId: String, startsTurn: Bool? = nil, activeTurnId: String? = nil, mediaUrls: [MediaItem]? = nil
+    ) {
         self.chatId = chatId
         self.turnId = turnId
         self.startsTurn = startsTurn
         self.activeTurnId = activeTurnId
+        self.mediaUrls = mediaUrls
     }
 
     public var runsTurn: Bool { startsTurn == true || activeTurnId != nil }
 }
 
+/// A file sent with a message. `url` is a path the gateway signed, so fetching it needs no token;
+/// it is empty once the file is gone. Live agent messages leave `kind` out.
+public struct MediaItem: Sendable, Equatable, Decodable {
+    public var kind: String?
+    public var name: String?
+    public var url: String?
+
+    public init(kind: String? = nil, name: String? = nil, url: String? = nil) {
+        self.kind = kind
+        self.name = name
+        self.url = url
+    }
+}
+
 public struct UserMessage: Sendable, Equatable, Decodable {
     public var chatId: String
     public var text: String
+    public var mediaUrls: [MediaItem]?
     public var turnId: String?
     public var turnSeq: Int?
     public var startsTurn: Bool?
 
-    public init(chatId: String, text: String, turnId: String? = nil, turnSeq: Int? = nil, startsTurn: Bool? = nil) {
+    public init(
+        chatId: String, text: String, mediaUrls: [MediaItem]? = nil, turnId: String? = nil, turnSeq: Int? = nil,
+        startsTurn: Bool? = nil
+    ) {
         self.chatId = chatId
         self.text = text
+        self.mediaUrls = mediaUrls
         self.turnId = turnId
         self.turnSeq = turnSeq
         self.startsTurn = startsTurn
@@ -140,6 +175,7 @@ public struct TextChunk: Sendable, Equatable, Decodable {
 public struct AgentMessage: Sendable, Equatable, Decodable {
     public var chatId: String
     public var text: String
+    public var mediaUrls: [MediaItem]?
     /// `tool_hint` and `progress` are activity, `reasoning` is thinking; neither is answer text.
     public var kind: String?
     public var toolEvents: [ToolEvent]?
@@ -149,11 +185,12 @@ public struct AgentMessage: Sendable, Equatable, Decodable {
     public var turnSeq: Int?
 
     public init(
-        chatId: String, text: String, kind: String? = nil, toolEvents: [ToolEvent]? = nil,
+        chatId: String, text: String, mediaUrls: [MediaItem]? = nil, kind: String? = nil, toolEvents: [ToolEvent]? = nil,
         sideChannel: Bool? = nil, renderAs: String? = nil, turnId: String? = nil, turnSeq: Int? = nil
     ) {
         self.chatId = chatId
         self.text = text
+        self.mediaUrls = mediaUrls
         self.kind = kind
         self.toolEvents = toolEvents
         self.sideChannel = sideChannel
@@ -306,6 +343,11 @@ extension InboundEvent: Decodable {
         var requestId: String?
     }
 
+    private struct Ready: Decodable {
+        var chatId: String
+        var upload: UploadTarget?
+    }
+
     private struct Status: Decodable {
         var chatId: String
         var status: String
@@ -351,7 +393,8 @@ extension InboundEvent: Decodable {
         let name = try decoder.container(keyedBy: Head.self).decode(String.self, forKey: .event)
         switch name {
         case "ready":
-            self = .ready(chatId: try Chat(from: decoder).chatId)
+            let ready = try Ready(from: decoder)
+            self = .ready(chatId: ready.chatId, upload: ready.upload)
         case "attached":
             let chat = try Chat(from: decoder)
             self = .attached(chatId: chat.chatId, requestId: chat.requestId)

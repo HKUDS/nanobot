@@ -17,10 +17,42 @@ struct NanobotApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: app.workspace?.resume()
-            case .background: app.workspace?.suspend()
+            case .background: suspend()
             default: break
             }
         }
+    }
+
+    /// Asks iOS for the time to finish a message that's still going out, such as a photo.
+    private func suspend() {
+        guard let workspace = app.workspace else { return }
+        let time = BackgroundTime()
+        time.begin { workspace.suspendNow() }
+        Task {
+            await workspace.suspend()
+            time.end()
+        }
+    }
+}
+
+/// One stretch of time iOS grants an app that left the screen.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    func begin(onExpiry: @escaping @MainActor () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: "Send message") { [self] in
+            MainActor.assumeIsolated {
+                onExpiry()
+                end()
+            }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -37,6 +69,7 @@ extension AppEnvironment {
 
 @MainActor
 private func makeAppStore() -> AppStore {
+    AppStore.removeLeftoverFiles()
     #if DEBUG
     // Simulator and UI-test runs skip the form, and never touch the Keychain.
     let environment = ProcessInfo.processInfo.environment

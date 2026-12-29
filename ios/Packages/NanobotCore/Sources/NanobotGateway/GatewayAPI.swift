@@ -1,25 +1,34 @@
 import Foundation
 import NanobotModel
 import NanobotProtocol
+import Synchronization
 
 public struct GatewayCredentials: Sendable, Equatable {
     /// Carries a single-use token: bootstrap again before every connection.
     public var webSocketURL: URL
     public var apiToken: String
     public var modelName: String?
+    public var attachmentLimits = AttachmentLimits()
 }
 
 /// Bootstrap and REST with the short-lived API token; a 401 re-runs bootstrap once.
 public actor GatewayAPI {
     public let endpoint: GatewayEndpoint
     private let session: URLSession
+    private let mediaSession: URLSession
     private var apiToken: String?
+    /// Signed out: nothing more may load, or it would stay on the device.
+    private let isClosed = Mutex(false)
+    /// What an image or another file may take up in memory. Anything larger only goes to disk.
+    private static let mediaLimit = 64 << 20
     /// The bootstrap in flight: callers that need a token meanwhile wait for it instead of starting their own.
     private var bootstrapping: Task<GatewayCredentials, any Error>?
 
-    public init(endpoint: GatewayEndpoint, session: URLSession = GatewayAPI.privateSession) {
+    /// `mediaSession` defaults to one that keeps what it loads on disk, as the gateway's cache headers allow.
+    public init(endpoint: GatewayEndpoint, session: URLSession = GatewayAPI.privateSession, mediaSession: URLSession? = nil) {
         self.endpoint = endpoint
         self.session = session
+        self.mediaSession = mediaSession ?? Self.cachingSession()
     }
 
     /// Keeps nothing on disk: the shared session would cache the topic list, titles and all, beyond sign-out.
@@ -29,6 +38,18 @@ public actor GatewayAPI {
         configuration.httpCookieStorage = nil
         return URLSession(configuration: configuration)
     }()
+
+    private static func cachingSession() -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        // Images an answer links from the web set cookies, and would see them again next time.
+        configuration.httpCookieStorage = nil
+        // The shared cache skips files over half a megabyte, which most photos are. It keeps a file
+        // only up to 5% of its size, so this one holds the largest the gateway accepts (20 MB).
+        configuration.urlCache = URLCache(
+            memoryCapacity: 8 << 20, diskCapacity: 512 << 20,
+            directory: URL.cachesDirectory.appending(path: "media", directoryHint: .isDirectory))
+        return URLSession(configuration: configuration)
+    }
 
     public func bootstrap() async throws -> GatewayCredentials {
         if let bootstrapping { return try await bootstrapping.value }
@@ -77,6 +98,76 @@ public actor GatewayAPI {
         try Self.commands(from: await get("/api/commands"))
     }
 
+    /// Sent without credentials: the gateway signs its media paths, and other addresses must not see any.
+    public func media(_ source: String) async throws -> Data {
+        do {
+            let (data, response) = try await LimitedLoad.data(for: mediaRequest(source), in: mediaSession, limit: Self.mediaLimit)
+            try Self.checkStatus(response)
+            return data
+        } catch is LimitedLoad.TooLarge {
+            throw GatewayError.tooLarge
+        }
+    }
+
+    /// As `media`, but to a temporary file, whatever its size. The caller moves it away or removes it.
+    public func download(_ source: String) async throws -> URL {
+        let (file, response) = try await mediaSession.download(for: mediaRequest(source))
+        do {
+            try Self.checkStatus(response)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+        return file
+    }
+
+    private func mediaRequest(_ source: String) throws -> URLRequest {
+        guard !isClosed.withLock({ $0 }) else { throw GatewayError.notConnected }
+        guard let url = Self.mediaURL(source, on: endpoint) else { throw GatewayError.http(404) }
+        return URLRequest(url: url, timeoutInterval: 30)
+    }
+
+    private static func checkStatus(_ response: URLResponse) throws {
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw GatewayError.invalidResponse("not HTTP") }
+        guard (200..<300).contains(status) else { throw GatewayError.http(status) }
+    }
+
+    /// Hands over one file and returns the reference a message on the same connection can claim it by.
+    func upload(_ file: OutgoingFile, to target: UploadTarget) async throws -> String {
+        // Idle time, not total: a large file may take minutes on a phone's uplink.
+        var request = URLRequest(url: url(target.path), timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(target.token)", forHTTPHeaderField: "Authorization")
+        request.setValue(file.mimeType, forHTTPHeaderField: "Content-Type")
+        request.setValue(
+            file.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: "X-Attachment-Name")
+        let (data, response) = try await session.upload(for: request, fromFile: file.url, delegate: SameHostRedirects.shared)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw GatewayError.invalidResponse("not HTTP") }
+        return try Self.reference(from: data, status: status)
+    }
+
+    /// Drops every file this device kept, as sign-out must.
+    public nonisolated func forgetMedia() {
+        isClosed.withLock { $0 = true }
+        let session = mediaSession
+        // One still loading would be saved after the rest is gone.
+        session.getAllTasks { tasks in
+            for task in tasks { task.cancel() }
+            session.configuration.urlCache?.removeAllCachedResponses()
+        }
+        // Earlier versions left the topic list here.
+        URLCache.shared.removeAllCachedResponses()
+    }
+
+    /// A path the gateway signed, or a web address. The fragment is a note to clients, not part of the address.
+    static func mediaURL(_ source: String, on endpoint: GatewayEndpoint) -> URL? {
+        let address = String(source.prefix { $0 != "#" })
+        if address.hasPrefix("/api/media/") { return URL(string: address, relativeTo: endpoint.baseURL)?.absoluteURL }
+        guard let url = URL(string: address), let scheme = url.scheme?.lowercased(), url.host()?.isEmpty == false,
+              scheme == "https" || scheme == "http" else { return nil }
+        return url
+    }
+
     private func get(_ path: String) async throws -> Data {
         if apiToken == nil { _ = try await bootstrap() }
         do {
@@ -109,12 +200,30 @@ public actor GatewayAPI {
 }
 
 extension GatewayAPI {
+    static func reference(from data: Data, status: Int) throws -> String {
+        struct Payload: Decodable { var reference: String?; var error: String? }
+        let payload = try? JSONDecoder().decode(Payload.self, from: data)
+        // The token lives as long as its connection, so this is a dropped connection, not a wrong password.
+        if status == 401 { throw GatewayError.notConnected }
+        guard (200..<300).contains(status) else {
+            throw payload?.error.map(GatewayError.rejected) ?? GatewayError.http(status)
+        }
+        guard let reference = payload?.reference else { throw GatewayError.invalidResponse("upload") }
+        return reference
+    }
+
     static func credentials(from data: Data, clientId: String) throws -> GatewayCredentials {
         struct Payload: Decodable {
             var wsUrl: String
             var token: String?
             var apiToken: String?
             var modelName: String?
+            var limits: Limits?
+
+            struct Limits: Decodable {
+                struct Attachments: Decodable { var maxCount: Int?; var maxFileBytes: Int?; var maxTotalBytes: Int? }
+                var attachments: Attachments?
+            }
         }
         let payload = try Wire.decoder.decode(Payload.self, from: data)
         guard var components = URLComponents(string: payload.wsUrl),
@@ -126,9 +235,13 @@ extension GatewayAPI {
         query.append(URLQueryItem(name: "client_id", value: clientId))
         components.queryItems = query
         guard let url = components.url else { throw GatewayError.invalidResponse("ws_url") }
+        let announced = payload.limits?.attachments, known = AttachmentLimits()
         return GatewayCredentials(
             webSocketURL: url, apiToken: payload.apiToken ?? "",
-            modelName: payload.modelName.flatMap { $0.isEmpty ? nil : $0 })
+            modelName: payload.modelName.flatMap { $0.isEmpty ? nil : $0 },
+            attachmentLimits: AttachmentLimits(
+                count: announced?.maxCount ?? known.count, fileBytes: announced?.maxFileBytes ?? known.fileBytes,
+                totalBytes: announced?.maxTotalBytes ?? known.totalBytes))
     }
 
     static func sessions(from data: Data) throws -> [SessionSummary] {

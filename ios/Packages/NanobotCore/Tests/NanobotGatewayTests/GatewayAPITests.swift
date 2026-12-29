@@ -82,4 +82,34 @@ import Testing
             try LiveGateway.checkDeleted(["deleted": false, "blocked_by_automations": true, "automations": []])
         }
     }
+
+    @Test func resolvesSignedPathsAgainstTheGatewayAndWebAddressesAsTheyAre() throws {
+        let endpoint = GatewayEndpoint(baseURL: try #require(URL(string: "https://mac.example.ts.net:8443")), secret: "s", clientId: "c")
+        func url(_ source: String) -> String? { GatewayAPI.mediaURL(source, on: endpoint)?.absoluteString }
+        #expect(url("/api/media/sig/payload#nb-size=10x20") == "https://mac.example.ts.net:8443/api/media/sig/payload")
+        #expect(url("https://example.com/a.png?v=1") == "https://example.com/a.png?v=1")
+        for source in ["/api/sessions", "//evil.example/api/media/a/b", "file:///etc/hosts", "data:image/png;base64,AA", ""] {
+            #expect(url(source) == nil, "\(source)")
+        }
+    }
+
+    @Test func takesTheGatewaysAttachmentLimitsAndFallsBackToItsDefaults() throws {
+        func limits(_ json: String) throws -> AttachmentLimits {
+            try GatewayAPI.credentials(from: Data(json.utf8), clientId: "c").attachmentLimits
+        }
+        #expect(try limits(#"{"ws_url":"wss://g.example/"}"#) == AttachmentLimits())
+        #expect(try limits("""
+            {"ws_url":"wss://g.example/","limits":{"message":{"max_text_bytes":65536},
+             "attachments":{"max_count":2,"max_file_bytes":1000,"max_total_bytes":1500}}}
+            """) == AttachmentLimits(count: 2, fileBytes: 1_000, totalBytes: 1_500))
+    }
+
+    @Test func readsAnUploadsReferenceOrTheGatewaysReason() throws {
+        #expect(try GatewayAPI.reference(from: Data(#"{"reference":"r"}"#.utf8), status: 201) == "r")
+        #expect(throws: GatewayError.rejected("Unsupported attachment MIME")) {
+            try GatewayAPI.reference(from: Data(#"{"error":"Unsupported attachment MIME"}"#.utf8), status: 400)
+        }
+        #expect(throws: GatewayError.notConnected) { try GatewayAPI.reference(from: Data(), status: 401) }
+        #expect(throws: GatewayError.http(502)) { try GatewayAPI.reference(from: Data("bad gateway".utf8), status: 502) }
+    }
 }

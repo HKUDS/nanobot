@@ -32,7 +32,7 @@ Each layer is a module, and dependencies only point down the list:
 | `NanobotModel` | `Packages/NanobotCore` | The `GatewayService` and `CredentialStore` ports, sessions, and `Transcript`, which groups events into rows for history and live updates alike. `ActivityGraph` lays out tool calls the gateway ran in one batch (`batch_id`) as parallel lanes. |
 | `NanobotProtocol` | `Packages/NanobotCore` | The wire frames: `InboundEvent`, `OutboundEnvelope`, `JSONValue`. |
 
-`NanobotCore` has no UI, so its tests run on macOS with `swift test`. `Nanobot/NanobotApp.swift` is the composition root, the only code that picks the live adapters. `NanobotUITests/` drives the app: `TopicListTests` against the built-in demo gateway, `GatewaySmokeTests` against a real one.
+`NanobotCore` has no UI, so its tests run on macOS with `swift test`. `Nanobot/NanobotApp.swift` is the composition root, the only code that picks the live adapters. `NanobotUITests/` drives the app: `GatewaySmokeTests` against a real gateway, the rest against the built-in demo one.
 
 ## Connecting
 
@@ -46,6 +46,18 @@ The topic list shows the gateway's WebSocket chats, including those started in t
 
 While nanobot is working, sending a message adds it to the running conversation, as `Enter` does in the TUI. With an empty composer, the stop button sends the gateway's `/stop` command. Tool calls of one uninterrupted run appear as one activity card, which folds into a summary once a finished run has more than four calls; reasoning appears in a collapsed row (**Thinking**, then **Thought**). A failed turn ends with the same notice the TUI shows.
 
+Photos, videos and files show in the topic for both sides of the conversation, whether the message lists them or an answer's Markdown names them. Images open full screen, videos play in place, and other files open in Quick Look. The gateway signs the path of each file, so the app fetches them without sending any credentials; an image an answer links from the web is loaded from there, as in the WebUI. Files stay cached on the device until you sign out. Three cases are worth knowing:
+
+- While an answer streams, an image it names is still a path on the gateway's disk. The app shows its label until the finished text brings a signed path.
+- iOS's image decoder can't read SVG, so WebKit draws it as an `<img>`, which runs no script and loads nothing else.
+- iOS can't play WebM or MKV, so those show as files.
+
+**+** in the composer adds photos from the library or the camera, and files. The gateway decides what a message can carry (four files of up to 6 MB each plus one video of up to 20 MB, by default) and the app checks before sending. Photos go out as JPEGs of at most 2048 pixels a side, and nothing from the photo library says where it was taken; screenshots and anything from the Files app keep their bytes if the gateway takes their type and size. Some behaviour follows from how the gateway takes uploads:
+
+- An upload belongs to the socket it was made for and is dropped with it. If the connection drops first, the message, its files and any messages queued behind it go back to the composer.
+- Messages go out one at a time, so text sent right after a photo can't overtake its upload.
+- Leaving the app closes the socket only after messages on their way are out, within the background time iOS allows.
+
 ## Styles
 
 **Settings › Style** offers the WebUI's Default, Paper and Sunset. As in the WebUI, the choice is kept on the device. Each style is a preset: it sets the colours (the canvas, the user's bubble, the send button), a scene, and frosted cards for the topic list, and the parts can't be picked separately. The app paints a style's scene once, behind the whole window, and each screen only chooses how it sees it. The topic list shows the whole scene, an iPad's sidebar shows it through the system's glass, and a topic's messages sit under a veil while the scene moves at half speed. So opening a topic slides it over the same picture instead of swapping pictures. The scenes keep the WebUI's look rather than its stylesheet rules, and the app bundles the WebUI's artwork straight from `webui/src/assets`, so both clients paint from the same files. The scene holds still under Reduce Motion and in Low Power Mode, and pauses while the app is in the background. Under Reduce Transparency or Increase Contrast it also holds still, the topic cards turn solid, and a topic's messages sit on the plain canvas. Sunset moves with the WebUI's own shader (`webui/src/components/thread/sunset.frag`), ported to Metal: by day it paints the sky, the clouds, the setting sun and the mist in the valleys, and at dusk it lays clouds, stars and mist over the painted art. It keeps the WebUI's frame rate (24 a second, 12 while a topic is open) and its pixel budgets, the smaller one while a topic is open. Like the WebUI, the app compiles the shader at runtime, so building the app needs no Metal toolchain.
@@ -54,7 +66,7 @@ While nanobot is working, sending a message adds it to the running conversation,
 
 `NanobotCore` tests decode the shared `packages/client-events/fixtures.json`, which `tests/webui/test_notification_contract.py` proves against the gateway's real projections. That file covers only a few notices (context compaction, recovery, retries); turn and history frames are written out in the Swift tests, modeled on a live gateway trace. No CI job builds the app or runs these tests yet.
 
-The topic list UI tests need no gateway. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
+The topic list, transcript and media UI tests need no gateway. The attachment test picks from the simulator's photo library and uses the demo gateway, or the configured one. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
 
 ```bash
 TEST_RUNNER_NANOBOT_GATEWAY_URL=http://127.0.0.1:8765 \
@@ -71,4 +83,4 @@ cd Packages/NanobotUI && xcodebuild test -scheme NanobotUI-Package -destination 
 Debug builds also accept launch environment variables (`SIMCTL_CHILD_…` with `xcrun simctl launch`); none of them save anything:
 
 - `NANOBOT_GATEWAY_URL` and `NANOBOT_GATEWAY_PASSWORD` sign in without the form.
-- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`).
+- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`, `poster`).

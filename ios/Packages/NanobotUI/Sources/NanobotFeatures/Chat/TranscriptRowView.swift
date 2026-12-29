@@ -7,13 +7,15 @@ struct TranscriptRowView: View {
     let row: TranscriptRow
     /// The newest row of a running turn: still changing.
     let isLive: Bool
+    /// The user's message, with its files still on their way to the gateway.
+    var isUploading = false
 
     var body: some View {
         switch row.content {
         case .user(let text):
-            UserBubble(text: text)
+            UserBubble(text: text, attachments: row.attachments, isUploading: isUploading)
         case .assistant(let text):
-            AssistantMessage(text: text, isLive: isLive)
+            AssistantMessage(text: text, attachments: row.attachments, isLive: isLive)
         case .reasoning(let text, let isStreaming):
             ReasoningView(text: text, isStreaming: isStreaming)
         case .activity(let calls, let notes):
@@ -28,34 +30,59 @@ struct TranscriptRowView: View {
 
 struct UserBubble: View {
     let text: String
+    let attachments: [MediaAttachment]
+    var isUploading = false
     @Environment(\.theme) private var theme
 
     var body: some View {
         HStack {
             Spacer(minLength: 56)
-            Text(verbatim: text)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 10)
-                .background(theme.colors.userBubble, in: .rect(cornerRadius: 21, style: .continuous))
-                .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                    ShareLink(item: text)
+            VStack(alignment: .trailing, spacing: 6) {
+                if !attachments.isEmpty { AttachmentsView(attachments: attachments, edge: .trailing, limits: .compact) }
+                if !text.isBlank {
+                    Text(verbatim: text)
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 10)
+                        .background(theme.colors.userBubble, in: .rect(cornerRadius: 21, style: .continuous))
+                        .contextMenu {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                            ShareLink(item: text)
+                        }
                 }
+                if isUploading {
+                    Text("Sending…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .shimmer()
+                        .padding(.trailing, 4)
+                        .transition(.opacity)
+                }
+            }
         }
         .padding(.top, 6)
+        .animation(.snappy, value: isUploading)
     }
 }
 
 struct AssistantMessage: View {
     let text: String
+    let attachments: [MediaAttachment]
     let isLive: Bool
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            MarkdownText(text)
-                .textSelection(.enabled)
-            if !isLive {
+            if !text.isBlank {
+                MarkdownText(isLive ? MarkdownText.hidingOpenImage(text) : text)
+                    .textSelection(.enabled)
+                    .environment(\.markdownImage, MarkdownImage { address, label in
+                        InlineImage(attachment: MediaAttachment(markdownImage: address, label: label), isLive: isLive)
+                    })
+            }
+            // The gateway also lists files the text shows in place.
+            let rest = attachments.isEmpty ? [] : attachments.unshown(besides: MarkdownText.images(in: text))
+            if !rest.isEmpty { AttachmentsView(attachments: rest, edge: .leading) }
+            if !isLive, !text.isBlank {
                 HStack(spacing: 18) {
                     Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         UIPasteboard.general.string = text
@@ -77,6 +104,28 @@ struct AssistantMessage: View {
             }
         }
     }
+}
+
+/// An image in an answer's text. While the answer streams, a local file is still a path on the
+/// gateway's disk; the finished answer brings the address it can be loaded from.
+private struct InlineImage: View {
+    let attachment: MediaAttachment
+    let isLive: Bool
+
+    var body: some View {
+        if isLive, attachment.source == nil {
+            Label(attachment.name.isEmpty ? "Image" : attachment.name, systemImage: "photo")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .shimmer()
+        } else {
+            AttachmentsView(attachments: [attachment], edge: .leading)
+        }
+    }
+}
+
+extension String {
+    fileprivate var isBlank: Bool { allSatisfy(\.isWhitespace) }
 }
 
 struct ReasoningView: View {

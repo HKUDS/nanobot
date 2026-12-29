@@ -12,6 +12,7 @@ import Observation
 public final class Workspace {
     public let gateway: any GatewayService
     public let sessions: SessionsStore
+    @ObservationIgnored private(set) var media: MediaStore!
     public private(set) var status: ConnectionStatus
     public private(set) var commands: [SlashCommand] = []
     /// The gateway's default model, kept current when the WebUI switches it.
@@ -22,12 +23,14 @@ public final class Workspace {
 
     @ObservationIgnored private var chats: [String: ChatStore] = [:]
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var isInBackground = false
 
     public init(gateway: any GatewayService) {
         self.gateway = gateway
         sessions = SessionsStore(gateway: gateway)
         status = gateway.status
         defaultModelName = gateway.defaultModelName
+        media = MediaStore(gateway: gateway) { [weak self] message in self?.toast = message }
         let statuses = gateway.statusUpdates()
         let events = gateway.events()
         tasks = [
@@ -52,7 +55,7 @@ public final class Workspace {
 
     public func chat(for chatId: String) -> ChatStore {
         if let chat = chats[chatId] { return chat }
-        let chat = ChatStore(chatId: chatId, gateway: gateway, commands: commands) { [weak self] message in
+        let chat = ChatStore(chatId: chatId, gateway: gateway, media: media, commands: commands) { [weak self] message in
             self?.toast = message
         } onSend: { [weak self] text in
             self?.sessions.noteSent(chatId: chatId, text: text)
@@ -76,9 +79,11 @@ public final class Workspace {
 
     public func delete(_ session: SessionSummary) async {
         if selection == session.chatId { selection = nil }
-        chats[session.chatId] = nil
+        chats[session.chatId]?.stopSending()
         do {
             try await sessions.delete(session)
+            // Only now: a topic the gateway keeps still has its draft.
+            chats[session.chatId] = nil
         } catch {
             toast = ToastMessage("Couldn't delete the topic. \(error.localizedDescription)")
         }
@@ -114,19 +119,30 @@ public final class Workspace {
         }
     }
 
-    /// Going to the background: drop the socket now rather than find it dead on return.
-    public func suspend() {
+    /// Going to the background: drop the socket rather than find it dead on return, but not under a
+    /// message that's still going out. Returns once iOS may suspend the app.
+    public func suspend() async {
+        isInBackground = true
+        for chat in chats.values { await chat.finishSending() }
+        if isInBackground { gateway.suspend() }
+    }
+
+    /// Out of background time: what is still uploading returns to the composer.
+    public func suspendNow() {
         gateway.suspend()
     }
 
     /// Back in the foreground: reconnect if needed; the new socket's `ready` catches up.
     public func resume() {
+        isInBackground = false
         gateway.resume()
     }
 
     func close() {
         for task in tasks { task.cancel() }
         tasks = []
+        for chat in chats.values { chat.stopSending() }
+        media.clear()
         gateway.disconnect()
     }
 

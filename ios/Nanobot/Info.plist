@@ -8,6 +8,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- "Take Photo" in the composer. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Takes photos to send in your topics.</string>
+	<!-- "Save Image" in the share sheet. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves images from your topics to your photo library.</string>
 	<!-- One window: every window would share one gateway connection and one selection. -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>

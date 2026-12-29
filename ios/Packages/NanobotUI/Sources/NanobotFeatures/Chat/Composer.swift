@@ -20,30 +20,12 @@ struct Composer: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message nanobot", text: $store.draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($focused)
-                    .accessibilityIdentifier("composer")
-                    .padding(.leading, 16)
-                    .padding(.vertical, 11)
-                Button {
-                    showsStop ? store.stop() : store.send()
-                } label: {
-                    Image(systemName: showsStop ? "stop.fill" : "arrow.up")
-                        .font(.system(size: showsStop ? 13 : 16, weight: .bold))
-                        // Stop is tinted with the text colour, so its glyph takes the background's.
-                        .foregroundStyle(showsStop ? Color(uiColor: .systemBackground) : theme.colors.onAccent)
-                        .frame(width: 18, height: 18)
-                        .contentTransition(.symbolEffect(.replace))
+            VStack(spacing: 0) {
+                if !store.attachments.isEmpty {
+                    AttachmentTray(attachments: store.attachments, remove: store.detach)
+                        .transition(.opacity)
                 }
-                .accessibilityLabel(showsStop ? "Stop" : "Send")
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .tint(showsStop ? Color.primary : theme.colors.accent)
-                .disabled(!isConnected || (!showsStop && !store.hasDraft))
-                // As tall as one line of the field, so it centres there and stays at the bottom as text grows.
-                .frame(width: 44, height: 44)
+                messageBar
             }
             .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
         }
@@ -51,7 +33,37 @@ struct Composer: View {
         .padding(.bottom, 6)
         .frame(maxWidth: 760)
         .animation(.snappy, value: store.suggestions.map(\.command))
+        .animation(.snappy, value: store.attachments)
         .animation(.snappy, value: showsStop)
+    }
+
+    private var messageBar: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            AttachmentButton(store: store)
+            TextField("Message nanobot", text: $store.draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($focused)
+                .accessibilityIdentifier("composer")
+                .padding(.vertical, 11)
+                .padding(.trailing, 8)
+            Button {
+                showsStop ? store.stop() : store.send()
+            } label: {
+                Image(systemName: showsStop ? "stop.fill" : "arrow.up")
+                    .font(.system(size: showsStop ? 13 : 16, weight: .bold))
+                    // Stop is tinted with the text colour, so its glyph takes the background's.
+                    .foregroundStyle(showsStop ? Color(uiColor: .systemBackground) : theme.colors.onAccent)
+                    .frame(width: 18, height: 18)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .accessibilityLabel(showsStop ? "Stop" : "Send")
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .tint(showsStop ? Color.primary : theme.colors.accent)
+            .disabled(!isConnected || (!showsStop && (!store.hasDraft || store.isPreparing)))
+            // As tall as one line of the field, so it centres there and stays at the bottom as text grows.
+            .frame(width: 44, height: 44)
+        }
     }
 }
 

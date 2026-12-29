@@ -40,7 +40,7 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
     private func api(_ base: String) -> GatewayAPI {
         GatewayAPI(
             endpoint: GatewayEndpoint(baseURL: URL(string: base)!, secret: "the password", clientId: "c"),
-            session: StubServer.session())
+            session: StubServer.session(), mediaSession: StubServer.session())
     }
 
     @Test func thePasswordDoesNotFollowARedirectToAnotherHost() async {
@@ -60,5 +60,30 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
         #expect(!allows("https://home.test/a", "http://home.test/a"))
         #expect(!allows("https://home.test/a", "https://home.test.evil/a"))
         #expect(!allows("https://home.test/a", "https://evil.test/home.test"))
+    }
+
+    @Test func aFileTooLargeForMemoryIsRefusedWhateverItSaysAboutItself() async throws {
+        let ten = Data(repeating: 1, count: 10)
+        StubServer.answers.withLock {
+            $0["https://web.test/fits"] = .init(chunks: [ten, ten])
+            $0["https://web.test/silent"] = .init(chunks: [ten, ten, ten])
+            $0["https://web.test/says"] = .init(headers: ["Content-Length": "9999"], chunks: [ten])
+        }
+        func load(_ path: String) async throws -> Int {
+            try await LimitedLoad.data(
+                for: URLRequest(url: URL(string: "https://web.test/\(path)")!), in: StubServer.session(), limit: 20).0.count
+        }
+        #expect(try await load("fits") == 20)
+        await #expect(throws: LimitedLoad.TooLarge.self) { try await load("silent") }
+        await #expect(throws: LimitedLoad.TooLarge.self) { try await load("says") }
+    }
+
+    @Test func nothingLoadsOnceSignedOut() async throws {
+        StubServer.answers.withLock { $0["https://home.test/api/media/s/p"] = .init(chunks: [Data("x".utf8)]) }
+        let api = api("https://home.test")
+        #expect(try await api.media("/api/media/s/p") == Data("x".utf8))
+        api.forgetMedia()
+        await #expect(throws: GatewayError.notConnected) { try await api.media("/api/media/s/p") }
+        await #expect(throws: GatewayError.notConnected) { try await api.download("/api/media/s/p") }
     }
 }

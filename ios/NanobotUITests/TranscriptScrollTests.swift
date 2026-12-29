@@ -97,6 +97,20 @@ final class TranscriptScrollTests: XCTestCase {
         XCTAssertEqual(gapBelow(last(answers)), gap, accuracy: 2, "the end follows the new answer")
     }
 
+    /// Sending from further back brings the prompt into view, and its answer is followed.
+    @MainActor
+    func testSendingFromFurtherBackShowsThePrompt() {
+        app.staticTexts["Speed up the WebUI test suite"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        sleep(1)
+        for _ in 0..<3 { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssertTrue(app.buttons["Jump to latest"].waitForExistence(timeout: 3))
+        send("Is it safe to merge")
+        XCTAssertTrue(app.staticTexts["Is it safe to merge"].isHittable)
+        XCTAssertLessThan(last(answers).frame.maxY, composer.frame.minY, "the end of the answer shows above the composer")
+        XCTAssertFalse(app.buttons["Jump to latest"].exists)
+    }
+
     private var answers: XCUIElementQuery {
         app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'This is the demo gateway'"))
     }

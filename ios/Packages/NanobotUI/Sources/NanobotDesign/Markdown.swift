@@ -9,6 +9,29 @@ public struct MarkdownText: View {
         blocks = MarkdownBlock.parse(source)
     }
 
+    /// The addresses of the images `source` shows, as written there.
+    public nonisolated static func images(in source: String) -> Set<String> {
+        guard source.contains("![") else { return [] }
+        return Set(MarkdownBlock.parse(source).compactMap { block in
+            if case .image(let address, _, _) = block.kind { address } else { nil }
+        })
+    }
+
+    /// `source` without an image still being written at its end, which would show as raw Markdown
+    /// until its last character arrives.
+    public nonisolated static func hidingOpenImage(_ source: String) -> String {
+        guard let start = source.range(of: "![", options: .backwards)?.lowerBound else { return source }
+        // `vec![1, 2]` is code, not an image.
+        if start > source.startIndex, source[source.index(before: start)].isLetter { return source }
+        let tail = source[start...]
+        guard !tail.contains(where: \.isNewline) else { return source }
+        if let close = tail.firstIndex(of: "]") {
+            let rest = tail[tail.index(after: close)...]
+            guard rest.isEmpty || (rest.first == "(" && !rest.contains(")")) else { return source }
+        }
+        return String(source[..<start])
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(blocks) { block in
@@ -17,6 +40,20 @@ public struct MarkdownText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// How Markdown shows an image. The app supplies this, since only it knows where the addresses lead;
+/// without it, an image reads as its description.
+public struct MarkdownImage {
+    let view: @MainActor (_ address: String, _ label: String) -> AnyView
+
+    public init(@ViewBuilder _ view: @escaping @MainActor (_ address: String, _ label: String) -> some View) {
+        self.view = { AnyView(view($0, $1)) }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry public var markdownImage: MarkdownImage?
 }
 
 struct MarkdownBlock: Identifiable, Equatable {
@@ -28,6 +65,8 @@ struct MarkdownBlock: Identifiable, Equatable {
         /// Lists are flattened to one block per item paragraph; an empty marker continues an item.
         case listItem(marker: String, depth: Int, AttributedString)
         case table(header: [AttributedString], rows: [[AttributedString]])
+        /// `depth` counts the lists it sits in.
+        case image(address: String, label: String, depth: Int)
         case rule
     }
 
@@ -51,9 +90,50 @@ struct MarkdownBlock: Identifiable, Equatable {
             }
         }
         var seenItems: Set<Int> = []
-        return groups.enumerated().map { index, group in
-            MarkdownBlock(id: index, kind: kind(for: group.runs, in: document, seenItems: &seenItems))
+        return groups.flatMap { group in
+            pieces(of: group.runs, in: document).map { piece in
+                switch piece {
+                case .text(let runs): kind(for: runs, in: document, seenItems: &seenItems)
+                case .image(let kind): kind
+                }
+            }
         }
+        .enumerated().map { MarkdownBlock(id: $0, kind: $1) }
+    }
+
+    private enum Piece {
+        case text([AttributedString.Runs.Run])
+        case image(Kind)
+    }
+
+    /// Splits a block around its images, which stand on their own. A table's cells keep them as text.
+    private static func pieces(of runs: [AttributedString.Runs.Run], in document: AttributedString) -> [Piece] {
+        let components = runs.first?.presentationIntent?.components ?? []
+        let isTable = components.contains { if case .table = $0.kind { true } else { false } }
+        guard !isTable, runs.contains(where: { $0.imageURL != nil }) else { return [.text(runs)] }
+        let depth = components.count { $0.kind == .orderedList || $0.kind == .unorderedList }
+        var pieces: [Piece] = []
+        var text: [AttributedString.Runs.Run] = []
+        func flush() {
+            // The space or line break around an image is not a paragraph.
+            if text.contains(where: { document[$0.range].characters.contains { !$0.isWhitespace } }) { pieces.append(.text(text)) }
+            text = []
+        }
+        for run in runs {
+            guard let url = run.imageURL else {
+                text.append(run)
+                continue
+            }
+            flush()
+            pieces.append(.image(.image(address: url.absoluteString, label: label(of: run, in: document), depth: depth)))
+        }
+        flush()
+        return pieces
+    }
+
+    /// Foundation writes an image without a description as an object placeholder.
+    private static func label(of run: AttributedString.Runs.Run, in document: AttributedString) -> String {
+        String(document[run.range].characters).replacingOccurrences(of: "\u{FFFC}", with: "")
     }
 
     private static func blockKey(_ intent: PresentationIntent?) -> Int {
@@ -124,6 +204,7 @@ struct MarkdownBlock: Identifiable, Equatable {
             guard let cell = components.first(where: { if case .tableCell = $0.kind { true } else { false } }),
                   case .tableCell(let column) = cell.kind else { continue }
             var piece = AttributedString(document[run.range])
+            if run.imageURL != nil, label(of: run, in: document).isEmpty { piece = AttributedString("Image") }
             piece.presentationIntent = nil
             if components.contains(where: { $0.kind == .tableHeaderRow }) {
                 header[column, default: AttributedString()].append(piece)
@@ -142,6 +223,7 @@ struct MarkdownBlock: Identifiable, Equatable {
 
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
+    @Environment(\.markdownImage) private var image
 
     var body: some View {
         switch block.kind {
@@ -176,6 +258,16 @@ struct MarkdownBlockView: View {
             .padding(.top, marker.isEmpty ? -6 : 0)
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)
+        case .image(let address, let label, let depth):
+            Group {
+                if let image {
+                    image.view(address, label)
+                } else {
+                    Label(label.isEmpty ? "Image" : label, systemImage: "photo").foregroundStyle(.secondary)
+                }
+            }
+            // Under its item's text: past the marker and its gap.
+            .padding(.leading, depth == 0 ? 0 : CGFloat(depth - 1) * 20 + 22)
         case .rule:
             Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 4)
         }

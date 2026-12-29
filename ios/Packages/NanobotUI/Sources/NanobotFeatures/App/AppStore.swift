@@ -46,6 +46,9 @@ public final class AppStore {
         phase = .signedIn(Workspace(gateway: gateway))
     }
 
+    /// Call at launch, before anything shows: an app that was ended can't tidy up after itself.
+    public static func removeLeftoverFiles() { MediaStore.removeLeftovers() }
+
     public var workspace: Workspace? {
         if case .signedIn(let workspace) = phase { workspace } else { nil }
     }

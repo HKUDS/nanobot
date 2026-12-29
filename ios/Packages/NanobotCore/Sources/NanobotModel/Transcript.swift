@@ -39,11 +39,14 @@ public struct TranscriptRow: Sendable, Equatable, Identifiable {
 
     public let id: Int
     public var content: Content
+    /// Files sent with a message, by the user or the agent.
+    public var attachments: [MediaAttachment]
     public var turnId: String?
 
-    public init(id: Int, content: Content, turnId: String? = nil) {
+    public init(id: Int, content: Content, attachments: [MediaAttachment] = [], turnId: String? = nil) {
         self.id = id
         self.content = content
+        self.attachments = attachments
         self.turnId = turnId
     }
 }
@@ -157,11 +160,15 @@ public struct Transcript: Sendable, Equatable {
         lhs.rows == rhs.rows && lhs.isWorking == rhs.isWorking
     }
 
-    /// Rows worth drawing: an assistant row stays hidden until it has text.
+    /// Rows worth drawing: an assistant row stays hidden until it has text or files.
     public var visibleRows: [TranscriptRow] {
         rows.filter { row in
-            if case .assistant(let text) = row.content { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } else { true }
+            if case .assistant(let text) = row.content { !Self.isBlank(text) || !row.attachments.isEmpty } else { true }
         }
+    }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Whether the newest output is a live stream, so a separate working indicator would repeat it.
@@ -185,9 +192,9 @@ public struct Transcript: Sendable, Equatable {
     }
 
     /// Show a sent prompt immediately; the gateway confirms it with `message_accepted`.
-    public mutating func appendLocalUser(_ text: String, turnId: String) {
+    public mutating func appendLocalUser(_ text: String, attachments: [MediaAttachment] = [], turnId: String) {
         closeTurnSegments()
-        append(.user(text), turnId: turnId)
+        append(.user(text), attachments: attachments, turnId: turnId)
     }
 
     /// Withdraw a prompt the socket never accepted, so it can return to the composer.
@@ -203,11 +210,17 @@ public struct Transcript: Sendable, Equatable {
         switch event {
         case .messageAccepted(let accepted):
             if accepted.runsTurn { isWorking = true }
+            // From here on the gateway's copies stand for this device's, as they do in history.
+            if let media = accepted.mediaUrls, !media.isEmpty,
+               let row = rows.firstIndex(where: { $0.turnId == accepted.turnId && $0.isUser }) {
+                rows[row].attachments = media.map(MediaAttachment.init)
+            }
         case .userMessage(let message):
-            guard !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let attachments = (message.mediaUrls ?? []).map(MediaAttachment.init)
+            guard !Self.isBlank(message.text) || !attachments.isEmpty else { return }
             if let turnId = message.turnId, rows.contains(where: { $0.turnId == turnId && $0.isUser }) { return }
             closeTurnSegments()
-            append(.user(message.text), turnId: message.turnId)
+            append(.user(message.text), attachments: attachments, turnId: message.turnId)
         case .goalStatus(_, let running, _):
             isWorking = running
         case .delta(let chunk):
@@ -321,19 +334,23 @@ public struct Transcript: Sendable, Equatable {
             appendActivity(message)
             return
         }
-        if message.sideChannel == true || message.renderAs == "text" {
-            append(.assistant(message.text), turnId: message.turnId)
+        let attachments = (message.mediaUrls ?? []).map(MediaAttachment.init)
+        // Files without text are a message of their own, not a new version of the answer.
+        if message.sideChannel == true || message.renderAs == "text" || (Self.isBlank(message.text) && !attachments.isEmpty) {
+            append(.assistant(message.text), attachments: attachments, turnId: message.turnId)
             return
         }
         // A final message can repeat the answer already delivered by the stream.
         if let current = stream, current.turnId == message.turnId {
             rows[current.row].content = .assistant(message.text)
+            rows[current.row].attachments += attachments
             lastAnswer = current
         } else if let answer = lastAnswer, answer.turnId == message.turnId,
                   rows[answer.row].content == .assistant(message.text) {
+            rows[answer.row].attachments += attachments
             return
         } else {
-            let row = append(.assistant(message.text), turnId: message.turnId)
+            let row = append(.assistant(message.text), attachments: attachments, turnId: message.turnId)
             lastAnswer = Segment(row: row, turnId: message.turnId)
         }
         stream = nil
@@ -411,8 +428,10 @@ public struct Transcript: Sendable, Equatable {
     }
 
     @discardableResult
-    private mutating func append(_ content: TranscriptRow.Content, turnId: String?) -> Int {
-        rows.append(TranscriptRow(id: nextId, content: content, turnId: turnId))
+    private mutating func append(
+        _ content: TranscriptRow.Content, attachments: [MediaAttachment] = [], turnId: String?
+    ) -> Int {
+        rows.append(TranscriptRow(id: nextId, content: content, attachments: attachments, turnId: turnId))
         nextId += 1
         return rows.count - 1
     }

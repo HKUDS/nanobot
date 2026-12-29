@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import NanobotProtocol
 import Testing
@@ -56,6 +57,52 @@ private func contents(_ transcript: Transcript) -> [TranscriptRow.Content] {
         #expect(calls[1].detail == "denied")
         #expect(rows[2] == .assistant("Done"))
         #expect(!transcript.isWorking)
+    }
+
+    @Test func keepsAPhotoSentWithoutText() throws {
+        let transcript = Transcript(history: try events("""
+            [{"event":"user_message","chat_id":"c","turn_id":"t","text":"","starts_turn":true,
+              "media_urls":[{"kind":"image","name":"cat.png","url":"/api/media/s/cat#nb-size=1200x800"}]}]
+            """))
+        #expect(contents(transcript) == [.user("")])
+        #expect(transcript.visibleRows.first?.attachments == [
+            MediaAttachment(kind: .image, name: "cat.png", source: "/api/media/s/cat#nb-size=1200x800"),
+        ])
+        #expect(transcript.visibleRows.first?.attachments.first?.size == CGSize(width: 1200, height: 800))
+    }
+
+    @Test func showsMediaTheAgentSendsWithoutText() throws {
+        var transcript = Transcript()
+        // Live items carry no kind; the name tells it, as in the WebUI.
+        for event in try events("""
+            [{"event":"message","chat_id":"c","turn_id":"t","text":"","media":["/m/plot.png","/m/report.pdf"],
+              "media_urls":[{"url":"/api/media/s/plot","name":"plot.png"},{"url":"/api/media/s/report","name":"report.pdf"}]}]
+            """) { transcript.apply(event) }
+        #expect(transcript.visibleRows.map(\.attachments) == [[
+            MediaAttachment(kind: .image, name: "plot.png", source: "/api/media/s/plot"),
+            MediaAttachment(kind: .file, name: "report.pdf", source: "/api/media/s/report"),
+        ]])
+    }
+
+    @Test func aFinalMessageAddsItsMediaToTheStreamedAnswer() throws {
+        var transcript = Transcript()
+        for event in try events("""
+            [{"event":"delta","chat_id":"c","turn_id":"t","text":"Here it is"},
+             {"event":"stream_end","chat_id":"c","turn_id":"t"},
+             {"event":"message","chat_id":"c","turn_id":"t","text":"Here it is","media_urls":[{"url":"/api/media/s/a","name":"a.png"}]}]
+            """) { transcript.apply(event) }
+        #expect(contents(transcript) == [.assistant("Here it is")])
+        #expect(transcript.visibleRows.first?.attachments.map(\.name) == ["a.png"])
+    }
+
+    @Test func mediaSentMidAnswerLeavesTheAnswerAlone() throws {
+        var transcript = Transcript()
+        for event in try events("""
+            [{"event":"delta","chat_id":"c","turn_id":"t","text":"Working on it"},
+             {"event":"message","chat_id":"c","turn_id":"t","text":"","media_urls":[{"url":"/api/media/s/a","name":"a.png"}]}]
+            """) { transcript.apply(event) }
+        #expect(contents(transcript) == [.assistant("Working on it"), .assistant("")])
+        #expect(transcript.visibleRows.last?.attachments.map(\.name) == ["a.png"])
     }
 
     @Test func settlesCallsStillRunningWhenTheTurnEnds() {
@@ -354,5 +401,20 @@ private func contents(_ transcript: Transcript) -> [TranscriptRow.Content] {
         #expect(GatewayEndpoint.baseURL(from: "HTTP://127.0.0.1:8765/chat?x=1")?.absoluteString == "http://127.0.0.1:8765")
         #expect(GatewayEndpoint.baseURL(from: "ftp://host") == nil)
         #expect(GatewayEndpoint.baseURL(from: "") == nil)
+    }
+
+    /// The gateway echoes a prompt to other devices only; its answer to this one brings the saved files.
+    @Test func aSentPhotoBecomesTheGatewaysCopyOnceItIsAccepted() {
+        var transcript = Transcript()
+        let local = MediaAttachment(kind: .image, name: "a.jpg", source: "draft:1")
+        transcript.appendLocalUser("", attachments: [local], turnId: "t")
+        #expect(transcript.visibleRows.map(\.attachments) == [[local]])
+
+        transcript.apply(.messageAccepted(MessageAccepted(chatId: "c", turnId: "t", startsTurn: true)))
+        #expect(transcript.rows[0].attachments == [local], "an answer without files changes nothing")
+        let saved = MediaItem(kind: "image", name: "a.jpg", url: "/api/media/s/p#nb-size=4x3")
+        transcript.apply(.messageAccepted(MessageAccepted(chatId: "c", turnId: "t", mediaUrls: [saved])))
+        #expect(transcript.rows.count == 1)
+        #expect(transcript.rows[0].attachments == [MediaAttachment(saved)])
     }
 }

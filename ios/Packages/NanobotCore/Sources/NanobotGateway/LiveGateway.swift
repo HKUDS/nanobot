@@ -12,7 +12,10 @@ public final class LiveGateway: GatewayService {
     public let host: String
     public private(set) var status: ConnectionStatus = .connecting
     public private(set) var defaultModelName: String?
+    public private(set) var attachmentLimits = AttachmentLimits()
 
+    /// Where this connection may upload; each one gets its own.
+    private var upload: UploadTarget?
     private let api: GatewayAPI
     private let socket: GatewaySocket
     private let statuses = Broadcast<ConnectionStatus>(buffering: .bufferingNewest(1))
@@ -28,7 +31,11 @@ public final class LiveGateway: GatewayService {
         socket = GatewaySocket(api: api, session: session)
         socket.onStatus = { [weak self] in self?.statusChanged($0) }
         socket.onEvent = { [weak self] in self?.handle($0) }
-        socket.onCredentials = { [weak self] in self?.defaultModelName = $0.modelName ?? self?.defaultModelName }
+        socket.onCredentials = { [weak self] credentials in
+            guard let self else { return }
+            defaultModelName = credentials.modelName ?? defaultModelName
+            attachmentLimits = credentials.attachmentLimits
+        }
     }
 
     /// Sign-in check: bootstrap once without opening a socket, so a wrong password is never saved.
@@ -40,11 +47,11 @@ public final class LiveGateway: GatewayService {
     public func suspend() { socket.suspend() }
     public func resume() { socket.resume() }
 
+    /// Signing out, so nothing of this gateway stays on the device.
     public func disconnect() {
         socket.disconnect()
         failPending(GatewayError.notConnected)
-        // Earlier versions left the topic list here.
-        URLCache.shared.removeAllCachedResponses()
+        api.forgetMedia()
     }
 
     public func statusUpdates() -> AsyncStream<ConnectionStatus> { statuses.subscribe(initial: status) }
@@ -53,6 +60,9 @@ public final class LiveGateway: GatewayService {
     public func sessions() async throws -> [SessionSummary] { try await api.sessions() }
     public func history(chatId: String) async throws -> HistoryPage { try await api.history(chatId: chatId) }
     public func commands() async throws -> [SlashCommand] { try await api.commands() }
+    public func media(_ source: String) async throws -> Data { try await api.media(source) }
+    public func download(_ source: String) async throws -> URL { try await api.download(source) }
+    public func mediaURL(_ source: String) -> URL? { GatewayAPI.mediaURL(source, on: api.endpoint) }
     public func sidebarState() async throws -> SidebarState { try await api.sidebarState() }
     public func automationCounts() async throws -> [String: Int] { try await api.automationCounts() }
     public func defaultProjectPath() async throws -> String? { try await api.defaultProjectPath() }
@@ -104,9 +114,25 @@ public final class LiveGateway: GatewayService {
         }
     }
 
-    public func send(_ text: String, chatId: String, turnId: String) async throws {
+    public func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws {
         let locale = Locale.preferredLanguages.first ?? "en"
-        try await socket.send(.message(chatId: chatId, content: text, turnId: turnId, locale: locale))
+        let media = try await uploaded(files)
+        // Taken back while it uploaded, for instance because its topic was deleted.
+        try Task.checkCancellation()
+        try await socket.send(.message(chatId: chatId, content: text, turnId: turnId, locale: locale, media: media))
+    }
+
+    /// The gateway drops a connection's uploads with the connection, so a message on the next one can't name them.
+    private func uploaded(_ files: [OutgoingFile]) async throws -> [UploadedFile] {
+        guard !files.isEmpty else { return [] }
+        guard status == .connected else { throw GatewayError.notConnected }
+        guard let upload else { throw GatewayError.rejected("The gateway doesn't take files from this device") }
+        var uploaded: [UploadedFile] = []
+        for file in files {
+            uploaded.append(UploadedFile(reference: try await api.upload(file, to: upload), name: file.name))
+            guard self.upload == upload else { throw GatewayError.notConnected }
+        }
+        return uploaded
     }
 
     public func deleteChat(_ session: SessionSummary) async throws {
@@ -143,6 +169,8 @@ public final class LiveGateway: GatewayService {
 
     private func handle(_ event: InboundEvent) {
         switch event {
+        case .ready(_, let upload):
+            self.upload = upload
         case .attached(let chatId, let requestId):
             if let requestId, requestId == pendingNewChat?.requestId {
                 settleNewChat(requestId, .success(chatId))
@@ -173,7 +201,10 @@ public final class LiveGateway: GatewayService {
 
     private func statusChanged(_ status: ConnectionStatus) {
         self.status = status
-        if status != .connected { failPending(GatewayError.notConnected) }
+        if status != .connected {
+            upload = nil
+            failPending(GatewayError.notConnected)
+        }
         statuses.yield(status)
     }
 

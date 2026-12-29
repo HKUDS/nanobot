@@ -44,6 +44,8 @@ public enum GatewayError: Error, Equatable, LocalizedError {
     case notConnected
     case timedOut
     case rejected(String)
+    /// More than fits in memory; it can still go to disk.
+    case tooLarge
 
     public var errorDescription: String? {
         switch self {
@@ -53,13 +55,14 @@ public enum GatewayError: Error, Equatable, LocalizedError {
         case .notConnected: "Not connected to the gateway"
         case .timedOut: "The gateway did not answer in time"
         case .rejected(let message): message
+        case .tooLarge: "The file is too large to show here"
         }
     }
 
     /// A wrong password stays wrong; everything else may succeed on retry.
     public var isRetryable: Bool {
         switch self {
-        case .unauthorized, .invalidResponse, .rejected: false
+        case .unauthorized, .invalidResponse, .rejected, .tooLarge: false
         case .http(let status): status == 408 || status == 429 || status >= 500
         case .notConnected, .timedOut: true
         }
@@ -75,6 +78,7 @@ public protocol GatewayService: AnyObject, Sendable {
     var status: ConnectionStatus { get }
     /// The gateway's default model, until a chat reports the one its turn used.
     var defaultModelName: String? { get }
+    var attachmentLimits: AttachmentLimits { get }
 
     func connect()
     /// Going to the background: close the socket, which iOS would otherwise let die unnoticed.
@@ -92,6 +96,12 @@ public protocol GatewayService: AnyObject, Sendable {
     func sessions() async throws -> [SessionSummary]
     func history(chatId: String) async throws -> HistoryPage
     func commands() async throws -> [SlashCommand]
+    /// The bytes of an attachment's `source`.
+    func media(_ source: String) async throws -> Data
+    /// As `media`, but to a temporary file, whatever its size. The caller moves it away or removes it.
+    func download(_ source: String) async throws -> URL
+    /// Where a player can stream an attachment's `source`; nil if it names nothing to fetch.
+    func mediaURL(_ source: String) -> URL?
     /// Pins, renames and project names, shared with the WebUI.
     func sidebarState() async throws -> SidebarState
     /// Replaces the shared document; returns it as the gateway saved it.
@@ -106,7 +116,8 @@ public protocol GatewayService: AnyObject, Sendable {
     /// Returns once the gateway has subscribed this socket to the chat, so a history page read
     /// afterwards misses nothing the socket does not deliver.
     func attach(chatId: String) async throws
-    func send(_ text: String, chatId: String, turnId: String) async throws
+    /// Uploads `files` first. If the connection drops meanwhile it throws, and the gateway got nothing.
+    func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws
     /// Throws if the gateway refuses or keeps the chat, e.g. because automations run in it.
     func deleteChat(_ session: SessionSummary) async throws
 }

@@ -1,12 +1,23 @@
 import Foundation
 
+/// A file the gateway holds for this connection, until a message claims it.
+public struct UploadedFile: Sendable, Equatable {
+    public var reference: String
+    public var name: String
+
+    public init(reference: String, name: String) {
+        self.reference = reference
+        self.name = name
+    }
+}
+
 /// Client → gateway frames, matching the TUI's `OutboundEvent` subset this app sends.
 public enum OutboundEnvelope: Sendable, Equatable {
     /// `requestId` comes back on the `attached` (or `error`) that answers it.
     case newChat(requestId: String)
     case attach(chatId: String)
     /// `locale` lets the gateway localize slash-command replies.
-    case message(chatId: String, content: String, turnId: String, locale: String?)
+    case message(chatId: String, content: String, turnId: String, locale: String?, media: [UploadedFile] = [])
     /// An allowlisted mutation (`session.delete`, …) answered by a `webui_response`.
     case request(requestId: String, action: String, payload: [String: JSONValue])
 
@@ -20,12 +31,15 @@ public enum OutboundEnvelope: Sendable, Equatable {
             return ["type": "new_chat", "request_id": .string(requestId)]
         case .attach(let chatId):
             return ["type": "attach", "chat_id": .string(chatId)]
-        case .message(let chatId, let content, let turnId, let locale):
+        case .message(let chatId, let content, let turnId, let locale, let media):
             var frame: [String: JSONValue] = [
                 "type": "message", "chat_id": .string(chatId), "content": .string(content),
                 "turn_id": .string(turnId), "webui": true,
             ]
             if let locale, content.drop(while: \.isWhitespace).hasPrefix("/") { frame["locale"] = .string(locale) }
+            if !media.isEmpty {
+                frame["media"] = .array(media.map { ["reference": .string($0.reference), "name": .string($0.name)] })
+            }
             return .object(frame)
         case .request(let requestId, let action, let payload):
             return [

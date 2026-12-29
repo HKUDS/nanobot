@@ -31,7 +31,8 @@ final class FakeGateway: GatewayService {
     private var subscribers: [AsyncStream<InboundEvent>.Continuation] = []
 
     func connect() {}
-    func suspend() {}
+    private(set) var suspensions = 0
+    func suspend() { suspensions += 1 }
     func resume() {}
     func disconnect() {}
     func statusUpdates() -> AsyncStream<ConnectionStatus> { AsyncStream { $0.yield(status) } }
@@ -95,13 +96,56 @@ final class FakeGateway: GatewayService {
         archivedCalls.append((keys, archived))
         for index in listed.indices where keys.contains(listed[index].key) { listed[index].archived = archived }
     }
+    var files: [String: Data] = [:]
+    private(set) var mediaReads: [String] = []
+    func mediaURL(_ source: String) -> URL? { URL(string: source) }
+    func media(_ source: String) async throws -> Data {
+        mediaReads.append(source)
+        if holdsMedia { await withCheckedContinuation { heldMedia.append($0) } }
+        if largeFiles.contains(source) { throw GatewayError.tooLarge }
+        guard let data = files[source] else { throw GatewayError.http(404) }
+        return data
+    }
+    /// Files `media` refuses, for which only `download` will do.
+    var largeFiles: Set<String> = []
+    private(set) var downloads: [String] = []
+    /// Reads of files wait for `releaseMedia()`.
+    var holdsMedia = false
+    private var heldMedia: [CheckedContinuation<Void, Never>] = []
+    func releaseMedia() {
+        let held = heldMedia
+        heldMedia = []
+        for read in held { read.resume() }
+    }
+    func download(_ source: String) async throws -> URL {
+        downloads.append(source)
+        guard let data = files[source] else { throw GatewayError.http(404) }
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try data.write(to: file)
+        return file
+    }
     func newChat() async throws -> String { "fresh" }
     func attach(chatId: String) async throws { attached.append(chatId) }
 
-    func send(_ text: String, chatId: String, turnId: String) async throws {
+    var attachmentLimits = AttachmentLimits()
+    private(set) var sentFiles: [[String]] = []
+    /// Messages with files wait for `releaseUpload(_:)`, as they do on a slow uplink.
+    var holdsUploads = false
+    private var heldUploads: [CheckedContinuation<Void, any Error>] = []
+
+    func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws {
+        if holdsUploads, !files.isEmpty { try await withCheckedThrowingContinuation { heldUploads.append($0) } }
+        try Task.checkCancellation()
         if let sendError { throw sendError }
         sent.append((text, chatId))
         sentTurnIds.append(turnId)
+        sentFiles.append(files.map(\.name))
+    }
+
+    func releaseUpload(_ result: Result<Void, any Error> = .success(())) {
+        let held = heldUploads
+        heldUploads = []
+        for upload in held { upload.resume(with: result) }
     }
 
     func deleteChat(_ session: SessionSummary) async throws {
@@ -118,7 +162,7 @@ final class FakeGateway: GatewayService {
 
 /// Lets queued main-actor tasks and stream deliveries run.
 @MainActor
-private func settle() async {
+func settle() async {
     for _ in 0..<20 { await Task.yield() }
 }
 

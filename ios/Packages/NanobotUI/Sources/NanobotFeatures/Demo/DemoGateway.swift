@@ -2,6 +2,7 @@
 import Foundation
 import NanobotModel
 import NanobotProtocol
+import UIKit
 
 /// A scripted gateway for previews and `NANOBOT_DEMO=1` runs: realistic chats and turns with
 /// no server, so screens can be reviewed in every state.
@@ -10,6 +11,7 @@ public final class DemoGateway: GatewayService {
     public let host = "studio.tailnet.ts.net"
     public private(set) var status: ConnectionStatus = .connected
     public let defaultModelName: String? = "anthropic/claude-sonnet-5-5"
+    public let attachmentLimits = AttachmentLimits()
 
     private var list: [SessionSummary]
     private var sidebar = SidebarState(document: .object([
@@ -32,6 +34,8 @@ public final class DemoGateway: GatewayService {
                            runStartedAt: ago(2.5), projectPath: "/Users/demo/code/nanobot", projectName: "nanobot", handle: "rook"),
             SessionSummary(key: "websocket:brief", chatId: "brief", title: "Morning briefing",
                            preview: "Three meetings today; the design review moved to 3 PM.", lastActivity: ago(190)),
+            SessionSummary(key: "websocket:poster", chatId: "poster", title: "Poster for the Lantau trip",
+                           preview: "Three directions, plus the agenda as a PDF.", lastActivity: ago(60 * 5)),
             SessionSummary(key: "websocket:duck", chatId: "duck", title: "SQLite or DuckDB for gateway logs?",
                            preview: "For append-heavy logs with ad-hoc analytics, DuckDB wins on scans.", lastActivity: ago(60 * 26)),
             SessionSummary(key: "websocket:hike", chatId: "hike", title: "Weekend hike on Lantau",
@@ -43,6 +47,7 @@ public final class DemoGateway: GatewayService {
         histories = [
             "tests": Self.testsHistory,
             "flaky": Self.flakyHistory,
+            "poster": Self.posterHistory,
             "brief": [
                 .userMessage(UserMessage(chatId: "brief", text: "Morning! What's my day look like?", turnId: "b1")),
                 .message(AgentMessage(chatId: "brief", text: """
@@ -111,6 +116,27 @@ public final class DemoGateway: GatewayService {
         ]
     }
 
+    public func mediaURL(_ source: String) -> URL? {
+        source.hasPrefix("/api/media/") ? Bundle.main.url(forResource: Self.resource(source), withExtension: "webp") : URL(string: source)
+    }
+
+    public func media(_ source: String) async throws -> Data {
+        try await Task.sleep(for: .milliseconds(300))
+        if source.hasPrefix("/api/media/demo/agenda") { return Self.agenda }
+        guard let url = mediaURL(source), url.isFileURL else { throw GatewayError.http(404) }
+        return try Data(contentsOf: url)
+    }
+
+    public func download(_ source: String) async throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try await media(source).write(to: file)
+        return file
+    }
+
+    private static func resource(_ source: String) -> String {
+        String(source.dropFirst("/api/media/demo/".count).prefix { $0 != "#" })
+    }
+
     public func newChat() async throws -> String {
         let chatId = "demo-\(UUID().uuidString.prefix(6).lowercased())"
         emit(.attached(chatId: chatId, requestId: nil))
@@ -122,7 +148,9 @@ public final class DemoGateway: GatewayService {
         if chatId == "flaky", played.insert(chatId).inserted { play(Self.flakyContinuation, in: chatId) }
     }
 
-    public func send(_ text: String, chatId: String, turnId: String) async throws {
+    public func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws {
+        // Long enough to see a file on its way.
+        if !files.isEmpty { try await Task.sleep(for: .seconds(2)) }
         if text == "/stop" {
             active[chatId] = nil
             emit(.turnEnd(TurnEnd(chatId: chatId, turnId: turnId, outcome: "cancelled")))
@@ -203,6 +231,35 @@ extension DemoGateway {
             """, turnId: "t1")),
         .turnEnd(TurnEnd(chatId: "tests", turnId: "t1", outcome: "completed", latencyMs: 96_000)),
     ]
+
+    /// Pictures from the app's own style artwork, so the demo needs no files of its own.
+    static let posterHistory: [InboundEvent] = [
+        .userMessage(UserMessage(
+            chatId: "poster", text: "",
+            mediaUrls: [MediaItem(kind: "image", name: "ridge.webp", url: "/api/media/demo/sunset-light#nb-size=1920x1200")],
+            turnId: "p1")),
+        .userMessage(UserMessage(chatId: "poster", text: "Make a trip poster from this photo, and put the agenda in a PDF.", turnId: "p2")),
+        .streamEnd(StreamEnd(chatId: "poster", text: """
+            I'd go with the evening version, since the ridges read well behind type:
+
+            ![Evening ridges](/api/media/demo/sunset-dark#nb-size=1920x1200)
+
+            The other two directions and the agenda are below.
+            """, turnId: "p2")),
+        .message(AgentMessage(chatId: "poster", text: "", mediaUrls: [
+            MediaItem(name: "portrait.webp", url: "/api/media/demo/sunset-light-portrait"),
+            MediaItem(name: "canopy.webp", url: "/api/media/demo/paper-canopy"),
+            MediaItem(name: "agenda.pdf", url: "/api/media/demo/agenda"),
+            MediaItem(name: "first draft.key", url: ""),
+        ], turnId: "p2")),
+        .turnEnd(TurnEnd(chatId: "poster", turnId: "p2", outcome: "completed")),
+    ]
+
+    static let agenda: Data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 420, height: 594)).pdfData { page in
+        page.beginPage()
+        let text = "Lantau, Saturday\n\n09:00  Ferry from Central\n10:30  Pak Kung Au\n14:00  Sunset Peak"
+        text.draw(in: CGRect(x: 40, y: 48, width: 340, height: 500), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+    }
 
     static let flakyHistory: [InboundEvent] = [
         .userMessage(UserMessage(chatId: "flaky", text: "The websocket reconnect test fails about 1 in 10 runs on CI. Can you find out why?", turnId: "f1")),

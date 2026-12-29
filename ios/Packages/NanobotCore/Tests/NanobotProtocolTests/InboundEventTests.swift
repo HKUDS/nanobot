@@ -133,4 +133,18 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
         #expect(request["action"] as? String == "session.delete")
         #expect((request["payload"] as? [String: Any])?["key"] as? String == "websocket:c")
     }
+
+    @Test func readyNamesWhereToUploadUnlessTheClientMayNot() throws {
+        #expect(try InboundEvent.decode(Data(#"{"event":"ready","chat_id":"c","upload":{"path":"/api/attachments","token":"t"}}"#.utf8))
+            == .ready(chatId: "c", upload: UploadTarget(path: "/api/attachments", token: "t")))
+        #expect(try InboundEvent.decode(Data(#"{"event":"ready","chat_id":"c"}"#.utf8)) == .ready(chatId: "c"))
+    }
+
+    @Test func aMessageNamesItsUploads() throws {
+        let plain = OutboundEnvelope.message(chatId: "c", content: "hi", turnId: "t", locale: nil)
+        #expect(plain.frame["media"] == nil)
+        let photo = OutboundEnvelope.message(
+            chatId: "c", content: "", turnId: "t", locale: nil, media: [UploadedFile(reference: "r", name: "a.jpg")])
+        #expect(photo.frame["media"] == [["reference": "r", "name": "a.jpg"]])
+    }
 }
