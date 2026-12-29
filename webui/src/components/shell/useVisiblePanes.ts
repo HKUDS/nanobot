@@ -29,9 +29,9 @@ export function useVisiblePanes(catalog: ShellCatalog, nav: ShellNavigation, tem
     nativeSessionKeys.has(key) ? sessionsByKey.get(key) ?? [] : []), [nativeSessionKeys, sessionsByKey]);
   const group = useMemo(() => listed(tab?.layoutPaneKeys ?? []), [listed, tab]);
   const visibleSessionKeys = useMemo(() => new Set(!chatVisible || !session ? []
-    : !mobile && tab ? listed(tab.paneKeys).map(row => row.key) : [session.key]), [chatVisible, listed, mobile, session, tab]);
+    : !mobile && tab ? group.map(row => row.key) : [session.key]), [chatVisible, group, mobile, session, tab]);
   const paneGroups = useMemo(() => Object.fromEntries(Object.entries(workbenchState.tabs).flatMap(([tabKey, tab]) => {
-    const panes = listed(tab.paneKeys);
+    const panes = listed(tab.layoutPaneKeys);
     if (!panes.length) return [];
     return [[tabKey, { tabKey, title: tab.title ?? titleForSession(panes[0]), panes,
       visible: tab.explicit || panes.length > 1 }] as const];

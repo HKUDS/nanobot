@@ -281,7 +281,8 @@ describe("pane-workbench", () => {
       await waitFor(() => expect(animate).toHaveBeenCalledTimes(2));
 
       fireEvent.pointerDown(within(header).getByRole("button", { name: "Layout" }), { button: 0, ctrlKey: false });
-      fireEvent.click(screen.getByRole("menuitemradio", { name: "BSP" }));
+      expect(screen.queryByRole("menuitemradio", { name: "BSP" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto tile" }));
       expect(screen.getByTestId("pane-grid")).toHaveAttribute("data-layout", "bsp");
       await waitFor(() => expect(animate).toHaveBeenCalledTimes(4));
       cleanup();
@@ -467,6 +468,80 @@ describe("pane-workbench", () => {
         if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
         else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
       }
+    });
+
+    it("renders per-pane headers in split mode, keeps composer target title visible beside handle, and detaches from pane header", () => {
+      const onActivatePane = vi.fn();
+      const onDetachPane = vi.fn();
+      const panes = [
+        {
+          key: "alpha",
+          title: "Release planning",
+          handle: { id: "handle_00000000000000000000000000000001", name: "plan" },
+        },
+        {
+          key: "beta",
+          title: "Bug triage",
+          handle: { id: "handle_00000000000000000000000000000002", name: "bugs" },
+        },
+      ];
+      const common = {
+        activePaneKey: "alpha",
+        layout: "columns" as const,
+        showLayoutControl: true,
+        onActivatePane,
+        onDetachPane,
+        onAddPane: vi.fn(),
+        onLayoutChange: vi.fn(),
+        onPaneOrderChange: vi.fn(),
+        renderPane: (pane: { key: string; title: string }, ctx: {
+          active: boolean;
+          paneActionsPortalTarget: HTMLElement | null | undefined;
+          composerPortalTarget: HTMLElement | null | undefined;
+          composerTargetControl?: ReactNode;
+        }) => (
+          <>
+            <span>{pane.title}</span>
+            {ctx.paneActionsPortalTarget ? createPortal(
+              <button type="button">Local {pane.key}</button>,
+              ctx.paneActionsPortalTarget,
+            ) : null}
+            {ctx.active && ctx.composerPortalTarget && ctx.composerTargetControl
+              ? createPortal(ctx.composerTargetControl, ctx.composerPortalTarget)
+              : null}
+          </>
+        ),
+      };
+
+      const { rerender } = render(<PaneWorkbench {...common} panes={panes} />);
+
+      const alphaHeader = screen.getByTestId("workbench-pane-header-alpha");
+      const betaHeader = screen.getByTestId("workbench-pane-header-beta");
+      expect(alphaHeader).toHaveAttribute("data-active", "true");
+      expect(betaHeader).toHaveAttribute("data-active", "false");
+      expect(screen.getByTestId("workbench-pane-title-alpha")).toHaveTextContent("Release planning");
+      expect(screen.getByTestId("workbench-pane-title-beta")).toHaveTextContent("Bug triage");
+      expect(within(alphaHeader).getByText("@plan")).toBeVisible();
+      expect(within(betaHeader).getByText("@bugs")).toBeVisible();
+      expect(within(screen.getByTestId("workbench-pane-actions-alpha")).getByRole("button", { name: "Local alpha" })).toBeVisible();
+      expect(within(screen.getByTestId("workbench-pane-actions-beta")).getByRole("button", { name: "Local beta" })).toBeVisible();
+
+      const target = screen.getByTestId("workbench-composer-target");
+      expect(within(target).getByTestId("workbench-composer-target-title")).toHaveTextContent("Release planning");
+      expect(within(target).getByTestId("workbench-composer-target-handle")).toHaveTextContent("@plan");
+
+      const betaDetach = screen.getByTestId("workbench-pane-detach-beta");
+      fireEvent.pointerDown(betaDetach);
+      fireEvent.click(betaDetach);
+      expect(onDetachPane).toHaveBeenCalledWith("beta");
+      expect(onActivatePane).not.toHaveBeenCalled();
+
+      fireEvent.pointerDown(betaHeader);
+      expect(onActivatePane).toHaveBeenCalledWith("beta");
+
+      rerender(<PaneWorkbench {...common} panes={panes.slice(0, 1)} />);
+      expect(screen.queryByTestId("workbench-pane-header-alpha")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("workbench-composer-target")).not.toBeInTheDocument();
     });
   });
 });

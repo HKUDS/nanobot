@@ -2721,7 +2721,7 @@
       "columns": "Kolom",
       "rows": "Baris",
       "grid": "Kisi",
-      "bsp": "BSP",
+      "bsp": "Susun otomatis",
       "main-stack": "Utama dan tumpukan",
       "columnsConstrained": "Perlu jendela lebih lebar"
     }

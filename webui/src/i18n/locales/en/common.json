@@ -2721,7 +2721,7 @@
       "columns": "Columns",
       "rows": "Rows",
       "grid": "Grid",
-      "bsp": "BSP",
+      "bsp": "Auto tile",
       "main-stack": "Main and stack",
       "columnsConstrained": "Needs wider window"
     }

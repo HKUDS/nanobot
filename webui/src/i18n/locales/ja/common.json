@@ -2721,7 +2721,7 @@
       "columns": "左右に並べる",
       "rows": "上下に並べる",
       "grid": "グリッド",
-      "bsp": "BSP",
+      "bsp": "自動タイル",
       "main-stack": "メインとサブ",
       "columnsConstrained": "より広いウィンドウが必要"
     }

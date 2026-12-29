@@ -2731,7 +2731,7 @@
       "columns": "Kolonnas",
       "rows": "Rindas",
       "grid": "Režģis",
-      "bsp": "BSP",
+      "bsp": "Automātisks izkārtojums",
       "main-stack": "Galvenā un kaudze",
       "columnsConstrained": "Nepieciešams platāks logs"
     }

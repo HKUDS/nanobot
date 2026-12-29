@@ -2721,7 +2721,7 @@
       "columns": "Xếp ngang",
       "rows": "Xếp dọc",
       "grid": "Lưới",
-      "bsp": "BSP",
+      "bsp": "Tự động xếp ô",
       "main-stack": "Chính và phụ",
       "columnsConstrained": "Cần cửa sổ rộng hơn"
     }

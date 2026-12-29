@@ -2741,7 +2741,7 @@
       "columns": "Kolumny",
       "rows": "Wiersze",
       "grid": "Siatka",
-      "bsp": "BSP",
+      "bsp": "Automatyczne kafelki",
       "main-stack": "Główny i stos",
       "columnsConstrained": "Wymaga szerszego okna"
     }

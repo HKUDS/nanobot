@@ -69,13 +69,13 @@ export function useWorkbenchActions(catalog: ShellCatalog, nav: ShellNavigation,
   }
   function onDetachPane(key: string) {
     if (!tabKey || !tab) return;
-    const result = detachActivePane(tabKey, tab.paneKeys, key, chatKey, sessionsByKey);
+    const result = detachActivePane(tabKey, tab.layoutPaneKeys, key, chatKey, sessionsByKey);
     if (!result) return;
     update(result.update);
     if (result.focus) select(result.focus);
   }
   function onSelectWorkbenchGroup(key: string) {
-    const visible = workbenchTab(workbenchState, key)?.paneKeys.filter(id => nativeSessionKeys.has(id) && sessionsByKey.has(id));
+    const visible = workbenchTab(workbenchState, key)?.layoutPaneKeys.filter(id => nativeSessionKeys.has(id) && sessionsByKey.has(id));
     if (!visible?.length) return;
     const remembered = lastActive.current.get(key);
     onSelectSession(remembered && visible.includes(remembered) ? remembered : visible[0]);
