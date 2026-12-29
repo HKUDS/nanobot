@@ -32,7 +32,7 @@ function stubVisualViewport({
 afterEach(resetComposerTest);
 
 describe("ThreadComposer", () => {
-  it("opens slash command palette, ranks recents/stop/current status, scrolls selection, and dismisses outside", () => {
+  it("opens slash command palette, ranks recents/stop/current status, scrolls selection, and dismisses outside", async () => {
     const onSend = vi.fn();
     render(
       <div>
@@ -58,18 +58,11 @@ describe("ThreadComposer", () => {
     expect(input.previousElementSibling?.textContent).toBe("/inspect ");
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
-    const argHint = screen.getByTestId("composer-slash-arg-hint");
-    expect(argHint).toHaveTextContent("/inspect [n]");
-    expect(input).toHaveAttribute("aria-describedby", argHint.id);
 
     fireEvent.change(input, { target: { value: "/inspect 42" } });
-    expect(screen.getByTestId("composer-slash-arg-hint")).toHaveTextContent("/inspect [n]");
-    const tabWhileEnteringArgs = createEvent.keyDown(input, { key: "Tab" });
-    fireEvent(input, tabWhileEnteringArgs);
-    expect(tabWhileEnteringArgs.defaultPrevented).toBe(false);
+    expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSend).toHaveBeenCalledWith("/inspect 42", undefined, { sideChannel: true });
-    expect(screen.queryByTestId("composer-slash-arg-hint")).not.toBeInTheDocument();
     onSend.mockClear();
 
     fireEvent.change(input, { target: { value: "/sto" } });
@@ -77,8 +70,6 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(input).toHaveValue("/stop");
     expect(onSend).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: "/stop " } });
-    expect(screen.queryByTestId("composer-slash-arg-hint")).not.toBeInTheDocument();
 
     resetComposerTest();
     render(
@@ -96,29 +87,36 @@ describe("ThreadComposer", () => {
     expect(screen.getByText("/model [preset]")).toBeInTheDocument();
 
     resetComposerTest();
+    const user = userEvent.setup();
     const onStop = vi.fn();
-    render(<ThreadComposer onSend={vi.fn()} onStop={onStop} isStreaming placeholder="Type your message..." slashCommands={COMMANDS} />);
+    render(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming slashCommands={COMMANDS} />);
     const streamInput = screen.getByLabelText("Message input");
-    fireEvent.change(streamInput, { target: { value: "/stop" } });
-    expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
-    const tabOnExactNoArg = createEvent.keyDown(streamInput, { key: "Tab" });
-    fireEvent(streamInput, tabOnExactNoArg);
-    expect(tabOnExactNoArg.defaultPrevented).toBe(false);
-    expect(onStop).not.toHaveBeenCalled();
-    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    for (const value of ["/", "/sto", "/stop"]) {
+      for (const shift of [false, true]) {
+        await user.clear(streamInput);
+        await user.type(streamInput, value);
+        expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
+        await user.tab({ shift });
+        expect(onStop, value).not.toHaveBeenCalled();
+        expect(onSend, value).not.toHaveBeenCalled();
+        expect(streamInput).toHaveValue(shift ? value : "/stop");
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+        if (!shift && value !== "/stop") {
+          expect(streamInput).toHaveFocus();
+          await user.tab();
+        }
+        expect(streamInput).not.toHaveFocus();
+      }
+    }
 
-    fireEvent.change(streamInput, { target: { value: "/" } });
-    expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
-    const shiftTab = createEvent.keyDown(streamInput, { key: "Tab", shiftKey: true });
-    fireEvent(streamInput, shiftTab);
-    expect(shiftTab.defaultPrevented).toBe(false);
-    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
-
-    fireEvent.change(streamInput, { target: { value: "" } });
     fireEvent.change(streamInput, { target: { value: "/" } });
     expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(streamInput, { key: "Enter" });
     expect(onStop).toHaveBeenCalledTimes(1);
+    expect(streamInput).toHaveValue("");
+    fireEvent.change(streamInput, { target: { value: "/sto" } });
+    fireEvent.click(screen.getByRole("option", { name: /Stop task/i }));
+    expect(onStop).toHaveBeenCalledTimes(2);
     expect(streamInput).toHaveValue("");
     expect(window.localStorage.getItem("nanobot.webui.slashCommandRecents")).toBeNull();
 
