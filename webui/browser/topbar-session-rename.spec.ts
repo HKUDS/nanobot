@@ -79,6 +79,32 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await input.press("Enter");
       await expect(breadcrumb.getByRole("button", { name: /^(?:Rename: )?Published notes$/ })).toHaveAttribute("aria-current", "page");
       await expect(review).toBeVisible();
+
+      await page.keyboard.press("Alt+Shift+ArrowUp");
+      const composer = page.getByRole("textbox", { name: `Message ${title}` });
+      await expect(composer).toBeFocused();
+      await composer.press("?");
+      await expect(composer).toHaveValue("?");
+      await composer.press("Control+/");
+      const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+      await expect(guide.getByText("Archive session")).toBeVisible();
+      await expect(guide.getByRole("button", { name: "Commands" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(composer).toBeFocused();
+      await composer.press("Control+k");
+      const search = page.getByRole("combobox", { name: "Search" });
+      await search.press(">");
+      const commands = page.getByRole("combobox", { name: "Commands" });
+      await expect(commands).toBeFocused();
+      await expect(page.getByRole("option", { name: /Archive session/ })).toHaveCount(0);
+      await commands.press("Backspace");
+      await expect(search).toBeFocused();
+      await page.getByRole("button", { name: "Commands", exact: true }).click();
+      await commands.fill("pane");
+      await commands.press("ArrowDown");
+      await expect(page.getByRole("option", { name: /Next pane/ })).toHaveAttribute("aria-selected", "true");
+      await commands.press("Enter");
+      await expect(page.getByRole("textbox", { name: "Message Published notes" })).toBeFocused();
     } finally {
       await page.close();
     }
@@ -298,6 +324,15 @@ test.describe("mobile overflow menu", () => {
         await page.getByRole("textbox", { name: "Topic name" }).press("Enter");
         await expect(more).toBeFocused();
         await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+        await more.tap();
+        await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).tap();
+        const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+        await expect(guide.getByText("Archive session")).toBeInViewport();
+        await guide.getByRole("button", { name: "Commands" }).tap();
+        await expect(page.getByRole("combobox", { name: "Commands" })).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(more).toBeFocused();
 
         await more.tap();
         await page.getByRole("menuitem", { name: /Settings/ }).tap();

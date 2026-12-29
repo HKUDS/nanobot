@@ -1,4 +1,7 @@
-import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, type RefObject, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { CommandPalette, CommandsButton, ShortcutGuide } from "@/components/session/CommandPalette";
+import type { Command, Commands, SearchMode } from "@/lib/shortcuts";
 import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
@@ -19,6 +22,7 @@ import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { findLoadedMessage } from "@/lib/loaded-message-search";
 import { HISTORY_SEARCH_LIMIT, type MessageLocation, type SearchMessageTarget } from "@/lib/history-search";
 import { useHistorySearch, useHistorySearchInput } from "@/hooks/useHistorySearch";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
   formatCompactRelativeTime,
@@ -80,6 +84,10 @@ function parseSessionSearchQuery(raw: string) {
 
 interface SessionSearchDialogProps {
   open: boolean;
+  mode?: SearchMode;
+  onModeChange?: (mode: SearchMode) => void;
+  commands?: Commands;
+  topicTitle?: string;
   sessions: readonly ChatSummary[];
   temporarySessions?: readonly ChatSummary[];
   activeKey: string | null;
@@ -158,13 +166,77 @@ function isCoarsePointer(): boolean {
 }
 
 export function SessionSearchDialog(props: SessionSearchDialogProps) {
-  const { open, activeKey, loading, messageCache, getToken, onOpenChange, onPresenceChange, onSelect } = props;
-  const { t, i18n } = useTranslation();
-  const listboxId = useId();
-  const enrichedSessions = useSessionIndex(props);
+  const { open, mode = "sessions", onModeChange, onOpenChange, onPresenceChange, commands, topicTitle } = props;
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const contentRef = useCallback((node: HTMLDivElement | null) => onPresenceChange?.(!!node), [onPresenceChange]);
+  const guideRef = useRef<HTMLButtonElement>(null);
+  const previousMode = useRef(mode);
+  useLayoutEffect(() => {
+    if (open && mode !== previousMode.current) (inputRef.current ?? guideRef.current)?.focus({ preventScroll: true });
+    previousMode.current = mode;
+  }, [open, mode]);
+
+  function execute(id: Command) {
+    if (id === "search") return onModeChange?.("sessions");
+    const run = commands?.[id];
+    if (!run) return;
+    if (id !== "theme" && id !== "pin" && id !== "unpin" && id !== "copy") returnFocus.current = null;
+    // Release the modal focus trap before a command focuses the composer or opens another picker.
+    flushSync(() => onOpenChange(false));
+    run();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        ref={contentRef}
+        placement="top"
+        showCloseButton={false}
+        {...(mode === "shortcuts" ? { "aria-describedby": undefined } : {})}
+        {...(!open ? { inert: "" } : {})}
+        onKeyDown={event => {
+          if (mode !== "shortcuts" || event.key !== ">" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault();
+          onModeChange?.("commands");
+        }}
+        onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
+        overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          (inputRef.current ?? guideRef.current)?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+        }}
+        className={cn(
+          "session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]",
+          mode === "shortcuts" && "max-w-[46rem]",
+        )}
+      >
+        {mode === "shortcuts" && onModeChange ? (
+          <ShortcutGuide buttonRef={guideRef} onCommands={() => onModeChange("commands")} />
+        ) : mode === "commands" && onModeChange && commands ? (
+          <CommandPalette inputRef={inputRef} commands={commands} topicTitle={topicTitle} onExecute={execute} onModeChange={onModeChange} />
+        ) : (
+          <SessionResults {...props} inputRef={inputRef} onSelect={(key, target) => {
+            returnFocus.current = null;
+            if (target) props.onSelect(key, target);
+            else props.onSelect(key);
+          }} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SessionResults(props: SessionSearchDialogProps & { inputRef: RefObject<HTMLInputElement> }) {
+  const { open, activeKey, loading, messageCache, getToken, onOpenChange, onModeChange, onSelect, inputRef } = props;
+  const { t, i18n } = useTranslation();
+  const listboxId = useId();
+  const enrichedSessions = useSessionIndex(props);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const visibleRows = useRef(new Map<number, HTMLButtonElement>());
@@ -257,7 +329,6 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
 
   const handleSelect = ({ session, target }: SessionSearchResult) => {
     if (searchPending) return;
-    returnFocus.current = null;
     onOpenChange(false);
     if (!target) return onSelect(session.key);
     const { messageId, cursor, generation } = target;
@@ -272,6 +343,10 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key === ">" && !query && onModeChange && event.target === inputRef.current) {
+      event.preventDefault();
+      return onModeChange("commands");
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const focused = [...visibleRows.current].find(([, button]) => button === event.target);
@@ -295,6 +370,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
+  const narrow = useMediaQuery("(max-width: 639px)");
   const placeholderText = t("sidebar.searchFilterPlaceholder", {
     defaultValue: "in:project is:archived is:live @handle",
   });
@@ -305,37 +381,17 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     && enrichedSessions.some(entry => entry.archived);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        ref={contentRef}
-        placement="top"
-        showCloseButton={false}
-        {...(!open ? { inert: "" } : {})}
-        onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
-        overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          inputRef.current?.focus({ preventScroll: true });
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
-        }}
-        onKeyDown={handleDialogKeyDown}
-        className={cn(
-          "session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]",
-        )}
-      >
+    <div className="contents" onKeyDown={handleDialogKeyDown}>
         <DialogTitle className="sr-only">{t("sidebar.searchAria")}</DialogTitle>
         <DialogDescription className="sr-only">
           {placeholderText}
         </DialogDescription>
 
-        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText} maxLength={256}
+        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={narrow ? undefined : placeholderText} maxLength={256}
           role="combobox" aria-expanded={itemCount > 0} aria-controls={listboxId}
           aria-autocomplete="list" aria-activedescendant={activeOptionId}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
+          trailing={!query && onModeChange && <CommandsButton onClick={() => onModeChange("commands")} />}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
         <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.error !== undefined || loading} count={itemCount} />
 
@@ -478,7 +534,6 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         {history.matches?.length === HISTORY_SEARCH_LIMIT && (
           <p className="px-4 pb-2 text-caption text-muted-foreground">{t("sidebar.searchLimit", { count: HISTORY_SEARCH_LIMIT })}</p>
         )}
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }

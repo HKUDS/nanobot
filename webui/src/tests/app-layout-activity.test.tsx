@@ -318,6 +318,34 @@ describe("App layout", () => {
     return { drawer, menu };
   }
 
+  it("only offers commands for the visible topic and archives once through search", async () => {
+    const key = topicKey("a");
+    await openArchiveTarget(key, {});
+    const composer = await screen.findByRole("textbox", { name: "Message Topic a" });
+    const archive = { key: "E", ctrlKey: true, shiftKey: true };
+    const palette = () => screen.findByRole("combobox", { name: "Commands" });
+    const command = () => screen.queryByRole("option", { name: /Archive session/ });
+    act(() => setRunning(true));
+    fireEvent.keyDown(composer, archive);
+    fireEvent.keyDown(composer, { key: "k", ctrlKey: true });
+    const search = await screen.findByRole("combobox", { name: "Search" });
+    fireEvent.keyDown(search, { key: ">" });
+    const input = await palette();
+    expect(input).toHaveFocus();
+    expect(command()).toBeNull();
+    act(() => setRunning(false));
+    await waitFor(() => expect(command()).toBeVisible());
+    fireEvent.keyDown(input, archive);
+    fireEvent.change(input, { target: { value: "archive" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByRole("button", { name: "Undo" });
+    fireEvent.keyDown(window, archive);
+    expect(archiveSessionsSpy.mock.calls).toEqual([[[key], true]]);
+    expect(window.location.hash).toBe("#/overview");
+  });
+
   it("archives unsent and persisted topics, handles top-bar unarchive, progression, and split restoration", async () => {
     for (const outcome of ["Undo", "expiry"] as const) {
       await resetAppScenario();
@@ -348,10 +376,16 @@ describe("App layout", () => {
       const key = topicKey("a");
       scenario.mockArchivedKeys = [key];
       await openArchiveTarget(key, {});
+      fireEvent.keyDown(window, { key: "E", ctrlKey: true, shiftKey: true });
+      expect(archiveSessionsSpy).not.toHaveBeenCalled();
       await clickTopBarMenuItem("Unarchive");
       expect(archiveSessionsSpy).toHaveBeenCalledWith([key], false);
       const menu = await openTopBarGlobalMenu();
-      expect(await within(menu).findByRole("menuitem", { name: "Archive session" })).toBeVisible();
+      const archive = await within(menu).findByRole("menuitem", { name: "Archive session" });
+      expect(archive).toBeVisible();
+      expect(archive).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+E Control+Shift+E");
+      fireEvent.keyDown(archive, { key: "E", ctrlKey: true, shiftKey: true });
+      expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
       expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(key)}`);
     }
 
@@ -411,7 +445,19 @@ describe("App layout", () => {
         acknowledge = () => outcome === "detach rejection" ? reject(new Error("Write failed")) : resolve(state);
       }));
       if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
-      await clickTopBarMenuItem("Archive session");
+      if (outcome === "Undo") {
+        const composer = await screen.findByRole("textbox", { name: "Message Topic b" });
+        const chord = { key: "E", metaKey: true, shiftKey: true };
+        fireEvent.change(composer, { target: { value: "still editing" } });
+        fireEvent.keyDown(composer, chord);
+        fireEvent.change(composer, { target: { value: "" } });
+        fireEvent.keyDown(composer, { ...chord, repeat: true });
+        fireEvent.keyDown(composer, { ...chord, isComposing: true });
+        fireEvent.keyDown(composer, { ...chord, keyCode: 229 });
+        expect(setSidebarStateSpy).not.toHaveBeenCalled();
+        expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(target)}`);
+        fireEvent.keyDown(composer, chord);
+      } else await clickTopBarMenuItem("Archive session");
       await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
       expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
       const undo = screen.getByRole("button", { name: "Undo" });

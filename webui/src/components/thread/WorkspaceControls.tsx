@@ -13,6 +13,7 @@ import {
 import type { HTMLAttributes, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
 import { floatingItemClassName, floatingItemFocusClassName } from "@/components/ui/floating-surface";
@@ -212,6 +213,8 @@ export function WorkspaceProjectPicker({ scope, defaultScope, controls, onChange
     setOpen(next);
     onOpenChange?.(next);
   }, [onOpenChange]);
+  useWorkspaceCommand("project", !picker.disabled && defaultScope && onChange && controls?.can_change_project !== false
+    ? () => changeOpen(true) : undefined);
   if (!defaultScope || !onChange || controls?.can_change_project === false) return null;
   const base = scope ?? defaultScope;
   const projectLabel = base.project_name || projectNameFromPath(base.project_path);
@@ -855,6 +858,7 @@ export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef
   const isFull = scope.access_mode === "full";
   const { label, description, Icon: AccessIcon } = modes[isFull ? 1 : 0];
   const accessLabel = t("thread.composer.workspace.accessAria");
+  useWorkspaceCommand("access", !disabled && onChange ? () => setOpen(true) : undefined);
 
   useEffect(() => { if (disabled || !onChange) setOpen(false); }, [disabled, onChange]);
   useEffect(() => { if (!hintEnabled) setHintOpen(false); }, [hintEnabled]);

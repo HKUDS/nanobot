@@ -90,13 +90,14 @@ export function ClearSearch({ onClick, icon = false, label, tabIndex }: { onClic
   </button>;
 }
 
-export function DialogSearchRow({ inputRef, label, onClear, hasResults, placeholder = label, ...props }: Omit<ComponentPropsWithRef<"input">, "ref"> & {
+export function DialogSearchRow({ inputRef, label, onClear, hasResults, placeholder = label, leading, trailing, ...props }: Omit<ComponentPropsWithRef<"input">, "ref"> & {
+  leading?: React.ReactNode; trailing?: React.ReactNode;
   inputRef: RefObject<HTMLInputElement>; label: string; onClear: MouseEventHandler<HTMLButtonElement>; hasResults: boolean;
 }) {
   const motionAllowed = useMotionAllowed();
   const clear = props.value ? <ClearSearch icon tabIndex={hasResults ? -1 : undefined} onClick={onClear} /> : null;
   return <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 rounded-t-[inherit] border-b border-border/45 px-4 dark:border-white/[0.07]">
-    <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+    {leading ?? <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />}
     <input {...props} ref={inputRef} aria-label={label} placeholder={placeholder}
       className="touch-text-input h-full min-w-0 flex-1 bg-transparent text-reading text-foreground placeholder:text-foreground/70 placeholder:opacity-100 dark:placeholder:text-foreground/85 focus:[outline:0] forced-colors:focus:[outline:auto]" />
     {motionAllowed ? (
@@ -104,5 +105,6 @@ export function DialogSearchRow({ inputRef, label, onClear, hasResults, placehol
         {clear && <m.span key="clear" className="inline-flex shrink-0" {...clearMotion(0.75)}>{clear}</m.span>}
       </AnimatePresence>
     ) : clear}
+    {trailing}
   </div>;
 }
