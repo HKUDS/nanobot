@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import stat
@@ -34,9 +35,17 @@ from nanobot.webui.mobile_pairing import (
     MobilePairingError,
     MobilePairingHTTP,
     build_candidate_urls,
-    decode_pairing_code,
     render_terminal_qr,
 )
+
+
+def decode_pairing_code(value: str) -> dict[str, Any]:
+    code = value.removeprefix("nanobot://pair?code=")
+    assert code.startswith("nbmp1.")
+    encoded = code.removeprefix("nbmp1.")
+    data = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    assert data["v"] == 1
+    return data
 
 
 def _make_services(tmp_path: Path, *, host: str = "0.0.0.0", secret: str = "master-secret"):
@@ -149,10 +158,6 @@ def test_mobile_device_store_pair_redeem_verify_and_revoke(tmp_path: Path) -> No
     assert store.verify_device(redeemed["device_id"], redeemed["device_secret"]) == "ok"
     assert store.verify_device(redeemed["device_id"], "nbmd_wrong_secret_value_0000") == "invalid"
 
-    # Rename and revoke.
-    renamed = store.rename_device(redeemed["device_id"], "Work Android")
-    assert renamed["name"] == "Work Android"
-
     revoked = store.revoke_device(redeemed["device_id"])
     assert revoked["revoked_at"] is not None
     assert store.verify_device(redeemed["device_id"], redeemed["device_secret"]) == "revoked"
@@ -190,8 +195,18 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
     )
     assert pair_res.status_code == 200
     assert pair_res.result is not None
-    decoded = decode_pairing_code(pair_res.result["pairing_uri"])
-    assert "master-secret" not in pair_res.result["pairing_code"]
+    previous = decode_pairing_code(pair_res.result["pairing_uri"])
+    other = services.mobile_devices.start_pair()
+    rotated = await services.http.dispatch_webui_mutation(
+        _mock_remote_connection("127.0.0.1"), "mobile_devices.pair_start",
+        {"replace_pair_id": pair_res.result["pair_id"]},
+    )
+    assert rotated.status_code == 200 and rotated.result is not None
+    assert {p["pair_id"] for p in services.mobile_devices.snapshot()[1]} == {other["pair_id"], rotated.result["pair_id"]}
+    stale = await services.handle_body_request(_make_json_post(MOBILE_PAIR_REDEEM_PATH, {"pair_token": previous["t"]}))
+    assert stale.status == 401
+    decoded = decode_pairing_code(rotated.result["pairing_uri"])
+    assert "master-secret" not in rotated.result["pairing_code"]
 
     # 2. Phone redeems pairing token via POST /api/mobile/pair/redeem.
     redeem_req = _make_json_post(
@@ -208,6 +223,9 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
     redeem_data = json.loads(redeem_resp.body.decode("utf-8"))
     device_id = redeem_data["device_id"]
     device_secret = redeem_data["device_secret"]
+    device = services.mobile_devices.snapshot()[0][0]
+    assert device.get("pair_id") == rotated.result["pair_id"]
+    assert "secret_hash" not in device
 
     # 3. Phone authenticates /webui/bootstrap using device credentials (NOT master secret).
     bootstrap_req = WsRequest(
@@ -280,6 +298,9 @@ async def test_gateway_mobile_enable_lan_updates_loopback_config(tmp_path: Path)
     saved = WebSocketConfig.model_validate(getattr(reloaded.channels, "websocket", {}))
     assert saved.host == "0.0.0.0"
     assert saved.token_issue_secret
+    snapshot = services.http._mobile_devices_payload("")
+    assert snapshot["requires_restart"] is True
+    assert snapshot["lan_reachable"] is False
 
 
 @pytest.mark.asyncio
@@ -452,3 +473,31 @@ async def test_an_unreadable_store_neither_loses_nor_signs_out_devices(
         assert (redeem.status, redeem.headers["Cache-Control"]) == (500, "no-store")
     assert services.tokens.device_ids() == {device_id}
     assert [device["device_id"] for device in store.snapshot()[0]] == [device_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrupt", [b'{"devices":', b'[]', b'{"version":1,"devices":[],"pending_pairs":{}}'])
+async def test_corrupt_device_file_is_preserved(tmp_path: Path, corrupt: bytes) -> None:
+    services = _make_services(tmp_path)
+    store = services.mobile_devices
+    device_id = _pair(store)
+    services.tokens.issue_api_token(60, device_id=device_id)
+    store.path.write_bytes(corrupt)
+    with pytest.raises(OSError):
+        await services.endpoint.end_removed_devices()
+    assert services.tokens.device_ids() == {device_id}
+    result = await services.http.dispatch_webui_mutation(_mock_remote_connection(), "mobile_devices.pair_start", {})
+    assert result.status_code == 500
+    assert store.path.read_bytes() == corrupt
+
+
+@pytest.mark.asyncio
+async def test_idle_gateway_skips_device_store_after_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    services = _make_services(tmp_path)
+    device_id = _pair(services.mobile_devices)
+    services.tokens.issue_token(-1, device_id=device_id)
+    services.tokens.issue_api_token(-1, device_id=device_id)
+    check = MagicMock(return_value=set())
+    monkeypatch.setattr(services.mobile_devices, "removed_devices", check)
+    await services.endpoint.end_removed_devices()
+    check.assert_not_called()

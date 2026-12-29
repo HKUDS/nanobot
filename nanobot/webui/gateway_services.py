@@ -162,6 +162,10 @@ def build_gateway_services(
     session_projection = WebUISessionProjection(session_manager, log=logger)
     mobile_devices = MobileDeviceStore(settings.config.path.parent / "webui")
     mobile_pairing = MobilePairingHTTP(mobile_devices, gateway_id=tokens.instance_id)
+
+    async def sign_out_devices(ids: set[str]) -> None:
+        await endpoint.sign_out_devices(ids)
+
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -198,10 +202,10 @@ def build_gateway_services(
         discard_session=discard_session,
         subagent_service=subagent_service,
         mobile_devices=mobile_devices,
+        sign_out_devices=sign_out_devices,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
-    http.close_device_connections = endpoint.close_device_connections
     return GatewayServices(
         http=http,
         endpoint=endpoint,

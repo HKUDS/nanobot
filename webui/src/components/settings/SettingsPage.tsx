@@ -575,7 +575,7 @@ export function SettingsPage(props: SettingsPageProps) {
             {webuiCapabilities.includes("webui.mobile-devices.v1") && (
               <section aria-label={t("mobileDevices.section")}>
                 <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
-                <MobileDevicesSettings onRestartNeeded={retryLoadSettings} />
+                <MobileDevicesSettings {...restart} onRestartNeeded={retryLoadSettings} />
               </section>
             )}
             {runtimeConfiguration("runtime")}

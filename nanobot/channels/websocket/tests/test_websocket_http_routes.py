@@ -8,6 +8,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 from threading import Event, Timer
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -292,7 +293,7 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
         assert resp.headers["Cache-Control"] == "no-store"
         body = resp.json()
         assert body["token"].startswith("nbwt_")
-        assert channel.gateway.tokens.issued_token_audiences[body["token"]] == "webui"
+        assert channel.gateway.tokens.issued_tokens[body["token"]].audience == "webui"
         assert body["api_token"].startswith("nbwt_")
         assert body["api_token"] != body["token"]
         assert body["ws_path"] == "/"
@@ -338,10 +339,17 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
             assert r.status_code == 200 and json.loads(r.body)["model_name"] == expected
 
     ch_pool = _ch(bus, session_manager=_seed_session(tmp_path / "pool"), port=_free_port())
-    ch_pool.gateway.tokens.api_tokens["expired"] = time.monotonic() - 1
-    ch_pool.gateway.tokens.api_tokens["live"] = time.monotonic() + 60
-    assert ch_pool.gateway.tokens.check_api_token(_FakeReq({"Authorization": "Bearer expired"}, path="/api/sessions")) is False
-    assert ch_pool.gateway.tokens.check_api_token(_FakeReq({"Authorization": "Bearer live"}, path="/api/sessions")) is True
+    tokens = ch_pool.gateway.tokens
+    now = 100.0
+    monkeypatch.setattr("nanobot.webui.gateway_tokens.time", SimpleNamespace(monotonic=lambda: now))
+    tokens.issue_token(5, device_id="ws")
+    expired = tokens.issue_api_token(5, device_id="api")
+    live = tokens.issue_api_token(60, device_id="live")
+    assert tokens.device_ids() == {"ws", "api", "live"}
+    now += 6
+    assert tokens.device_ids() == {"live"}
+    assert tokens.check_api_token(_FakeReq({"Authorization": f"Bearer {expired}"}, path="/api/sessions")) is False
+    assert tokens.check_api_token(_FakeReq({"Authorization": f"Bearer {live}"}, path="/api/sessions")) is True
 
 
 @pytest.mark.asyncio

@@ -101,7 +101,6 @@ from nanobot.webui.mobile_pairing import (
     MOBILE_DEVICES_PATH,
     MobileDeviceStore,
     MobilePairingError,
-    build_candidate_urls,
     listen_on_lan,
 )
 from nanobot.webui.mutation import MutationResult
@@ -180,7 +179,7 @@ _AUTOMATION_MUTATION_ACTIONS = frozenset({
 _RECOVERY_MUTATION_ACTIONS = frozenset({"continue", "dismiss"})
 _STAR_PROMPT_MUTATION_ACTIONS: frozenset[Literal["claim", "dismiss"]] = frozenset({"claim", "dismiss"})
 _MOBILE_DEVICE_MUTATION_ACTIONS = frozenset({
-    "pair_start", "pair_cancel", "revoke", "delete", "rename", "enable_lan",
+    "pair_start", "pair_cancel", "revoke", "delete", "enable_lan",
 })
 
 
@@ -402,8 +401,8 @@ class GatewayHTTPHandler:
         ) = None,
         discard_session: Callable[[str], Awaitable[None]] | None = None,
         subagent_service: SubagentService | None = None,
-        mobile_devices: MobileDeviceStore | None = None,
-        close_device_connections: Callable[[str], Awaitable[None]] | None = None,
+        mobile_devices: MobileDeviceStore,
+        sign_out_devices: Callable[[set[str]], Awaitable[None]],
         log: Any = logger,
     ) -> None:
         self.config = config
@@ -423,8 +422,8 @@ class GatewayHTTPHandler:
         self.remote_instances = RemoteInstances(
             settings.config.path.parent / "webui", local_gateway_id=tokens.instance_id,
         )
-        self.mobile_devices = mobile_devices or MobileDeviceStore(settings.config.path.parent / "webui")
-        self.close_device_connections = close_device_connections
+        self.mobile_devices = mobile_devices
+        self.sign_out_devices = sign_out_devices
         self.skills_workspace_path = skills_workspace_path
         self.disabled_skills: set[str] = (
             disabled_skills if disabled_skills is not None else set()
@@ -727,17 +726,17 @@ class GatewayHTTPHandler:
         import socket
 
         devices, pending_pairs = self.mobile_devices.snapshot()
-        urls = build_candidate_urls(
-            listening_host=self.config.host,
-            port=self.config.port,
-            scheme=self._mobile_gateway_scheme(),
-            public_ws_url=public_ws_url,
-        )
         lan_reachable = not _is_loopback_host(self.config.host) or bool(public_ws_url)
+        requires_restart = False
+        if not lan_reachable:
+            from nanobot.channels.websocket.runtime import WebSocketConfig
+
+            saved = WebSocketConfig.model_validate(getattr(self.settings.config.load().channels, "websocket", None) or {})
+            requires_restart = not _is_loopback_host(saved.host)
         return {
+            "requires_restart": requires_restart,
             "devices": devices,
             "pending_pairs": pending_pairs,
-            "lan_urls": urls,
             "listening_host": self.config.host,
             "listening_port": self.config.port,
             "lan_reachable": lan_reachable,
@@ -770,6 +769,7 @@ class GatewayHTTPHandler:
                     self.mobile_devices.start_pair,
                     label=label,
                     ttl_s=ttl_s,
+                    replace_pair_id=str(payload.get("replace_pair_id", "")),
                     listening_host=self.config.host,
                     port=self.config.port,
                     scheme=self._mobile_gateway_scheme(),
@@ -783,32 +783,20 @@ class GatewayHTTPHandler:
                     self.mobile_devices.cancel_pair, str(payload.get("pair_id", "")),
                 )
                 return MutationResult.success({"cancelled": removed})
-            if action == "revoke":
+            if action in {"revoke", "delete"}:
                 device_id = str(payload.get("device_id", "")).strip()
-                device = await asyncio.to_thread(self.mobile_devices.revoke_device, device_id)
-                self.tokens.revoke_device_tokens(device_id)
-                if self.close_device_connections is not None:
-                    await self.close_device_connections(device_id)
-                return MutationResult.success({"device": device})
-            if action == "delete":
-                device_id = str(payload.get("device_id", "")).strip()
-                removed = await asyncio.to_thread(self.mobile_devices.delete_device, device_id)
-                self.tokens.revoke_device_tokens(device_id)
-                if self.close_device_connections is not None:
-                    await self.close_device_connections(device_id)
-                return MutationResult.success({"deleted": removed})
-            if action == "rename":
-                device_id = str(payload.get("device_id", "")).strip()
-                name = str(payload.get("name", ""))
-                device = await asyncio.to_thread(self.mobile_devices.rename_device, device_id, name)
-                return MutationResult.success({"device": device})
+                if action == "revoke":
+                    result = {"device": await asyncio.to_thread(self.mobile_devices.revoke_device, device_id)}
+                else:
+                    result = {"deleted": await asyncio.to_thread(self.mobile_devices.delete_device, device_id)}
+                await self.sign_out_devices({device_id})
+                return MutationResult.success(result)
             if action == "enable_lan":
                 changed = await asyncio.to_thread(self._enable_lan_listener)
                 if changed and self.settings.apply_state is not None:
                     self.settings.apply_state.component("channels.websocket.host", pending=True)
                 return MutationResult.success({
                     "changed": changed,
-                    "requires_restart": changed and _is_loopback_host(self.config.host),
                     **await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(headers)),
                 })
         except MobilePairingError as exc:

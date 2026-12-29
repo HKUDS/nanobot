@@ -49,7 +49,6 @@ class WebUIGatewayEndpoint:
         self._http = http
         self._tokens = tokens
         self.webui_connections: set[ServerConnection] = set()
-        self._device_connections: dict[str, set[ServerConnection]] = {}
         self._connection_device: dict[ServerConnection, str] = {}
 
     async def process_request(
@@ -112,19 +111,17 @@ class WebUIGatewayEndpoint:
         grant = self._tokens.take_issued_token_grant(token)
         if grant is None:
             return False
-        audience, device_id = grant
-        if audience == "webui":
+        if grant.audience == "webui":
             self.webui_connections.add(connection)
-        if device_id:
-            self._connection_device[connection] = device_id
-            self._device_connections.setdefault(device_id, set()).add(connection)
+        if grant.device_id:
+            self._connection_device[connection] = grant.device_id
         return True
 
-    async def close_device_connections(self, device_id: str) -> None:
-        connections = self._device_connections.pop(device_id, set())
+    async def sign_out_devices(self, device_ids: set[str]) -> None:
+        self._tokens.revoke_device_tokens(device_ids)
+        connections = [conn for conn, did in self._connection_device.items() if did in device_ids]
         for conn in connections:
-            self._connection_device.pop(conn, None)
-            self.webui_connections.discard(conn)
+            self.discard_connection(conn)
         await asyncio.gather(*(self._hang_up(conn) for conn in connections))
 
     @staticmethod
@@ -138,25 +135,18 @@ class WebUIGatewayEndpoint:
 
     async def end_removed_devices(self) -> None:
         """Sign out devices that another process removed: `nanobot mobile revoke` only changes the store."""
-        device_ids = self._tokens.device_ids() | self._device_connections.keys()
+        device_ids = self._tokens.device_ids()
+        device_ids.update(self._connection_device.values())
         if not device_ids:
             return
         removed = await asyncio.to_thread(self._http.mobile_devices.removed_devices, device_ids)
-        for device_id in removed:
-            self._tokens.revoke_device_tokens(device_id)
-        await asyncio.gather(*(self.close_device_connections(device_id) for device_id in removed))
+        if removed:
+            await self.sign_out_devices(removed)
 
     def discard_connection(self, connection: ServerConnection) -> None:
         self.webui_connections.discard(connection)
-        device_id = self._connection_device.pop(connection, None)
-        if device_id:
-            group = self._device_connections.get(device_id)
-            if group is not None:
-                group.discard(connection)
-                if not group:
-                    self._device_connections.pop(device_id, None)
+        self._connection_device.pop(connection, None)
 
     def clear(self) -> None:
         self.webui_connections.clear()
-        self._device_connections.clear()
         self._connection_device.clear()

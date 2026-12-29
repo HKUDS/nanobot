@@ -2,6 +2,7 @@ import { mutation, readEndpoint, type WebUIMutationTransport } from "./transport
 
 export interface MobileDeviceSummary {
   device_id: string;
+  pair_id?: string;
   name: string;
   platform: string;
   model: string;
@@ -18,9 +19,9 @@ export interface PendingMobilePairSummary {
 }
 
 export interface MobileDevicesSnapshot {
+  requires_restart: boolean;
   devices: MobileDeviceSummary[];
   pending_pairs: PendingMobilePairSummary[];
-  lan_urls: string[];
   listening_host: string;
   listening_port: number;
   lan_reachable: boolean;
@@ -47,7 +48,7 @@ export const fetchMobileDevices = readEndpoint<MobileDevicesSnapshot>("/api/mobi
 
 export function startMobilePairing(
   transport: WebUIMutationTransport,
-  payload: { label?: string; ttl_s?: number; override_hosts?: string[] } = {},
+  payload: { replace_pair_id?: string } = {},
 ) {
   return mutation<MobilePairStartResult>(transport, "mobile_devices.pair_start", payload);
 }
@@ -64,12 +65,8 @@ export function deleteMobileDevice(transport: WebUIMutationTransport, deviceId: 
   return mutation<{ deleted: boolean }>(transport, "mobile_devices.delete", { device_id: deviceId });
 }
 
-export function renameMobileDevice(transport: WebUIMutationTransport, deviceId: string, name: string) {
-  return mutation<{ device: MobileDeviceSummary }>(transport, "mobile_devices.rename", { device_id: deviceId, name });
-}
-
 export function enableMobileLanAccess(transport: WebUIMutationTransport) {
-  return mutation<MobileDevicesSnapshot & { changed: boolean; requires_restart: boolean }>(
+  return mutation<MobileDevicesSnapshot>(
     transport,
     "mobile_devices.enable_lan",
     {},

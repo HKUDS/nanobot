@@ -24,13 +24,14 @@ import time
 import uuid
 from collections import deque
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 from filelock import FileLock
+from pydantic import BaseModel
+from typing_extensions import NotRequired, TypedDict
 
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
 from nanobot.webui.http_utils import is_loopback_host, read_bounded_json_body
@@ -71,6 +72,7 @@ class MobilePairingError(Exception):
 
 class MobileDeviceSummary(TypedDict):
     device_id: str
+    pair_id: NotRequired[str]
     name: str
     platform: str
     model: str
@@ -118,11 +120,6 @@ def _sha256_hex(value: str) -> str:
 
 def _b64url_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _b64url_decode(value: str) -> bytes:
-    padding = "=" * (-len(value) % 4)
-    return base64.b64decode(value + padding, altchars=b"-_", validate=True)
 
 
 def _sanitize_label(raw: object, *, default: str, max_len: int = 64) -> str:
@@ -288,31 +285,6 @@ def encode_pairing_code(
     return code, uri
 
 
-def decode_pairing_code(value: str) -> dict[str, Any]:
-    """Decode either a raw ``nbmp1.`` code or ``nanobot://pair?code=...`` URI."""
-    text = value.strip()
-    if text.startswith(PAIRING_URI_SCHEME):
-        parsed = urlsplit(text)
-        for pair in parsed.query.split("&"):
-            key, sep, val = pair.partition("=")
-            if sep and key == "code":
-                text = val
-                break
-    text = "".join(text.split())
-    if not text.startswith(PAIRING_CODE_PREFIX) or len(text) > 8192:
-        raise MobilePairingError("pair_code_invalid", "Invalid mobile pairing code")
-    try:
-        decoded_obj: Any = json.loads(_b64url_decode(text[len(PAIRING_CODE_PREFIX):]))
-    except (ValueError, UnicodeError):
-        raise MobilePairingError("pair_code_invalid", "Malformed mobile pairing code") from None
-    if not isinstance(decoded_obj, dict):
-        raise MobilePairingError("pair_code_invalid", "Unsupported mobile pairing code version")
-    decoded = cast(dict[str, Any], decoded_obj)
-    if decoded.get("v") != 1:
-        raise MobilePairingError("pair_code_invalid", "Unsupported mobile pairing code version")
-    return decoded
-
-
 def render_terminal_qr(data: str) -> str:
     """Render a compact Unicode half-block QR code for terminal output."""
     import qrcode
@@ -344,10 +316,18 @@ def render_terminal_qr(data: str) -> str:
     return "\n".join(lines)
 
 
-@dataclass
-class _StoredState:
-    pending_pairs: dict[str, dict[str, Any]]
-    devices: dict[str, dict[str, Any]]
+class _StoredPair(PendingPairSummary):
+    token_hash: str
+
+
+class _StoredDevice(MobileDeviceSummary):
+    secret_hash: str
+
+
+class _StoredState(BaseModel):
+    version: Literal[1]
+    pending_pairs: dict[str, _StoredPair]
+    devices: dict[str, _StoredDevice]
 
 
 class MobileDeviceStore:
@@ -358,7 +338,6 @@ class MobileDeviceStore:
         self.path = directory / "mobile-devices.json"
         self._lock_path = directory / "mobile-devices.lock"
         self._thread_lock = threading.RLock()
-        self._last_seen_written: dict[str, int] = {}
 
     @contextmanager
     def _locked(self) -> Any:
@@ -368,36 +347,16 @@ class MobileDeviceStore:
                 yield
 
     def _read_unlocked(self) -> _StoredState:
-        # Any other read error must not pass for an empty store: the next write would erase every device.
         try:
-            raw_obj: Any = json.loads(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):
-            return _StoredState(pending_pairs={}, devices={})
-        if not isinstance(raw_obj, dict):
-            return _StoredState(pending_pairs={}, devices={})
-        raw = cast(dict[str, Any], raw_obj)
-        pending_obj: Any = raw.get("pending_pairs")
-        devices_obj: Any = raw.get("devices")
-        pending_map: dict[str, dict[str, Any]] = {}
-        if isinstance(pending_obj, dict):
-            for k, v in cast(dict[Any, Any], pending_obj).items():
-                if isinstance(k, str) and isinstance(v, dict):
-                    pending_map[k] = cast(dict[str, Any], v)
-        devices_map: dict[str, dict[str, Any]] = {}
-        if isinstance(devices_obj, dict):
-            for k, v in cast(dict[Any, Any], devices_obj).items():
-                if isinstance(k, str) and isinstance(v, dict):
-                    devices_map[k] = cast(dict[str, Any], v)
-        return _StoredState(pending_pairs=pending_map, devices=devices_map)
+            return _StoredState.model_validate_json(self.path.read_text(encoding="utf-8"), strict=True)
+        except FileNotFoundError:
+            return _StoredState(version=1, pending_pairs={}, devices={})
+        except ValueError:
+            # An empty snapshot would sign out every device and overwrite the file on the next write.
+            raise OSError(f"Invalid mobile device store: {self.path}") from None
 
     def _write_unlocked(self, state: _StoredState) -> None:
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        payload = {
-            "version": 1,
-            "pending_pairs": state.pending_pairs,
-            "devices": state.devices,
-        }
-        _write_text_atomic(self.path, json.dumps(payload, indent=2, ensure_ascii=False))
+        _write_text_atomic(self.path, state.model_dump_json(indent=2))
         try:
             self.path.chmod(0o600)
         except OSError:
@@ -415,25 +374,25 @@ class MobileDeviceStore:
         return bool(expired)
 
     @staticmethod
-    def _device_summary(entry: dict[str, Any]) -> MobileDeviceSummary:
-        revoked = entry.get("revoked_at")
+    def _device_summary(entry: _StoredDevice) -> MobileDeviceSummary:
         return {
-            "device_id": str(entry.get("device_id", "")),
-            "name": str(entry.get("name", "")),
-            "platform": str(entry.get("platform", "other")),
-            "model": str(entry.get("model", "")),
-            "created_at": int(entry.get("created_at", 0)),
-            "last_seen_at": int(entry.get("last_seen_at", 0)),
-            "revoked_at": int(revoked) if isinstance(revoked, int) else None,
+            "device_id": entry["device_id"],
+            "pair_id": entry.get("pair_id", ""),
+            "name": entry["name"],
+            "platform": entry["platform"],
+            "model": entry["model"],
+            "created_at": entry["created_at"],
+            "last_seen_at": entry["last_seen_at"],
+            "revoked_at": entry["revoked_at"],
         }
 
     @staticmethod
-    def _pending_summary(entry: dict[str, Any]) -> PendingPairSummary:
+    def _pending_summary(entry: _StoredPair) -> PendingPairSummary:
         return {
-            "pair_id": str(entry.get("pair_id", "")),
-            "label": str(entry.get("label", "")),
-            "created_at": int(entry.get("created_at", 0)),
-            "expires_at": int(entry.get("expires_at", 0)),
+            "pair_id": entry["pair_id"],
+            "label": entry["label"],
+            "created_at": entry["created_at"],
+            "expires_at": entry["expires_at"],
         }
 
     def start_pair(
@@ -441,6 +400,7 @@ class MobileDeviceStore:
         *,
         label: str = "",
         ttl_s: int = _DEFAULT_PAIR_TTL_S,
+        replace_pair_id: str = "",
         listening_host: str = "127.0.0.1",
         port: int = 8765,
         scheme: str = "http",
@@ -469,6 +429,7 @@ class MobileDeviceStore:
         with self._locked():
             state = self._read_unlocked()
             self._prune_expired(state, now)
+            state.pending_pairs.pop(replace_pair_id, None)
             if len(state.pending_pairs) >= _MAX_PENDING_PAIRS:
                 oldest = sorted(
                     state.pending_pairs.items(),
@@ -545,8 +506,7 @@ class MobileDeviceStore:
 
             matched_pair_id: str | None = None
             for pid, entry in state.pending_pairs.items():
-                stored_hash = entry.get("token_hash")
-                if isinstance(stored_hash, str) and hmac.compare_digest(stored_hash, token_hash):
+                if hmac.compare_digest(entry["token_hash"], token_hash):
                     matched_pair_id = pid
                     break
 
@@ -575,6 +535,7 @@ class MobileDeviceStore:
             device_secret = f"nbmd_{secrets.token_urlsafe(32)}"
             state.devices[device_id] = {
                 "device_id": device_id,
+                "pair_id": matched_pair_id,
                 "name": clean_name,
                 "platform": clean_platform,
                 "model": clean_model,
@@ -584,7 +545,6 @@ class MobileDeviceStore:
                 "revoked_at": None,
             }
             self._write_unlocked(state)
-            self._last_seen_written[device_id] = now
 
         return {
             "device_id": device_id,
@@ -608,18 +568,15 @@ class MobileDeviceStore:
         with self._locked():
             state = self._read_unlocked()
             entry = state.devices.get(did)
-            if not isinstance(entry, dict):
+            if entry is None:
                 return "invalid"
-            if entry.get("revoked_at") is not None:
+            if entry["revoked_at"] is not None:
                 return "revoked"
-            stored_hash = entry.get("secret_hash")
-            if not isinstance(stored_hash, str) or not hmac.compare_digest(stored_hash, secret_hash):
+            if not hmac.compare_digest(entry["secret_hash"], secret_hash):
                 return "invalid"
-            last_written = self._last_seen_written.get(did, int(entry.get("last_seen_at", 0)))
-            if now - last_written >= _LAST_SEEN_PERSIST_INTERVAL_S:
+            if now - entry["last_seen_at"] >= _LAST_SEEN_PERSIST_INTERVAL_S:
                 entry["last_seen_at"] = now
                 self._write_unlocked(state)
-                self._last_seen_written[did] = now
             return "ok"
 
     def revoke_device(self, device_id: str) -> MobileDeviceSummary:
@@ -646,7 +603,6 @@ class MobileDeviceStore:
             removed = state.devices.pop(did, None) is not None
             if removed:
                 self._write_unlocked(state)
-                self._last_seen_written.pop(did, None)
             return removed
 
     def removed_devices(self, device_ids: set[str]) -> set[str]:
@@ -654,22 +610,6 @@ class MobileDeviceStore:
         with self._locked():
             devices = self._read_unlocked().devices
         return {did for did in device_ids if did not in devices or devices[did].get("revoked_at") is not None}
-
-    def rename_device(self, device_id: str, name: str) -> MobileDeviceSummary:
-        did = device_id.strip()
-        if not _DEVICE_ID_RE.fullmatch(did):
-            raise MobilePairingError("device_id_invalid", "Invalid device id")
-        clean_name = _sanitize_label(name, default="", max_len=64)
-        if not clean_name:
-            raise MobilePairingError("device_name_invalid", "Device name cannot be empty")
-        with self._locked():
-            state = self._read_unlocked()
-            entry = state.devices.get(did)
-            if not isinstance(entry, dict):
-                raise MobilePairingError("device_not_found", "Mobile device not found", status=404)
-            entry["name"] = clean_name
-            self._write_unlocked(state)
-            return self._device_summary(entry)
 
     def snapshot(self) -> tuple[list[MobileDeviceSummary], list[PendingPairSummary]]:
         now = int(time.time())
