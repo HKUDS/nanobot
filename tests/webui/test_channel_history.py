@@ -272,15 +272,15 @@ async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_chan
     session.add_message("assistant", "private intermediate text", response_input_ids=[input_id], tool_calls=[
         {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
         for call_id, name, arguments in [
-            ("call-1", "exec", {"command": "git status --short"}),
-            ("call-2", "read_file", {"path": "README.md"}),
-            ("call-3", "edit_file", {"path": "private interrupted edit"}),
+            ("call_1|fc_1", "exec", {"command": "git status --short"}),
+            ("call_2|fc_2", "read_file", {"path": "README.md"}),
+            ("call_1|fc_3", "edit_file", {"path": "private interrupted edit"}),
             ("call-4", "exec", {"command": "git diff --stat"}),
         ]
     ])
-    session.add_message("tool", "private output", tool_call_id="call-1", name="exec")
-    session.add_message("tool", "private file contents", tool_call_id="call-2", name="read_file")
-    session.add_message("tool", "Outcome unknown", tool_call_id="call-3", name="edit_file", _recovery_interrupted=True)
+    session.add_message("tool", "private output", tool_call_id="call_1|fc_1", name="exec")
+    session.add_message("tool", "private file contents", tool_call_id="call_2|fc_2", name="read_file")
+    session.add_message("tool", "Outcome unknown", tool_call_id="call_1|fc_3", name="edit_file", _recovery_interrupted=True)
     session.add_message("tool", "private diff", tool_call_id="call-4", name="exec")
     session.add_message("assistant", "Checked the workspace", response_input_ids=[input_id])
     sessions.save(session)
@@ -294,8 +294,8 @@ async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_chan
     assert activity["event"] == "message" and activity["kind"] == "tool_hint"
     assert activity["text"] == ""
     assert activity["tool_events"] == [
-        {"name": "exec", "call_id": "call-1", "phase": "end", "arguments": {"command": "git status --short"}},
-        {"name": "read_file", "call_id": "call-2", "phase": "end", "arguments": {"path": "README.md"}},
+        {"name": "exec", "call_id": "call_1|fc_1", "phase": "end", "arguments": {"command": "git status --short"}},
+        {"name": "read_file", "call_id": "call_2|fc_2", "phase": "end", "arguments": {"path": "README.md"}},
         {"name": "exec", "call_id": "call-4", "phase": "end", "arguments": {"command": "git diff --stat"}},
     ]
     assert activity.get("turn_id") == turn_id

@@ -37,7 +37,7 @@ from nanobot.webui.transcript_replay import (
     encode_page_cursor,
 )
 
-_PROJECTION_VERSION = 3
+_PROJECTION_VERSION = 4
 _DEFAULT_PAGE_LIMIT = 160
 _MAX_PAGE_LIMIT = 1000
 _MAX_PAGE_TEXT_CHARS = 4 * 1024 * 1024
@@ -167,6 +167,13 @@ def _history_id(raw: object) -> str | None:
     return raw if isinstance(raw, str) and _HISTORY_ID_RE.fullmatch(raw) else None
 
 
+def _tool_call_id(raw: object) -> str | None:
+    if not isinstance(raw, str) or len(raw) > 256:
+        return None
+    # Responses stores call_id|item_id. Match the entire pair, not just its prefix.
+    return raw if all(_history_id(part) for part in raw.split("|", 1)) else None
+
+
 def _web_turn(input_id: str) -> str | None:
     match = _WEB_TURN_RE.fullmatch(input_id)
     return match[1] if match else None
@@ -185,7 +192,7 @@ def _recorded_tool_events(calls: object, finished_tools: Collection[str]) -> lis
         if not isinstance(value, dict):
             continue
         call = cast(dict[str, object], value)
-        call_id = _history_id(call.get("id"))
+        call_id = _tool_call_id(call.get("id"))
         function = call.get("function")
         if call_id is None or call_id not in finished_tools or not isinstance(function, dict):
             continue
@@ -289,7 +296,7 @@ def build_channel_thread(
         if message.get("role") == "tool":
             if (
                 len(finished_tools) < _MAX_TOOL_CALLS_PER_ROUND
-                and (call_id := _history_id(message.get("tool_call_id"))) is not None
+                and (call_id := _tool_call_id(message.get("tool_call_id"))) is not None
                 and not message.get("_recovery_interrupted")
                 and not is_hidden_history_message(message)
             ):
