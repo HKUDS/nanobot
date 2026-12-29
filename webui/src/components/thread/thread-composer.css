@@ -285,6 +285,16 @@
   gap: 0.25rem;
 }
 
+/* At large browser font sizes the two inline actions leave too little room to type. */
+@container thread-composer (width < 14rem) {
+  [data-mobile-inline-thread="true"] .thread-composer-input > :is(textarea, .composer-inline-overlay) {
+    padding-inline: 0.75rem;
+  }
+  [data-mobile-inline-thread="true"] .thread-composer-footer {
+    margin-top: 0;
+  }
+}
+
 .thread-composer-meta:has(> [data-selection-follow-up]) {
   position: relative;
 }

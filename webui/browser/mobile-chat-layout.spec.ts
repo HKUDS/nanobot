@@ -20,6 +20,20 @@ async function recordBottomButtonFrames(page: Page) {
 test.describe("touch mobile transcript", () => {
   test.use({ hasTouch: true, reducedMotion: "reduce" });
 
+  test("keeps the enlarged mobile input clear of the send action at a 32px browser root", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/browser/fixture.html?case=mobile-chat-layout&project");
+    await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+    const input = page.locator(".thread-composer-input textarea");
+    await expect(input).toHaveCSS("font-size", "32px");
+    const action = page.locator(".composer-primary-action");
+    const bounds = (await input.boundingBox())!;
+    const send = (await action.boundingBox())!;
+    expect(send.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+    await input.fill("Review the plan");
+    await expect(input).toHaveValue("Review the plan");
+  });
+
   test("keeps metadata tappable on one row and the top fade fixed while scrolling across widths and themes", async ({ context }) => {
     for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: true }, { width: 600, dark: false }]) {
       const page = await context.newPage();
