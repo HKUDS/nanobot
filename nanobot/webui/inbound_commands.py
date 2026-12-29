@@ -1442,8 +1442,13 @@ class WebUICommandRouter:
                     if action == "sidebar.update":
                         await self.broadcast_webui_event("sidebar_state_updated", state=response.result)
                         if isinstance(response.result, dict):
-                            pinned_keys = response.result.get("pinned_keys")
-                            if isinstance(pinned_keys, list):
+                            raw_pinned_keys = response.result.get("pinned_keys")
+                            if isinstance(raw_pinned_keys, list):
+                                pinned_keys = [
+                                    key
+                                    for key in cast(list[object], raw_pinned_keys)
+                                    if isinstance(key, str)
+                                ]
                                 await self._dialogues.sync_pins(pinned_keys)
                     elif action == "sessions.archive":
                         await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
