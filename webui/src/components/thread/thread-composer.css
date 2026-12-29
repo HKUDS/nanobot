@@ -246,7 +246,7 @@
   min-width: 2.75rem;
   min-height: 2.75rem;
 }
-[data-compact-controls] .thread-composer-model-badge {
+[data-compact-controls]:not([data-mobile-inline-thread="true"]) .thread-composer-model-badge {
   max-width: 100%;
   min-height: 2.75rem;
   align-items: center;
@@ -271,6 +271,10 @@
 }
 [data-mobile-inline-thread="true"] .thread-composer-model-badge {
   min-height: 1.75rem;
+  align-items: center;
+}
+[data-mobile-inline-thread="true"] .thread-composer-access[data-access-mode="full"] {
+  flex-shrink: 0;
 }
 [data-mobile-inline-thread="true"] .composer-model-pill {
   height: 1.75rem;

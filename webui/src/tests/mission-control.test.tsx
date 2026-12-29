@@ -905,6 +905,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(onOpenOverview).not.toHaveBeenCalled();
     const topicMenu = within(screen.getByTestId("topbar-mobile-topic-popover"));
     expect(topicMenu.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+    expect(topicMenu.getByRole("menuitem", { name: "New topic" })).toBeVisible();
     await user.click(topicMenu.getByRole("menuitem", { name: /Deploy ingress controller/ }));
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
     expect(onOpenOverview).not.toHaveBeenCalled();
@@ -916,10 +917,12 @@ describe("MissionControlView & WorkspaceTopBar", () => {
 
     await user.click(screen.getByTestId("topbar-global-menu"));
     const overflow = within(screen.getByRole("menu"));
-    expect(overflow.getByText("Current topic")).toBeVisible();
+    expect(overflow.queryByRole("menuitem", { name: "Rename" })).not.toBeInTheDocument();
+    expect(overflow.queryByRole("menuitem", { name: "New topic" })).not.toBeInTheDocument();
+    expect(overflow.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
+    expect(overflow.queryByText("Current topic")).not.toBeInTheDocument();
     expect(overflow.getByText("Navigation")).toBeVisible();
     expect(overflow.getByText("System")).toBeVisible();
-    expect(overflow.getByRole("menuitem", { name: "Rename" })).toBeVisible();
     expect(overflow.getByRole("menuitem", { name: "Search" })).toBeVisible();
     expect(overflow.getByRole("menuitem", { name: "Settings" })).toBeVisible();
     await user.keyboard("{Escape}");

@@ -94,8 +94,14 @@ test("goal overflow fade, desktop transcript spacing, scroll-to-bottom visibilit
     try {
       await page.setViewportSize({ width: 360, height: 740 });
       await page.goto("/browser/fixture.html?case=mobile-chat-layout&goal&project");
-      await page.getByRole("button", { name: "Finish goal" }).click();
       const label = page.locator(".thread-composer-model-label");
+      const goal = page.getByRole("button", { name: "Finish goal" });
+      await expect(goal).toBeVisible();
+      const warning = page.locator(".thread-composer-access").getByText("Full access", { exact: true });
+      await expect(warning).toBeVisible();
+      expect(await warning.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await label.evaluate(el => el.clientWidth)).toBeGreaterThan(24);
+      await goal.click();
       await expect(label).toHaveText("Local multilingual reasoning model");
       expect(await label.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
       await expect(label).toHaveCSS("mask-image", /linear-gradient/);

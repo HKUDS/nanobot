@@ -215,25 +215,16 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     onThreadActionsHostChange?.(element);
   }, [onThreadActionsHostChange]);
 
-  function refreshThreadActions() {
-    const host = threadActionsHostRef.current;
-    setThreadActions({
-      promptNavigator: Boolean(host?.querySelector("[data-prompt-navigator-available]")),
-      sessionInfo: Boolean(host?.querySelector("[data-session-info-trigger]")),
-    });
-  }
-
   function changeGlobalMenu(open: boolean) {
     if (open) {
-      refreshThreadActions();
+      const host = threadActionsHostRef.current;
+      setThreadActions({
+        promptNavigator: Boolean(host?.querySelector("[data-prompt-navigator-available]")),
+        sessionInfo: Boolean(host?.querySelector("[data-session-info-trigger]")),
+      });
       props.onSettingsIntent?.();
     }
     setGlobalMenuOpen(open);
-  }
-
-  function changeMobileTopicMenu(open: boolean) {
-    if (open) refreshThreadActions();
-    mobileTopicMenu.onOpenChange(open);
   }
 
   const inChat = view === "chat";
@@ -260,9 +251,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const mobileTitleButton = useRef<HTMLButtonElement>(null);
-  const pendingMenuRename = useRef<string | null>(null);
   const pendingMobileRename = useRef<string | null>(null);
-  const renameReturnFocusRef = useRef<"globalMenu" | "mobileTitle" | null>(null);
   const pendingPromptNavigator = useRef(false);
   const pendingShortcuts = useRef(false);
   const globalMenuButton = useRef<HTMLButtonElement>(null);
@@ -274,13 +263,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         onSave={title => props.onRequestRename(editingKey, title)}
         onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
-          const returnTarget = renameReturnFocusRef.current;
-          renameReturnFocusRef.current = null;
           if ((mobile && reason !== "outside") || reason === "cancel") {
-            const target = mobile
-              ? (returnTarget === "mobileTitle" ? mobileTitleButton : globalMenuButton)
-              : renameButton;
-            requestAnimationFrame(() => target.current?.focus());
+            requestAnimationFrame(() => (mobile ? mobileTitleButton : renameButton).current?.focus());
           }
         }} />
     </div>
@@ -569,12 +553,9 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     return closeTemporary || hasSwitchTarget ? "pe-2" : "pe-3.5";
   }
 
-  const mobileNewTopicItem = newTopicMenuItem(activeSession?.project);
-  const hasMobileTopicActions = Boolean(renameKey || threadActions.sessionInfo || archiveActive || closeTemporary);
+  const mobileNewTopicItem = mobile && hasChatBreadcrumb && newTopicMenuItem(activeSession?.project);
+  const hasMobileTopicActions = Boolean(renameKey || archiveActive);
   const hasMobileTopicTargets = Boolean(mobileNewTopicItem || hasSwitchTarget);
-  const hasMobileOverflowTopicItems = Boolean(
-    inChat && (newChat.item || threadActions.promptNavigator || threadActions.sessionInfo || renameKey || closeTemporary || archiveActive),
-  );
 
   return (
     <header
@@ -652,7 +633,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               </button>
               <span aria-hidden className="h-3.5 w-px shrink-0 bg-border/60" />
               {editor || (
-                <DropdownMenu open={mobileTopicMenu.open} onOpenChange={changeMobileTopicMenu} modal={false}>
+                <DropdownMenu {...mobileTopicMenu} modal={false}>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
@@ -676,7 +657,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                     onCloseAutoFocus={event => {
                       if (pendingMobileRename.current) {
                         event.preventDefault();
-                        renameReturnFocusRef.current = "mobileTitle";
                         setEditingKey(pendingMobileRename.current);
                         pendingMobileRename.current = null;
                       }
@@ -684,10 +664,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   >
                     {mobileTopicMenu.open && <>
                       {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMobileRename.current = renameKey; })}
-                      {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
                       {archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
                         t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive)}
-                      {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
                       {hasMobileTopicActions && hasMobileTopicTargets && <DropdownMenuSeparator />}
                       {mobileNewTopicItem}
                       {hasSwitchTarget && <>
@@ -905,7 +883,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   </button>
                 </DropdownMenuTrigger>
               </HoverHint>
-              <GlobalMenuContent mobile={mobile} onCloseAutoFocus={event => {
+              <GlobalMenuContent mobile={mobile} onCloseAutoFocus={() => {
                 // Open from the menu's close lifecycle so the navigator captures More, not a departing item.
                 if (pendingPromptNavigator.current) {
                   pendingPromptNavigator.current = false;
@@ -915,33 +893,23 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   pendingShortcuts.current = false;
                   props.onOpenShortcuts?.();
                 }
-                if (pendingMenuRename.current) {
-                  event.preventDefault();
-                  renameReturnFocusRef.current = "globalMenu";
-                  setEditingKey(pendingMenuRename.current);
-                  pendingMenuRename.current = null;
-                }
               }}>
                 {mobile ? (
                   <>
-                    {hasMobileOverflowTopicItems && (
+                    {inChat && (threadActions.promptNavigator || threadActions.sessionInfo) && (
                       <>
                         <DropdownMenuLabel className={menuSectionLabelClass}>
                           {t("shortcuts.topic")}
                         </DropdownMenuLabel>
-                        {newChat.item}
                         {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), () => { pendingPromptNavigator.current = true; })}
                         {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
-                        {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
-                        {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
-                        {archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
-                          t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive)}
                         <DropdownMenuSeparator />
                       </>
                     )}
                     <DropdownMenuLabel className={menuSectionLabelClass}>
                       {t("shortcuts.navigation")}
                     </DropdownMenuLabel>
+                    {inChat && !hasChatBreadcrumb && newChat.item}
                     {search.item}
                     {surfaceItem("channels", "global")}
                     {surfaceItem("apps", "global")}

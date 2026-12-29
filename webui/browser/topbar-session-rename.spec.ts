@@ -375,10 +375,11 @@ test.describe("mobile overflow menu", () => {
       try {
         await openReview(page);
         const more = page.getByTestId("topbar-global-menu");
-        await more.tap();
+        const topic = page.getByTestId("topbar-mobile-topic-trigger");
+        await topic.tap();
         await page.getByRole("menuitem", { name: "Rename" }).tap();
         await page.getByRole("textbox", { name: "Topic name" }).press("Enter");
-        await expect(more).toBeFocused();
+        await expect(topic).toBeFocused();
         await expect(page.getByRole("tooltip")).toHaveCount(0);
 
         await more.tap();
