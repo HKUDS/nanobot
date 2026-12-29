@@ -54,6 +54,10 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
       const { y, height } = item.getBoundingClientRect();
       return y + height / 2;
     }))).toEqual([20 + top, 20 + top]);
+    if (layout) {
+      await startup.click({ position: { x: 400, y: 12 + top } });
+      await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
+    }
   } finally {
     resume();
   }
@@ -63,7 +67,7 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
   await expect(cat).toBeVisible();
   const topbar = page.getByTestId("workspace-top-bar");
   await expect(topbar).toHaveCSS("height", `${48 + top}px`);
-  for (const width of [800, 1280, 470, 800]) {
+  for (const width of [800, 1280, 768, 470, 420, 800]) {
     await page.setViewportSize({ width, height: 600 });
     const [x, end] = width < 640 ? narrow : [left, right];
     await expect.poll(() => leftCapsule.boundingBox()).toMatchObject({ x, y: 6 + top });
@@ -74,13 +78,34 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
   }
   if (layout) {
     await topbar.click({ position: { x: 400, y: 2 } });
-    await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
+    await expect(page.locator("html")).toHaveAttribute("data-drags", "2");
+    // Clicking a non-interactive flex wrapper gap inside the topbar also triggers window drag.
+    await page.mouse.click(400, 24 + top);
+    await expect(page.locator("html")).toHaveAttribute("data-drags", "3");
   }
   await cat.click();
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  if (layout) {
+    await page.getByTestId("topbar-global-menu").click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await page.mouse.click(400, 12 + top);
+    await expect(menu).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-drags", "4");
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  }
   await page.getByTestId("topbar-search-button").click();
-  await expect(page.getByRole("dialog").getByRole("combobox")).toBeVisible();
-  if (layout) await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
+  const searchBox = page.getByRole("dialog").getByRole("combobox");
+  await expect(searchBox).toBeVisible();
+  if (layout) {
+    await expect(page.locator("html")).toHaveAttribute("data-drags", "4");
+    await searchBox.click();
+    await expect(page.locator("html")).toHaveAttribute("data-drags", "4");
+    await page.mouse.click(400, 10);
+    await expect(searchBox).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-drags", "5");
+  }
 }
 
 async function verifySignOut(page: Page, nativeWindow: boolean) {

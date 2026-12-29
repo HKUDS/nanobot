@@ -33,7 +33,7 @@ export const SheetContent = forwardRef<HTMLDivElement, SheetContentProps>(({
   const { t } = useTranslation();
   const surface = useOverlaySurfaceRef("dialog", ref);
   const bottom = side === "bottom";
-  const overlay = <Dialog.Overlay className={cn(
+  const overlay = <Dialog.Overlay data-dialog-backdrop="" className={cn(
     "fixed inset-0 z-50 bg-black/40", layerAnimation, layerFade, layerReducedMotion,
     (side === "right" || side === "left") && modalOverlayClassName,
   )} />;

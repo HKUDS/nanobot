@@ -36,6 +36,45 @@ final class DesktopCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testWindowMinimumSizeSupportsHalfScreenLaptopSnap() {
+        let controller = DesktopWindowController()
+        let (window, webView) = controller.makeWindowIfNeeded()
+        defer { controller.closeForQuit() }
+        XCTAssertEqual(window.minSize, NSSize(width: 420, height: 480))
+        XCTAssertTrue(webView.configuration.userContentController.userScripts.contains {
+            $0.injectionTime == .atDocumentStart
+                && $0.isForMainFrameOnly
+                && $0.source.contains("nanobotTitlebarDrag")
+        })
+    }
+
+    @MainActor
+    func testHiddenWebViewProgressScreenAllowsNativeTopbarDoubleClickZoom() throws {
+        _ = NSApplication.shared
+        let available = try XCTUnwrap(NSScreen.main).visibleFrame
+        let window = DesktopWebWindow(contentRect: available.insetBy(dx: 100, dy: 80),
+                                      styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                                      backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        let webView = WKWebView(frame: .zero)
+        webView.isHidden = true
+        window.contentView?.addSubview(webView)
+        window.webView = webView
+        defer { window.close() }
+        let original = window.frame
+        for expected in [available, original] {
+            let location = NSPoint(x: window.frame.width / 2, y: window.frame.height - 20)
+            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: location,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 2, pressure: 1))
+            window.sendEvent(down)
+            XCTAssertEqual(window.frame, expected)
+            XCTAssertFalse(window.styleMask.contains(.fullScreen))
+        }
+    }
+
+    @MainActor
     func testDoubleClickFillsAndRestoresWindowWithoutEnteringFullScreen() throws {
         _ = NSApplication.shared
         let available = try XCTUnwrap(NSScreen.main).visibleFrame
@@ -124,7 +163,7 @@ final class DesktopCoreTests: XCTestCase {
             <style>body{margin:0}nav{display:flex;justify-content:flex-end}button{min-width:80px;height:32px}</style>
             <nav><button>Search</button><button>Apps</button><button>Settings</button></nav>
             """, baseURL: nil)
-        for width in [1280, 800] {
+        for width in [1280, 768, 420] {
             window.setContentSize(NSSize(width: width, height: 700))
             let chrome = try XCTUnwrap(window.contentView?.superview)
             chrome.layoutSubtreeIfNeeded()

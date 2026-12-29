@@ -44,12 +44,20 @@ struct DesktopNavigationPolicy {
 // WebKit, not a transparent native overlay, decides whether it hit blank chrome.
 @MainActor
 final class DesktopWebWindow: NSWindow {
+    static let titlebarHeight: CGFloat = 48
+
+    weak var webView: WKWebView?
     private var mouseDownEvent: NSEvent?
     private var lastActivation: TimeInterval?
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown: mouseDownEvent = event
+        case .leftMouseDown:
+            mouseDownEvent = event
+            if shouldHandleNativeTitlebarMouseDown(event) {
+                handleTitlebarMouseDown()
+                return
+            }
         case .leftMouseUp:
             mouseDownEvent = nil
             lastActivation = event.timestamp
@@ -57,6 +65,16 @@ final class DesktopWebWindow: NSWindow {
         default: break
         }
         super.sendEvent(event)
+    }
+
+    private func shouldHandleNativeTitlebarMouseDown(_ event: NSEvent) -> Bool {
+        guard let webView, webView.isHidden else { return false }
+        let topDistance = frame.height - event.locationInWindow.y
+        guard topDistance > 4, topDistance <= Self.titlebarHeight else { return false }
+        if let hit = contentView?.superview?.hitTest(event.locationInWindow), hit is NSControl {
+            return false
+        }
+        return true
     }
 
     override func resignKey() {
@@ -105,6 +123,36 @@ final class DesktopWindowController: NSObject,
     WKNavigationDelegate,
     WKUIDelegate,
     WKDownloadDelegate {
+    static let minimumWindowSize = NSSize(width: 420, height: 480)
+    static let titlebarDragScript = #"""
+    (() => {
+      if (window.top !== window || window.__nanobotTitlebarDragInstalled) return;
+      window.__nanobotTitlebarDragInstalled = true;
+      const nonDrag = 'button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], [role="textbox"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [contenteditable], [data-no-drag]';
+      const isTopStrip = (target, clientY) => {
+        const el = target instanceof Element ? target : target && target.parentElement;
+        if (!el || el.closest(nonDrag)) return false;
+        if (el.closest('[data-workspace-topbar], .startup-topbar')) return true;
+        if (clientY < 0 || clientY >= 48) return false;
+        return el === document.documentElement || el === document.body || Boolean(el.closest('[data-dialog-backdrop]'));
+      };
+      window.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || !event.isTrusted) return;
+        if (!window.webkit?.messageHandlers?.nanobotTitlebarDrag) return;
+        if (!document.querySelector('[data-dialog-backdrop], [role="menu"]')) return;
+        if (!isTopStrip(event.target, event.clientY)) return;
+        event.stopPropagation();
+      }, true);
+      document.addEventListener('mousedown', (event) => {
+        if (event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
+        const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
+        if (!drag || !isTopStrip(event.target, event.clientY)) return;
+        event.preventDefault();
+        drag.postMessage(null);
+      });
+    })();
+    """#
+
     private var window: DesktopWebWindow?
     private var webView: WKWebView?
     private var progress: NSProgressIndicator?
@@ -357,6 +405,11 @@ final class DesktopWindowController: NSObject,
             DocumentActions { [weak self] in self?.allowedOrigin }, contentWorld: .page, name: "nanobotDocument"
         )
         configuration.userContentController.add(TitlebarDragHandler { [weak self] in self?.allowedOrigin }, name: "nanobotTitlebarDrag")
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.titlebarDragScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
         configuration.applicationNameForUserAgent = "nanobot-window/overlay-left"
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -403,7 +456,8 @@ final class DesktopWindowController: NSObject,
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.minSize = NSSize(width: 800, height: 560)
+        window.minSize = Self.minimumWindowSize
+        window.webView = webView
         window.contentView = content
         window.delegate = self
         window.center()

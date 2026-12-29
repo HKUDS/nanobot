@@ -1459,6 +1459,44 @@ describe("touch-input", () => {
       expect(hasWebkitBackdrop).toBe(true);
     });
 
+    it("provides solid opaque background fallbacks for native-host glass surfaces under reduced transparency and high contrast", async () => {
+      const css = await compiledGlobalCss('class="native-host host-window-shell dark"');
+      let hasReducedTransparencyShell = false;
+      let hasReducedTransparencyBackdropReset = false;
+      let hasHighContrastShellCard = false;
+
+      css.walkRules((rule) => {
+        if (rule.parent?.type !== "atrule" || rule.parent.name !== "media") return;
+        const params = rule.parent.params;
+        if (
+          params.includes("prefers-reduced-transparency: reduce")
+          && params.includes("prefers-contrast: more")
+          && rule.selector.includes(".host-window-shell")
+        ) {
+          if (rule.nodes.some((node) => node.type === "decl" && node.prop === "background" && node.value === "hsl(var(--background))")) {
+            hasReducedTransparencyShell = true;
+          }
+          if (
+            rule.nodes.some((node) => node.type === "decl" && node.prop === "backdrop-filter" && node.value === "none")
+            && rule.nodes.some((node) => node.type === "decl" && node.prop === "-webkit-backdrop-filter" && node.value === "none")
+          ) {
+            hasReducedTransparencyBackdropReset = true;
+          }
+        }
+        if (
+          params === "(prefers-contrast: more)"
+          && rule.selector.includes(".host-window-shell")
+          && rule.nodes.some((node) => node.type === "decl" && node.prop === "background" && node.value === "hsl(var(--card))")
+        ) {
+          hasHighContrastShellCard = true;
+        }
+      });
+
+      expect(hasReducedTransparencyShell).toBe(true);
+      expect(hasReducedTransparencyBackdropReset).toBe(true);
+      expect(hasHighContrastShellCard).toBe(true);
+    });
+
     it("prevents coarse-pointer touch hit-box overlaps and SegmentedControl clipping", async () => {
       const css = await compiledGlobalCss(
         'class="touch-target-hit icon-action segmented-control segmented-control-option absolute [@media(pointer:coarse)]:min-h-11"',

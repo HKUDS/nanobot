@@ -35,7 +35,7 @@ internal sealed partial class DesktopWindow : Form
         Text = DesktopChannel.DisplayName;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(800, 560);
+        MinimumSize = new Size(420, 480);
         ClientSize = new Size(1280, 820);
         BackColor = SystemColors.Window;
 
@@ -143,6 +143,7 @@ internal sealed partial class DesktopWindow : Form
             {
                 core.Settings.IsNonClientRegionSupportEnabled = true;
                 _supportsCaption = true;
+                core.WebMessageReceived += OnTitlebarMessage;
                 _webView.VisibleChanged += UpdateTitlebar;
                 _webView.SizeChanged += UpdateTitlebar;
                 _webView.ZoomFactorChanged += UpdateTitlebar;
@@ -192,6 +193,7 @@ internal sealed partial class DesktopWindow : Form
             };
         }
 
+        await PrepareTitlebarAsync(core);
         await core.Profile.SetPermissionStateAsync(
             CoreWebView2PermissionKind.Camera, origin.AbsoluteUri, CoreWebView2PermissionState.Deny);
     }
@@ -265,7 +267,6 @@ internal sealed partial class DesktopWindow : Form
         if (eventArgs.IsSuccess)
         {
             _navigationFailed = false;
-            _captionInset = 0;
             _status.Visible = false;
             _webView.Visible = true;
             UpdateTitlebar(sender, eventArgs);

@@ -25,7 +25,7 @@ export const AlertDialogContent = forwardRef<HTMLDivElement, Alert.AlertDialogCo
   const surface = useOverlaySurfaceRef("dialog", ref);
   return (
     <Alert.Portal>
-      <ModalViewport ref={surface} overlay={<Alert.Overlay className={cn(modalOverlayClassName)} />}>
+      <ModalViewport ref={surface} overlay={<Alert.Overlay data-dialog-backdrop="" className={cn(modalOverlayClassName)} />}>
         <Alert.Content {...props} className={cn(
           modalSurfaceClassName,
           "my-auto grid w-full max-w-lg origin-center gap-4 rounded-modal p-6 duration-200",

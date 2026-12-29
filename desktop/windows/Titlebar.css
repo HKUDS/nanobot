@@ -2,8 +2,20 @@
   --window-controls-top: INSET;
 }
 
-/* Only empty space is a caption. Respect the WebUI's own interactive regions. */
-html.window-controls-overlay:not(:has([role="dialog"], [role="menu"])) [data-workspace-topbar] {
+/* Keep empty titlebar space draggable across startup, menus, and dialogs. */
+html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
+  pointer-events: auto;
+  -webkit-app-region: drag;
+}
+
+/* Preserve a top-edge caption drag strip while a fullscreen modal backdrop covers the viewport. */
+html.window-controls-overlay [data-dialog-backdrop]:not(.absolute):not([data-state="closed"])::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: max(var(--window-controls-top, 0px), 24px);
   pointer-events: auto;
   -webkit-app-region: drag;
 }
@@ -12,6 +24,33 @@ html.window-controls-overlay:not(:has([role="dialog"], [role="menu"])) [data-wor
   -webkit-app-region: inherit;
 }
 
-[data-workspace-topbar] :is(button, a, input, textarea, select, [role="button"], [contenteditable]) {
+[data-workspace-topbar] :is(
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  [role="combobox"],
+  [role="textbox"],
+  [contenteditable],
+  [data-no-drag]
+) {
+  -webkit-app-region: no-drag;
+}
+
+:is(
+  [role="dialog"],
+  [role="alertdialog"],
+  [role="menu"],
+  [role="listbox"],
+  [role="menuitem"],
+  [role="option"],
+  [data-no-drag]
+) {
   -webkit-app-region: no-drag;
 }

@@ -7,9 +7,29 @@ from pathlib import Path
 class BrowserHandoffWiringTests(unittest.TestCase):
     def test_webview_uses_the_native_caption_overlay(self):
         source = Path(__file__).parents[1] / "windows"
-        window = (source / "DesktopWindow.cs").read_text()
+        window = (source / "DesktopWindow.cs").read_text(encoding="utf-8")
+        titlebar = (source / "DesktopWindow.Titlebar.cs").read_text(encoding="utf-8")
+        css = (source / "Titlebar.css").read_text(encoding="utf-8")
         self.assertIn("nanobot-window/overlay", window)
         self.assertIn("IsNonClientRegionSupportEnabled = true", window)
+        self.assertIn("MinimumSize = new Size(420, 480);", window)
+        self.assertNotIn("MinimumSize = new Size(800, 560);", window)
+        self.assertIn("AddScriptToExecuteOnDocumentCreatedAsync", titlebar)
+        self.assertIn("DwmSetWindowAttribute", titlebar)
+        self.assertNotIn(':not(:has([role="dialog"], [role="menu"]))', css)
+        self.assertIn(".startup-topbar", css)
+        self.assertIn("[data-workspace-topbar]", css)
+        self.assertIn("[data-dialog-backdrop]", css)
+        self.assertIn('[role="dialog"]', css)
+        self.assertIn('[role="menu"]', css)
+        self.assertIn('[role="listbox"]', css)
+
+    def test_macos_window_supports_half_screen_snap_and_document_start_drag(self):
+        swift = (Path(__file__).parents[1] / "macos/DesktopWindowController.swift").read_text(encoding="utf-8")
+        self.assertIn("NSSize(width: 420, height: 480)", swift)
+        self.assertNotIn("NSSize(width: 800, height: 560)", swift)
+        self.assertIn("addUserScript(WKUserScript(", swift)
+        self.assertIn("injectionTime: .atDocumentStart", swift)
 
     def test_every_windows_url_sink_uses_protected_handoff(self):
         source = Path(__file__).parents[1] / "windows"

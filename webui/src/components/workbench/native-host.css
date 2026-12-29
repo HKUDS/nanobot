@@ -75,3 +75,42 @@
     height: 0;
   }
 }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html.native-host,
+  html.native-host body,
+  html.native-host #root {
+    background: hsl(var(--background));
+  }
+
+  .host-window-shell,
+  .dark .host-window-shell {
+    --host-glass-spot: transparent;
+    --host-glass-start: hsl(var(--background));
+    --host-glass-end: hsl(var(--background));
+    background: hsl(var(--background));
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .host-window-shell,
+  .dark .host-window-shell {
+    background: hsl(var(--card));
+  }
+}
+
+@media (forced-colors: active) {
+  html.native-host,
+  html.native-host body,
+  html.native-host #root,
+  .host-window-shell,
+  .dark .host-window-shell {
+    background: Canvas;
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

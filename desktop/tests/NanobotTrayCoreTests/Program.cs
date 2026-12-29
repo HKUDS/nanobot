@@ -34,6 +34,27 @@ internal static class Program
                 "zoom scales only the CSS inset; fractional pixels round away from native controls");
         }
 
+        foreach (var narrow in new[] { new System.Drawing.Size(420, 480), new System.Drawing.Size(683, 768), new System.Drawing.Size(768, 1080) })
+        {
+            var snapped = TitlebarLayout.Measure(buttons, narrow, 8, 96, 1);
+            Require(snapped.Cutout == new System.Drawing.Rectangle(narrow.Width - 138, 0, 138, 32)
+                && snapped.Inset == 32 && snapped.FrameHeight == 40,
+                "half-screen laptop snap and minimum widths keep the right-aligned caption cutout");
+        }
+        Require(CaptionSurface.TryRead("""{"nanobotCaptionSurface":{"dark":false,"modalOpen":false,"r":251,"g":250,"b":249}}""", out var lightSurface)
+            && !lightSurface.Dark && !lightSurface.ModalOpen && lightSurface.ColorRef == 0x00F9FAFB,
+            "light caption surface should parse into a Win32 COLORREF");
+        Require(CaptionSurface.TryRead("""{"nanobotCaptionSurface":{"dark":false,"modalOpen":true,"r":188,"g":186,"b":185}}""", out var modalSurface)
+            && !modalSurface.Dark && modalSurface.ModalOpen && modalSurface.ColorRef == 0x00B9BABC,
+            "modal backdrop scrim surface should update caption color cleanly");
+        Require(CaptionSurface.TryRead("""{"nanobotCaptionSurface":{"dark":true,"modalOpen":true,"r":23,"g":23,"b":23}}""", out var darkModalSurface)
+            && darkModalSurface.Dark && darkModalSurface.ModalOpen && darkModalSurface.ColorRef == 0x00171717,
+            "dark modal backdrop surface should enable immersive dark caption mode");
+        foreach (var unrelated in new[] { "{}", "null", """{"nanobotDocument":"Abc-123_="}""",
+                     """{"nanobotCaptionSurface":{"dark":"yes","modalOpen":false,"r":0,"g":0,"b":0}}""",
+                     """{"nanobotCaptionSurface":{"dark":true,"modalOpen":false,"r":256,"g":0,"b":0}}""" })
+            Require(!CaptionSurface.TryRead(unrelated, out _), "ignore unrelated or malformed caption surface messages");
+
         var origin = new Uri("http://127.0.0.1:8765");
         Require(DesktopDocument.ReadTicket("""{"nanobotDocument":"Abc-123_="}""") == "Abc-123_=",
             "recognize only a document ticket from the local WebUI");

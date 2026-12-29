@@ -11,7 +11,12 @@ vi.mock("@/components/remote/LazyHostSwitcher", () => ({
 vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIntent: vi.fn() }));
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
-import { breadcrumbMenuAlignOffset, WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
+import {
+  breadcrumbMenuAlignOffset,
+  canDragFromTitlebarTarget,
+  WorkspaceTopBar,
+  type WorkspaceTopBarProps,
+} from "@/components/session/WorkspaceTopBar";
 import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { buildSessionIntelligence, type SessionIntelligenceOptions } from "@/lib/session-intelligence";
@@ -881,6 +886,54 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       expect(dot).not.toHaveClass("right-1.5");
     } finally {
       document.documentElement.dir = previousDir;
+    }
+  });
+
+  it("allows titlebar dragging from non-interactive topbar gaps while excluding controls and portals", () => {
+    const previousWebkit = window.webkit;
+    try {
+      window.webkit = { messageHandlers: { nanobotTitlebarDrag: { postMessage: vi.fn() } } };
+      render(topBar({ view: "overview", activeSession: null }));
+      const header = screen.getByTestId("workspace-top-bar");
+      expect(header).toHaveClass("pointer-events-auto");
+
+      const leftFlexWrapper = screen.getByTestId("topbar-left-capsule").parentElement!;
+      const rightFlexWrapper = screen.getByTestId("topbar-right-capsule").parentElement!;
+      expect(canDragFromTitlebarTarget(header, header)).toBe(true);
+      expect(canDragFromTitlebarTarget(header, leftFlexWrapper)).toBe(true);
+      expect(canDragFromTitlebarTarget(header, rightFlexWrapper)).toBe(true);
+
+      const label = document.createElement("span");
+      label.textContent = "Workspace";
+      leftFlexWrapper.appendChild(label);
+      expect(canDragFromTitlebarTarget(header, label.firstChild)).toBe(true);
+
+      const noDrag = document.createElement("div");
+      noDrag.setAttribute("data-no-drag", "");
+      leftFlexWrapper.appendChild(noDrag);
+      expect(canDragFromTitlebarTarget(header, noDrag)).toBe(false);
+
+      const overviewButton = screen.getByTestId("topbar-overview-button");
+      expect(canDragFromTitlebarTarget(header, overviewButton)).toBe(false);
+      expect(canDragFromTitlebarTarget(header, overviewButton.querySelector("img"))).toBe(false);
+      expect(canDragFromTitlebarTarget(header, screen.getByTestId("topbar-global-menu"))).toBe(false);
+      expect(canDragFromTitlebarTarget(header, null)).toBe(false);
+
+      const portaledMenu = document.createElement("div");
+      portaledMenu.setAttribute("role", "menu");
+      document.body.appendChild(portaledMenu);
+      try {
+        expect(canDragFromTitlebarTarget(header, portaledMenu)).toBe(false);
+      } finally {
+        portaledMenu.remove();
+      }
+      cleanup();
+
+      window.webkit = undefined;
+      render(topBar({ view: "overview", activeSession: null }));
+      expect(screen.getByTestId("workspace-top-bar")).toHaveClass("pointer-events-none");
+    } finally {
+      window.webkit = previousWebkit;
     }
   });
 });

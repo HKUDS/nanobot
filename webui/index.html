@@ -99,6 +99,40 @@
         } else if (tokens.includes("nanobot-window/overlay")) {
           document.documentElement.classList.add("window-controls-overlay");
         }
+        if (window.top === window && !window.__nanobotTitlebarDragInstalled) {
+          window.__nanobotTitlebarDragInstalled = true;
+          var nonDrag =
+            'button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], [role="textbox"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [contenteditable], [data-no-drag]';
+          function isTopStripDragTarget(target, clientY) {
+            var el = target instanceof Element ? target : target && target.parentElement;
+            if (!el || el.closest(nonDrag)) return false;
+            if (el.closest("[data-workspace-topbar], .startup-topbar")) return true;
+            if (clientY < 0 || clientY >= 48) return false;
+            return (
+              el === document.documentElement ||
+              el === document.body ||
+              Boolean(el.closest("[data-dialog-backdrop]"))
+            );
+          }
+          window.addEventListener(
+            "pointerdown",
+            function (event) {
+              if (event.button !== 0 || !event.isTrusted) return;
+              if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nanobotTitlebarDrag)) return;
+              if (!document.querySelector('[data-dialog-backdrop], [role="menu"]')) return;
+              if (!isTopStripDragTarget(event.target, event.clientY)) return;
+              event.stopPropagation();
+            },
+            true
+          );
+          document.addEventListener("mousedown", function (event) {
+            if (event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
+            var drag = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nanobotTitlebarDrag;
+            if (!drag || !isTopStripDragTarget(event.target, event.clientY)) return;
+            event.preventDefault();
+            drag.postMessage(null);
+          });
+        }
         try {
           var stored = null;
           try {

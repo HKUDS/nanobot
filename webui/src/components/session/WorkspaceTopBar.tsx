@@ -117,8 +117,18 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
   </DropdownMenu>;
 }
 
+const NON_DRAG_TITLEBAR_SELECTOR =
+  'button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], [role="textbox"], [contenteditable], [data-no-drag]';
+
+export function canDragFromTitlebarTarget(container: HTMLElement, target: EventTarget | null): boolean {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!element || !container.contains(element)) return false;
+  return !element.closest(NON_DRAG_TITLEBAR_SELECTOR);
+}
+
 function dragWindowFromBackground(event: MouseEvent<HTMLElement>) {
-  if (event.button !== 0 || !event.nativeEvent.isTrusted || event.target !== event.currentTarget) return;
+  if (event.defaultPrevented || event.button !== 0 || !event.nativeEvent.isTrusted) return;
+  if (!canDragFromTitlebarTarget(event.currentTarget, event.target)) return;
   const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
   if (!drag) return;
   event.preventDefault();
@@ -252,7 +262,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   if (editingKey && (!inChat || editingKey !== renameKey)) setEditingKey(null);
   const editing = editingKey !== null && editingKey === renameKey;
   const editor = editing && activeSession && (
-    <div className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
+    <div data-no-drag="" className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
       <SidebarTopicRename key={editingKey} title={activeSession.title}
         onSave={title => props.onRequestRename(editingKey, title)}
         onClose={reason => {
@@ -553,8 +563,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
       className={cn(
         "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-[var(--page-gutter)] py-1.5 transition-colors sm:gap-3",
         overlayTopBar
-          ? cn("-mb-12", !canDragTitlebar && "pointer-events-none")
-          : "-mb-3 bg-gradient-to-b to-transparent",
+          ? cn("-mb-12", canDragTitlebar ? "pointer-events-auto" : "pointer-events-none")
+          : cn("-mb-3 bg-gradient-to-b to-transparent", canDragTitlebar && "pointer-events-auto"),
         !overlayTopBar && (view === "settings"
           ? "from-settings-canvas/85 from-15% via-settings-canvas/40 via-55%"
           : "from-background/80 from-15% via-background/35 via-55%"),
@@ -574,7 +584,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           "relative z-20 flex min-w-0 items-center gap-1.5",
           !showSessionDetail && "flex-1",
         )}
-        onMouseDown={dragWindowFromBackground}
       >
         <div
           ref={leftCapsuleRef}
