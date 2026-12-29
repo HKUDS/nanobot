@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -40,7 +41,13 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const motionAllowed = useMotionAllowed();
   const layoutId = reducedMotion ? undefined : panelId;
   const [expanded, setExpanded] = useState(false);
-  const [replay, setReplay] = useState<{ frames: readonly ContextSnapshot[]; index: number; startedAt: number; interval: number } | null>(null);
+  const [replay, setReplay] = useState<{
+    frames: readonly ContextSnapshot[];
+    index: number;
+    startedAt: number;
+    interval: number;
+    paused: boolean;
+  } | null>(null);
   const [readyGraph, setReadyGraph] = useState<ContextGraph | null>(null);
   const [meterHover, setMeterHover] = useState(false);
   const [meterFocus, setMeterFocus] = useState(false);
@@ -54,10 +61,12 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const epoch = snapshots[0]?.id;
   useEffect(() => { setReplay(null); }, [epoch]);
   useEffect(() => {
-    if (!replay || readyGraph !== replay.frames[replay.index].graph) return;
+    if (!replay || replay.paused || readyGraph !== replay.frames[replay.index].graph) return;
     const remaining = replay.startedAt + (replay.index + 1) * replay.interval - performance.now();
-    const timer = window.setTimeout(() => setReplay((current) => current && current.index + 1 < current.frames.length
-      ? { ...current, index: current.index + 1 } : null), Math.max(0, remaining));
+    const timer = window.setTimeout(() => setReplay((current) => {
+      if (!current || current.paused) return current;
+      return current.index + 1 < current.frames.length ? { ...current, index: current.index + 1 } : null;
+    }), Math.max(0, remaining));
     return () => window.clearTimeout(timer);
   }, [replay, readyGraph]);
   const snapshot = replay ? replay.frames[replay.index] : snapshots.at(-1);
@@ -67,10 +76,20 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const estimated = usageSnapshot ? usageSnapshot.estimatedTokens !== undefined : context?.estimated;
   const windowTokens = usageSnapshot ? usageSnapshot.contextWindowTokens : context?.contextWindowTokens ?? snapshot?.contextWindowTokens;
   const tokenNumbers = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
+  const exactTokenNumbers = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 });
   const hasTokenUsage = tokens !== undefined || !!windowTokens;
   const used = tokens !== undefined && windowTokens ? Math.min(100, tokens / windowTokens * 100) : null;
   const percent = used === null ? undefined : Math.round(used);
   const panelTitle = t("thread.composer.context.panelTitle");
+  const exactTokenUsage = hasTokenUsage
+    ? t("settings.usage.tokensCount", {
+      defaultValue: "{{tokens}} tokens",
+      tokens: t("thread.composer.context.tokenUsage", {
+        used: tokens === undefined ? "-" : `${estimated ? "≈" : ""}${exactTokenNumbers.format(tokens)}`,
+        limit: windowTokens ? exactTokenNumbers.format(windowTokens) : "-",
+      }),
+    })
+    : null;
   const cached = usageSnapshot ? usageSnapshot.usage?.cached_tokens : latestRound?.cachedTokens;
   const input = usageSnapshot ? usageSnapshot.usage?.prompt_tokens : latestRound?.inputTokens;
   const cachedWidth = cached !== undefined && windowTokens ? Math.min(used ?? 0, cached / windowTokens * 100) : 0;
@@ -79,6 +98,42 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const openFileCallback = useRef(onOpenFile);
   openFileCallback.current = onOpenFile;
   const openFile = useCallback((path: string) => { setExpanded(false); openFileCallback.current?.(path); }, []);
+  const toggleReplay = () => {
+    if (replay) {
+      if (!replay.paused) {
+        setReplay((current) => current ? { ...current, paused: true } : null);
+        return;
+      }
+      resetMeter();
+      setReplay((current) => {
+        if (!current) return null;
+        const nextIndex = current.index >= current.frames.length - 1 ? 0 : current.index;
+        return {
+          ...current,
+          index: nextIndex,
+          startedAt: performance.now() - nextIndex * current.interval,
+          paused: false,
+        };
+      });
+      return;
+    }
+    if (snapshots.length < 2) return;
+    resetMeter();
+    const stepsPerSecond = Math.min(20, Math.max(5, 0.5 * Math.sqrt(snapshots.length)));
+    setReplay({ frames: [...snapshots], index: 0, startedAt: performance.now(), interval: 1000 / stepsPerSecond, paused: false });
+  };
+  const seekReplay = (nextIndex: number) => {
+    setReplay((current) => {
+      if (!current) return null;
+      const index = Math.max(0, Math.min(current.frames.length - 1, nextIndex));
+      return {
+        ...current,
+        index,
+        startedAt: performance.now() - index * current.interval,
+        paused: true,
+      };
+    });
+  };
   const hasBreakdown = hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null;
   const breakdownVisible = hasBreakdown && (meterOpen || meterHover || meterFocus);
   const metric = (label: string, value: string, nowrap = false) => <>
@@ -101,13 +156,56 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
     <Suspense fallback={<div aria-busy="true" className={cn(surface, "min-h-[300px]", sidebar && !large && "min-h-0 flex-1")} />}>
       <ContextGraphScene graph={snapshot?.graph ?? EMPTY_GRAPH} epoch={epoch} onReady={setReadyGraph} expanded={large} sidebar={sidebar && !large} onExpand={expandable ? toggleExpanded : undefined} onClose={large ? undefined : onClose} onOpenFile={onOpenFile ? openFile : undefined} />
     </Suspense>
+    {replay && (
+      <div className={cn(surface, "flex h-10 shrink-0 items-center gap-1.5 px-2.5")}>
+        <button
+          type="button"
+          disabled={replay.index <= 0}
+          aria-label={t("thread.composer.context.previousStep", { defaultValue: "Previous step" })}
+          onClick={() => seekReplay(replay.index - 1)}
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-foreground/75 transition-colors enabled:hover:bg-muted enabled:hover:text-foreground disabled:cursor-default disabled:text-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronLeft className="size-3.5" aria-hidden="true" />
+        </button>
+        <input
+          type="range"
+          min={1}
+          max={replay.frames.length}
+          step={1}
+          value={replay.index + 1}
+          aria-label={t("thread.composer.context.replayProgress", { defaultValue: "Replay progress" })}
+          onChange={(event) => seekReplay(Number(event.target.value) - 1)}
+          className="h-1.5 min-w-0 flex-1 cursor-pointer accent-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <button
+          type="button"
+          disabled={replay.index >= replay.frames.length - 1}
+          aria-label={t("thread.composer.context.nextStep", { defaultValue: "Next step" })}
+          onClick={() => seekReplay(replay.index + 1)}
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-foreground/75 transition-colors enabled:hover:bg-muted enabled:hover:text-foreground disabled:cursor-default disabled:text-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRight className="size-3.5" aria-hidden="true" />
+        </button>
+        <span className="min-w-[2.5rem] shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+          {replay.index + 1}/{replay.frames.length}
+        </span>
+        <button
+          type="button"
+          aria-label={t("thread.composer.context.exitReplay", { defaultValue: "Exit replay" })}
+          onClick={() => setReplay(null)}
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    )}
     <div className="flex shrink-0 items-center gap-3">
     <Popover open={hasBreakdown && meterOpen} onOpenChange={next => next ? setMeterOpen(true) : resetMeter()}>
       <PopoverAnchor asChild>
         <div
           onPointerEnter={(event) => { if (event.pointerType !== "touch") setMeterHover(true); }}
           onPointerLeave={() => setMeterHover(false)}
-          className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4")}
+          className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-3 px-4")}
         >
           <button ref={meterButtonRef} type="button" disabled={!hasBreakdown} aria-label={t("thread.composer.context.detailsLabel")}
             aria-expanded={hasBreakdown ? breakdownVisible : undefined}
@@ -127,16 +225,21 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
               hasBreakdown ? "cursor-pointer" : "cursor-default",
             )}
           />
-          <div className="pointer-events-none flex h-11 flex-1 items-center">
+          <div className="pointer-events-none flex min-w-0 flex-1 flex-col justify-center gap-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-xs leading-none tabular-nums">
+              <span data-testid="context-inline-tokens" className="min-w-0 truncate text-foreground/85">
+                {exactTokenUsage ?? panelTitle}
+              </span>
+              <span className="shrink-0 font-medium text-foreground">
+                {percent === undefined ? "-" : <RollingNumber value={`${estimated ? "≈" : ""}${percent}%`} numericValue={percent} />}
+              </span>
+            </div>
             <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100}
               aria-valuenow={percent} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
               <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
               <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
             </div>
           </div>
-          <span className="pointer-events-none text-sm tabular-nums">
-            {percent === undefined ? "-" : <RollingNumber value={`${estimated ? "≈" : ""}${percent}%`} numericValue={percent} />}
-          </span>
           <AnimatePresence>
             {!meterOpen && breakdownVisible ? (
               <m.div
@@ -164,12 +267,12 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
         {breakdownDl}
       </PopoverContent>
     </Popover>
-    <ContextReplayButton disabled={replay !== null || snapshots.length < 2}
-      onPlay={() => {
-        resetMeter();
-        const stepsPerSecond = Math.min(20, Math.max(5, 0.5 * Math.sqrt(snapshots.length)));
-        setReplay({ frames: [...snapshots], index: 0, startedAt: performance.now(), interval: 1000 / stepsPerSecond });
-      }} />
+    <ContextReplayButton
+      disabled={replay === null && snapshots.length < 2}
+      playing={replay !== null && !replay.paused}
+      paused={replay !== null && replay.paused}
+      onToggle={toggleReplay}
+    />
     </div>
   </m.div>;
   return <LayoutGroup>

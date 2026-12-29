@@ -1314,7 +1314,9 @@
       "tokensUnit": "Token",
       "ttftSpoken": "首字延迟 {{seconds}}秒",
       "cacheHitSpoken": "缓存命中 {{percent}}",
-      "modelDayLabel": "{{date}}：{{tokens}} Token"
+      "modelDayLabel": "{{date}}：{{tokens}} Token",
+      "lastWeeks": "近 {{count}} 周",
+      "avgLineLabel": "均值"
     },
     "providers": {
       "manageProviders": "管理提供商",
@@ -2189,7 +2191,16 @@
         "cacheHitRate": "缓存命中率",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "生成耗时",
-        "resetZoom": "重置缩放"
+        "resetZoom": "重置缩放",
+        "pauseHistory": "暂停上下文演变",
+        "resumeHistory": "继续上下文演变",
+        "previousStep": "上一步",
+        "nextStep": "下一步",
+        "replayProgress": "回放进度",
+        "exitReplay": "退出回放",
+        "legendLabel": "上下文关系图图例",
+        "legendLoadedEdge": "已读引用",
+        "legendPendingEdge": "待读引用"
       },
       "queued": {
         "label": "等待发送",

@@ -1314,7 +1314,9 @@
       "tokensUnit": "tokens",
       "ttftSpoken": "{{seconds}}s to first token",
       "cacheHitSpoken": "{{percent}} cache hit",
-      "modelDayLabel": "{{date}}: {{tokens}} tokens"
+      "modelDayLabel": "{{date}}: {{tokens}} tokens",
+      "lastWeeks": "Last {{count}} weeks",
+      "avgLineLabel": "Avg"
     },
     "providers": {
       "manageProviders": "Manage providers",
@@ -2189,7 +2191,16 @@
         "cacheHitRate": "Cache hit rate",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Generation time",
-        "resetZoom": "Reset zoom"
+        "resetZoom": "Reset zoom",
+        "pauseHistory": "Pause context history",
+        "resumeHistory": "Resume context history",
+        "previousStep": "Previous step",
+        "nextStep": "Next step",
+        "replayProgress": "Replay progress",
+        "exitReplay": "Exit replay",
+        "legendLabel": "Context graph legend",
+        "legendLoadedEdge": "Loaded link",
+        "legendPendingEdge": "Unloaded link"
       },
       "queued": {
         "label": "Waiting to send",

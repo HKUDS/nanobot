@@ -1,6 +1,7 @@
 import { m } from "motion/react";
 
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
+import { cn } from "@/lib/utils";
 import "./PlayPauseIcon.css";
 
 const LEFT_PLAY = "M 4.6 3.1 L 8.9 5.56 L 8.9 10.44 L 4.6 12.9 Z";
@@ -14,7 +15,7 @@ const MORPH_TRANSITION = {
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
-export function PlayPauseIcon({ playing }: { playing: boolean }) {
+export function PlayPauseIcon({ playing, className }: { playing: boolean; className?: string }) {
   const motionAllowed = useMotionAllowed();
   const leftPath = playing ? LEFT_PAUSE : LEFT_PLAY;
   const rightPath = playing ? RIGHT_PAUSE : RIGHT_PLAY;
@@ -30,7 +31,7 @@ export function PlayPauseIcon({ playing }: { playing: boolean }) {
       aria-hidden="true"
       data-icon="play-pause"
       data-state={playing ? "pause" : "play"}
-      className="play-pause-icon h-3.5 w-3.5"
+      className={cn("play-pause-icon", className ?? "h-3.5 w-3.5")}
     >
       <g className="play-pause-group">
         {motionAllowed ? (

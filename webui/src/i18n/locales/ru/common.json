@@ -1314,7 +1314,9 @@
       "tokensUnit": "токенов",
       "ttftSpoken": "{{seconds}} с до первого токена",
       "cacheHitSpoken": "{{percent}} попаданий в кэш",
-      "modelDayLabel": "{{date}}: {{tokens}} токенов"
+      "modelDayLabel": "{{date}}: {{tokens}} токенов",
+      "lastWeeks": "Последние {{count}} нед.",
+      "avgLineLabel": "Среднее"
     },
     "providers": {
       "manageProviders": "Управление провайдерами",
@@ -2191,7 +2193,16 @@
         "cacheHitRate": "Доля попаданий в кэш",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Время генерации",
-        "resetZoom": "Сбросить масштаб"
+        "resetZoom": "Сбросить масштаб",
+        "pauseHistory": "Приостановить историю контекста",
+        "resumeHistory": "Продолжить историю контекста",
+        "previousStep": "Предыдущий шаг",
+        "nextStep": "Следующий шаг",
+        "replayProgress": "Прогресс воспроизведения",
+        "exitReplay": "Выйти из воспроизведения",
+        "legendLabel": "Легенда графа контекста",
+        "legendLoadedEdge": "Загруженная связь",
+        "legendPendingEdge": "Незагруженная связь"
       },
       "queued": {
         "label": "Ожидает отправки",

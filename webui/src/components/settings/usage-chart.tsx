@@ -91,7 +91,7 @@ export function UsageSources({ days, compact = false }: { days: DailySlot[]; com
   const title = t("settings.usage.bySource", { defaultValue: "Usage by source" });
   const chart = (
     <>
-      <div className={cn("flex w-full overflow-hidden rounded-full bg-foreground/[0.08]", compact ? "h-[3px]" : "h-1.5")} aria-hidden>
+      <div className={cn("flex w-full gap-[1px] overflow-hidden rounded-full bg-foreground/[0.08]", compact ? "h-[3px]" : "h-1.5")} aria-hidden>
         {sources.map(({ source, share }) => (
           <span
             key={source}
@@ -153,16 +153,18 @@ interface ChartSeries {
 }
 
 function useHighlight() {
-  const [active, set] = useState<number | null>(null);
-  const clear = () => set(null);
-  const toggle = (index: number) => set((current) => current === index ? null : index);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [locked, setLocked] = useState<number | null>(null);
+  const active = hovered ?? locked;
+  const clear = () => setHovered(null);
+  const toggle = (index: number) => setLocked((current) => current === index ? null : index);
   const dimmed = (index: number) => active !== null && active !== index;
   function events(index: number) {
-    const enter = () => set(index);
-    const leave = () => set((current) => current === index ? null : current);
+    const enter = () => setHovered(index);
+    const leave = () => setHovered((current) => current === index ? null : current);
     return { onPointerEnter: enter, onFocus: enter, onBlur: leave };
   }
-  return { active, clear, toggle, dimmed, events };
+  return { active, locked, clear, toggle, dimmed, events };
 }
 
 export function UsageStackedChart({ title, columns, series, models = false }: {
@@ -185,8 +187,14 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
   const peakStyle = peakCenter < 17 ? { left: 0 }
     : peakCenter > 83 ? { left: "100%", transform: "translateX(-100%)" }
     : { left: `${peakCenter}%`, transform: "translateX(-50%)" };
+  const intermediateTicks = columns.length >= 20
+    ? [Math.floor(columns.length / 3), Math.floor((columns.length * 2) / 3)].filter((idx) => {
+      const center = ((idx + 0.5) / columns.length) * 100;
+      return Math.abs(center - peakCenter) >= 14;
+    })
+    : [];
   const gridlineAttribute = models ? "data-model-usage-gridline" : "data-usage-gridline";
-  function tick(index: number, top: number, value: number, border: string) {
+  function tick(index: number, top: number, value: number, border: string, tag?: string) {
     return (
       <div key={index} className="absolute inset-x-0 flex items-center" style={{ top: `${top}%` }}>
         {value > 0 && (
@@ -195,6 +203,11 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
           </span>
         )}
         <span className={`ml-10 flex-1 border-t ${border}`} {...{ [gridlineAttribute]: index }} />
+        {tag && (
+          <span className="absolute bottom-1 right-0 whitespace-nowrap rounded bg-card/90 px-1 text-[10px] font-medium leading-tight text-muted-foreground">
+            {tag}
+          </span>
+        )}
       </div>
     );
   }
@@ -204,23 +217,27 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
       {series.map(({ label, color, cacheHitRate }, index) => {
         const tokens = columns.reduce((sum, column) => sum + column.values[index], 0);
         if (tokens <= 0) return null;
+        const share = formatSharePercent(tokens / total, percent);
         const events = highlight.events(index);
+        const pressed = highlight.locked === index;
         const props = {
           ...events,
           onPointerLeave: events.onBlur,
+          onClick: () => highlight.toggle(index),
+          tabIndex: 0,
+          "aria-pressed": pressed,
           className: cn(
-            "inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-0.5 transition-[opacity,background-color] duration-150 hover:bg-foreground/[0.07]",
-            models ? "max-w-full cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-              : "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-0.5 transition-[opacity,background-color,box-shadow] duration-150 hover:bg-foreground/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            pressed && "bg-foreground/[0.10] text-foreground ring-1 ring-foreground/15",
             highlight.dimmed(index) && "opacity-40",
           ),
         };
         const dot = <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color)} />;
         if (!models) return (
-          <button key={label} type="button" aria-pressed={highlight.active === index} onClick={() => highlight.toggle(index)} {...props}>
+          <button key={label} type="button" {...props}>
             {dot}
             <span>{label}</span>
-            <span className="tabular-nums text-foreground/75">{formatSharePercent(tokens / total, percent)}</span>
+            <span className="shrink-0 tabular-nums text-foreground/75">{share}</span>
           </button>
         );
         const parts = [
@@ -230,10 +247,11 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
         return (
           <Tooltip key={index}>
             <TooltipTrigger asChild>
-              <span tabIndex={0} aria-label={`${label}: ${parts.map(([name, value]) => `${name}: ${value}`).join(", ")}`} {...props}>
+              <button type="button" aria-label={`${label}: ${parts.map(([name, value]) => `${name}: ${value}`).join(", ")}`} {...props}>
                 {dot}
                 <span className="truncate">{label}</span>
-              </span>
+                <span className="shrink-0 tabular-nums text-foreground/75">{share}</span>
+              </button>
             </TooltipTrigger>
             <TooltipContent className="max-w-[85vw] select-none p-3">
               <p className="mb-2 break-all text-xs font-medium">{label}</p>
@@ -253,12 +271,15 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
   );
   return (
     <Root className={models ? "mt-2 select-none" : "mt-2 min-w-0 select-none"}>
+      <div className="mb-1.5 flex items-center text-[10.5px] leading-none text-muted-foreground/80" aria-hidden>
+        <span className="w-8 text-right">{t("settings.usage.tokensUnit", { defaultValue: "tokens" })}</span>
+      </div>
       <div className="relative pl-10">
         <div className={usageLayout.plot} data-model-usage-plot={models || undefined}>
           <div className="pointer-events-none absolute inset-y-0 -left-10 right-0" aria-hidden>
             {peak > 0 && <>
               {tick(0, 0, peak, "border-dashed border-foreground/[0.07]")}
-              {meanTop >= 12 && tick(1, meanTop, average, "border-dashed border-foreground/15")}
+              {meanTop >= 12 && tick(1, meanTop, average, "border-dashed border-foreground/20", t("settings.usage.avgLineLabel", { defaultValue: "Avg" }))}
               {tick(2, 100, 0, "border-foreground/10")}
             </>}
           </div>
@@ -298,7 +319,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
                           animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                           transition={{ scaleY: { ...MOTION_SPRINGS.gentle, delay }, opacity: { duration: 0.22, delay } }}
                           className={cn(
-                            "flex w-full min-h-[2px] origin-bottom flex-col-reverse overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
+                            "flex w-full min-h-[2px] origin-bottom flex-col-reverse gap-[1px] overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
                             day.active === index && "brightness-95 dark:brightness-110",
                           )}
                           style={{ height: `${column.total / peak * 100}%` }}
@@ -306,7 +327,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
                           {column.values.map((value, i) => value > 0 && (
                             <span
                               key={i}
-                              className={cn("w-full shrink-0 transition-opacity duration-150", series[i].color, highlight.dimmed(i) && "opacity-25")}
+                              className={cn("w-full transition-opacity duration-150", series[i].color, highlight.dimmed(i) && "opacity-25")}
                               style={{ height: `${value / column.total * 100}%` }}
                             />
                           ))}
@@ -322,8 +343,17 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
         </div>
         <div className="relative mt-2.5 h-4 text-[11px] tabular-nums text-muted-foreground/80" aria-hidden>
           {peakCenter > 20 && <span className="absolute left-0 top-0">{date(columns[0].date)}</span>}
+          {intermediateTicks.map((idx) => (
+            <span
+              key={columns[idx].date}
+              className="absolute top-0 -translate-x-1/2 whitespace-nowrap"
+              style={{ left: `${((idx + 0.5) / columns.length) * 100}%` }}
+            >
+              {date(columns[idx].date)}
+            </span>
+          ))}
           {peakCenter < 80 && <span className="absolute right-0 top-0">{date(columns[columns.length - 1].date)}</span>}
-          <span className="absolute top-0 whitespace-nowrap font-medium text-[#c6681b] dark:text-[#f4a949]" style={peakStyle}>
+          <span className="absolute top-0 whitespace-nowrap font-medium text-[#ad450b] dark:text-[#fbcb89]" style={peakStyle}>
             {date(columns[peakIndex].date)}
           </span>
         </div>

@@ -10,21 +10,21 @@ const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
 export type KnownSourceKey = (typeof SOURCE_KEYS)[number] | "other";
 
 export const USAGE_MODEL_COLORS = [
-  "bg-[var(--usage-series-first)]",
-  "bg-[var(--usage-series-second)]",
-  "bg-[var(--content-link)]",
-  "bg-[#f4a949] dark:bg-[#fbcb89]",
-  "bg-[#50598e] dark:bg-[#c6c9e4]",
-  "bg-[var(--code-comment)]",
+  "bg-[#c2590c] dark:bg-[#fb923c]",
+  "bg-[#0284c7] dark:bg-[#38bdf8]",
+  "bg-[#0d9488] dark:bg-[#2dd4bf]",
+  "bg-[#7c3aed] dark:bg-[#a78bfa]",
+  "bg-[#be185d] dark:bg-[#f472b6]",
+  "bg-[#64748b] dark:bg-[#94a3b8]",
 ] as const;
 
 export const USAGE_SOURCE_COLORS: Record<KnownSourceKey, string> = {
-  user: "bg-[var(--usage-series-first)] dark:bg-[var(--inline-reference-highlight)]",
-  dream: "bg-[var(--content-link)]",
-  cron: "bg-[var(--usage-series-second)] dark:bg-[var(--mcp-badge-fg)]",
-  api: "bg-[#c6681b] dark:bg-[#fbcb89]",
-  system: "bg-[var(--code-comment)]",
-  other: "bg-foreground/25",
+  user: "bg-[#c2590c] dark:bg-[#fb923c]",
+  dream: "bg-[#0d9488] dark:bg-[#2dd4bf]",
+  cron: "bg-[#7c3aed] dark:bg-[#a78bfa]",
+  api: "bg-[#0284c7] dark:bg-[#38bdf8]",
+  system: "bg-[#be185d] dark:bg-[#f472b6]",
+  other: "bg-[#64748b] dark:bg-[#94a3b8]",
 };
 
 export interface DailySlot {
@@ -252,6 +252,20 @@ export function formatMonthShort(isoDate: string, locale: string): string {
     );
   } catch {
     return isoDate.slice(5, 7);
+  }
+}
+
+const REFERENCE_MONDAY_UTC = Date.UTC(2026, 0, 5);
+const DAY_MS = 86_400_000;
+const FALLBACK_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+export function formatWeekdayShort(mondayOffset: number, locale: string): string {
+  try {
+    return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+      new Date(REFERENCE_MONDAY_UTC + mondayOffset * DAY_MS),
+    );
+  } catch {
+    return FALLBACK_WEEKDAYS[mondayOffset] ?? "";
   }
 }
 

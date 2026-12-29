@@ -1314,7 +1314,9 @@
       "tokensUnit": "tokens",
       "ttftSpoken": "{{seconds}} s till första token",
       "cacheHitSpoken": "{{percent}} cacheträff",
-      "modelDayLabel": "{{date}}: {{tokens}} tokens totalt"
+      "modelDayLabel": "{{date}}: {{tokens}} tokens totalt",
+      "lastWeeks": "Senaste {{count}} veckorna",
+      "avgLineLabel": "Snitt"
     },
     "providers": {
       "manageProviders": "Hantera leverantörer",
@@ -2189,7 +2191,16 @@
         "cacheHitRate": "Cacheträffgrad",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Genereringstid",
-        "resetZoom": "Återställ zoom"
+        "resetZoom": "Återställ zoom",
+        "pauseHistory": "Pausa kontexthistorik",
+        "resumeHistory": "Återuppta kontexthistorik",
+        "previousStep": "Föregående steg",
+        "nextStep": "Nästa steg",
+        "replayProgress": "Uppspelningsförlopp",
+        "exitReplay": "Avsluta uppspelning",
+        "legendLabel": "Teckenförklaring för kontextgraf",
+        "legendLoadedEdge": "Inläst länk",
+        "legendPendingEdge": "Ej inläst länk"
       },
       "queued": {
         "label": "Väntar på att skickas",

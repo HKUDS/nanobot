@@ -1105,7 +1105,9 @@
       "tokensUnit": "토큰",
       "ttftSpoken": "첫 토큰까지 {{seconds}}초",
       "cacheHitSpoken": "캐시 적중 {{percent}}",
-      "modelDayLabel": "{{date}}: {{tokens}} 토큰"
+      "modelDayLabel": "{{date}}: {{tokens}} 토큰",
+      "lastWeeks": "최근 {{count}}주",
+      "avgLineLabel": "평균"
     },
     "providers": {
       "manageProviders": "제공업체 관리",
@@ -2189,7 +2191,16 @@
         "cacheHitRate": "캐시 적중률",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "생성 시간",
-        "resetZoom": "확대/축소 재설정"
+        "resetZoom": "확대/축소 재설정",
+        "pauseHistory": "컨텍스트 기록 일시정지",
+        "resumeHistory": "컨텍스트 기록 다시 재생",
+        "previousStep": "이전 단계",
+        "nextStep": "다음 단계",
+        "replayProgress": "재생 진행률",
+        "exitReplay": "재생 종료",
+        "legendLabel": "컨텍스트 그래프 범례",
+        "legendLoadedEdge": "불러온 연결",
+        "legendPendingEdge": "미로드 연결"
       },
       "queued": {
         "label": "전송 대기 중",

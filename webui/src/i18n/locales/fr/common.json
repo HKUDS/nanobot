@@ -1105,7 +1105,9 @@
       "tokensUnit": "tokens",
       "ttftSpoken": "{{seconds}} s avant premier token",
       "cacheHitSpoken": "{{percent}} de réussite du cache",
-      "modelDayLabel": "{{date}} : {{tokens}} tokens"
+      "modelDayLabel": "{{date}} : {{tokens}} tokens",
+      "lastWeeks": "{{count}} dernières semaines",
+      "avgLineLabel": "Moy."
     },
     "providers": {
       "manageProviders": "Gérer les fournisseurs",
@@ -2189,7 +2191,16 @@
         "cacheHitRate": "Taux de réussite du cache",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Temps de génération",
-        "resetZoom": "Réinitialiser le zoom"
+        "resetZoom": "Réinitialiser le zoom",
+        "pauseHistory": "Mettre l’historique en pause",
+        "resumeHistory": "Reprendre l’historique",
+        "previousStep": "Étape précédente",
+        "nextStep": "Étape suivante",
+        "replayProgress": "Progression de la lecture",
+        "exitReplay": "Quitter la lecture",
+        "legendLabel": "Légende du graphe de contexte",
+        "legendLoadedEdge": "Lien chargé",
+        "legendPendingEdge": "Lien non chargé"
       },
       "queued": {
         "label": "En attente d’envoi",

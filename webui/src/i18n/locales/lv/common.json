@@ -1314,7 +1314,9 @@
       "tokensUnit": "marķieri",
       "ttftSpoken": "Līdz pirmajam marķierim: {{seconds}} s",
       "cacheHitSpoken": "Kešatmiņas trāpījumu īpatsvars: {{percent}}",
-      "modelDayLabel": "{{date}}, marķieru skaits: {{tokens}}"
+      "modelDayLabel": "{{date}}, marķieru skaits: {{tokens}}",
+      "lastWeeks": "Pēdējās {{count}} nedēļas",
+      "avgLineLabel": "Vid."
     },
     "providers": {
       "manageProviders": "Pārvaldīt sniedzējus",
@@ -2190,7 +2192,16 @@
         "cacheHitRate": "Kešatmiņas trāpījumu īpatsvars",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Ģenerēšanas laiks",
-        "resetZoom": "Atiestatīt tālummaiņu"
+        "resetZoom": "Atiestatīt tālummaiņu",
+        "pauseHistory": "Pauzēt konteksta vēsturi",
+        "resumeHistory": "Turpināt konteksta vēsturi",
+        "previousStep": "Iepriekšējais solis",
+        "nextStep": "Nākamais solis",
+        "replayProgress": "Atskaņošanas progress",
+        "exitReplay": "Iziet no atskaņošanas",
+        "legendLabel": "Konteksta grafa apzīmējumi",
+        "legendLoadedEdge": "Ielādēta saite",
+        "legendPendingEdge": "Neielādēta saite"
       },
       "queued": {
         "label": "Gaida nosūtīšanu",

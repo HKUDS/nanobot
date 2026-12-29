@@ -80,7 +80,7 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
       const replay = page.getByRole("button", { name: "Play context history" });
       await replay.click();
       await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10");
-      await expect(replay).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Pause context history" })).toBeEnabled();
       await expect(replay).toBeEnabled();
       await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
     } finally {
@@ -301,8 +301,8 @@ test.describe("normal-motion file loading", () => {
     expect(await page.evaluate(() => window.pythonLabelPaints.some((alpha) => alpha > 0.9))).toBe(true);
     await page.clock.runFor(900);
     expect(await page.evaluate(() => {
-      const alpha = window.pythonLabelPaints.at(-1) ?? 1;
-      return alpha > 0 && alpha < 0.3;
+      const alpha = window.pythonLabelPaints.at(-1) ?? 0;
+      return alpha >= 0.75 && alpha < 0.95;
     })).toBe(true);
     await page.clock.runFor(700);
     const paints = await page.evaluate(() => window.pythonLabelPaints.length);
