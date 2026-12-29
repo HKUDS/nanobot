@@ -210,7 +210,13 @@ describe("settings-automations", () => {
         onRequestDelete={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Scheduled task.*Planned/ }));
+    const planned = i18n.t("settings.automations.calendar.planned");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: (name, element) =>
+          name.includes("Scheduled task") && name.includes(planned) && !element.hasAttribute("data-projected"),
+      }),
+    );
     return within(screen.getByRole("dialog", { name: "Scheduled task" }));
   }
 
