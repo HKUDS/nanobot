@@ -39,12 +39,23 @@ describe("session-search-dialog", () => {
       const onSelect = vi.fn();
       render(<SessionSearchDialog open sessions={Array.from({ length: 1000 }, (_, i) => session(i))}
         activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
-      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("option").length).toBeLessThanOrEqual(24);
-      const input = screen.getByRole("combobox", { name: "Search" });
+      const input = screen.getByRole("combobox", { name: "Search", expanded: true });
+      const list = screen.getByRole("listbox", { name: "Search" });
+      expect(input).toHaveAttribute("aria-controls", list.id);
+      expect(input).toHaveAttribute("aria-autocomplete", "list");
+      function expectSelection(index: number) {
+        expect(within(list).getAllByRole("option").length).toBeLessThanOrEqual(24);
+        const selected = within(list).getByRole("option", { selected: true });
+        expect(selected).toHaveTextContent(`Chat ${index}`);
+        expect(selected).toHaveAttribute("aria-setsize", "1000");
+        expect(selected).toHaveAttribute("aria-posinset", String(index + 1));
+        expect(input).toHaveAttribute("aria-activedescendant", selected.id);
+      }
+      expectSelection(0);
       for (let i = 0; i < 40; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+      expectSelection(40);
       fireEvent.keyDown(input, { key: "Enter" });
       expect(onSelect).toHaveBeenCalledWith("websocket:chat-40");
-      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("option").length).toBeLessThanOrEqual(24);
       cleanup();
 
       render(
@@ -220,6 +231,10 @@ describe("session-search-dialog", () => {
       fireEvent.change(input, { target: { value: "uncached server content" } });
       await waitForSearch();
       expect(screen.getByText("No matching topics")).toBeInTheDocument();
+      expect(input).toHaveAttribute("aria-expanded", "false");
+      expect(input).not.toHaveAttribute("aria-activedescendant");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(screen.getByRole("listbox", { hidden: true }).id).toBe(input.getAttribute("aria-controls"));
       const clear = screen.getByRole("button", { name: "Clear search" });
       expect(within(screen.getByTestId("session-search-scroll")).queryByRole("option")).toBeNull();
       await user.tab();
@@ -533,176 +548,67 @@ describe("session-search-dialog", () => {
       }
     });
 
-    it("exposes combobox and listbox ARIA semantics with windowed setsize/posinset and active descendant", async () => {
-      render(
-        <SessionSearchDialog
-          open
-          sessions={Array.from({ length: 50 }, (_, i) => session(i))}
-          activeKey={null}
-          loading={false}
-          onOpenChange={() => {}}
-          onSelect={() => {}}
-        />,
-      );
-      const combobox = screen.getByRole("combobox", { name: "Search" });
-      const listbox = screen.getByRole("listbox", { name: "Search" });
-      expect(combobox).toHaveAttribute("aria-expanded", "true");
-      expect(combobox).toHaveAttribute("aria-controls", listbox.id);
-      expect(combobox).toHaveAttribute("aria-autocomplete", "list");
-
-      const firstOption = screen.getByRole("option", { name: /Chat 0/ });
-      expect(firstOption).toHaveAttribute("aria-selected", "true");
-      expect(firstOption).toHaveAttribute("aria-setsize", "50");
-      expect(firstOption).toHaveAttribute("aria-posinset", "1");
-      expect(combobox).toHaveAttribute("aria-activedescendant", firstOption.id);
-
-      for (let i = 0; i < 30; i++) fireEvent.keyDown(combobox, { key: "ArrowDown" });
-      const thirtieth = screen.getByRole("option", { name: /Chat 30/ });
-      expect(thirtieth).toHaveAttribute("aria-selected", "true");
-      expect(thirtieth).toHaveAttribute("aria-setsize", "50");
-      expect(thirtieth).toHaveAttribute("aria-posinset", "31");
-      expect(combobox).toHaveAttribute("aria-activedescendant", thirtieth.id);
-
-      fireEvent.change(combobox, { target: { value: "no-matching-session" } });
-      await waitForSearch();
-      expect(combobox).toHaveAttribute("aria-expanded", "false");
-      expect(combobox).not.toHaveAttribute("aria-activedescendant");
-      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-      expect(document.getElementById(combobox.getAttribute("aria-controls")!)).toHaveAttribute("role", "listbox");
-    });
-
-    it("selects visible matching results immediately on fast Enter or click even while searchPending or remote search is in flight", async () => {
-      const api = vi.fn<typeof fetch>(() => new Promise(() => {}));
-      vi.stubGlobal("fetch", api);
+    it("ignores stale clicks during debounce but applies Enter to the new query", () => {
       const onSelect = vi.fn();
       const onOpenChange = vi.fn();
-      render(
-        <SessionSearchDialog
-          open
-          getToken={() => "test"}
-          sessions={[
-            { ...session(1), title: "Alpha roadmap" },
-            { ...session(2), title: "Beta release" },
-          ]}
-          activeKey={null}
-          loading={false}
-          onOpenChange={onOpenChange}
-          onSelect={onSelect}
-        />,
-      );
-      const combobox = screen.getByRole("combobox", { name: "Search" });
-
-      // Type "beta" and immediately press Enter before the 120ms debounce settles (while remote search is also pending)
-      fireEvent.change(combobox, { target: { value: "beta" } });
+      render(<SessionSearchDialog open sessions={[
+        { ...session(1), title: "Alpha" }, { ...session(2), title: "Beta" },
+      ]} activeKey={null} loading={false} onOpenChange={onOpenChange} onSelect={onSelect} />);
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "beta" } });
       expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "true");
-      fireEvent.keyDown(combobox, { key: "Enter" });
-      expect(onSelect).toHaveBeenCalledTimes(1);
-      expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
-      expect(onOpenChange).toHaveBeenCalledWith(false);
-
-      // Clicking an already-visible matching result while searchPending is true also succeeds immediately
-      onSelect.mockClear();
-      fireEvent.change(combobox, { target: { value: "" } });
-      fireEvent.change(combobox, { target: { value: "alpha" } });
-      expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "true");
-      const alphaOption = screen.getByRole("option", { name: /Alpha roadmap/ });
-      expect(alphaOption).toBeEnabled();
-      fireEvent.click(alphaOption);
-      expect(onSelect).toHaveBeenCalledTimes(1);
-      expect(onSelect).toHaveBeenCalledWith("websocket:chat-1");
-
-      // Typing a non-matching query and pressing Enter immediately must not select a stale pre-query row
-      onSelect.mockClear();
-      fireEvent.change(combobox, { target: { value: "nonexistent-topic" } });
-      fireEvent.keyDown(combobox, { key: "Enter" });
+      fireEvent.click(screen.getByRole("option", { name: /Alpha/ }));
       expect(onSelect).not.toHaveBeenCalled();
+      expect(onOpenChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+      expect(onSelect).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledOnce();
+      expect(onSelect).toHaveBeenCalledWith(session(2).key);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      fireEvent.change(input, { target: { value: "nonexistent-topic" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledOnce();
     });
 
     it("parses quoted project filters with spaces and includes active temporary chats without remote search requests", async () => {
       const api = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ matches: [] })));
       vi.stubGlobal("fetch", api);
       const cache = new ThreadMessageCache(() => false);
-      const tempChatId = "00000000-0000-4000-8000-000000001052";
-      const tempSession: ChatSummary = {
-        key: `websocket:${tempChatId}`,
-        channel: "websocket",
-        chatId: tempChatId,
-        createdAt: "2026-12-28T06:00:00Z",
-        updatedAt: "2026-12-28T06:00:00Z",
-        preview: "Temp scratchpad: Web Platform deploy",
-        workspaceScope: { project_path: "/code/Web Platform", project_name: "Web Platform", access_mode: "restricted" },
-      };
-      cache.set(tempChatId, new ThreadTranscript([
-        { id: "m1", role: "assistant", createdAt: 1, content: "Verified ephemeral checklist for Alice's deploy." },
+      const project = (name: string) => ({ project_path: `/code/${name}`, project_name: name, access_mode: "restricted" as const });
+      const web = project("Web Platform");
+      const temp = { ...session(3), title: undefined, preview: "Scratchpad", workspaceScope: web };
+      cache.set(temp.chatId, new ThreadTranscript([
+        { id: "m1", role: "assistant", createdAt: 1, content: "Verified Alice's deploy." },
       ]).save());
-
       const onSelect = vi.fn();
-      render(
-        <SessionSearchDialog
-          open
-          getToken={() => "test"}
-          sessions={[
-            {
-              ...session(1),
-              title: "Release checklist",
-              workspaceScope: { project_path: "/code/Web Platform", project_name: "Web Platform", access_mode: "restricted" },
-              projectLocked: true,
-            },
-            {
-              ...session(2),
-              title: "API schema audit",
-              workspaceScope: { project_path: "/code/Core Engine", project_name: "Core Engine", access_mode: "restricted" },
-              projectLocked: true,
-            },
-            {
-              ...session(3),
-              title: "中文发布清单",
-              workspaceScope: { project_path: "/code/研发 平台", project_name: "研发 平台", access_mode: "restricted" },
-              projectLocked: true,
-            },
-          ]}
-          temporarySessions={[tempSession]}
-          messageCache={cache}
-          activeKey={null}
-          loading={false}
-          onOpenChange={() => {}}
-          onSelect={onSelect}
-        />,
-      );
-
-      const combobox = screen.getByRole("combobox", { name: "Search" });
-
-      // Quoted double-quote project filter with space matches both regular and temporary sessions in "Web Platform"
-      fireEvent.change(combobox, { target: { value: 'in:"Web Platform"' } });
-      await waitForSearch();
-      expect(screen.getByRole("option", { name: /Temp scratchpad: Web Platform deploy/ })).toBeVisible();
-      expect(screen.getByRole("option", { name: /Release checklist/ })).toBeVisible();
-      expect(screen.queryByRole("option", { name: /API schema audit/ })).not.toBeInTheDocument();
-
-      // Single-quoted filter + search term and unclosed quote while typing
-      for (const query of ["in:'Web Platform' checklist", 'in:"Web Plat']) {
-        fireEvent.change(combobox, { target: { value: query } });
+      render(<SessionSearchDialog open getToken={() => "test"} sessions={[
+        { ...session(1), title: "Release checklist", workspaceScope: web },
+        { ...session(2), title: "中文发布清单", workspaceScope: project("研发 平台") },
+      ]} temporarySessions={[temp]} messageCache={cache} activeKey={null} loading={false}
+        onOpenChange={() => {}} onSelect={onSelect} />);
+      const input = screen.getByRole("combobox");
+      async function search(value: string) {
+        fireEvent.change(input, { target: { value } });
         await waitForSearch();
-        expect(screen.getByRole("option", { name: /Release checklist/ }), query).toBeVisible();
-        expect(screen.queryByRole("option", { name: /API schema audit/ }), query).not.toBeInTheDocument();
+        return screen.getAllByRole("option");
       }
-
-      // Localized project prefix with fullwidth colon and quotes
-      fireEvent.change(combobox, { target: { value: '项目："研发 平台"' } });
-      await waitForSearch();
-      expect(screen.getByRole("option", { name: /中文发布清单/ })).toBeVisible();
-      expect(screen.queryByRole("option", { name: /Release checklist/ })).not.toBeInTheDocument();
-
-      // Apostrophe in regular search term stays literal and matches cached temporary chat message without calling /api/session-search for tempChatId
-      fireEvent.change(combobox, { target: { value: "Alice's deploy" } });
-      await waitForSearch();
-      expect(screen.getByRole("option", { name: /Temp scratchpad: Web Platform deploy/ })).toBeVisible();
-      for (const [, req] of api.mock.calls) {
-        expect(String(req?.body ?? "")).not.toContain(tempChatId);
+      for (const query of ['in:"Web Platform"', 'in:"Web Plat']) {
+        expect(await search(query)).toHaveLength(2);
+        expect(screen.getByRole("option", { name: /Scratchpad.*Temporary chat/ })).toBeVisible();
+        expect(screen.getByRole("option", { name: /Release checklist/ })).toBeVisible();
       }
-
-      fireEvent.keyDown(combobox, { key: "Enter" });
-      expect(onSelect).toHaveBeenCalledWith(tempSession.key, { messageId: "m1", query: "alice's deploy" });
+      expect(await search("in:'Web Platform' checklist")).toHaveLength(1);
+      expect(screen.getByRole("option")).toHaveTextContent("Release checklist");
+      expect(await search('项目："研发 平台"')).toHaveLength(1);
+      expect(screen.getByRole("option")).toHaveTextContent("中文发布清单");
+      expect(api).not.toHaveBeenCalled();
+      expect(await search("Alice's deploy")).toHaveLength(1);
+      expect(screen.getByRole("option")).toHaveTextContent("Scratchpad");
+      expect(api).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(api.mock.calls[0][1]?.body))).toEqual({ query: "alice's deploy", chatIds: ["chat-1", "chat-2"] });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledWith(temp.key, { messageId: "m1", query: "alice's deploy" });
     });
   });
 });
