@@ -309,25 +309,20 @@ function WebPreview() {
   const { t } = useGalleryTranslation();
   const [savedSettings, setSavedSettings] = useState(settings);
   const [form, setForm] = useState(webSearchFormFromPayload(settings));
-  const [keyVisible, setKeyVisible] = useState(false);
-  const [keyEditing, setKeyEditing] = useState(false);
   const { dirty } = webSearchDraftState(savedSettings, form);
-  return <><WebSettings settings={savedSettings} form={form} saving={false} keyVisible={keyVisible} keyEditing={keyEditing}
-    onChangeForm={setForm} onChangeProvider={(provider) => setForm((current) => ({ ...current, provider, apiKey: "", baseUrl: "" }))}
-    onToggleKey={() => setKeyVisible((value) => !value)}
-    onToggleKeyEditing={() => {
-      setKeyEditing((value) => !value);
-      setKeyVisible(false);
-      setForm((current) => ({ ...current, apiKey: "" }));
-    }}
-    onReset={() => setForm(webSearchFormFromPayload(savedSettings))}
-    onSave={() => {
-      setSavedSettings((current) => ({ ...current,
-        web_search: { ...current.web_search, provider: form.provider,
-          api_key_hint: form.apiKey ? "••••••••" : form.provider === current.web_search.provider ? current.web_search.api_key_hint : undefined,
-          base_url: form.baseUrl, max_results: form.maxResults ?? current.web_search.max_results, timeout: form.timeout ?? current.web_search.timeout },
-        web: { ...current.web, fetch: { use_jina_reader: form.useJinaReader ?? current.web.fetch.use_jina_reader } },
-      })); setForm((current) => ({ ...current, apiKey: "" })); setKeyEditing(false);
+  async function save(key?: string) {
+    setSavedSettings((current) => ({ ...current,
+      web_search: { ...current.web_search, provider: form.provider,
+        api_key_hint: key ? "••••••••" : key === undefined && form.provider === current.web_search.provider ? current.web_search.api_key_hint : undefined,
+        base_url: form.baseUrl, max_results: form.maxResults ?? current.web_search.max_results, timeout: form.timeout ?? current.web_search.timeout },
+      web: { ...current.web, fetch: { use_jina_reader: form.useJinaReader ?? current.web.fetch.use_jina_reader } },
+    }));
+    return true;
+  }
+  return <><WebSettings settings={savedSettings} form={form} saving={false}
+    onChangeForm={setForm} onReset={() => setForm(webSearchFormFromPayload(savedSettings))}
+    onSave={() => save()} onSaveKey={save} onChangeProvider={(provider) => {
+      setForm((current) => ({ ...current, provider, baseUrl: "" }));
     }} requiresRestartPending={false} olostepInstalling={false} capabilityError={null} />
     <p role="status" className="mt-4 text-xs text-muted-foreground">{t(dirty ? "controls.web.unsaved" : "controls.common.savedPreview")}</p></>;
 }
