@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, cast
 
 from nanobot.bus.events import INBOUND_META_TURN_ID
+from nanobot.providers.base import parse_tool_arguments
 from nanobot.runtime_context import public_history_message
 from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -19,6 +20,7 @@ from nanobot.session.message_content import message_text
 from nanobot.utils.helpers import strip_think
 from nanobot.webui.file_preview import WebUIFilePreviewError, resolve_file_path
 from nanobot.webui.media_gateway import WebUIMediaGateway
+from nanobot.webui.outbound_wire import project_tool_events
 from nanobot.webui.session_identity import channel_session_title
 from nanobot.webui.transcript import (
     WEBUI_TRANSCRIPT_SCHEMA_VERSION,
@@ -35,7 +37,7 @@ from nanobot.webui.transcript_replay import (
     encode_page_cursor,
 )
 
-_PROJECTION_VERSION = 2
+_PROJECTION_VERSION = 3
 _DEFAULT_PAGE_LIMIT = 160
 _MAX_PAGE_LIMIT = 1000
 _MAX_PAGE_TEXT_CHARS = 4 * 1024 * 1024
@@ -175,10 +177,10 @@ def _assistant_text(content: str) -> str:
     return "\n".join(line for line in text.splitlines() if not _TOOL_CALL_ECHO_RE.match(line)).strip()
 
 
-def _recorded_tool_events(calls: object, finished_tools: Collection[str]) -> list[dict[str, str]]:
+def _recorded_tool_events(calls: object, finished_tools: Collection[str]) -> list[dict[str, Any]]:
     if not finished_tools or not isinstance(calls, list):
         return []
-    events: list[dict[str, str]] = []
+    events: list[dict[str, Any]] = []
     for value in cast(list[object], calls)[:_MAX_TOOL_CALLS_PER_ROUND]:
         if not isinstance(value, dict):
             continue
@@ -187,10 +189,16 @@ def _recorded_tool_events(calls: object, finished_tools: Collection[str]) -> lis
         function = call.get("function")
         if call_id is None or call_id not in finished_tools or not isinstance(function, dict):
             continue
-        name = cast(dict[str, object], function).get("name")
-        if isinstance(name, str) and _TOOL_NAME_RE.fullmatch(name):
-            events.append({"name": name, "call_id": call_id, "phase": "end"})
-    return events
+        fields = cast(dict[str, object], function)
+        name = fields.get("name")
+        if not isinstance(name, str) or not _TOOL_NAME_RE.fullmatch(name):
+            continue
+        event: dict[str, Any] = {"name": name, "call_id": call_id, "phase": "end"}
+        arguments = parse_tool_arguments(fields.get("arguments"))
+        if isinstance(arguments, dict) and arguments:
+            event["arguments"] = arguments
+        events.append(event)
+    return project_tool_events(events)
 
 
 def _annotate_assistant(row: dict[str, Any], message: dict[str, Any]) -> None:
@@ -256,6 +264,12 @@ def channel_message_record(
     return row
 
 
+def _row_chars(row: dict[str, Any]) -> int:
+    if "tool_events" in row:
+        return len(json.dumps(row["tool_events"], ensure_ascii=False))
+    return len(row["text"])
+
+
 def build_channel_thread(
     key: str,
     chat_id: str,
@@ -296,13 +310,13 @@ def build_channel_thread(
                 more_before = True
                 break
             selected.appendleft((index, row))
-            text_chars += len(row["text"])
+            text_chars += _row_chars(row)
             while len(selected) > 1 and (len(selected) > page.limit or text_chars > _MAX_PAGE_TEXT_CHARS):
                 _, removed = selected.pop()
-                text_chars -= len(removed["text"])
+                text_chars -= _row_chars(removed)
                 more_after = True
         else:
-            text_chars += len(row["text"])
+            text_chars += _row_chars(row)
             if selected and (len(selected) == page.limit or text_chars > _MAX_PAGE_TEXT_CHARS):
                 more_before = True
                 break
