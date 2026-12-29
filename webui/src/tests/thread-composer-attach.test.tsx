@@ -288,7 +288,7 @@ describe("ThreadComposer — attachments", () => {
     const pasted = pdfFile("pasted.pdf");
     const dropped = pdfFile("dropped.pdf");
     render(<ThreadComposer onSend={vi.fn()} />);
-    const textarea = screen.getByLabelText(/message input/i);
+    const textarea = screen.getByLabelText(/message input/i) as HTMLTextAreaElement;
     const form = textarea.closest("form")!;
     await act(async () => {
       fireEvent.paste(textarea, {
@@ -301,6 +301,8 @@ describe("ThreadComposer — attachments", () => {
       });
     });
     await waitFor(() => expect(screen.getByRole("button", { name: "pasted.pdf" })).toBeInTheDocument());
+    const firstReference = textarea.value;
+    expect(firstReference).toMatch(/#1$/);
     await act(async () => {
       fireEvent.drop(form, {
         dataTransfer: { files: [dropped], items: [], types: ["Files"], dropEffect: "copy" },
@@ -308,6 +310,7 @@ describe("ThreadComposer — attachments", () => {
     });
     await waitFor(() => expect(screen.getByRole("button", { name: "dropped.pdf" })).toBeInTheDocument());
     expect(screen.getAllByTestId("composer-chip")).toHaveLength(2);
+    expect(textarea).toHaveValue(firstReference);
     expect(encodeImage).not.toHaveBeenCalled();
 
     resetAttachTest();

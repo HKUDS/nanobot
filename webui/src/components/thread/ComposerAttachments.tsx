@@ -65,7 +65,7 @@ export function useComposerAttachmentTray(
   addFiles: ReturnType<typeof useComposerAttachmentInput>["addFiles"], disabled: boolean, isUserShell: boolean,
 ) {
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
-  const inline = !!draft.value.trim() && !isComposing && !isUserShell;
+  const inline = !isComposing && !isUserShell;
   const clipboard = useClipboardAndDrop(disabled, inline, (files, position, existing) => {
     const added = existing ? images.filter(image => image.id === existing) : addFiles(files);
     if (position === undefined || !added.length) return;

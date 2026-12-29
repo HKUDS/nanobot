@@ -505,12 +505,18 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
 test("drops follow the pointer and a thumbnail can reference the same upload twice", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=composer-action&composerVariant=thread&paths");
   const input = page.getByRole("textbox");
-  await input.fill("first\nsecond");
   const transfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
     data.items.add(new File(["abc"], "notes.txt", { type: "text/plain" }));
     return data;
   });
+  const empty = (await input.boundingBox())!;
+  await input.dispatchEvent("drop", { dataTransfer: transfer, clientX: empty.x + 60, clientY: empty.y + 20 });
+  await expect(input).toHaveValue(/#1$/);
+  await page.keyboard.insertText(" first");
+  await expect(input).toHaveValue(/#1 first$/);
+  await page.getByRole("button", { name: "Remove attachment" }).click();
+  await input.fill("first\nsecond");
   const box = (await input.boundingBox())!;
   const bottom = { dataTransfer: transfer, clientX: box.x + 8, clientY: box.y + box.height - 14 };
   await input.dispatchEvent("dragenter", bottom);
