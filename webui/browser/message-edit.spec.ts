@@ -245,7 +245,7 @@ test.describe("MCP activity icon caching", () => {
       }));
       await page.goto("/browser/fixture.html?case=answer-order");
       await expect.poll(() => !!socket).toBe(true);
-      await expect(page.getByRole("status", { name: "Loading conversation…" })).toHaveCount(0);
+      await expect(page.getByRole("status", { name: "Loading topic" })).toHaveCount(0);
       for (const frame of events) socket!.send(JSON.stringify(frame));
       for (const reads of [1, 2]) {
         const mark = page.getByTestId("activity-mcp-logo-team_docs").locator("img").first();

@@ -470,7 +470,7 @@
     "newChat": "Jauna tēma",
     "searchAria": "Meklēt",
     "searchPlaceholder": "Meklēt ielādētajā saturā",
-    "searchLimit": "Ziņojuma teksts atrasts sarunās ({{count}}). Sašauriniet meklēšanu precīzākiem rezultātiem.",
+    "searchLimit": "Ziņojuma teksts atrasts tēmās ({{count}}). Sašauriniet meklēšanu precīzākiem rezultātiem.",
     "noSearchResults": "Nav atbilstošu tēmu",
     "settings": "Iestatījumi",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Ievadiet veselu skaitli, kas nav mazāks par {{min}}.",
       "numberRangeError": "Ievadiet veselu skaitli no {{min}} līdz {{max}}."
     },
-    "backToChat": "Atpakaļ uz tērzēšanu",
+    "backToChat": "Atpakaļ uz tēmu",
     "sidebar": {
       "title": "Iestatījumi",
       "ariaLabel": "Iestatījumu sadaļas"
@@ -1924,19 +1924,19 @@
   "chat": {
     "forkTitle": "Atzars: {{title}}",
     "loading": "Ielādē",
-    "noSessions": "Vēl nav sesiju",
+    "noSessions": "Vēl nav tēmu",
     "showMore": "Rādīt vēl {{count}}",
     "actions": "Tēmas darbības: {{title}}",
     "newInProject": "Sākt jaunu tēmu projektā {{project}}",
     "activePanel": {
-      "title": "Aktīvās tēmas",
-      "count": "Aktīvās tēmas: {{count}}",
+      "title": "Nesenās un aktīvās",
+      "count": "Nesenās un aktīvās: {{count}}",
       "pin": "Piespraust paneli",
       "unpin": "Atspraust paneli",
       "pinTopic": "Piespraust tēmu",
       "unpinTopic": "Atspraust tēmu",
       "move": "Pārvietot paneli",
-      "empty": "Nav aktīvu tēmu",
+      "empty": "Nav nesenu vai aktīvu tēmu",
       "running": "Darbojas",
       "queued": "Rindā",
       "recovery": "Nepieciešama uzmanība",
@@ -1954,7 +1954,7 @@
       "status": "Statuss",
       "project": "Projekts",
       "clearFilters": "Notīrīt filtrus",
-      "filteredEmpty": "Nav atbilstošu aktīvo tēmu",
+      "filteredEmpty": "Nav atbilstošu nesenu vai aktīvu tēmu",
       "backToGroups": "Atpakaļ uz grupām",
       "expandGroup": "Izvērst grupu “{{title}}”",
       "collapseGroup": "Sakļaut grupu “{{title}}”"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "{{count}} saistītas automatizācijas",
       "running": "Aģents darbojas",
       "updated": "Jauna aktivitāte",
-      "recovery": "Šai sarunai nepieciešama jūsu uzmanība"
+      "recovery": "Šai tēmai nepieciešama jūsu uzmanība"
     },
     "pin": "Piespraust",
     "unpin": "Atspraust",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "Veiciet dubultklikšķi, lai pārdēvētu",
     "renamePlaceholder": "Tēmas nosaukums",
     "renameProjectTitle": "Pārdēvēt projektu",
-    "renameProjectDescription": "Mainīt tikai šī projekta nosaukumu WebUI sānjoslā.",
+    "renameProjectDescription": "Mainīt tikai šī projekta nosaukumu WebUI.",
     "renameProjectPlaceholder": "Projekta nosaukums",
     "renameSave": "Saglabāt",
     "renameFailed": "Neizdevās saglabāt nosaukumu. Mēģiniet vēlreiz.",
@@ -1986,6 +1986,7 @@
     "newChat": "Jauna tēma",
     "groups": {
       "all": "Tēmas",
+      "general": "Vispārīgi",
       "projects": "Projekti",
       "archived": "Arhivētās"
     }
@@ -1993,22 +1994,22 @@
   "missionControl": {
     "selectStale": "Atlasīt neaktīvās 7 d.",
     "stale": "Neaktīvās 7 d.",
-    "activeSessions": "Aktīvās",
-    "liveSessions": "Aktīvās",
-    "groups": "Grupas",
-    "noActiveSessions": "Nav aktīvu sesiju",
+    "activeSessions": "Atvērtās",
+    "liveSessions": "Darbojas",
+    "groups": "Dalītās grupas",
+    "noActiveSessions": "Nav atvērtu tēmu",
     "channelEmptyHint": "Sāciet jaunu sarunu tērzēšanas lietotnē, lai to turpinātu šeit.",
     "filterArchived": "Filtrēt arhivētās",
     "restoreAll": "Atjaunot visas",
-    "noArchivedSessions": "Nav arhivētu sesiju",
+    "noArchivedSessions": "Nav arhivētu tēmu",
     "restoreNamed": "Atjaunot: {{title}}",
-    "addToGroup": "Pievienot grupai",
+    "addToGroup": "Pievienot dalītajai grupai",
     "selectNamed": "Atlasīt: {{title}}",
     "archiveNamed": "Arhivēt: {{title}}",
-    "removeFromGroup": "Noņemt no grupas",
-    "removeFromGroupNamed": "Noņemt no grupas: {{title}}",
-    "group": "Grupa",
-    "groupNamed": "Grupa: {{title}}",
+    "removeFromGroup": "Noņemt no dalītā skata",
+    "removeFromGroupNamed": "Noņemt no dalītā skata: {{title}}",
+    "group": "Dalītā grupa",
+    "groupNamed": "Dalītā grupa: {{title}}",
     "select": "Atlasīt",
     "deselect": "Atcelt atlasi",
     "batchCheckFailed": "Neizdevās pārbaudīt saistītās automatizācijas."
@@ -2081,18 +2082,18 @@
       "failed": "Konteksta saspiešana neizdevās",
       "succeeded": "Konteksts saspiests"
     },
-    "loadingConversation": "Ielādē sarunu",
+    "loadingConversation": "Ielādē tēmu",
     "header": {
       "toggleSidebar": "Pārslēgt sānjoslu",
       "toggleTheme": "Pārslēgt motīvu no galvenes",
-      "sessionInfo": "Šīs tērzēšanas automatizācijas"
+      "sessionInfo": "Šīs tēmas automatizācijas"
     },
     "sessionInfo": {
       "automations": "Automatizācijas",
       "count": "{{count}}",
       "loading": "Ielādē automatizācijas",
       "loadFailed": "Neizdevās ielādēt automatizācijas.",
-      "empty": "Šajā sesijā vēl nav automatizāciju.",
+      "empty": "Šajā tēmā vēl nav automatizāciju.",
       "openCalendar": "Skatīt visas kalendārā",
       "next": {
         "label": "{{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "Ielāde neizdevās. Mēģināt vēlreiz",
       "loadingNewer": "Ielādē jaunākus ziņojumus",
       "jumping": "Pāriet uz ziņojumu",
-      "loadFailed": "Neizdevās ielādēt sarunas vēsturi",
+      "loadFailed": "Neizdevās ielādēt tēmas vēsturi",
       "errors": {
         "changed": "Vēsture ir mainījusies. Atlasiet ziņojumu vēlreiz",
         "unavailable": "Vēsture vairs nav pieejama",
@@ -2593,7 +2594,7 @@
     "quoteCount": "Citāti ({{count}})",
     "quoteUnavailable": "Sākotnējais fragments nav pieejams",
     "askAboutSelection": "Jautāt par atlasīto",
-    "forkFromHere": "Jauna tērzēšana no šejienes",
+    "forkFromHere": "Jauna tēma no šejienes",
     "fallbackResponse": "Šai atbildei tika izmantots rezerves modelis; atbildēja {{preset}}.",
     "editMessage": "Rediģēt ziņojumu",
     "confirmEditResend": "Nosūtīt vēlreiz",
@@ -2707,11 +2708,11 @@
     "splitNamed": "Dalītais skats: {{title}}",
     "aria": "Darba panelis",
     "panesInTab": "Rūtis grupā {{title}}",
-    "createGroup": "Izveidot grupu",
-    "renameGroupTitle": "Pārdēvēt grupu",
-    "renameGroupDescription": "Piešķiriet šai grupai nosaukumu.",
-    "renameGroupPlaceholder": "Grupas nosaukums",
-    "dissolveTab": "Izformēt grupu",
+    "createGroup": "Izveidot dalīto grupu",
+    "renameGroupTitle": "Pārdēvēt dalīto grupu",
+    "renameGroupDescription": "Piešķiriet šai dalītajai grupai nosaukumu.",
+    "renameGroupPlaceholder": "Dalītās grupas nosaukums",
+    "dissolveTab": "Izformēt dalīto grupu",
     "layout": "Izkārtojums",
     "addPane": "Pievienot rūti",
     "paneLimit": "Maksimālais rūšu skaits: {{count}}",
@@ -2821,8 +2822,8 @@
       "breadcrumb": "Atpakaļceļš",
       "switchView": "Mainīt skatu",
       "switchProject": "Mainīt projektu",
-      "switchSession": "Mainīt sesiju",
-      "archiveSession": "Arhivēt sesiju"
+      "switchSession": "Mainīt tēmu",
+      "archiveSession": "Arhivēt tēmu"
     },
     "dialog": {
       "manual": "Ielīmēt ceļu",

@@ -167,7 +167,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       ], false, { groupBy: "project" });
       start(2);
       const mobile = width === 390;
-      const surface = page.getByRole(mobile ? "dialog" : "region", { name: "Active topics" });
+      const surface = page.getByRole(mobile ? "dialog" : "region", { name: "Recent & active" });
       const group = surface.getByTestId(`active-dialogue-${mobile ? "mobile" : "dimension"}-group-project:/demo/core`);
       const folder = group.locator('svg[data-icon="folder"]');
       const show = async () => { if (mobile) await page.getByTestId("live-pulse-trigger").click(); };
@@ -206,9 +206,9 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
     const page = await context.newPage();
     try {
       const { start, commands } = await openActiveTopics(page, 1440, [titles[0], { title: "Telegram", handle: "cats", channel: true }, titles[2]]);
-      const trigger = (count: number) => page.getByRole("button", { name: `Active topics: ${count}` });
+      const trigger = (count: number) => page.getByRole("button", { name: `Recent & active: ${count}` });
       const unpin = page.getByRole("button", { name: "Unpin panel" });
-      const pinned = page.getByRole("region", { name: "Active topics" });
+      const pinned = page.getByRole("region", { name: "Recent & active" });
       const viewAll = pinned.getByRole("button", { name: "View all" });
       const headerHeight = await pinned.locator("header").evaluate((el: HTMLElement) => el.offsetHeight);
       const footerHeight = await viewAll.evaluate(el => el.parentElement!.offsetHeight);
@@ -220,7 +220,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       const composer = page.getByRole("textbox", { name: "Message Review release notes" });
       await composer.focus();
       await trigger(2).hover();
-      const popover = page.getByRole("dialog", { name: "Active topics" });
+      const popover = page.getByRole("dialog", { name: "Recent & active" });
       const anchor = (await trigger(2).boundingBox())!;
       await expect.poll(async () => (await popover.boundingBox())?.x).toBeCloseTo(anchor.x, 0);
       await page.mouse.move(20, 400);
@@ -242,12 +242,12 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       await expect(popover).toBeHidden();
       await expect(trigger(2)).toBeFocused();
       await trigger(2).click();
-      await expect(popover.getByText("Active topics", { exact: true })).toBeVisible();
+      await expect(popover.getByText("Recent & active", { exact: true })).toBeVisible();
       const pin = page.getByRole("button", { name: "Pin panel" });
       await pin.hover();
       await expect(page.getByRole("tooltip", { name: "Pin panel" })).toBeVisible();
       await pin.click();
-      await expect(page.getByRole("region", { name: "Active topics" }).getByText("Active topics", { exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Recent & active" }).getByText("Recent & active", { exact: true })).toBeVisible();
       const grip = page.getByRole("button", { name: "Move panel" });
       await expect(grip).toBeFocused();
       await expect(page.getByRole("tooltip", { name: "Move panel" })).toBeVisible();
@@ -260,7 +260,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       expect(moved.x).toBeLessThan(before.x - 100);
       expect(moved.y).toBeGreaterThan(before.y + 90);
       start(2);
-      const panelRows = page.getByRole("region", { name: "Active topics" }).getByRole("listitem");
+      const panelRows = page.getByRole("region", { name: "Recent & active" }).getByRole("listitem");
       await expect(panelRows.last()).toContainText(titles[2]);
       await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
       const row = page.getByRole("button", { name: /^Telegram Telegram @cats Running$/ });
@@ -283,9 +283,9 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       await page.setViewportSize({ width: 390, height: 800 });
       await expect(grip).toHaveCount(0);
       await trigger(3).click();
-      const mobileSheet = page.getByRole("dialog", { name: "Active topics" });
+      const mobileSheet = page.getByRole("dialog", { name: "Recent & active" });
       await expect(mobileSheet).toBeVisible();
-      await expect(mobileSheet.getByRole("heading", { name: "Active topics" })).toBeVisible();
+      await expect(mobileSheet.getByRole("heading", { name: "Recent & active" })).toBeVisible();
       await expect.poll(async () => {
         const bounds = await mobileSheet.boundingBox();
         return bounds ? bounds.y + bounds.height : 0;
@@ -297,7 +297,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       await expect(more).toHaveCSS("height", "44px");
       await more.click();
       await expect(mobileSheet.getByRole("button", { name: "Pin topic" })).toBeVisible();
-      await expect(mobileSheet.getByRole("button", { name: "Archive session" })).toHaveCount(0);
+      await expect(mobileSheet.getByRole("button", { name: "Archive topic" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await page.setViewportSize({ width: 1440, height: 800 });
       await expect(grip).toBeVisible();
@@ -310,7 +310,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
     }
   }
 
-  // Handle colors in Active topics and session menu across light and dark themes
+  // Handle colors in Recent & active and session menu across light and dark themes
   {
     const page = await context.newPage();
     try {
@@ -336,8 +336,8 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), colorScheme === "dark");
-        await page.getByRole("button", { name: "Active topics: 3" }).click();
-        const panel = page.getByRole("dialog", { name: "Active topics" });
+        await page.getByRole("button", { name: "Recent & active: 3" }).click();
+        const panel = page.getByRole("dialog", { name: "Recent & active" });
         const splitRow = panel.getByTestId("active-dialogue-group-tab:websocket:topic-0");
         await expectHandleColor(panel, 3, "docs");
         await expectHandleColor(splitRow, 1, "notes");
@@ -364,7 +364,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
     try {
       await page.addInitScript(() => { Object.defineProperty(navigator, "platform", { value: "Win32" }); });
       await openActiveTopics(page, 1440, [titles[0], "日常 PR"]);
-      const floatingPanel = page.getByRole("region", { name: "Active topics" });
+      const floatingPanel = page.getByRole("region", { name: "Recent & active" });
       const trigger = page.getByTestId("live-pulse-trigger");
       await expect(floatingPanel).toBeVisible();
       await expect(floatingPanel.getByText("日常 PR", { exact: true })).toHaveCSS(
@@ -392,7 +392,7 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       await expect(trigger).toBeVisible();
 
       await trigger.click();
-      await page.getByRole("dialog", { name: "Active topics" }).getByRole("button", { name: /^Review release notes/ }).click();
+      await page.getByRole("dialog", { name: "Recent & active" }).getByRole("button", { name: /^Review release notes/ }).click();
       await expect(floatingPanel).toBeVisible();
       await page.setViewportSize({ width: 900, height: 800 });
       await expect(floatingPanel).toHaveCount(0);
@@ -420,8 +420,8 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
     try {
       const names = [...titles, ...Array.from({ length: 12 }, (_, i) => `Chat ${i + 4}`)];
       const { start } = await openActiveTopics(page, 1280, names);
-      await page.getByRole("button", { name: "Active topics: 2" }).click();
-      const panel = page.getByRole("dialog", { name: "Active topics" });
+      await page.getByRole("button", { name: "Recent & active: 2" }).click();
+      const panel = page.getByRole("dialog", { name: "Recent & active" });
       const list = panel.getByRole("list").first();
       const footer = panel.getByRole("button", { name: "View all" });
       await expect(list).toHaveCSS("mask-image", "none");
@@ -453,11 +453,11 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
     const page = await context.newPage();
     try {
       await openActiveTopics(page, 390, [{ title: "Release checks" }, { title: "Loose note" }], false, { groupBy: "project" });
-      await page.getByRole("button", { name: "Active topics: 2", exact: true }).click();
-      const sheet = page.getByRole("dialog", { name: "Active topics" });
+      await page.getByRole("button", { name: "Recent & active: 2", exact: true }).click();
+      const sheet = page.getByRole("dialog", { name: "Recent & active" });
       await expect(sheet.getByRole("button", { name: "Group by: Project", exact: true })).toBeVisible();
       await expect(sheet.getByRole("button", { name: /^Release checks/ })).toHaveCount(0);
-      await sheet.getByRole("button", { name: "Topics 2", exact: true }).click();
+      await sheet.getByRole("button", { name: "General 2", exact: true }).click();
       await expect(sheet.getByRole("button", { name: /^Release checks/ })).toBeVisible();
       await sheet.getByRole("button", { name: /^Loose note/ }).click();
       await expect(page).toHaveURL(/websocket%3Atopic-1$/);
@@ -483,7 +483,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       const { start } = await openActiveTopics(page, 1440, seed);
       start(2); start(3); start(4);
 
-      const panel = page.getByRole("region", { name: "Active topics" });
+      const panel = page.getByRole("region", { name: "Recent & active" });
       const groupBtn = panel.getByTestId("active-dialogues-group-trigger");
       const filterBtn = panel.getByTestId("active-dialogues-filter-trigger");
       const filterMenu = page.getByTestId("active-dialogues-filter-menu");
@@ -493,7 +493,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       };
 
       const [titleBox, groupBox, filterBox, unpinBox] = (await Promise.all([
-        panel.getByText("Active topics", { exact: true }).boundingBox(),
+        panel.getByText("Recent & active", { exact: true }).boundingBox(),
         groupBtn.boundingBox(),
         filterBtn.boundingBox(),
         panel.getByRole("button", { name: "Unpin panel" }).boundingBox(),
@@ -504,7 +504,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       expect(Math.abs(groupBox.y - unpinBox.y)).toBeLessThanOrEqual(4);
 
       await selectGroup(panel, "Project");
-      for (const name of [/Atlas 2/, /Beacon 1/, /Cedar 1/, /Topics 1/]) {
+      for (const name of [/Atlas 2/, /Beacon 1/, /Cedar 1/, /General 1/]) {
         await expect(panel.getByRole("button", { name })).toBeVisible();
       }
       await filterBtn.click();
@@ -517,7 +517,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       await expect(panel.getByRole("button", { name: /Atlas 1/ })).toBeVisible();
       await expect(panel.getByRole("button", { name: /Beacon 1/ })).toBeVisible();
       await expect(panel.getByRole("button", { name: /Cedar/ })).toHaveCount(0);
-      await expect(panel.getByRole("button", { name: /Topics/ })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: /General/ })).toHaveCount(0);
 
       await panel.getByRole("button", { name: /Beacon 1/ }).hover();
       const beaconMenu = page.getByTestId("active-dialogue-dimension-menu-project:/demo/beacon");
@@ -533,7 +533,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       await filterMenu.getByRole("button", { name: "Clear filters" }).click();
       const projectGroup = filterMenu.getByRole("group", { name: "Project" });
       await projectGroup.getByRole("checkbox", { name: /Atlas/ }).click();
-      await projectGroup.getByRole("checkbox", { name: /Topics/ }).click();
+      await projectGroup.getByRole("checkbox", { name: /General/ }).click();
       await page.keyboard.press("Escape");
 
       for (const name of [/Needs attention 1/, /New reply 1/, /Recently viewed 1/]) {
@@ -547,13 +547,13 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       await filterBtn.click();
       await filterMenu.getByRole("group", { name: "Status" }).getByRole("checkbox", { name: /Recently active/ }).click();
       await page.keyboard.press("Escape");
-      await expect(panel.getByText("No matching active topics")).toBeVisible();
+      await expect(panel.getByText("No matching recent or active topics")).toBeVisible();
       await panel.getByRole("button", { name: "Clear filters" }).click();
       await expect(filterBtn).not.toHaveAttribute("data-active");
 
       await page.setViewportSize({ width: 390, height: 800 });
       await page.getByTestId("live-pulse-trigger").click();
-      const sheet = page.getByRole("dialog", { name: "Active topics" });
+      const sheet = page.getByRole("dialog", { name: "Recent & active" });
       await selectGroup(sheet, "Project");
       await sheet.getByRole("button", { name: /Atlas 2/ }).click();
       await expect(sheet.getByTestId("active-dialogues-mobile-back")).toBeVisible();
@@ -568,13 +568,13 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
     }
   }
 
-  // Only explicitly opened Active topics list takes keyboard focus
+  // Only explicitly opened Recent & active list takes keyboard focus
   {
     const page = await context.newPage();
     try {
       await openActiveTopics(page, 1280);
-      const trigger = page.getByRole("button", { name: "Active topics: 2" });
-      const list = page.getByRole("dialog", { name: "Active topics" });
+      const trigger = page.getByRole("button", { name: "Recent & active: 2" });
+      const list = page.getByRole("dialog", { name: "Recent & active" });
       const composer = page.getByRole("textbox", { name: "Message Review release notes" });
 
       await composer.fill("Unsent");
@@ -636,7 +636,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       const { start } = await openActiveTopics(page, 1440, seed);
       for (let i = 2; i < seed.length; i++) start(i);
 
-      const panel = page.getByRole("region", { name: "Active topics" });
+      const panel = page.getByRole("region", { name: "Recent & active" });
       const beaconMenu = page.getByTestId("active-dialogue-dimension-menu-project:/demo/beacon");
       await panel.getByTestId("active-dialogues-group-trigger").click();
       await page.getByTestId("active-dialogues-group-menu").getByRole("menuitemradio", { name: "Project" }).click();
@@ -670,7 +670,7 @@ test("bottom edge fade, grouping/filtering, diagonal submenu paths, and focus ow
       const groupMenu = page.getByTestId("active-dialogues-group-menu");
       await expect(groupMenu).toBeVisible();
       await expect(beaconMenu).toHaveCount(0);
-      const looseBox = (await panel.getByRole("button", { name: /Topics 1/ }).boundingBox())!;
+      const looseBox = (await panel.getByRole("button", { name: /General 1/ }).boundingBox())!;
       await page.mouse.move(looseBox.x + looseBox.width - 12, looseBox.y + looseBox.height / 2);
       await expect(page.locator("[data-active-dialogue-submenu][data-testid^='active-dialogue-dimension-menu-']")).toHaveCount(0);
       await page.mouse.click(looseBox.x + looseBox.width - 12, looseBox.y + looseBox.height / 2);
@@ -705,7 +705,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
         { title: "Check browser layout", handle: "layout", reply: denseBlock },
       ], false, undefined, "paper");
 
-      const panel = page.getByRole("region", { name: "Active topics" });
+      const panel = page.getByRole("region", { name: "Recent & active" });
       const grip = panel.getByRole("button", { name: "Move panel" });
       const viewAll = panel.getByRole("button", { name: "View all" });
       const topic0Btn = panel.getByRole("button", { name: /^Review release notes/ });
@@ -892,7 +892,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
         { title: "Overnight bug fix", project: { path: "/demo/nanobot", name: "nanobot" }, handle: "tira", row: { running: false, viewed_until_ms: baseNow + eightHours } },
       ];
       const { commands } = await openActiveTopics(page, 1440, seed);
-      const panel = page.getByRole("region", { name: "Active topics" });
+      const panel = page.getByRole("region", { name: "Recent & active" });
       const topicRows = panel.locator("button[data-active-dialogue-item]");
       await expect(topicRows).toHaveCount(2);
       await expect(topicRows.nth(0)).toContainText("Quick scratch");
@@ -905,7 +905,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await page.keyboard.press("Tab");
       await expect(pinBug).toBeFocused();
       await page.keyboard.press("Tab");
-      await expect(actions.getByRole("button", { name: "Archive session" })).toBeFocused();
+      await expect(actions.getByRole("button", { name: "Archive topic" })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(actions).toHaveCSS("width", "0px");
       await topicRows.nth(1).hover();
@@ -1009,7 +1009,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
     await page.getByRole("menuitem", { name: new RegExp(topic.title) }).click();
     await read(topic);
   };
-  const panel = page.getByRole("region", { name: "Active topics" });
+  const panel = page.getByRole("region", { name: "Recent & active" });
   const viewed = (title: string) => panel.getByRole("button", { name: title, exact: true });
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
@@ -1020,7 +1020,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
   try {
     await freshTab.setViewportSize({ width: 1440, height: 800 });
     await freshTab.goto(page.url());
-    const otherRows = freshTab.getByRole("region", { name: "Active topics" }).getByRole("listitem");
+    const otherRows = freshTab.getByRole("region", { name: "Recent & active" }).getByRole("listitem");
     await expect(otherRows).toHaveText([guide.title]);
     now += 3_600_000;
     await page.clock.fastForward("01:00:00");

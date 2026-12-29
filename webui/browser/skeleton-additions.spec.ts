@@ -269,7 +269,7 @@ for (const width of [390, 1440]) {
       for (const surface of ["session-jobs", "linear-members"]) {
         const open = async (state: string) => {
           await page.goto(fixture(surface, state));
-          if (surface === "session-jobs") await page.getByRole("button", { name: "Automations for this chat" }).click();
+          if (surface === "session-jobs") await page.getByRole("button", { name: "Automations for this topic" }).click();
           else await page.locator("button[aria-expanded]").first().click();
           await settle(page);
         };
@@ -286,7 +286,7 @@ for (const width of [390, 1440]) {
 
       for (const surface of ["settings", "automations", "session-jobs", "linear-members"]) {
         await page.goto(fixture(surface, "refresh"));
-        if (surface === "session-jobs") await page.getByRole("button", { name: "Automations for this chat" }).click();
+        if (surface === "session-jobs") await page.getByRole("button", { name: "Automations for this topic" }).click();
         if (surface === "linear-members") await page.locator("button[aria-expanded]").first().click();
         await measureByLocale(page, async () => {
           await expect(status(page)).toHaveCount(0);

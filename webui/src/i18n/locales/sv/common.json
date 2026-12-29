@@ -470,7 +470,7 @@
     "newChat": "Nytt ämne",
     "searchAria": "Sök",
     "searchPlaceholder": "Sök i inläst innehåll",
-    "searchLimit": "Meddelandetexten matchade {{count}} konversationer. Begränsa din sökning för mer exakta resultat.",
+    "searchLimit": "Meddelandetexten matchade {{count}} ämnen. Begränsa din sökning för mer exakta resultat.",
     "noSearchResults": "Inga matchande ämnen",
     "settings": "Inställningar",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Ange ett heltal som är minst {{min}}.",
       "numberRangeError": "Ange ett heltal från {{min}} till {{max}}."
     },
-    "backToChat": "Tillbaka till chatten",
+    "backToChat": "Tillbaka till ämnet",
     "sidebar": {
       "title": "Inställningar",
       "ariaLabel": "Inställningsavsnitt"
@@ -1924,19 +1924,19 @@
   "chat": {
     "forkTitle": "Förgrening: {{title}}",
     "loading": "Laddar",
-    "noSessions": "Inga sessioner än",
+    "noSessions": "Inga ämnen än",
     "showMore": "Visa {{count}} till",
     "actions": "Ämnesåtgärder för {{title}}",
     "newInProject": "Starta ett nytt ämne i {{project}}",
     "activePanel": {
-      "title": "Aktiva ämnen",
-      "count": "Aktiva ämnen: {{count}}",
+      "title": "Senaste och aktiva",
+      "count": "Senaste och aktiva: {{count}}",
       "pin": "Fäst panel",
       "unpin": "Lossa panel",
       "pinTopic": "Fäst ämne",
       "unpinTopic": "Lossa ämne",
       "move": "Flytta panel",
-      "empty": "Inga aktiva ämnen",
+      "empty": "Inga senaste eller aktiva ämnen",
       "running": "Körs",
       "queued": "I kö",
       "recovery": "Behöver uppmärksamhet",
@@ -1954,7 +1954,7 @@
       "status": "Status",
       "project": "Projekt",
       "clearFilters": "Rensa filter",
-      "filteredEmpty": "Inga matchande aktiva ämnen",
+      "filteredEmpty": "Inga matchande senaste eller aktiva ämnen",
       "backToGroups": "Tillbaka till grupper",
       "expandGroup": "Fäll ut {{title}}",
       "collapseGroup": "Fäll ihop {{title}}"
@@ -1966,7 +1966,7 @@
       "linkedAutomations_other": "{{count}} kopplade automatiseringar",
       "running": "Agenten körs",
       "updated": "Ny aktivitet",
-      "recovery": "Den här konversationen behöver din uppmärksamhet"
+      "recovery": "Det här ämnet behöver din uppmärksamhet"
     },
     "pin": "Fäst",
     "unpin": "Lossa",
@@ -1974,7 +1974,7 @@
     "doubleClickRename": "Dubbelklicka för att byta namn",
     "renamePlaceholder": "Ämnesnamn",
     "renameProjectTitle": "Byt namn på projekt",
-    "renameProjectDescription": "Ändrar bara projektets namn i sidopanelen i WebUI.",
+    "renameProjectDescription": "Ändrar bara hur det här projektet visas i WebUI.",
     "renameProjectPlaceholder": "Projektnamn",
     "renameSave": "Spara",
     "renameFailed": "Kunde inte spara namnet. Försök igen.",
@@ -1985,6 +1985,7 @@
     "newChat": "Nytt ämne",
     "groups": {
       "all": "Ämnen",
+      "general": "Allmänt",
       "projects": "Projekt",
       "archived": "Arkiverade"
     }
@@ -1992,22 +1993,22 @@
   "missionControl": {
     "selectStale": "Markera inaktiva 7 d",
     "stale": "Inaktiva 7 d",
-    "activeSessions": "Aktiva",
-    "liveSessions": "Aktiva",
-    "groups": "Grupper",
-    "noActiveSessions": "Inga aktiva sessioner",
+    "activeSessions": "Öppna",
+    "liveSessions": "Körs",
+    "groups": "Delade grupper",
+    "noActiveSessions": "Inga öppna ämnen",
     "channelEmptyHint": "Starta en ny konversation i chattappen för att fortsätta den här.",
     "filterArchived": "Filtrera arkiverade",
     "restoreAll": "Återställ alla",
-    "noArchivedSessions": "Inga arkiverade sessioner",
+    "noArchivedSessions": "Inga arkiverade ämnen",
     "restoreNamed": "Återställ: {{title}}",
-    "addToGroup": "Lägg till i grupp",
+    "addToGroup": "Lägg till i delad grupp",
     "selectNamed": "Markera: {{title}}",
     "archiveNamed": "Arkivera: {{title}}",
-    "removeFromGroup": "Ta bort från grupp",
-    "removeFromGroupNamed": "Ta bort från grupp: {{title}}",
-    "group": "Gruppera",
-    "groupNamed": "Gruppera: {{title}}",
+    "removeFromGroup": "Ta bort från delad vy",
+    "removeFromGroupNamed": "Ta bort från delad vy: {{title}}",
+    "group": "Delad grupp",
+    "groupNamed": "Delad grupp: {{title}}",
     "select": "Markera",
     "deselect": "Avmarkera",
     "batchCheckFailed": "Kunde inte kontrollera kopplade automatiseringar."
@@ -2080,18 +2081,18 @@
       "failed": "Kontextkomprimeringen misslyckades",
       "succeeded": "Kontexten komprimerades"
     },
-    "loadingConversation": "Läser in konversation",
+    "loadingConversation": "Läser in ämne",
     "header": {
       "toggleSidebar": "Växla sidopanel",
       "toggleTheme": "Växla tema från sidhuvudet",
-      "sessionInfo": "Automatiseringar för den här chatten"
+      "sessionInfo": "Automatiseringar för det här ämnet"
     },
     "sessionInfo": {
       "automations": "Automatiseringar",
       "count": "{{count}}",
       "loading": "Läser in automatiseringar",
       "loadFailed": "Kunde inte läsa in automatiseringar.",
-      "empty": "Inga automatiseringar i den här sessionen ännu.",
+      "empty": "Inga automatiseringar i det här ämnet ännu.",
       "openCalendar": "Visa alla i kalendern",
       "next": {
         "label": "{{time}}",
@@ -2281,7 +2282,7 @@
       "retryLabel": "Inläsningen misslyckades. Försök igen",
       "loadingNewer": "Läser in nyare meddelanden",
       "jumping": "Hoppar till meddelande",
-      "loadFailed": "Kunde inte läsa in konversationshistoriken",
+      "loadFailed": "Kunde inte läsa in ämneshistoriken",
       "errors": {
         "changed": "Historiken har ändrats; välj meddelandet igen",
         "unavailable": "Historiken är inte längre tillgänglig",
@@ -2584,7 +2585,7 @@
     "quoteCount": "Citat ({{count}})",
     "quoteUnavailable": "Ursprungligt avsnitt är otillgängligt",
     "askAboutSelection": "Fråga om markering",
-    "forkFromHere": "Ny chatt härifrån",
+    "forkFromHere": "Nytt ämne härifrån",
     "fallbackResponse": "Det här svaret växlade till en reservmodell och besvarades av {{preset}}.",
     "editMessage": "Redigera meddelande",
     "confirmEditResend": "Skicka igen",
@@ -2697,11 +2698,11 @@
     "splitNamed": "Delad vy: {{title}}",
     "aria": "Arbetsvy",
     "panesInTab": "Paneler i {{title}}",
-    "createGroup": "Skapa grupp",
-    "renameGroupTitle": "Byt namn på grupp",
-    "renameGroupDescription": "Ge den här gruppen ett namn.",
-    "renameGroupPlaceholder": "Gruppnamn",
-    "dissolveTab": "Lös upp grupp",
+    "createGroup": "Skapa delad grupp",
+    "renameGroupTitle": "Byt namn på delad grupp",
+    "renameGroupDescription": "Ge den här delade gruppen ett namn.",
+    "renameGroupPlaceholder": "Namn på delad grupp",
+    "dissolveTab": "Lös upp delad grupp",
     "layout": "Layout",
     "addPane": "Lägg till panel",
     "paneLimit": "Högst {{count}} paneler",
@@ -2811,8 +2812,8 @@
       "breadcrumb": "Länkstig",
       "switchView": "Byt vy",
       "switchProject": "Byt projekt",
-      "switchSession": "Byt session",
-      "archiveSession": "Arkivera session"
+      "switchSession": "Byt ämne",
+      "archiveSession": "Arkivera ämne"
     },
     "dialog": {
       "manual": "Klistra in sökväg",

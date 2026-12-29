@@ -69,7 +69,7 @@ describe("Settings system domains", () => {
       onBackToChat: leaveSaved,
     });
     expect(screen.getByText("Changes take effect after restart")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(leaveSaved).toHaveBeenCalledTimes(1);
     expect(requestMutationMock).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe("Settings system domains", () => {
 
     const leaveClean = vi.fn();
     renderSettingsView({ initialSection: "runtime", initialSettings: settingsPayload(), onBackToChat: leaveClean });
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     expect(leaveClean).toHaveBeenCalledTimes(1);
     resetScenario();
 
@@ -560,7 +560,7 @@ describe("Settings system domains", () => {
     await waitFor(() => expect(onStartAutomationChat).toHaveBeenCalledWith(
       "Summarize updates every weekday at 9", undefined, { intent: "create_automation" }, null,
     ));
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     expect(onBackToChat).toHaveBeenCalledTimes(1);
     resetScenario();
 

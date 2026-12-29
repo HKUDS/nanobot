@@ -446,7 +446,7 @@ describe("Runtime configuration settings", () => {
       const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
       fireEvent.change(field, { target: { value: "150" } });
       expect(requestMutationMock, outcome).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+      fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
       await waitFor(() => expect(requestMutationMock, outcome).toHaveBeenNthCalledWith(1,
         "settings.runtime_config.update", { values: { [path]: 150 } }, 20_000,
       ));
@@ -494,7 +494,7 @@ describe("Runtime configuration settings", () => {
     fireEvent.change(port, { target: { value: "18791" } });
     expect(requestMutationMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     let dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
     expect(leaveSave).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -502,7 +502,7 @@ describe("Runtime configuration settings", () => {
     expect(port).toHaveValue(18791);
     expect(leaveSave).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
@@ -527,7 +527,7 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://localhost:8080");
     fireEvent.change(screen.getByRole("textbox", { name: "Shared proxy" }), { target: { value: "http://proxy:9001" } });
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     const discardDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
     expect(leaveDiscard).not.toHaveBeenCalled();
     fireEvent.click(within(discardDialog).getByRole("button", { name: "Discard changes" }));
@@ -550,7 +550,7 @@ describe("Runtime configuration settings", () => {
       onBackToChat: leaveDrafts,
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Idle timeout" }), { target: { value: "45" } });
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
     expect(leaveDrafts).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
@@ -560,7 +560,7 @@ describe("Runtime configuration settings", () => {
     const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
     fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
     fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
     expect(leaveDrafts).toHaveBeenCalledTimes(1);
   });

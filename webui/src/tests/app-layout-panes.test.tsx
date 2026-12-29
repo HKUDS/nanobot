@@ -155,7 +155,7 @@ describe("App layout", () => {
         name: "Topic actions for Alpha child",
       }), { button: 0, ctrlKey: false });
       expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
-      expect(screen.queryByRole("menuitem", { name: "Create group" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Create split group" })).not.toBeInTheDocument();
     }
 
     for (const mobile of [false, true]) {

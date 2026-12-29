@@ -222,7 +222,7 @@ function ToolbarControls({ controls }: { controls: ViewControls }) {
   const { tabIndex, mobile } = controls.list;
   const { filterCount, groupBy, activeToolbarMenu, setActiveToolbarMenu } = controls;
   const facets = useMemo(
-    () => getActiveDialogueFilterFacets(controls.allItems, controls.filter, t("chat.groups.all")),
+    () => getActiveDialogueFilterFacets(controls.allItems, controls.filter, t("chat.groups.general")),
     [controls.allItems, controls.filter, t],
   );
   const dimensions = {
@@ -895,7 +895,7 @@ function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelect
   const splitSource = prefs.groupBy === "none" ? filteredItems : items;
   const splits = useMemo(() => splitGroups(splitSource), [splitSource]);
   const groups = useMemo(() => (prefs.groupBy === "none" ? [] : buildActiveDialogueGroups(filteredItems, prefs.groupBy, {
-    statusLabel: (status) => t(`chat.activePanel.${status}`), generalLabel: t("chat.groups.all"),
+    statusLabel: (status) => t(`chat.activePanel.${status}`), generalLabel: t("chat.groups.general"),
   }, items)), [filteredItems, items, prefs.groupBy, t]);
 
   useEffect(() => {

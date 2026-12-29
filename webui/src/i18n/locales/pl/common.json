@@ -470,7 +470,7 @@
     "newChat": "Nowy temat",
     "searchAria": "Szukaj",
     "searchPlaceholder": "Szukaj w załadowanej treści",
-    "searchLimit": "Liczba rozmów z pasującą treścią wiadomości: {{count}}. Zawęź wyszukiwanie, aby uzyskać dokładniejsze wyniki.",
+    "searchLimit": "Liczba tematów z pasującą treścią wiadomości: {{count}}. Zawęź wyszukiwanie, aby uzyskać dokładniejsze wyniki.",
     "noSearchResults": "Brak pasujących tematów",
     "settings": "Ustawienia",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Wpisz liczbę całkowitą nie mniejszą niż {{min}}.",
       "numberRangeError": "Wpisz liczbę całkowitą od {{min}} do {{max}}."
     },
-    "backToChat": "Wróć do czatu",
+    "backToChat": "Wróć do tematu",
     "sidebar": {
       "title": "Ustawienia",
       "ariaLabel": "Sekcje ustawień"
@@ -1924,19 +1924,19 @@
   "chat": {
     "forkTitle": "Odgałęzienie: {{title}}",
     "loading": "Ładowanie",
-    "noSessions": "Nie ma jeszcze sesji",
+    "noSessions": "Nie ma jeszcze tematów",
     "showMore": "Pokaż więcej ({{count}})",
     "actions": "Działania dla tematu {{title}}",
     "newInProject": "Rozpocznij nowy temat w {{project}}",
     "activePanel": {
-      "title": "Aktywne tematy",
-      "count": "Aktywne tematy: {{count}}",
+      "title": "Ostatnie i aktywne",
+      "count": "Ostatnie i aktywne: {{count}}",
       "pin": "Przypnij panel",
       "unpin": "Odepnij panel",
       "pinTopic": "Przypnij temat",
       "unpinTopic": "Odepnij temat",
       "move": "Przenieś panel",
-      "empty": "Brak aktywnych tematów",
+      "empty": "Brak ostatnich ani aktywnych tematów",
       "running": "W toku",
       "queued": "W kolejce",
       "recovery": "Wymaga uwagi",
@@ -1954,7 +1954,7 @@
       "status": "Stan",
       "project": "Projekt",
       "clearFilters": "Wyczyść filtry",
-      "filteredEmpty": "Brak pasujących aktywnych tematów",
+      "filteredEmpty": "Brak pasujących ostatnich ani aktywnych tematów",
       "backToGroups": "Wróć do grup",
       "expandGroup": "Rozwiń {{title}}",
       "collapseGroup": "Zwiń {{title}}"
@@ -1968,7 +1968,7 @@
       "linkedAutomations_other": "{{count}} powiązanej automatyzacji",
       "running": "Agent pracuje",
       "updated": "Nowa aktywność",
-      "recovery": "Ta rozmowa wymaga Twojej uwagi"
+      "recovery": "Ten temat wymaga Twojej uwagi"
     },
     "pin": "Przypnij",
     "unpin": "Odepnij",
@@ -1976,7 +1976,7 @@
     "doubleClickRename": "Kliknij dwukrotnie, aby zmienić nazwę",
     "renamePlaceholder": "Nazwa tematu",
     "renameProjectTitle": "Zmień nazwę projektu",
-    "renameProjectDescription": "Nazwa tego projektu zmieni się tylko na pasku bocznym WebUI.",
+    "renameProjectDescription": "Zmień tylko wyświetlaną nazwę tego projektu w WebUI.",
     "renameProjectPlaceholder": "Nazwa projektu",
     "renameSave": "Zapisz",
     "renameFailed": "Nie udało się zapisać nazwy. Spróbuj ponownie.",
@@ -1987,6 +1987,7 @@
     "newChat": "Nowy temat",
     "groups": {
       "all": "Tematy",
+      "general": "Ogólne",
       "projects": "Projekty",
       "archived": "Zarchiwizowane"
     }
@@ -1994,22 +1995,22 @@
   "missionControl": {
     "selectStale": "Zaznacz nieaktywne od 7 dni",
     "stale": "Nieaktywne od 7 dni",
-    "activeSessions": "Aktywne",
-    "liveSessions": "Aktywne",
-    "groups": "Grupy",
-    "noActiveSessions": "Brak aktywnych sesji",
+    "activeSessions": "Otwarte",
+    "liveSessions": "W toku",
+    "groups": "Grupy podziału",
+    "noActiveSessions": "Brak otwartych tematów",
     "channelEmptyHint": "Rozpocznij nową rozmowę w komunikatorze, aby kontynuować ją tutaj.",
     "filterArchived": "Filtruj zarchiwizowane",
     "restoreAll": "Przywróć wszystkie",
-    "noArchivedSessions": "Brak zarchiwizowanych sesji",
+    "noArchivedSessions": "Brak zarchiwizowanych tematów",
     "restoreNamed": "Przywróć: {{title}}",
-    "addToGroup": "Dodaj do grupy",
+    "addToGroup": "Dodaj do grupy podziału",
     "selectNamed": "Zaznacz: {{title}}",
     "archiveNamed": "Archiwizuj: {{title}}",
-    "removeFromGroup": "Usuń z grupy",
-    "removeFromGroupNamed": "Usuń z grupy: {{title}}",
-    "group": "Grupuj",
-    "groupNamed": "Grupuj: {{title}}",
+    "removeFromGroup": "Usuń z podzielonego widoku",
+    "removeFromGroupNamed": "Usuń z podzielonego widoku: {{title}}",
+    "group": "Grupa podziału",
+    "groupNamed": "Grupa podziału: {{title}}",
     "select": "Zaznacz",
     "deselect": "Odznacz",
     "batchCheckFailed": "Nie udało się sprawdzić powiązanych automatyzacji."
@@ -2082,18 +2083,18 @@
       "failed": "Kompaktowanie kontekstu nie powiodło się",
       "succeeded": "Kontekst skompaktowany"
     },
-    "loadingConversation": "Ładowanie rozmowy",
+    "loadingConversation": "Ładowanie tematu",
     "header": {
       "toggleSidebar": "Przełącz pasek boczny",
       "toggleTheme": "Przełącz motyw w nagłówku",
-      "sessionInfo": "Automatyzacje tego czatu"
+      "sessionInfo": "Automatyzacje tego tematu"
     },
     "sessionInfo": {
       "automations": "Automatyzacje",
       "count": "{{count}}",
       "loading": "Ładowanie automatyzacji",
       "loadFailed": "Nie udało się załadować automatyzacji.",
-      "empty": "W tej sesji nie ma jeszcze automatyzacji.",
+      "empty": "W tym temacie nie ma jeszcze automatyzacji.",
       "openCalendar": "Pokaż wszystkie w kalendarzu",
       "next": {
         "label": "{{time}}",
@@ -2283,7 +2284,7 @@
       "retryLabel": "Nie udało się załadować wiadomości. Spróbuj ponownie",
       "loadingNewer": "Ładowanie nowszych wiadomości",
       "jumping": "Przechodzenie do wiadomości",
-      "loadFailed": "Nie udało się załadować historii rozmowy",
+      "loadFailed": "Nie udało się załadować historii tematu",
       "errors": {
         "changed": "Historia się zmieniła. Wybierz wiadomość ponownie",
         "unavailable": "Historia nie jest już dostępna",
@@ -2602,7 +2603,7 @@
     "quoteCount": "Cytaty ({{count}})",
     "quoteUnavailable": "Oryginalny fragment jest niedostępny",
     "askAboutSelection": "Zapytaj o zaznaczony fragment",
-    "forkFromHere": "Nowy czat od tego miejsca",
+    "forkFromHere": "Nowy temat od tego miejsca",
     "fallbackResponse": "Przełączono na model zapasowy. Odpowiedź wygenerował {{preset}}.",
     "editMessage": "Edytuj wiadomość",
     "confirmEditResend": "Wyślij ponownie",
@@ -2717,11 +2718,11 @@
     "splitNamed": "Podzielony widok: {{title}}",
     "aria": "Obszar roboczy",
     "panesInTab": "Panele w {{title}}",
-    "createGroup": "Utwórz grupę",
-    "renameGroupTitle": "Zmień nazwę grupy",
-    "renameGroupDescription": "Nadaj nazwę tej grupie.",
-    "renameGroupPlaceholder": "Nazwa grupy",
-    "dissolveTab": "Rozwiąż grupę",
+    "createGroup": "Utwórz grupę podziału",
+    "renameGroupTitle": "Zmień nazwę grupy podziału",
+    "renameGroupDescription": "Nadaj nazwę tej grupie podziału.",
+    "renameGroupPlaceholder": "Nazwa grupy podziału",
+    "dissolveTab": "Rozwiąż grupę podziału",
     "layout": "Układ",
     "addPane": "Dodaj panel",
     "paneLimit": "Maksymalna liczba paneli: {{count}}",
@@ -2831,8 +2832,8 @@
       "breadcrumb": "Ścieżka nawigacji",
       "switchView": "Zmień widok",
       "switchProject": "Zmień projekt",
-      "switchSession": "Zmień sesję",
-      "archiveSession": "Zarchiwizuj sesję"
+      "switchSession": "Zmień temat",
+      "archiveSession": "Zarchiwizuj temat"
     },
     "dialog": {
       "manual": "Wklej ścieżkę",

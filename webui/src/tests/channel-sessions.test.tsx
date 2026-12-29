@@ -229,7 +229,7 @@ it("groups channel chats by platform and preserves native project filters and cr
   const cats = { name: /^Cat topic prompt/ };
   const telegramRegion = within(await overview.findByRole("region", telegram));
   const discordRegion = within(overview.getByRole("region", discord));
-  const live = within(overview.getByRole("region", { name: "Active" }));
+  const live = within(overview.getByRole("region", { name: "Running" }));
   expect(live.getByRole("button", cats)).toBeInTheDocument();
   expect(live.getByRole("img", { name: "Agent running" })).toBeInTheDocument();
   expect(telegramRegion.getByRole("button", { name: "Dog topic prompt" })).toBeInTheDocument();
@@ -242,11 +242,11 @@ it("groups channel chats by platform and preserves native project filters and cr
   const sharedRegion = within(overview.getByRole("region", project));
   expect(sharedRegion.getByText("Native topic")).toBeInTheDocument();
   expect(sharedRegion.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
-  const topics = { name: "Topics" };
-  const topicRows = () => within(overview.getByRole("region", topics)).getAllByRole("listitem");
+  const general = { name: "General" };
+  const topicRows = () => within(overview.getByRole("region", general)).getAllByRole("listitem");
   expect(topicRows()).toHaveLength(1);
   expect(topicRows()[0]).toHaveTextContent(generalRow.title);
-  await user.click(overview.getByRole("tab", topics));
+  await user.click(overview.getByRole("tab", general));
   expect(overview.getAllByRole("region")).toHaveLength(1);
   expect(topicRows()[0]).toHaveTextContent(generalRow.title);
 
@@ -256,7 +256,7 @@ it("groups channel chats by platform and preserves native project filters and cr
   expect(overview.queryByText("Work prompt")).not.toBeInTheDocument();
   expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
   expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
-  expect(overview.queryByText("No active sessions")).not.toBeInTheDocument();
+  expect(overview.queryByText("No open topics")).not.toBeInTheDocument();
 
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
@@ -276,7 +276,7 @@ it("keeps an enabled archive-only channel filter across views and falls back to 
   const overview = await openOverview();
   expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   await user.click(await overview.findByRole("tab", telegram));
-  expect(overview.getByText("No active sessions")).toBeInTheDocument();
+  expect(overview.getByText("No open topics")).toBeInTheDocument();
   expect(overview.getByText("Start a new conversation in the chat app to continue it here.")).toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
   expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
@@ -286,16 +286,16 @@ it("keeps an enabled archive-only channel filter across views and falls back to 
   expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
   expect(overview.getByRole("button", { name: /^Cat topic prompt/ })).toBeInTheDocument();
   expect(overview.queryByText("Archived native")).not.toBeInTheDocument();
-  const topics = overview.getByRole("tab", { name: "Topics" });
-  await user.click(topics);
-  await user.click(topics);
-  expect(topics).toHaveAttribute("aria-selected", "true");
+  const general = overview.getByRole("tab", { name: "General" });
+  await user.click(general);
+  await user.click(general);
+  expect(general).toHaveAttribute("aria-selected", "true");
   expect(overview.getByText("Archived native")).toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^Cat topic prompt/ })).not.toBeInTheDocument();
   await user.click(overview.getByRole("tab", telegram));
   await user.click(overview.getByRole("button", { name: "Back" }));
   expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
-  expect(overview.getByText("No active sessions")).toBeInTheDocument();
+  expect(overview.getByText("No open topics")).toBeInTheDocument();
 
   catalog = catalog.map(row => row.key === CATS.key ? { ...row, channel_platform_enabled: false } : row);
   post({ event: "sessions_changed" });

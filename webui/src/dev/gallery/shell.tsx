@@ -282,7 +282,7 @@ const components = "webui/src/components/";
 export const shellExamples: ComponentExample[] = [
   { title: "previews.rename.title", files: ["RenameDialog"], Preview: RenamePreview,
     description: "previews.rename.description", options: "previews.rename.options",
-    code: '<RenameDialog open={open} title={title} dialogTitle="Rename group" description="Give this group a name." placeholder="Group name" onCancel={close} onConfirm={rename} />' },
+    code: '<RenameDialog open={open} title={title} dialogTitle="Rename split group" description="Give this split group a name." placeholder="Split group name" onCancel={close} onConfirm={rename} />' },
   { title: "previews.inlineTokens.title", files: ["SlashCommandText", "InlineTokenHighlight", "SessionHandleLabel"], Preview: InlineTokensPreview,
     description: "previews.inlineTokens.description", options: "previews.inlineTokens.options",
     code: '<SlashCommandText command="/status" />\n<SessionHandleLabel id={session.id}>@design</SessionHandleLabel>\n<InlineTokenHighlight color="var(--inline-token-highlight)">review</InlineTokenHighlight>' },

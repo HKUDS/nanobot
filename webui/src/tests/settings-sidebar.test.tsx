@@ -135,7 +135,7 @@ describe("settings-sidebar", () => {
         expect(screen.getByRole("button", { name: "Settings: Appearance" })).toHaveFocus();
         expect(document.body.style.pointerEvents).not.toBe("none");
         expect(restart).not.toHaveBeenCalled();
-        await user.click(screen.getByRole("button", { name: "Back to chat" }));
+        await user.click(screen.getByRole("button", { name: "Back to topic" }));
         expect(back).toHaveBeenCalledOnce();
         cleanup();
       }
@@ -169,7 +169,7 @@ describe("settings-sidebar", () => {
         const back = vi.fn();
         render(<Sidebar onBackToChat={back} />);
         await user.click(screen.getByRole("button", { name: "Settings: Models" }));
-        const backButton = screen.getByRole("button", { name: "Back to chat" });
+        const backButton = screen.getByRole("button", { name: "Back to topic" });
         await user.click(backButton);
         await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
         expect(back).toHaveBeenCalledOnce();
@@ -303,7 +303,7 @@ describe("settings-sidebar", () => {
         }, onBackToChat: back });
         await user.click(screen.getByRole("button", { name: "Settings: Models" }));
         await user.click(screen.getByRole("menuitem", { name: "Appearance" }));
-        await user.click(screen.getByRole("button", { name: "Back to chat" }));
+        await user.click(screen.getByRole("button", { name: "Back to topic" }));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
         expect(back).toHaveBeenCalledOnce();
         await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));

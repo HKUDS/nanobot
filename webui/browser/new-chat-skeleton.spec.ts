@@ -116,7 +116,7 @@ for (const group of groups) {
           });
           const url = "/browser/fixture.html?case=new-chat-skeleton&existing";
           await page.goto(url);
-          await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
+          await expect(page.getByRole("status", { name: "Loading topic" })).toBeVisible();
           const prompt = await box(page.locator(".conversation-prompt"));
           const composer = await box(page.locator(".thread-composer-surface"));
           const send = await box(page.locator(".composer-primary-action"));

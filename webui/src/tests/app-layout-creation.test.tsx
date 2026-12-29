@@ -121,7 +121,7 @@ describe("App layout", () => {
           await completeCaptures();
           expect(window.location.hash).toBe(secondHash);
           expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
-          expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
+          expect(within(topBar).queryByRole("button", { name: "Switch topic" })).not.toBeInTheDocument();
           expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
           expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
           expect(discardTemporaryChatSpy).not.toHaveBeenCalled();
@@ -485,9 +485,9 @@ describe("App layout", () => {
       expect(window.location.hash).toBe("#/new");
       const topBar = getTopBar();
       expect(within(topBar).queryByTestId("topbar-done-button")).not.toBeInTheDocument();
-      expect(within(topBar).queryByRole("button", { name: "Archive session" })).not.toBeInTheDocument();
+      expect(within(topBar).queryByRole("button", { name: "Archive topic" })).not.toBeInTheDocument();
       const menu = await openTopBarGlobalMenu(topBar);
-      expect(within(menu).queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
+      expect(within(menu).queryByRole("menuitem", { name: "Archive topic" })).not.toBeInTheDocument();
       fireEvent.keyDown(menu, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
       expect(screen.queryByText("Topic archived")).not.toBeInTheDocument();
@@ -723,7 +723,7 @@ describe("App layout", () => {
     fireEvent.click(within(overview).getByRole("tab", { name: "repo-alpha" }));
     await waitFor(() => expect(workspaceButton()).toHaveTextContent("repo-alpha"));
 
-    fireEvent.click(within(overview).getByRole("tab", { name: "Topics" }));
+    fireEvent.click(within(overview).getByRole("tab", { name: "General" }));
     await waitFor(() => expect(workspaceButton()).toHaveTextContent("workspace"));
 
     fireEvent.click(within(overview).getByRole("tab", { name: "repo-beta" }));

@@ -72,7 +72,7 @@ test("leaving a textbox does not let a topic shortcut discard an edit or interru
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Search" }).press(">");
   await expect(page.getByRole("combobox", { name: "Commands" })).toBeFocused();
-  await expect(page.getByRole("option", { name: /Archive session|Next topic/ })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Archive topic|Next topic/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await editor.press("Escape");
   await composer.fill("Continue here");
@@ -132,7 +132,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await expect(review).toHaveAttribute("aria-current", "page");
       await composer.press("Control+/");
       const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
-      await expect(guide.getByText("Archive session")).toBeVisible();
+      await expect(guide.getByText("Archive topic")).toBeVisible();
       await expect(guide.getByRole("button", { name: "Commands" })).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(composer).toBeFocused();
@@ -141,7 +141,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await search.press(">");
       const commands = page.getByRole("combobox", { name: "Commands" });
       await expect(commands).toBeFocused();
-      await expect(page.getByRole("option", { name: /Archive session/ })).toHaveCount(0);
+      await expect(page.getByRole("option", { name: /Archive topic/ })).toHaveCount(0);
       await commands.fill("Message navigation");
       await commands.press("Enter");
       await expect(page.getByRole("combobox", { name: "Search messages" })).toBeFocused();
@@ -183,9 +183,9 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await page.goBack();
       await expect(page.getByRole("textbox", { name: `Message ${title}` })).toBeVisible();
 
-      const sessionJobs = page.getByRole("button", { name: "Automations for this chat" });
+      const sessionJobs = page.getByRole("button", { name: "Automations for this topic" });
       await sessionJobs.hover();
-      await expect(page.getByRole("tooltip")).toHaveText("Automations for this chat");
+      await expect(page.getByRole("tooltip")).toHaveText("Automations for this topic");
       const newTopic = page.getByTestId("topbar-new-chat-button");
       const search = page.getByTestId("topbar-search-button");
       const [newTopicBox, searchBox] = await Promise.all([newTopic.boundingBox(), search.boundingBox()]);
@@ -207,7 +207,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
       const switchProject = breadcrumb.getByRole("button", { name: "Switch project" });
       const capsule = breadcrumb.getByTestId("topbar-left-capsule");
-      await expect(capsule.getByText("Topics", { exact: true })).toHaveCSS("font-weight", "500");
+      await expect(capsule.getByText("General", { exact: true })).toHaveCSS("font-weight", "500");
       const [pill, mark, arrow] = await Promise.all(
         [capsule, capsule.locator("img"), switchProject.locator("svg path")].map(async el => (await el.boundingBox())!),
       );
@@ -217,7 +217,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await switchProject.hover();
       await expect(switchProject).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       const label = breadcrumb.getByRole("button", { name: title });
-      await expect(breadcrumb.getByRole("button", { name: "Switch session" })).toHaveCount(0);
+      await expect(breadcrumb.getByRole("button", { name: "Switch topic" })).toHaveCount(0);
       const input = page.getByRole("textbox", { name: "Topic name" });
       await label.dblclick();
       await expect(input).toBeFocused();
@@ -252,7 +252,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
     }
   }
 
-  // Project submenu selection, pinned Active topics title visibility, and starting new topics from menus (merged from project-submenu.spec.ts)
+  // Project submenu selection, pinned Recent & active title visibility, and starting new topics from menus (merged from project-submenu.spec.ts)
   {
     const page = await context.newPage();
     try {
@@ -277,7 +277,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await page.route("**/api/sessions/*/webui-thread*", route => route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } }));
       await page.goto("/#/chat/websocket%3Asample-0");
 
-      await expect(page.getByRole("region", { name: "Active topics" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Recent & active" })).toBeVisible();
       const project = page.getByRole("button", { name: "Switch project" });
       const detail = page.locator(".session-crumb-detail");
       await page.mouse.move(720, 400);
@@ -290,7 +290,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await expect(detail).toHaveCSS("pointer-events", "auto");
 
       await page.getByRole("button", { name: "Unpin panel" }).click();
-      await expect(page.getByRole("region", { name: "Active topics" })).toHaveCount(0);
+      await expect(page.getByRole("region", { name: "Recent & active" })).toHaveCount(0);
       await page.mouse.move(720, 400);
       await expect(detail).toHaveCSS("opacity", "1");
       await expect(detail).toHaveCSS("pointer-events", "auto");
@@ -384,7 +384,7 @@ test.describe("mobile overflow menu", () => {
         await more.tap();
         await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).tap();
         const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
-        await expect(guide.getByText("Archive session")).toBeInViewport();
+        await expect(guide.getByText("Archive topic")).toBeInViewport();
         await guide.getByRole("button", { name: "Commands" }).tap();
         await expect(page.getByRole("combobox", { name: "Commands" })).toBeFocused();
         await page.keyboard.press("Escape");
@@ -477,7 +477,7 @@ test.describe("mobile overflow menu", () => {
         await expect(page.getByRole("menuitem", { name: "Message navigation" })).toBeVisible();
         await expect.poll(() => more.evaluate(button => button.getAnimations().length)).toBe(0);
         await expect(more).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-        await expect(page.getByRole("menuitem", { name: "Automations for this chat" })).toBeVisible();
+        await expect(page.getByRole("menuitem", { name: "Automations for this topic" })).toBeVisible();
         await expect(page.getByRole("menuitem", { name: "Automations", exact: true })).toBeVisible();
         await expect(page.getByRole("menuitem", { name: "Search" })).toBeVisible();
         await expect(page.getByRole("menuitem", { name: /Switch host/ })).toBeVisible();
@@ -524,7 +524,7 @@ test.describe("mobile overflow menu", () => {
         await expect(first).toHaveCSS("outline-style", "none");
 
         await more.click();
-        await page.getByRole("menuitem", { name: "Automations for this chat" }).click();
+        await page.getByRole("menuitem", { name: "Automations for this topic" }).click();
         await dismissDialog("Automations");
 
         await more.click();

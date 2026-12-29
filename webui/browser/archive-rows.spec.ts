@@ -164,7 +164,7 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
       await expect(page).toHaveURL(/sample-0$/);
       const topicUrl = page.url();
       const topBarMore = page.getByTestId("topbar-global-menu");
-      const archiveSession = menu.getByRole("menuitem", { name: "Archive session", exact: true });
+      const archiveSession = menu.getByRole("menuitem", { name: "Archive topic", exact: true });
       await topBarMore.click();
       await archiveSession.click();
       await expect(page).toHaveURL(/#\/overview$/);
@@ -210,7 +210,7 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
 
       for (const [id, title, project] of [
         [0, "Review the outline", "Field guide"],
-        [1, "Check the illustrations", "Topics"],
+        [1, "Check the illustrations", "General"],
       ] as const) {
         const row = page.locator(`[data-archive-row="websocket:sample-${id}"]`);
         const label = row.getByText(project, { exact: true });

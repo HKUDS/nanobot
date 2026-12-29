@@ -516,7 +516,7 @@ export async function archiveComposer(expire: boolean) {
   const menu = await openTopBarGlobalMenu();
   vi.useFakeTimers();
   try {
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Archive session" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Archive topic" }));
     expect(window.location.hash).toBe("#/overview");
     expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
     expect(archiveSessionsSpy).not.toHaveBeenCalled();

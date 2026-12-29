@@ -470,7 +470,7 @@
     "newChat": "Topik baru",
     "searchAria": "Cari",
     "searchPlaceholder": "Cari di konten yang sudah dimuat",
-    "searchLimit": "Teks cocok dengan {{count}} percakapan. Persempit pencarian Anda.",
+    "searchLimit": "Teks cocok dengan {{count}} topik. Persempit pencarian Anda.",
     "noSearchResults": "Tidak ada topik yang cocok",
     "settings": "Pengaturan",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Masukkan bilangan bulat minimal {{min}}.",
       "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}."
     },
-    "backToChat": "Kembali ke chat",
+    "backToChat": "Kembali ke topik",
     "sidebar": {
       "title": "Pengaturan",
       "ariaLabel": "Bagian pengaturan"
@@ -1924,19 +1924,19 @@
   "chat": {
     "forkTitle": "Cabang: {{title}}",
     "loading": "Memuat",
-    "noSessions": "Belum ada sesi",
+    "noSessions": "Belum ada topik",
     "showMore": "Tampilkan {{count}} lagi",
     "actions": "Aksi topik untuk {{title}}",
     "newInProject": "Mulai topik baru di {{project}}",
     "activePanel": {
-      "title": "Topik aktif",
-      "count": "Topik aktif: {{count}}",
+      "title": "Terbaru & aktif",
+      "count": "Terbaru & aktif: {{count}}",
       "pin": "Sematkan panel",
       "unpin": "Lepas sematan panel",
       "pinTopic": "Sematkan topik",
       "unpinTopic": "Lepas sematan topik",
       "move": "Pindahkan panel",
-      "empty": "Belum ada topik aktif",
+      "empty": "Belum ada topik terbaru atau aktif",
       "running": "Sedang berjalan",
       "queued": "Dalam antrean",
       "recovery": "Perlu perhatian",
@@ -1954,7 +1954,7 @@
       "status": "Status",
       "project": "Proyek",
       "clearFilters": "Hapus filter",
-      "filteredEmpty": "Tidak ada topik aktif yang cocok",
+      "filteredEmpty": "Tidak ada topik terbaru atau aktif yang cocok",
       "backToGroups": "Kembali ke grup",
       "expandGroup": "Perluas {{title}}",
       "collapseGroup": "Ciutkan {{title}}"
@@ -1966,7 +1966,7 @@
       "linkedAutomations_other": "{{count}} otomasi tertaut",
       "running": "Agen sedang berjalan",
       "updated": "Aktivitas baru",
-      "recovery": "Percakapan ini memerlukan perhatian Anda"
+      "recovery": "Topik ini memerlukan perhatian Anda"
     },
     "pin": "Sematkan",
     "unpin": "Lepas sematan",
@@ -1974,7 +1974,7 @@
     "doubleClickRename": "Klik dua kali untuk mengganti nama",
     "renamePlaceholder": "Nama topik",
     "renameProjectTitle": "Ubah nama proyek",
-    "renameProjectDescription": "Ubah hanya nama proyek di sidebar WebUI.",
+    "renameProjectDescription": "Ubah hanya nama tampilan proyek ini di WebUI.",
     "renameProjectPlaceholder": "Nama proyek",
     "renameSave": "Simpan",
     "renameFailed": "Nama tidak dapat disimpan. Coba lagi.",
@@ -1985,29 +1985,30 @@
     "newChat": "Topik baru",
     "groups": {
       "all": "Topik",
+      "general": "Umum",
       "projects": "Proyek",
       "archived": "Diarsipkan"
     }
   },
   "missionControl": {
-    "selectStale": "Pilih sesi yang tidak aktif selama 7 hari",
+    "selectStale": "Pilih topik yang tidak aktif selama 7 hari",
     "stale": "Tidak aktif 7 hari",
-    "activeSessions": "Aktif",
-    "liveSessions": "Sedang berlangsung",
-    "groups": "Grup",
-    "noActiveSessions": "Tidak ada sesi aktif",
+    "activeSessions": "Terbuka",
+    "liveSessions": "Sedang berjalan",
+    "groups": "Grup terpisah",
+    "noActiveSessions": "Tidak ada topik terbuka",
     "channelEmptyHint": "Mulai percakapan baru di aplikasi obrolan untuk melanjutkannya di sini.",
-    "filterArchived": "Filter sesi yang diarsipkan",
+    "filterArchived": "Filter topik yang diarsipkan",
     "restoreAll": "Pulihkan semua",
-    "noArchivedSessions": "Tidak ada sesi yang diarsipkan",
+    "noArchivedSessions": "Tidak ada topik yang diarsipkan",
     "restoreNamed": "Pulihkan: {{title}}",
-    "addToGroup": "Tambahkan ke grup",
+    "addToGroup": "Tambahkan ke grup terpisah",
     "selectNamed": "Pilih: {{title}}",
     "archiveNamed": "Arsipkan: {{title}}",
-    "removeFromGroup": "Keluarkan dari grup",
-    "removeFromGroupNamed": "Keluarkan dari grup: {{title}}",
-    "group": "Kelompokkan",
-    "groupNamed": "Kelompokkan: {{title}}",
+    "removeFromGroup": "Keluarkan dari layar terpisah",
+    "removeFromGroupNamed": "Keluarkan dari layar terpisah: {{title}}",
+    "group": "Grup terpisah",
+    "groupNamed": "Grup terpisah: {{title}}",
     "select": "Pilih",
     "deselect": "Batal pilih",
     "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut."
@@ -2080,18 +2081,18 @@
       "failed": "Pemadatan konteks gagal",
       "succeeded": "Konteks dipadatkan"
     },
-    "loadingConversation": "Memuat percakapan",
+    "loadingConversation": "Memuat topik",
     "header": {
       "toggleSidebar": "Tampilkan atau sembunyikan sidebar",
       "toggleTheme": "Alihkan tema dari header",
-      "sessionInfo": "Otomasi untuk percakapan ini"
+      "sessionInfo": "Otomasi untuk topik ini"
     },
     "sessionInfo": {
       "automations": "Otomasi",
       "count": "{{count}}",
       "loading": "Memuat otomasi",
       "loadFailed": "Tidak dapat memuat otomasi.",
-      "empty": "Belum ada otomasi dalam sesi ini.",
+      "empty": "Belum ada otomasi dalam topik ini.",
       "openCalendar": "Lihat semua di kalender",
       "next": {
         "label": "Berikutnya {{time}}",
@@ -2281,7 +2282,7 @@
       "retryLabel": "Gagal memuat. Coba lagi",
       "loadingNewer": "Memuat pesan lebih baru",
       "jumping": "Menuju ke pesan",
-      "loadFailed": "Gagal memuat riwayat percakapan",
+      "loadFailed": "Gagal memuat riwayat topik",
       "errors": {
         "changed": "Riwayat berubah; pilih pesan lagi",
         "unavailable": "Riwayat tidak lagi tersedia",
@@ -2329,7 +2330,7 @@
     "quoteCount": "Kutipan ({{count}})",
     "quoteUnavailable": "Teks asli tidak tersedia",
     "askAboutSelection": "Tanya tentang pilihan",
-    "forkFromHere": "Chat baru dari sini",
+    "forkFromHere": "Topik baru dari sini",
     "fallbackResponse": "Balasan ini beralih ke model cadangan dan dijawab oleh {{preset}}.",
     "editMessage": "Edit pesan",
     "confirmEditResend": "Kirim ulang",
@@ -2697,11 +2698,11 @@
     "splitNamed": "Tampilan terbagi: {{title}}",
     "aria": "Ruang kerja",
     "panesInTab": "Panel di {{title}}",
-    "createGroup": "Buat grup",
-    "renameGroupTitle": "Ubah nama grup",
-    "renameGroupDescription": "Beri nama untuk grup ini.",
-    "renameGroupPlaceholder": "Nama grup",
-    "dissolveTab": "Bubarkan grup",
+    "createGroup": "Buat grup terpisah",
+    "renameGroupTitle": "Ubah nama grup terpisah",
+    "renameGroupDescription": "Beri nama untuk grup terpisah ini.",
+    "renameGroupPlaceholder": "Nama grup terpisah",
+    "dissolveTab": "Bubarkan grup terpisah",
     "layout": "Tata letak",
     "addPane": "Tambah panel",
     "paneLimit": "Maksimal {{count}} panel",
@@ -2811,8 +2812,8 @@
       "breadcrumb": "Jalur navigasi",
       "switchView": "Ganti tampilan",
       "switchProject": "Ganti proyek",
-      "switchSession": "Ganti sesi",
-      "archiveSession": "Arsipkan sesi"
+      "switchSession": "Ganti topik",
+      "archiveSession": "Arsipkan topik"
     },
     "dialog": {
       "manual": "Tempel path",

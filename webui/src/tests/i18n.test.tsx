@@ -725,10 +725,10 @@ describe("i18n", () => {
       expect(zhSettings.skills.marketplaceTrendingTitle).toBe("热门技能");
 
       const zhWorkbench = resources["zh-CN"].common.workbench;
-      expect(zhWorkbench.createGroup).toBe("创建分组");
-      expect(zhWorkbench.renameGroupTitle).toBe("分组改名");
-      expect(zhWorkbench.renameGroupDescription).toBe("为这个分组命名。");
-      expect(zhWorkbench.renameGroupPlaceholder).toBe("分组名称");
+      expect(zhWorkbench.createGroup).toBe("创建分屏组");
+      expect(zhWorkbench.renameGroupTitle).toBe("重命名分屏组");
+      expect(zhWorkbench.renameGroupDescription).toBe("为这个分屏组命名。");
+      expect(zhWorkbench.renameGroupPlaceholder).toBe("分屏组名称");
       expect(zhWorkbench.detachPane).toBe("移出");
 
       const spanish = flattenResource(resources.es.common);
@@ -950,7 +950,7 @@ describe("i18n-chat-resources", () => {
       await i18n.init({ lng, fallbackLng: false, resources: { [lng]: { translation: common } } });
 
       for (const key of [
-        "chat.groups.all", "chat.groups.projects", "chat.newChat",
+        "chat.groups.all", "chat.groups.general", "chat.groups.projects", "chat.newChat",
         "chat.activity.running", "chat.rename", "chat.loading",
         "message.fallbackResponse",
         "thread.composer.fallbackNotice", "thread.composer.checkModelSettings",

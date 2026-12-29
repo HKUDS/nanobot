@@ -40,7 +40,7 @@ const statusAliases: [Status, string[]][] = [
     "done", "已归档", "归档", "已封存", "封存", "archivado", "archivé", "archive", "ארכיון", "arsip",
     "アーカイブ", "보관됨", "arquivado", "архив", "lưu-trữ", "arkiverad", "arkiv", "arhivēts", "zarchiwizowany",
   ]],
-  ["active", ["open", "当前", "當前"]],
+  ["active", ["open", "当前", "當前", "未归档", "未封存"]],
   ["running", ["运行中", "執行中", "実行中", "실행중"]],
   ["live", [
     "活跃", "活躍", "实时", "即時", "进行中", "進行中",
@@ -119,7 +119,7 @@ function useSessionIndex({
     const recovery = new Set(recoveryChatIds);
     const running = new Set(runningChatIds);
     const updated = new Set(updatedChatIds);
-    const general = t("chat.groups.all");
+    const general = t("chat.groups.general");
     const fallback = t("chat.newChat");
     const temporaryFallback = t("temporaryChat.title");
     const titles = titleOverrides ?? {};

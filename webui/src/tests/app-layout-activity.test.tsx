@@ -9,7 +9,7 @@ import { TOAST_ACTION_MS } from "@/components/ui/toast";
 import type { SidebarStatePayload } from "@/lib/types";
 
 describe("App layout", () => {
-  it("tracks session activity indicators, Active topics panel pinning, lifecycle replay, and hash restore", async () => {
+  it("tracks session activity indicators, Recent & active panel pinning, lifecycle replay, and hash restore", async () => {
     {
       scenario.mockSessions = [
         {
@@ -152,9 +152,9 @@ describe("App layout", () => {
         key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
         running: false, queued: false, recovery: false, unread: false, pinned: false,
       }])));
-      expect(screen.queryByRole("region", { name: "Active topics" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Recent & active" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId("live-pulse-trigger"));
-      const activePanel = screen.getByRole("dialog", { name: "Active topics" });
+      const activePanel = screen.getByRole("dialog", { name: "Recent & active" });
       const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
       expect(activeRow).toBeVisible();
       expect(within(activeRow).queryByRole("img")).toBeNull();
@@ -196,25 +196,25 @@ describe("App layout", () => {
           key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
           running: true, queued: false, recovery: false, unread: false, pinned: false,
         }])));
-        expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+        expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
 
         await openOverview();
-        expect(screen.queryByRole("region", { name: "Active topics" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Recent & active" })).not.toBeInTheDocument();
         expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
         await clickTopBarMenuItem(/^Settings/);
-        expect(screen.queryByRole("region", { name: "Active topics" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Recent & active" })).not.toBeInTheDocument();
         expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
         fireEvent.click(screen.getByTestId("live-pulse-trigger"));
         fireEvent.click(screen.getByRole("button", { name: "Pin panel" }));
-        expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+        expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
 
         await openOverview();
-        expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
-        fireEvent.click(within(screen.getByRole("region", { name: "Active topics" })).getByRole("button", { name: /Background chat/ }));
+        expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
+        fireEvent.click(within(screen.getByRole("region", { name: "Recent & active" })).getByRole("button", { name: /Background chat/ }));
         await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
-        expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+        expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
       } finally {
         localStorage.removeItem("nanobot-webui.active-dialogues-panel");
         vi.unstubAllGlobals();
@@ -324,7 +324,7 @@ describe("App layout", () => {
     const composer = await screen.findByRole("textbox", { name: "Message Topic a" });
     const archive = { key: "E", ctrlKey: true, shiftKey: true };
     const palette = () => screen.findByRole("combobox", { name: "Commands" });
-    const command = () => screen.queryByRole("option", { name: /Archive session/ });
+    const command = () => screen.queryByRole("option", { name: /Archive topic/ });
     act(() => setRunning(true));
     fireEvent.keyDown(composer, archive);
     fireEvent.keyDown(composer, { key: "k", ctrlKey: true });
@@ -381,7 +381,7 @@ describe("App layout", () => {
       await clickTopBarMenuItem("Unarchive");
       expect(archiveSessionsSpy).toHaveBeenCalledWith([key], false);
       const menu = await openTopBarGlobalMenu();
-      const archive = await within(menu).findByRole("menuitem", { name: "Archive session" });
+      const archive = await within(menu).findByRole("menuitem", { name: "Archive topic" });
       expect(archive).toBeVisible();
       expect(archive).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+E Control+Shift+E");
       fireEvent.keyDown(archive, { key: "E", ctrlKey: true, shiftKey: true });
@@ -399,7 +399,7 @@ describe("App layout", () => {
         running: false, recovery: false, queued: false, pinned: false }));
       act(() => activeDialogueHandlers.forEach(handler => handler(rows)));
       for (const expected of [topicKey("c"), topicKey("b"), topicKey("viewed"), topicKey("other"), null]) {
-        await clickTopBarMenuItem("Archive session");
+        await clickTopBarMenuItem("Archive topic");
         await waitFor(() => expect(window.location.hash).toBe(expected ? `#/chat/${encodeURIComponent(expected)}` : "#/overview"));
       }
     }
@@ -412,7 +412,7 @@ describe("App layout", () => {
         scenario.mockArchivedKeys = [topicKey("a")];
         resolve({ ok: true });
       }; }));
-      await clickTopBarMenuItem("Archive session");
+      await clickTopBarMenuItem("Archive topic");
 
       const undo = await screen.findByRole("button", { name: "Undo" });
       expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true]]);
@@ -460,7 +460,7 @@ describe("App layout", () => {
         expect(setSidebarStateSpy).not.toHaveBeenCalled();
         expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(target)}`);
         fireEvent.keyDown(composer, chord);
-      } else await clickTopBarMenuItem("Archive session");
+      } else await clickTopBarMenuItem("Archive topic");
       await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
       expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
       const undo = screen.getByRole("button", { name: "Undo" });

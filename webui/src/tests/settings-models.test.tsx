@@ -1313,7 +1313,7 @@ describe("Settings models", () => {
       ));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument());
       expect(screen.getByRole("status")).toHaveTextContent("Preset saved");
-      const toastBackButton = screen.getAllByRole("button", { name: "Back to chat" }).at(-1)!;
+      const toastBackButton = screen.getAllByRole("button", { name: "Back to topic" }).at(-1)!;
       await user.click(toastBackButton);
       expect(onBackToChat).toHaveBeenCalledTimes(1);
       await resetSubtest();

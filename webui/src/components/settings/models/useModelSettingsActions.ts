@@ -79,7 +79,7 @@ export function useModelSettingsActions(options: ModelSettingsActionsOptions) {
         message: t("settings.models.presetCreated", { defaultValue: "Preset saved" }),
         detail: created || name,
         dedupeKey: "settings:models:preset-created",
-        action: first && onBackToChat ? { label: t("settings.backToChat", "Back to chat"), run: onBackToChat } : undefined,
+        action: first && onBackToChat ? { label: t("settings.backToChat", "Back to topic"), run: onBackToChat } : undefined,
       });
     } else {
       patchModel((current) => current.form === form ? { form: agentDraftFromPayload(payload, name) } : {});

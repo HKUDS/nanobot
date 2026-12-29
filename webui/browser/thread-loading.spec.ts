@@ -28,7 +28,7 @@ test("history skeleton preserves live controls across widths, themes, late viewp
           await route.fulfill({ json: history });
         });
         await page.goto(`/browser/fixture.html?case=thread-loading${dark ? "&dark" : ""}`);
-        const loading = page.getByRole("status", { name: "Loading conversation" });
+        const loading = page.getByRole("status", { name: "Loading topic" });
         await expect(loading).toBeVisible();
         await expect(loading).toHaveAttribute("aria-busy", "true");
         await expect(page.getByRole("textbox", { name: "Message input" })).toBeEnabled();
@@ -94,7 +94,7 @@ test("history skeleton preserves live controls across widths, themes, late viewp
       const input = page.getByRole("textbox", { name: "Message input" });
       await input.fill("Draft before the viewport");
       await expect(page.locator(".thread-layout")).toHaveAttribute("data-layout", "thread");
-      await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
+      await expect(page.getByRole("status", { name: "Loading topic" })).toBeVisible();
       releaseViewport();
       await expect(page.getByText("Preview answer", { exact: true })).toBeVisible();
       await expect(input).toBeFocused();

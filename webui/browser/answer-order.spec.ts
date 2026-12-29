@@ -37,7 +37,7 @@ async function openThread(page: Page, events: ThreadProjectionEvent[] = [], loca
   await page.goto(`/browser/fixture.html?case=answer-order${reconnect ? "&reconnect=1" : ""}`);
   await page.evaluate(async (entry) => { await import(entry); }, "/browser/fixture.tsx");
   await expect.poll(() => attached.has(chatId)).toBe(true);
-  await expect(page.getByRole("status", { name: "Loading conversation…" })).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "Loading topic" })).toHaveCount(0);
   return {
     emit: (...frames: InboundEvent[]) => frames.forEach((frame) => socket.send(JSON.stringify(frame))),
     dropAndReconnect: async () => {

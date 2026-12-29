@@ -52,7 +52,7 @@ async function openThread(
   });
   await page.goto("/browser/fixture.html?case=answer-order&sendable=1");
   await expect.poll(() => attached).toBe(true);
-  await expect(page.getByRole("status", { name: "Loading conversation…" })).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "Loading topic" })).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Message input", exact: true });
   await input.fill("My anchored question");
   await options.beforeSend?.();
