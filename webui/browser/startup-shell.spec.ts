@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installArchiveCatalog } from "./archive-rows-fixture";
 
 const routes = [
@@ -235,23 +235,32 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
   }
   {
     const page = await context.newPage();
+    let render!: () => void;
+    const markdown = new Promise<void>(resolve => { render = resolve; });
     try {
       await page.setViewportSize({ width: 1600, height: 900 });
+      await page.route("**/MarkdownTextRenderer.tsx*", async route => {
+        await markdown;
+        await route.continue();
+      });
       const { hit, ink, release } = await selectColdResult(page, {
         keyboard: true,
         query: "a *needle* here",
         answer: "Introduction to this topic.\n\n".repeat(50) + "Find **a *needle* here** in this answer.",
       });
       release();
-      // Wait for Markdown to replace the taller placeholder and the jump to settle.
-      const phrase = hit.locator("strong");
-      await expect.poll(() => phrase.evaluate(async element => {
+      const expectAligned = (target: Locator) => expect.poll(() => target.evaluate(async element => {
         await document.fonts.ready;
         const viewport = element.closest(".thread-message-viewport")!;
         const top = viewport.getBoundingClientRect().top + parseFloat(getComputedStyle(viewport).scrollPaddingTop);
         return Math.abs(element.getBoundingClientRect().top - top);
       })).toBeLessThan(1);
+      // Let the jump settle on the taller plain text before Markdown replaces it.
       const line = ink.locator("rect");
+      await expectAligned(line);
+      render();
+      const phrase = hit.locator("strong");
+      await expectAligned(phrase);
       await expect(line).toBeInViewport();
       await expect.poll(() => line.boundingBox()).toEqual(await phrase.boundingBox());
       await expect(ink).toHaveCSS("fill", /rgba?\(250, 204, 21/);
@@ -261,9 +270,11 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       await expect(ink).toHaveCSS("animation-delay", "2.5s");
       await expect(ink).toHaveCSS("animation-duration", "0.5s");
       await expect(ink).toHaveCount(0, { timeout: 4000 });
+      await expectAligned(phrase);
       await expect(hit).toBeFocused();
       await expect(hit).toHaveCSS("outline-style", "none");
     } finally {
+      render();
       await page.close();
     }
   }
