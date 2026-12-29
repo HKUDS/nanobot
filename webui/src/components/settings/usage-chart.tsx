@@ -200,14 +200,10 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
         {value > 0 && (
           <span className="absolute top-0 w-8 -translate-y-1/2 whitespace-nowrap text-right text-[10.5px] tabular-nums text-muted-foreground/75">
             {compact(value)}
+            {tag && <span className="absolute right-0 top-full text-[10px] leading-none text-muted-foreground">{tag}</span>}
           </span>
         )}
         <span className={`ml-10 flex-1 border-t ${border}`} {...{ [gridlineAttribute]: index }} />
-        {tag && (
-          <span className="absolute bottom-1 right-0 whitespace-nowrap rounded bg-card/90 px-1 text-[10px] font-medium leading-tight text-muted-foreground">
-            {tag}
-          </span>
-        )}
       </div>
     );
   }
@@ -271,7 +267,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
   );
   return (
     <Root className={models ? "mt-2 select-none" : "mt-2 min-w-0 select-none"}>
-      <div className="mb-1.5 flex items-center text-[10.5px] leading-none text-muted-foreground/80" aria-hidden>
+      <div className="mb-3 flex items-center text-[10.5px] leading-none text-muted-foreground/80" aria-hidden>
         <span className="w-8 text-right">{t("settings.usage.tokensUnit", { defaultValue: "tokens" })}</span>
       </div>
       <div className="relative pl-10">
@@ -300,6 +296,9 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
                   />
                 );
                 const delay = Math.min(index * 0.01, 0.28);
+                // At the plot's 144px minimum, leave room for the data as well as the separators.
+                const fraction = column.total / peak;
+                const segments = column.values.filter(value => value > 0).length;
                 return (
                   <Tooltip key={column.date}>
                     <TooltipTrigger asChild>
@@ -319,10 +318,11 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
                           animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                           transition={{ scaleY: { ...MOTION_SPRINGS.gentle, delay }, opacity: { duration: 0.22, delay } }}
                           className={cn(
-                            "flex w-full min-h-[2px] origin-bottom flex-col-reverse gap-[1px] overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
+                            "flex w-full min-h-[2px] origin-bottom flex-col-reverse overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
+                            fraction * 144 >= segments * 2 - 1 && "gap-[1px]",
                             day.active === index && "brightness-95 dark:brightness-110",
                           )}
-                          style={{ height: `${column.total / peak * 100}%` }}
+                          style={{ height: `${fraction * 100}%` }}
                         >
                           {column.values.map((value, i) => value > 0 && (
                             <span

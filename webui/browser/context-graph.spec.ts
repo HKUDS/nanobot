@@ -234,6 +234,12 @@ test.describe("touch graph", () => {
         const canvas = page.locator("canvas");
         const box = (await canvas.boundingBox())!;
         await expect.poll(() => dotWidth(canvas, box.width / 2, box.height / 2)).toBeGreaterThan(0);
+        const legend = page.getByRole("list", { name: "Context graph legend" });
+        const zoomControls = page.getByRole("button", { name: "Zoom in" }).locator("..");
+        await expect.poll(async () => {
+          const labels = (await legend.boundingBox())!;
+          return (await zoomControls.boundingBox())!.x - (labels.x + labels.width);
+        }).toBeGreaterThan(0);
         const replay = page.getByRole("button", { name: "Play context history" });
         await replay.click();
         await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10");

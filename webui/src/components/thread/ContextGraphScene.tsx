@@ -433,7 +433,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     {graph.nodes.length > 0 && (
       <ul
         aria-label={t("thread.composer.context.legendLabel", { defaultValue: "Context graph legend" })}
-        className="pointer-events-none absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-8.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-background/90 px-2.5 py-1 text-[11px] leading-4 text-muted-foreground shadow-sm ring-1 ring-border/50"
+        className="pointer-events-none absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-8.5rem)] [@media(pointer:coarse)]:max-w-[calc(100%-10.25rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-background/90 px-2.5 py-1 text-[11px] leading-4 text-muted-foreground shadow-sm ring-1 ring-border/50"
       >
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-muted-foreground" />

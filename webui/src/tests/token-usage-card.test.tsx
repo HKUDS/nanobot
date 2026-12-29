@@ -568,17 +568,24 @@ describe("Token usage card", () => {
       cache_miss_tokens: 100,
       cache_unknown_tokens: 0,
     };
+    const small = {
+      ...day("2026-09-08", 4), input_tokens: 3, output_tokens: 1,
+      cache_read_tokens: 1, cache_write_tokens: 1, cache_miss_tokens: 1, cache_unknown_tokens: 0,
+    };
     const { container } = render(
-      <TokenUsageDailyComposition days={buildDailyWindow(usage([today]), "2026-09-09", 30)} />,
+      <TokenUsageDailyComposition days={buildDailyWindow(usage([small, today]), "2026-09-09", 30)} />,
     );
     expect(screen.getByText("tokens")).toBeInTheDocument();
-    expect(screen.getByText("Avg")).toBeInTheDocument();
+    // Keep the label with its Y-axis value, outside the final (peak) bar.
+    expect.soft(screen.getByText("Avg").parentElement).toBe(screen.getByText("13.5"));
     const bars = within(screen.getByRole("group", { name: "Daily tokens" })).getAllByRole("img");
     const segments = Array.from(bars[29].firstElementChild!.children);
     expect(segments).toHaveLength(4);
     const hues = new Set(segments.map((seg) => seg.className.match(/bg-\[#[0-9a-f]+\]/i)?.[0]));
     expect(hues.size).toBe(4);
     expect(bars[29].firstElementChild?.className).toContain("gap-[1px]");
+    // Three 1px gaps would consume the entire 2px bar.
+    expect(bars[28].firstElementChild?.className).not.toContain("gap-[1px]");
     expect(container.querySelectorAll('[data-usage-gridline]')).toHaveLength(3);
   });
 
