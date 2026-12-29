@@ -68,7 +68,7 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
         {preview ? (
           <>
             {!compactPreview && <span aria-hidden className="h-3 w-px shrink-0 rounded-full bg-border/90" />}
-            <div className={cn("min-w-0 flex-1", compactPreview && ["pointer-events-none col-start-1 row-start-1", hasBranches ? "ms-10" : "ms-9"])}>
+            <div className={cn("min-w-0 flex-1", compactPreview && ["pointer-events-none col-start-1 row-start-1", hasBranches ? "ms-10" : "ms-9", hasDetails && "me-6"])}>
               {preview}
             </div>
           </>
@@ -290,13 +290,14 @@ const HeaderTrigger = memo(function HeaderTrigger({
           ) : null}
         </span>
       )}
-      {!compactPreview && hasDetails && !hasPreview && (
+      {hasDetails && (compactPreview || !hasPreview) && (
         <ChevronRight
           aria-hidden
           className={cn(
             "h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform duration-200 ease-out motion-reduce:transition-none",
             "group-hover/activity-trigger:text-foreground/80",
-            expanded && "rotate-90 text-foreground/70",
+            compactPreview && "ms-auto",
+            expanded ? "rotate-90 text-foreground/70" : "rtl:rotate-180",
           )}
         />
       )}

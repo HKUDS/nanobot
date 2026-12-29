@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CircleHelp } from "@/icons";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HoverHintProvider } from "@/components/ui/tooltip-primitives";
 
-export function SettingsHint({ children, description }: { children: ReactNode; description: string }) {
+export function SettingsHint({ children, description }: { children: ReactNode; description: ReactNode }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -34,9 +35,13 @@ export function SettingsHint({ children, description }: { children: ReactNode; d
               setOpen(!pointerOpen.current);
               pointerOpen.current = false;
             }}
-            className="touch-target-48 inline-flex max-w-full cursor-help items-center justify-center rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group/hint touch-target-48 inline-flex max-w-full cursor-help items-center justify-center gap-1 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {children}
+            <span className="min-w-0">{children}</span>
+            <CircleHelp
+              aria-hidden="true"
+              className="inline-block h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover/hint:opacity-90"
+            />
           </button>
         </TooltipTrigger>
         <TooltipContent ref={contentRef} side="top" className="max-w-[min(22rem,calc(100vw-2rem))] select-text whitespace-normal text-pretty leading-5">

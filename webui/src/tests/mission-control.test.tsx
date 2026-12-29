@@ -883,4 +883,41 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       document.documentElement.dir = previousDir;
     }
   });
+
+  it("includes Rename in WorkspaceTopBar global menu on desktop and tablet viewports for renameable topics", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const onRequestRename = vi.fn(async () => {});
+    render(topBar({ mobile: false, onRequestRename }));
+
+    await user.click(screen.getByTestId("topbar-global-menu"));
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const input = await screen.findByRole("textbox", { name: "Topic name" });
+    expect(input).toHaveValue("Fix arm64 cache");
+    await user.clear(input);
+    await user.type(input, "Fix arm64 build cache{Enter}");
+    expect(onRequestRename).toHaveBeenCalledWith("websocket:alpha-ready", "Fix arm64 build cache");
+    cleanup();
+
+    const channelRow: ChatSummary = {
+      key: "feishu:room-1",
+      channel: "feishu",
+      kind: "channel",
+      channelPlatformEnabled: true,
+      chatId: "room-1",
+      title: "Feishu room",
+      preview: "",
+      createdAt: minsAgo(10),
+      updatedAt: minsAgo(2),
+    };
+    const channelIntelligence = buildFixture([channelRow]);
+    const channelSession = channelIntelligence.byKey.get("feishu:room-1")!;
+    render(topBar({
+      mobile: false,
+      intelligence: channelIntelligence,
+      activeSession: channelSession,
+      visibleSessionKeys: new Set([channelSession.session.key]),
+    }));
+    await user.click(screen.getByTestId("topbar-global-menu"));
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).not.toBeInTheDocument();
+  });
 });

@@ -258,7 +258,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
           if ((mobile && reason !== "outside") || reason === "cancel") {
-            requestAnimationFrame(() => (mobile ? globalMenuButton : renameButton).current?.focus());
+            requestAnimationFrame(() => ((mobile ? globalMenuButton : renameButton).current ?? globalMenuButton.current)?.focus());
           }
         }} />
     </div>
@@ -830,13 +830,13 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   {newChat.item}
                   {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), () => { pendingPromptNavigator.current = true; })}
                   {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
-                  {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
-                  {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
                 </>}
+                {inChat && renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; }, "rename")}
+                {mobile && inChat && closeTemporary && menuAction(X, closeLabel, closeTemporary)}
                 {inChat && archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
                   t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive,
                   activeSession?.archived ? undefined : "archive")}
-                {inChat && (mobile || archiveActive) && <DropdownMenuSeparator />}
+                {inChat && (mobile || renameKey || archiveActive) && <DropdownMenuSeparator />}
                 {mobile && <>
                   {search.item}
                   {shortcutsItem}

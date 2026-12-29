@@ -95,6 +95,7 @@
     --thread-top-clearance: 0px;
     --thread-top-fade-height: 0px;
     --thread-prompt-top-inset: 1rem;
+    --message-actions-sticky-top: 1rem;
     --thread-top-mask: transparent min(var(--thread-top-clearance), var(--thread-prompt-top-inset)),
       #000 min(var(--thread-top-fade-height), var(--thread-prompt-top-inset));
     scroll-padding-top: var(--thread-prompt-top-inset);
@@ -116,6 +117,7 @@
   :where([data-workspace-shell] > [data-workspace-topbar][data-topbar-overlay] ~ *) .thread-message-viewport {
     --thread-top-clearance: 2px;
     --thread-top-fade-height: 12px;
+    --message-actions-sticky-top: 3.5rem;
   }
   @media (max-width: 639px) {
     .thread-message-viewport {
