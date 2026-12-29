@@ -693,6 +693,7 @@ describe("settings-sandbox", () => {
       expect(sandbox.getAllByRole("alert")).toHaveLength(1);
       expect(sandbox.getByRole("alert")).toHaveTextContent("1 to 86,400");
 
+      requestMutationMock.mockClear();
       requestMutationMock.mockRejectedValueOnce(new Error("tools.exec.path_prepend: Invalid path"));
       const pathPrepend = sandbox.getByRole("textbox", { name: "PATH priority" });
       fireEvent.change(pathPrepend, { target: { value: "/bad/path" } });
@@ -963,9 +964,8 @@ describe("settings-edit-completion", () => {
       const saveBtn = () => within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save", hidden: true });
       fireEvent.click(saveBtn());
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
-      await act(async () => {});
+      expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Save failed");
       expect(screen.getByRole("textbox", { name: "Preset name" })).toHaveValue("Renamed");
-      expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Save failed");
       fireEvent.click(saveBtn());
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
       expect(await within(screen.getByTestId("model-preset-editor")).findByRole("button", { name: "Preset saved" })).toBeDisabled();
@@ -985,7 +985,7 @@ describe("settings-edit-completion", () => {
       expect(requestMutationMock).not.toHaveBeenCalled();
       fireEvent.click(within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
-      expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Save failed");
+      expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Save failed");
       fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       await resetSettingsSubtest();

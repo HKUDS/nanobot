@@ -225,7 +225,8 @@ export function ModelsSettings(props: ModelProps) {
   const invalidBudget = !validBudgets(form);
   const showDiscardAdvanced = !creating && (invalidBudget || (advanced && draftDirty(form, advanced)));
   const missingFields = missingModel || !form.provider.trim() || !!invalidName || invalidBudget;
-  const saveReason = nameError || modelError || (!configured ? t("settings.models.providerSetupRequired")
+  const providerNeedsSetup = !configured && (creating || form.provider !== selectedPreset?.provider);
+  const saveReason = nameError || modelError || (providerNeedsSetup ? t("settings.models.providerSetupRequired")
     : missingFields && t("settings.models.checkPresetFields"));
   const primarySelected = !!selectedPreset && callOrder[0] === selectedPreset.name;
   const deleteHint = t("settings.models.removeBeforeDelete");

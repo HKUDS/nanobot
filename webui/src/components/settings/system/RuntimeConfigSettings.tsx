@@ -86,6 +86,7 @@ export function useRuntimeConfigSettings(
     && live.current.invalidField
     && RUNTIME_CONFIG_FIELDS.some(field => field.group === group && field.path === live.current.invalidField && field.manual),
   );
+  const hasAutoError = (group: string) => Boolean(live.current.errors[group] && !hasManualErrorInGroup(group));
   const discard = (group: string, submitted?: Record<string, Draft>, manualOnly = false) => {
     const next = { ...live.current.drafts };
     for (const { path, group: owner, manual } of RUNTIME_CONFIG_FIELDS) {
@@ -202,7 +203,7 @@ export function useRuntimeConfigSettings(
   );
   const nextAutoGroup = (section?: SettingsSectionKey, skipErrored = false) => {
     return RUNTIME_CONFIG_FIELDS.find(field => !field.manual && dirty(field) && visible(field)
-      && (!skipErrored || !live.current.errors[field.group] || hasManualErrorInGroup(field.group))
+      && (!skipErrored || !hasAutoError(field.group))
       && (!section || sectionForGroup(field.group) === section))?.group;
   };
   const saveGroups = async (
@@ -241,7 +242,7 @@ export function useRuntimeConfigSettings(
   };
   const nextImmediateGroup = () => RUNTIME_CONFIG_FIELDS.find(field =>
     !field.manual && immediatePaths.current.has(field.path) && dirty(field) && visible(field)
-    && (!live.current.errors[field.group] || hasManualErrorInGroup(field.group)),
+    && !hasAutoError(field.group),
   )?.group;
   const manualDirty = hasManualDrafts();
   const auto = { save, flushAuto, hasManualDrafts, pendingImmediate: nextImmediateGroup() };
@@ -290,7 +291,7 @@ export function useRuntimeConfigSettings(
   const inFlight = (group: string) => queue.inFlight.includes(group);
   return {
     value, visible, dirty, discard, change, commit, reject, save, saveList, saveProxy,
-    editOwner, hasManualDrafts, discardManual, saveManual, inFlight,
+    editOwner, hasManualDrafts, discardManual, saveManual, inFlight, hasAutoError,
     toggle, saving, errors: state.errors, invalidField: state.invalidField, saved,
   };
 }
@@ -341,7 +342,7 @@ export function RuntimeConfigSettings({
         const errorId = `runtime-error-${group.id}`;
         const save = () => void state.save(group.id);
         const saveAutoOnBlur = (field: RuntimeConfigField, relatedTarget: EventTarget | null) => {
-          if (field.manual || isDiscardControl(relatedTarget)) return;
+          if (field.manual || isDiscardControl(relatedTarget) || state.hasAutoError(group.id)) return;
           if (!state.dirty(field) && !state.inFlight(group.id)) return;
           void state.save(group.id, {}, { focusOnError: false, scope: "auto" });
         };
