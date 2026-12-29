@@ -383,6 +383,7 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
         const colors: string[] = [];
         for (const dark of [false, true]) {
           await page.evaluate((enabled) => document.documentElement.classList.toggle("dark", enabled), dark);
+          await stopAction.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished.catch(() => {}))));
           colors.push(await ring.evaluate((node) => getComputedStyle(node).color));
         }
         expect(colors[0]).not.toBe(colors[1]);
