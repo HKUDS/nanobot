@@ -236,6 +236,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.click(screen.getByRole("tab", { name: "wecom" }));
     rerender(<MissionControlView {...props} scope={{ projectId: "workspace:channel:wecom" }} />);
     expect(screen.getByText("wecom chat")).toBeVisible();
+    expect(screen.queryByTestId("mission-control-new-in-project")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByRole("tab", { name: "wecom" })).not.toBeInTheDocument();
     expect(props.onScopeChange).toHaveBeenLastCalledWith("all");
@@ -676,17 +677,36 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(secondInput).not.toBeInTheDocument();
   });
 
-  it("omits redundant project heading when filtered to a single project and exposes project rename in the tab overflow menu", async () => {
+  it("omits redundant project heading when filtered to a single project, shows explicit new-topic action, and exposes project rename in the tab overflow menu", async () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
-    const props = missionProps();
+    const props = {
+      ...missionProps(),
+      intelligence: buildFixture([{
+        key: "websocket:general-1",
+        channel: "websocket",
+        chatId: "general-1",
+        createdAt: minsAgo(30),
+        updatedAt: minsAgo(5),
+        title: "General note",
+        preview: "Notes",
+        workspaceScope: { project_path: "/workspace", project_name: "workspace", access_mode: "restricted" },
+        projectLocked: false,
+      }]),
+    };
     const infraScope = { projectId: "project:/code/infra" };
     const { rerender } = render(<MissionControlView {...props} scope="all" />);
 
     expect(screen.getByRole("heading", { level: 2, name: "infra" })).toBeVisible();
+    expect(screen.queryByTestId("mission-control-new-in-project")).not.toBeInTheDocument();
 
     rerender(<MissionControlView {...props} scope={infraScope} />);
     expect(screen.queryByRole("heading", { level: 2, name: "infra" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Fix arm64 cache/ })).toBeVisible();
+
+    const newInProject = screen.getByTestId("mission-control-new-in-project");
+    expect(newInProject).toHaveTextContent("New topic in infra");
+    await user.click(newInProject);
+    expect(props.onNewChatInProject).toHaveBeenCalledWith("/code/infra", "infra");
 
     await user.click(screen.getByTestId("mission-control-more-menu"));
     await user.click(screen.getByTestId("mission-control-rename-project-menu"));
@@ -694,6 +714,12 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       props.intelligence.projects.find((p) => p.project.id === infraScope.projectId)!.project.key,
       "infra",
     );
+
+    rerender(<MissionControlView {...props} scope={{ projectId: "workspace:general" }} />);
+    const newInGeneral = screen.getByTestId("mission-control-new-in-project");
+    expect(newInGeneral).toHaveTextContent("New topic");
+    await user.click(newInGeneral);
+    expect(props.onNewChat).toHaveBeenCalledTimes(1);
   });
 
   it("renders Hero-matched Liquid Glass and protects external textarea input", async () => {

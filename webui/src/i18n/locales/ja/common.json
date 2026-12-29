@@ -2010,7 +2010,10 @@
     "groupNamed": "グループ化：{{title}}",
     "select": "選択",
     "deselect": "選択解除",
-    "batchCheckFailed": "関連する自動化を確認できませんでした。"
+    "batchCheckFailed": "関連する自動化を確認できませんでした。",
+    "newTopicInProject": "「{{project}}」で新しいトピック",
+    "viewAllTopics": "すべてのトピックを表示",
+    "startingInWorkspace": "作業ディレクトリ：{{workspace}}"
   },
   "connection": {
     "idle": "待機中",

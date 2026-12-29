@@ -6,12 +6,13 @@ interface WelcomeThreadViewportProps {
   emptyState?: ReactNode;
   composer?: ReactNode;
   belowComposer?: ReactNode;
+  heroFooter?: ReactNode;
   initialLoading?: boolean;
   onComposerLayoutChange?: () => void;
 }
 
 export function WelcomeThreadViewport({
-  toastViewport, emptyState, composer, belowComposer, initialLoading = false, onComposerLayoutChange,
+  toastViewport, emptyState, composer, belowComposer, heroFooter, initialLoading = false, onComposerLayoutChange,
 }: WelcomeThreadViewportProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -45,7 +46,9 @@ export function WelcomeThreadViewport({
         !overview && overflow ? "overflow-y-auto" : "overflow-hidden",
       )}>
         <div ref={contentRef} data-testid={initialLoading ? undefined : "thread-welcome-layout"}
-          data-layout={layout} data-inline-composer={layout === "thread" ? "true" : undefined}
+          data-layout={layout}
+          data-has-footer={heroFooter && !overview ? "true" : undefined}
+          data-inline-composer={layout === "thread" ? "true" : undefined}
           className={cn(
             "thread-layout relative mx-auto grid min-h-full w-full",
             overview ? "thread-overview-layout h-full px-[var(--page-gutter)]" : initialLoading ? "h-full"
@@ -75,6 +78,10 @@ export function WelcomeThreadViewport({
               {overview ? (
                 <div data-testid="thread-hero-below-composer" className="thread-overview relative col-start-1 min-h-0">
                   {belowComposer}
+                </div>
+              ) : heroFooter ? (
+                <div data-testid="thread-new-chat-footer" className="row-start-3 flex min-h-0 items-start justify-center pt-3.5 sm:pt-5">
+                  {heroFooter}
                 </div>
               ) : <div aria-hidden className="thread-layout-spacer row-start-3 min-h-0 overflow-hidden" />}
             </>

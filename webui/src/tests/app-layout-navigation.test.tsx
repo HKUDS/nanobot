@@ -420,7 +420,9 @@ describe("App layout", () => {
           window.dispatchEvent(new HashChangeEvent("hashchange"));
         });
         expect(startTransition).not.toHaveBeenCalled();
-        expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
+        expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
+        expect(screen.getByTestId("new-chat-hero-header")).toBeInTheDocument();
+        expect(screen.getByTestId("new-chat-view-all-topics")).toBeInTheDocument();
 
         updateActiveDialogueSpy.mockClear();
         startTransition.mockClear();

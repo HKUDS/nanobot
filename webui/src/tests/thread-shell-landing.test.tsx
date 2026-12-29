@@ -369,6 +369,33 @@ describe("ThreadShell", () => {
       expect.objectContaining({ workspaceScope: scope }),
     ));
     expect(screen.queryByTestId("embedded-overview-slot")).not.toBeInTheDocument();
+
+    await resetThreadSubtest();
+    const focusedClient = makeClient();
+    const onCreateFocused = vi.fn().mockImplementation(async (_scope, _msg, _preset, onAssigned?: (chatId: string) => void) => {
+      onAssigned?.("chat-focused");
+      return "chat-focused";
+    });
+    render(wrap(focusedClient, (
+      <ThreadShell
+        session={null}
+        title="nanobot"
+        hideHeader
+        onToggleSidebar={() => {}}
+        onCreateChat={onCreateFocused}
+        workspaceScope={scope}
+        workspaceDefaultScope={scope}
+        heroHeader={<div data-testid="focused-hero-header"><h1>New topic</h1></div>}
+        heroFooter={<button type="button" data-testid="focused-hero-footer">View all topics</button>}
+      />
+    )));
+    expect(screen.getByTestId("focused-hero-header")).toBeVisible();
+    expect(screen.getByTestId("thread-new-chat-footer")).toContainElement(screen.getByTestId("focused-hero-footer"));
+    expect(screen.queryByTestId("thread-hero-below-composer")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "Launch from focused new chat" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(onCreateFocused).toHaveBeenCalledWith(scope, "Launch from focused new chat", null, expect.any(Function)));
+    await waitFor(() => expect(screen.queryByTestId("focused-hero-footer")).not.toBeInTheDocument());
   });
 });
 

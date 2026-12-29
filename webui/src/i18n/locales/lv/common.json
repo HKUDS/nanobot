@@ -2011,7 +2011,10 @@
     "groupNamed": "Grupa: {{title}}",
     "select": "Atlasīt",
     "deselect": "Atcelt atlasi",
-    "batchCheckFailed": "Neizdevās pārbaudīt saistītās automatizācijas."
+    "batchCheckFailed": "Neizdevās pārbaudīt saistītās automatizācijas.",
+    "newTopicInProject": "Jauna tēma projektā {{project}}",
+    "viewAllTopics": "Skatīt visas tēmas",
+    "startingInWorkspace": "Sākšana mapē {{workspace}}"
   },
   "connection": {
     "idle": "Dīkstāvē",

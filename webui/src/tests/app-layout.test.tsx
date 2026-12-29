@@ -596,7 +596,9 @@ describe("App layout", () => {
       const composer = await screen.findByRole("textbox", { name: "Message input" });
       await waitFor(() => expect(composer).toHaveFocus());
       expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
-      expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
+      expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-chat-hero-header")).toBeInTheDocument();
+      expect(screen.getByTestId("new-chat-view-all-topics")).toBeInTheDocument();
       await user.keyboard("Hello");
       expect(composer).toHaveValue("Hello");
     }

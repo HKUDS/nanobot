@@ -2010,7 +2010,10 @@
     "groupNamed": "Kelompokkan: {{title}}",
     "select": "Pilih",
     "deselect": "Batal pilih",
-    "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut."
+    "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut.",
+    "newTopicInProject": "Topik baru di {{project}}",
+    "viewAllTopics": "Lihat semua topik",
+    "startingInWorkspace": "Dimulai di {{workspace}}"
   },
   "connection": {
     "idle": "Tidak aktif",

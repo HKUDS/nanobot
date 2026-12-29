@@ -2010,7 +2010,10 @@
     "groupNamed": "Agrupar: {{title}}",
     "select": "Seleccionar",
     "deselect": "Anular selección",
-    "batchCheckFailed": "No se pudieron comprobar las automatizaciones vinculadas."
+    "batchCheckFailed": "No se pudieron comprobar las automatizaciones vinculadas.",
+    "newTopicInProject": "Nuevo tema en {{project}}",
+    "viewAllTopics": "Ver todos los temas",
+    "startingInWorkspace": "Iniciando en {{workspace}}"
   },
   "connection": {
     "idle": "Inactivo",

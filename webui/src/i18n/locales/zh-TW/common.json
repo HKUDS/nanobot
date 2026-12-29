@@ -2010,7 +2010,10 @@
     "groupNamed": "分組：{{title}}",
     "select": "選取",
     "deselect": "取消選取",
-    "batchCheckFailed": "無法檢查關聯的自動化。"
+    "batchCheckFailed": "無法檢查關聯的自動化。",
+    "newTopicInProject": "在 {{project}} 新增話題",
+    "viewAllTopics": "檢視全部話題",
+    "startingInWorkspace": "工作目錄：{{workspace}}"
   },
   "connection": {
     "idle": "閒置",

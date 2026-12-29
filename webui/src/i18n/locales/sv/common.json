@@ -2010,7 +2010,10 @@
     "groupNamed": "Gruppera: {{title}}",
     "select": "Markera",
     "deselect": "Avmarkera",
-    "batchCheckFailed": "Kunde inte kontrollera kopplade automatiseringar."
+    "batchCheckFailed": "Kunde inte kontrollera kopplade automatiseringar.",
+    "newTopicInProject": "Nytt ämne i {{project}}",
+    "viewAllTopics": "Visa alla ämnen",
+    "startingInWorkspace": "Startar i {{workspace}}"
   },
   "connection": {
     "idle": "Inaktiv",

@@ -2010,7 +2010,10 @@
     "groupNamed": "그룹화: {{title}}",
     "select": "선택",
     "deselect": "선택 해제",
-    "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다."
+    "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다.",
+    "newTopicInProject": "{{project}}에서 새 주제",
+    "viewAllTopics": "모든 주제 보기",
+    "startingInWorkspace": "작업 디렉터리: {{workspace}}"
   },
   "connection": {
     "idle": "대기 중",

@@ -4,7 +4,7 @@ import { NEW_CHAT_DRAFT_KEY, NEW_TEMPORARY_DRAFT_KEY } from "@/application/compo
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
 import { useActiveDialogues, type TemporaryDialogue, type useDialogueFeed } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
-import { buildSessionIntelligence, isChannelWorkspace, type OverviewScope } from "@/lib/session-intelligence";
+import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { normalizeWorkspaceScope } from "@/lib/workspace";
 import { useClient } from "@/providers/ClientProvider";
@@ -23,15 +23,15 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
     running, runningChatIds, recoveryChatIds } = catalog;
   const { sessions, error, loading } = source;
   const { title_overrides: titleOverrides, project_name_overrides: projectNameOverrides, view: preferences } = sidebar.state;
-  const { route: { activeKey, view }, draft, navigate, setDraft, setWorkspaceError, setTemporaryEnabled, setSearchOpen } = nav;
+  const { route: { activeKey, view }, navigate, setDraft, setWorkspaceError, setTemporaryEnabled, setSearchOpen } = nav;
   const { currentTemp, session, paneGroups, visibleSessionKeys } = panes;
   const { sessions: temps, get, caches: { draftStore } } = temporary;
   const { fallback, unread } = overlay;
   const empty = !topicSessions.length && !temps.length;
   const emptyError = empty && error !== null && !loading && !sidebar.loading;
-  const showHero = (view === "overview" || !overlay.temporaryRequested) && Boolean(sessions.length || temps.length || archive.archivedKeys.length
-    || (view === "overview" && (loading || sidebar.loading || error !== null)));
-  const browsing = (nav.searchOpen && nav.searchMode === "sessions") || view === "overview" || (view === "chat" && activeKey === null && showHero);
+  const hasTopics = Boolean(sessions.length || temps.length || archive.archivedKeys.length);
+  const showHero = view === "overview" && Boolean(hasTopics || loading || sidebar.loading || error !== null);
+  const browsing = (nav.searchOpen && nav.searchMode === "sessions") || view === "overview";
   const { counts: automationCountsByKey, refresh: refreshAutomationCounts } = useSessionAutomationCounts(
     getToken, topicSessions.length > 0 && nav.localVisible && browsing);
   useEffect(() => {
@@ -67,15 +67,7 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   const [request, setRequest] = useState({ id: 0, expand: false });
   const onScopeChange = useCallback((next: OverviewScope) => {
     setScope(next);
-    if (next === "all" || isChannelWorkspace(next.projectId)) return;
-    const project = intelligence.projects.find(group => group.project.id === next.projectId)?.project;
-    if (!project) return;
-    setWorkspaceError(null);
-    if (project.isGeneral || !project.path) setDraft(fallback ? normalizeWorkspaceScope(fallback) : null);
-    else setDraft(normalizeWorkspaceScope({
-      project_path: project.path, project_name: project.name, access_mode: (draft ?? fallback)?.access_mode ?? "restricted",
-    }));
-  }, [draft, fallback, intelligence.projects, setDraft, setWorkspaceError]);
+  }, []);
   const prepareHero = useCallback((expand: boolean) => {
     setSearchOpen(false);
     setRequest(({ id }) => ({ id: id + 1, expand }));
@@ -102,7 +94,7 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   const onNewChat = useCallback(() => onNewChatInProject(inherited?.project_path, inherited?.project_name), [inherited, onNewChatInProject]);
 
   return {
-    search, intelligence, activeDialogues, showHero, emptyError, onOpenOverview,
+    search, intelligence, activeDialogues, hasTopics, showHero, emptyError, onOpenOverview,
     shared: { intelligence, temporarySessions: sidebar.loading ? [] : temps, onNewChat, onNewChatInProject },
     overview: { request, scope, onScopeChange, refreshAutomationCounts, loading: sidebar.loading, activeKey: nav.chatKey },
   };
