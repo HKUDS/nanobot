@@ -1073,6 +1073,19 @@ describe("Automation task list and detail sheet", () => {
   it("projects recurring interval and cron runs across navigated months, respects configured timezone, and derives locale week-start", async () => {
     const language = i18n.language;
     onTestFinished(async () => { await i18n.changeLanguage(language); });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-31T18:00:00Z"));
+    const boundary = render(<Harness payload={null} loading />);
+    for (const [timezone, month] of [["Asia/Shanghai", "February 2030"], ["America/Los_Angeles", "January 2030"]]) {
+      boundary.rerender(<Harness payload={{ jobs: [] }} settingsSnapshot={{
+        ...modelSettings, agent: { ...modelSettings.agent, timezone },
+      }} />);
+      expect(screen.getByRole("heading", { name: month })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+      fireEvent.click(screen.getByRole("button", { name: "Today" }));
+      expect(screen.getByRole("heading", { name: month })).toBeVisible();
+    }
+    resetAutomationsView();
     const cronJob: SessionAutomationJob = {
       ...task,
       id: "weekday-cron",

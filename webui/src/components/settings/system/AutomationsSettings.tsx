@@ -21,7 +21,9 @@ import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDi
 import { AutomationRunDialog } from "@/components/settings/system/AutomationRunDialog";
 import { AutomationChatBinding, type AutomationChatNames, type ChangeAutomationChat } from "@/components/settings/system/AutomationChatBinding";
 import { AutomationRunAtPicker, parseAutomationRunAt } from "@/components/settings/system/AutomationRunAtPicker";
-import { formatDateTimeInputInTimeZone, getLocalTimeZone, resolveValidTimeZone } from "@/components/settings/system/automation-schedule-projection";
+import {
+  formatDateTimeInputInTimeZone, getLocalTimeZone, resolveCalendarTimeZone, resolveValidTimeZone, wallClockParts,
+} from "@/components/settings/system/automation-schedule-projection";
 import {
   modelPresetOptionsFromSettings,
   toModelBadgeInfo,
@@ -104,9 +106,9 @@ export function AutomationsSettings(props: AutomationsSettingsProps) {
   );
 }
 
-function currentMonth() {
-  const today = new Date();
-  return new Date(today.getFullYear(), today.getMonth(), 1);
+function currentMonth(timeZone: string) {
+  const { year, month } = wallClockParts(Date.now(), timeZone);
+  return new Date(year, month - 1, 1);
 }
 
 type Translate = (key: string, fallback: string, values?: Record<string, unknown>) => string;
@@ -148,7 +150,7 @@ function AutomationsSettingsInner({
   const [detailOpen, setDetailOpen] = useState(false);
   const [localModelPreset, setLocalModelPreset] = useState<string | null>(null);
   const [view, setView] = useState<"tasks" | "calendar">("calendar");
-  const [month, setMonth] = useState(currentMonth);
+  const [browsedMonth, setMonth] = useState<Date | null>(null);
   const pageTitle = useRef<HTMLHeadingElement | null>(null);
   const selectedTrigger = useRef<HTMLElement | null>(null);
   const afterDetailClose = useRef<((job: SessionAutomationJob) => void) | null>(null);
@@ -180,6 +182,8 @@ function AutomationsSettingsInner({
     return grouped;
   }, [jobs, pending]);
   const filtered = groups[filter];
+  const calendarZone = resolveCalendarTimeZone(filtered, settingsSnapshot?.agent?.timezone);
+  const month = browsedMonth ?? currentMonth(calendarZone);
   const initialLoading = loading && !payload;
   const loadingLabel = initialLoading ? tx("settings.automations.loading", "Loading automations...") : undefined;
   const noEntries = filtered.length ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
@@ -285,7 +289,7 @@ function AutomationsSettingsInner({
   const monthLabel = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month);
   const monthButton = (offset: number, label: string) => (
     <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
-      aria-label={label} onClick={() => setMonth(value => new Date(value.getFullYear(), value.getMonth() + offset, 1))}>
+      aria-label={label} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1))}>
       <span className="text-lg leading-none" aria-hidden>{offset < 0 ? "‹" : "›"}</span>
     </Button>
   );
@@ -350,7 +354,7 @@ function AutomationsSettingsInner({
             {filters || initialLoading ? <div className="automation-panel-filters min-w-0">{filters ?? <div className="h-8 w-8" aria-hidden />}</div> : null}
             {calendarControl("div", "calendar-navigation", "automation-calendar-navigation flex shrink-0 items-center gap-1", <>
               <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
-                onClick={() => setMonth(currentMonth())}>
+                onClick={() => setMonth(null)}>
                 {tx("settings.automations.calendar.today", "Today")}
               </Button>
               {monthButton(-1, tx("settings.automations.calendar.previousMonth", "Previous month"))}
@@ -409,7 +413,7 @@ function AutomationsSettingsInner({
                 loadingLabel={loadingLabel}
                 month={month}
                 locale={locale}
-                timeZone={settingsSnapshot?.agent?.timezone}
+                timeZone={calendarZone}
                 copy={{
                   planned: tx("settings.automations.calendar.planned", "Planned"),
                   projected: tx("settings.automations.calendar.projected", "Scheduled"),
