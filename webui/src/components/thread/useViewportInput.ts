@@ -63,10 +63,6 @@ function hasViewportSelection(el: HTMLElement): boolean {
   }
 }
 
-function isJumpToBottomTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest("[data-scroll-to-bottom]"));
-}
-
 export class ViewportTouch {
   gesture: { target: Node; lastY: number; startX: number; startY: number; horizontal: boolean } | null = null;
   detach?: () => void;
@@ -109,10 +105,6 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
     return true;
   };
   el.addEventListener("pointerdown", ({ button, pointerType, target }) => {
-    if (isJumpToBottomTarget(target)) {
-      releasePointer();
-      return;
-    }
     if (button !== 0) return;
     if (disclosure(target)) return;
     if (pointerType === "touch") {

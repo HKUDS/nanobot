@@ -134,9 +134,11 @@ function scrolling() {
     setAtTop: vi.fn(), resetHeader: vi.fn(), holdHeader: vi.fn(), capture: vi.fn(), clearAnchor: vi.fn(), observeAnchor: vi.fn(),
     beforePrepend: vi.fn(), expand: vi.fn(), returnToLive: vi.fn(), updateVisibility: vi.fn(),
   };
+  let suppressed = false;
   const motion = {
     takeUserControl: vi.fn(), handleUserScrollIntent: vi.fn(), observeScroll: () => "user" as const,
-    isBrowsingHistory: () => true, setAutoFollowSuppressed: vi.fn(),
+    isBrowsingHistory: () => true, isAutoFollowSuppressed: () => suppressed,
+    setAutoFollowSuppressed: vi.fn((value: boolean) => { suppressed = value; }),
   };
   const spring = { wheel: () => false, leaveBoundary: vi.fn(), startTouch: vi.fn(), moveTouch: vi.fn(), endTouch: () => true };
   return { port, state, view, motion, spring, scroll: new ViewportScroll(view, motion, spring) };
@@ -179,9 +181,13 @@ describe("viewport scroll ownership", () => {
 
   it("suppresses passive return-to-live and forwards interaction holds to motion", () => {
     const { port, state, view, motion, scroll } = scrolling();
-    state.navigation = { window: { hasMoreAfter: false }, newer: vi.fn(), loading: false, error: null, target: null };
+    state.navigation = { window: { hasMoreAfter: true }, newer: vi.fn(), loading: false, error: null, target: null };
     scroll.setAutoFollowSuppressed(true);
     expect(motion.setAutoFollowSuppressed).toHaveBeenCalledWith(true);
+    port.scrollTop = 500;
+    scroll.scroll(port);
+    expect(state.navigation.newer).toHaveBeenCalledOnce();
+    state.navigation.window = { hasMoreAfter: false };
     port.scrollTop = 570;
     scroll.scroll(port);
     port.scrollTop = 590;
