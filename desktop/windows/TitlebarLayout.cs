@@ -1,24 +1,99 @@
-using System.Drawing;
+using System.Text.Json;
 
 namespace Nanobot.DesktopAgent;
 
-// DWM uses window-relative device pixels; WebView2 uses zoomed CSS pixels.
-internal readonly record struct TitlebarLayout(Rectangle Cutout, int Inset, int Top)
+internal enum DesktopWindowAction
 {
-    public int FrameHeight => Top + Cutout.Bottom;
+    Minimize,
+    ToggleMaximize,
+    Close,
+    QueryState
+}
 
-    public static TitlebarLayout Measure(Rectangle buttons, Size client, int border, int dpi, double zoom)
+internal static class TitlebarLayout
+{
+    private const int MaxMessageLength = 256;
+
+    // Preserve the full client height when unmaximized; compensate for the DWM
+    // resize-frame overhang when maximized and never overlap a top-docked taskbar.
+    public static int ComputeClientTop(
+        bool isMaximized,
+        int outerTop,
+        int outerLeft,
+        int clientLeft,
+        int? workAreaTop = null)
     {
-        var width = buttons.Width;
-        var height = buttons.Bottom - border;
-        if (width <= 0 || width >= client.Width || border < 0 || buttons.Height <= 0 || height <= 0 || height >= client.Height)
+        if (!isMaximized)
         {
-            return default;
+            return outerTop;
         }
 
-        // Anchor to the live client edge, even when DWM still reports the previous window width.
-        var cutout = new Rectangle(client.Width - width, 0, width, height);
-        var inset = (int)Math.Ceiling(height * 96.0 / (dpi * zoom));
-        return new(cutout, inset, border);
+        var overhang = Math.Max(0, clientLeft - outerLeft);
+        var top = outerTop + overhang;
+        return workAreaTop is { } workTop ? Math.Max(top, workTop) : top;
+    }
+
+    public static DesktopWindowAction? ReadWindowAction(string? message)
+    {
+        if (string.IsNullOrEmpty(message) || message.Length > MaxMessageLength)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("nanobotWindowControl", out var value)
+                || value.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            return value.GetString() switch
+            {
+                "minimize" => DesktopWindowAction.Minimize,
+                "toggleMaximize" => DesktopWindowAction.ToggleMaximize,
+                "close" => DesktopWindowAction.Close,
+                "queryState" => DesktopWindowAction.QueryState,
+                _ => null
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static bool? ReadWindowTheme(string? message)
+    {
+        if (string.IsNullOrEmpty(message) || message.Length > MaxMessageLength)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("nanobotWindowTheme", out var value)
+                || value.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            return value.GetString() switch
+            {
+                "dark" => true,
+                "light" => false,
+                _ => null
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }

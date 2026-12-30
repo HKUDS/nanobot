@@ -2813,7 +2813,11 @@
       "switchView": "Ganti tampilan",
       "switchProject": "Ganti proyek",
       "switchSession": "Ganti sesi",
-      "archiveSession": "Arsipkan sesi"
+      "archiveSession": "Arsipkan sesi",
+      "windowControls": "Kontrol jendela",
+      "minimizeWindow": "Minimalkan",
+      "maximizeWindow": "Maksimalkan",
+      "restoreWindow": "Pulihkan"
     },
     "dialog": {
       "manual": "Tempel path",

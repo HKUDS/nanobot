@@ -2833,7 +2833,11 @@
       "switchView": "Zmień widok",
       "switchProject": "Zmień projekt",
       "switchSession": "Zmień sesję",
-      "archiveSession": "Zarchiwizuj sesję"
+      "archiveSession": "Zarchiwizuj sesję",
+      "windowControls": "Sterowanie oknem",
+      "minimizeWindow": "Minimalizuj",
+      "maximizeWindow": "Maksymalizuj",
+      "restoreWindow": "Przywróć"
     },
     "dialog": {
       "manual": "Wklej ścieżkę",

@@ -25,10 +25,33 @@ type HostSocketEvent =
   | { id: string; message: string; type: "error" }
   | { code?: number; id: string; reason?: string; type: "close" };
 
+export type DesktopWindowAction = "minimize" | "toggleMaximize" | "close";
+
+export interface DesktopWindowControlsBridge {
+  perform(action: DesktopWindowAction): void;
+  syncTheme(theme: "light" | "dark"): void;
+  subscribeMaximized(listener: (maximized: boolean) => void): () => void;
+}
+
+type WebViewHostMessage =
+  | { nanobotDocument: string }
+  | { nanobotWindowControl: DesktopWindowAction | "queryState" }
+  | { nanobotWindowTheme: "light" | "dark" };
+
+interface WebViewMessageEvent {
+  data?: unknown;
+}
+
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
-    chrome?: { webview?: { postMessage(message: { nanobotDocument: string }): void } };
+    chrome?: {
+      webview?: {
+        postMessage(message: WebViewHostMessage): void;
+        addEventListener?(type: "message", listener: (event: WebViewMessageEvent) => void): void;
+        removeEventListener?(type: "message", listener: (event: WebViewMessageEvent) => void): void;
+      };
+    };
     webkit?: { messageHandlers?: {
       nanobotTitlebarDrag?: { postMessage(value: null): void };
       nanobotDocument?: { postMessage(ticket: string): Promise<boolean> };
@@ -91,6 +114,49 @@ export function localDocumentOpener() {
       return true;
     };
   }
+}
+
+function readMaximizedWindowState(payload: unknown): boolean | null {
+  let data = payload;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  if (!data || typeof data !== "object") return null;
+  const state = (data as { nanobotWindowState?: unknown }).nanobotWindowState;
+  if (!state || typeof state !== "object") return null;
+  const maximized = (state as { maximized?: unknown }).maximized;
+  return typeof maximized === "boolean" ? maximized : null;
+}
+
+export function desktopWindowControls(): DesktopWindowControlsBridge | null {
+  if (typeof window === "undefined" || window.top !== window) return null;
+  const webview = window.chrome?.webview;
+  if (!webview || !window.navigator.userAgent.split(" ").includes("nanobot-window-controls/1")) {
+    return null;
+  }
+  return {
+    perform(action) {
+      webview.postMessage({ nanobotWindowControl: action });
+    },
+    syncTheme(theme) {
+      webview.postMessage({ nanobotWindowTheme: theme });
+    },
+    subscribeMaximized(listener) {
+      const onMessage = (event: WebViewMessageEvent) => {
+        const maximized = readMaximizedWindowState(event.data);
+        if (maximized !== null) listener(maximized);
+      };
+      webview.addEventListener?.("message", onMessage);
+      webview.postMessage({ nanobotWindowControl: "queryState" });
+      return () => {
+        webview.removeEventListener?.("message", onMessage);
+      };
+    },
+  };
 }
 
 export function openGatewaySocket(url: string, events: GatewayEvents, factory?: (url: string) => WebSocket): GatewaySocket {

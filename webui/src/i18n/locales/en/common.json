@@ -2813,7 +2813,11 @@
       "switchView": "Switch view",
       "switchProject": "Switch project",
       "switchSession": "Switch session",
-      "archiveSession": "Archive session"
+      "archiveSession": "Archive session",
+      "windowControls": "Window controls",
+      "minimizeWindow": "Minimize",
+      "maximizeWindow": "Maximize",
+      "restoreWindow": "Restore"
     },
     "dialog": {
       "manual": "Paste path",

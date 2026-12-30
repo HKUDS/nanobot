@@ -2823,7 +2823,11 @@
       "switchView": "החלפת תצוגה",
       "switchProject": "החלפת פרויקט",
       "switchSession": "החלפת שיחה",
-      "archiveSession": "העברה לארכיון"
+      "archiveSession": "העברה לארכיון",
+      "windowControls": "פקדי חלון",
+      "minimizeWindow": "מזער",
+      "maximizeWindow": "הגדל",
+      "restoreWindow": "שחזר"
     },
     "dialog": {
       "manual": "הדבקת נתיב",

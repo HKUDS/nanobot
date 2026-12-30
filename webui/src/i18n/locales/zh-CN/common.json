@@ -2813,7 +2813,11 @@
       "switchView": "切换页面",
       "switchProject": "切换项目",
       "switchSession": "切换话题",
-      "archiveSession": "归档话题"
+      "archiveSession": "归档话题",
+      "windowControls": "窗口控制",
+      "minimizeWindow": "最小化",
+      "maximizeWindow": "最大化",
+      "restoreWindow": "向下还原"
     },
     "dialog": {
       "manual": "粘贴路径",

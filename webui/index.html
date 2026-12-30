@@ -67,6 +67,19 @@
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > * {
         margin-top: var(--window-controls-top, 0px);
       }
+      html.window-controls-win {
+        --window-controls-right: 7.5rem;
+      }
+      html.window-controls-win:not(:has([role="dialog"], [role="menu"])) :is(.startup-topbar, [data-workspace-topbar], [data-desktop-drag-strip]) {
+        pointer-events: auto;
+        -webkit-app-region: drag;
+      }
+      html.window-controls-win [data-workspace-topbar] .host-no-drag.pointer-events-none {
+        -webkit-app-region: inherit;
+      }
+      html.window-controls-win :is(.startup-topbar, [data-workspace-topbar], [data-desktop-window-controls]) :is(.liquid-glass-capsule, button, a, input, textarea, select, [role="button"], [contenteditable]) {
+        -webkit-app-region: no-drag;
+      }
 
       /* iOS standalone scroll-edge blur (#5772). WebKit's edge sampler skips transparent
          backgrounds and strips ≤10px tall. Empty text clips the paint without hiding the color.
@@ -98,6 +111,9 @@
           document.documentElement.classList.add("window-controls-left");
         } else if (tokens.includes("nanobot-window/overlay")) {
           document.documentElement.classList.add("window-controls-overlay");
+        }
+        if (window === window.top && tokens.includes("nanobot-window-controls/1")) {
+          document.documentElement.classList.add("window-controls-win");
         }
         try {
           var stored = null;

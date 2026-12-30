@@ -2813,7 +2813,11 @@
       "switchView": "Chuyển chế độ xem",
       "switchProject": "Chuyển dự án",
       "switchSession": "Chuyển phiên",
-      "archiveSession": "Lưu trữ phiên"
+      "archiveSession": "Lưu trữ phiên",
+      "windowControls": "Điều khiển cửa sổ",
+      "minimizeWindow": "Thu nhỏ",
+      "maximizeWindow": "Phóng to",
+      "restoreWindow": "Khôi phục"
     },
     "dialog": {
       "manual": "Dán đường dẫn",

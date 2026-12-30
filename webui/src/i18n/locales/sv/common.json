@@ -2813,7 +2813,11 @@
       "switchView": "Byt vy",
       "switchProject": "Byt projekt",
       "switchSession": "Byt session",
-      "archiveSession": "Arkivera session"
+      "archiveSession": "Arkivera session",
+      "windowControls": "Fönsterkontroller",
+      "minimizeWindow": "Minimera",
+      "maximizeWindow": "Maximera",
+      "restoreWindow": "Återställ"
     },
     "dialog": {
       "manual": "Klistra in sökväg",

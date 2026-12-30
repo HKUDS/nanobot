@@ -37,13 +37,14 @@ internal sealed partial class DesktopWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(800, 560);
         ClientSize = new Size(1280, 820);
-        BackColor = SystemColors.Window;
+        ApplyTheme(IsSystemDarkTheme());
 
         Controls.Add(_webView);
         Controls.Add(_status);
         _status.BringToFront();
 
         FormClosing += OnFormClosing;
+        SizeChanged += (_, _) => PostWindowState();
         _webView.NavigationCompleted += OnNavigationCompleted;
     }
 
@@ -142,19 +143,18 @@ internal sealed partial class DesktopWindow : Form
             try
             {
                 core.Settings.IsNonClientRegionSupportEnabled = true;
+                core.Settings.UserAgent += " nanobot-window-controls/1";
                 _supportsCaption = true;
-                _webView.VisibleChanged += UpdateTitlebar;
-                _webView.SizeChanged += UpdateTitlebar;
-                _webView.ZoomFactorChanged += UpdateTitlebar;
-                _webView.DpiChangedAfterParent += UpdateTitlebar;
+                SetCustomTitlebar(true);
             }
             catch (NotImplementedException)
             {
                 // Older WebView2 runtimes keep the standard frame.
+                _supportsCaption = false;
             }
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.UserAgent += " nanobot-documents/1";
-            core.WebMessageReceived += OnDocumentRequest;
+            core.WebMessageReceived += OnWebMessageReceived;
 #if !DEBUG
             core.Settings.AreDevToolsEnabled = false;
 #endif
@@ -194,6 +194,16 @@ internal sealed partial class DesktopWindow : Form
 
         await core.Profile.SetPermissionStateAsync(
             CoreWebView2PermissionKind.Camera, origin.AbsoluteUri, CoreWebView2PermissionState.Deny);
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (TryHandleWindowMessage(args))
+        {
+            return;
+        }
+
+        OnDocumentRequest(sender, args);
     }
 
     private async void OnDocumentRequest(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -265,10 +275,10 @@ internal sealed partial class DesktopWindow : Form
         if (eventArgs.IsSuccess)
         {
             _navigationFailed = false;
-            _captionInset = 0;
+            SetCustomTitlebar(_supportsCaption);
             _status.Visible = false;
             _webView.Visible = true;
-            UpdateTitlebar(sender, eventArgs);
+            PostWindowState();
             return;
         }
 
@@ -278,6 +288,7 @@ internal sealed partial class DesktopWindow : Form
         }
 
         _navigationFailed = true;
+        SetCustomTitlebar(false);
         ShowStatus($"Nanobot could not load its local WebUI ({eventArgs.WebErrorStatus}).");
     }
 
@@ -295,7 +306,10 @@ internal sealed partial class DesktopWindow : Form
 
     private void ShowStatus(string text)
     {
-        SetOverlay(default);
+        if (_navigationFailed)
+        {
+            SetCustomTitlebar(false);
+        }
         _status.Text = text;
         _status.Visible = true;
         _status.BringToFront();

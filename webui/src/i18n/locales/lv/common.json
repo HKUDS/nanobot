@@ -2823,7 +2823,11 @@
       "switchView": "Mainīt skatu",
       "switchProject": "Mainīt projektu",
       "switchSession": "Mainīt sesiju",
-      "archiveSession": "Arhivēt sesiju"
+      "archiveSession": "Arhivēt sesiju",
+      "windowControls": "Loga vadīklas",
+      "minimizeWindow": "Minimizēt",
+      "maximizeWindow": "Maksimizēt",
+      "restoreWindow": "Atjaunot"
     },
     "dialog": {
       "manual": "Ielīmēt ceļu",

@@ -2813,7 +2813,11 @@
       "switchView": "Cambiar de vista",
       "switchProject": "Cambiar de proyecto",
       "switchSession": "Cambiar de sesión",
-      "archiveSession": "Archivar sesión"
+      "archiveSession": "Archivar sesión",
+      "windowControls": "Controles de ventana",
+      "minimizeWindow": "Minimizar",
+      "maximizeWindow": "Maximizar",
+      "restoreWindow": "Restaurar"
     },
     "dialog": {
       "manual": "Pegar ruta",

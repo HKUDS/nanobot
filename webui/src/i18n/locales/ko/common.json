@@ -2813,7 +2813,11 @@
       "switchView": "보기 전환",
       "switchProject": "프로젝트 전환",
       "switchSession": "세션 전환",
-      "archiveSession": "세션 보관"
+      "archiveSession": "세션 보관",
+      "windowControls": "창 제어",
+      "minimizeWindow": "최소화",
+      "maximizeWindow": "최대화",
+      "restoreWindow": "이전 크기로 복원"
     },
     "dialog": {
       "manual": "경로 붙여넣기",
