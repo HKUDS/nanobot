@@ -14,10 +14,10 @@ function isSearchableConversationMessage(message: UIMessage): boolean {
 export function visibleConversationMessages(group: UIMessage[]): UIMessage[] {
   let visible = visibleMessages.get(group);
   if (!visible) {
-    visible = projectWebuiThreadMessages(group);
+    visible = projectWebuiThreadMessages(group).filter(isSearchableConversationMessage);
     visibleMessages.set(group, visible);
   }
-  return visible.filter(isSearchableConversationMessage);
+  return visible;
 }
 
 export function countSubstringMatches(text: string, query: string): number {
@@ -53,15 +53,9 @@ function excerpt(text: string, folded: string, index: number, lead: number, leng
 
 export function* loadedMessageMatches(groups: LoadedThreadMessages, query: string, { lead = 48, liveOnly = false } = {}) {
   for (const group of groups) {
-    let visible = visibleMessages.get(group);
-    if (!visible) {
-      visible = projectWebuiThreadMessages(group);
-      visibleMessages.set(group, visible);
-    }
+    const visible = visibleConversationMessages(group);
     for (let index = visible.length - 1; index >= 0; index--) {
       const message = visible[index];
-      if ((message.role !== "user" && message.role !== "assistant")
-        || (message.kind && message.kind !== "message") || message.activityKind) continue;
       if (liveOnly && !message.isStreaming && !message.deliveryStatus && !message.sideChannel) continue;
       let folded = foldedContent.get(message);
       if (folded === undefined) {

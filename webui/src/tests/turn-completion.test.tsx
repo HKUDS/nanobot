@@ -704,6 +704,10 @@ describe("prompt-navigator", () => {
     expect(await screen.findByTestId("prompt-navigator-match-count")).toHaveTextContent("1 / 3");
     expect(input.closest("[data-dialog-backdrop]")).toHaveClass("backdrop-blur-none");
     expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: "a1", query: "token" }), false);
+    await user.keyboard("{Shift>}{F3}{/Shift}");
+    expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("3 / 3");
+    await user.keyboard("{F3}");
+    expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("1 / 3");
 
     await user.click(screen.getByRole("button", { name: "Next match" }));
     expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("2 / 3");
