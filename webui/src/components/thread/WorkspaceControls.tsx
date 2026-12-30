@@ -10,7 +10,7 @@ import {
   ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderSearch, FolderOpen, FullAccessIcon,
   History, House, Monitor, Laptop, Pencil, RestrictedAccessIcon, HardDrive, Star, WorkspaceIcon,
 } from "@/icons";
-import type { HTMLAttributes, ReactElement, RefObject } from "react";
+import type { HTMLAttributes, ReactElement, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
@@ -90,9 +90,10 @@ function loadListing<T>(request: Promise<T>, apply: (value: T) => void, fail: (m
 
 const DIRECTORY_ROW_REM = 2.75;
 const DIRECTORY_OVERSCAN = 4;
+const DIRECTORY_SKELETON_DELAY_MS = 150;
 const PLACE_BUTTON_CLASS = "h-9 w-full shrink-0 justify-start gap-2 rounded-control px-3 font-normal aria-[current=location]:bg-foreground/[0.07]";
 
-function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialScrollTop, visitRevision, loading, renderOption, children, style, className, ...props }: {
+function WorkspaceDirectoryColumn({ options: incoming, activeIndex, selectedPath, initialScrollTop, visitRevision, loading, renderOption, children, style, className, ...props }: {
   options: PickerOption[];
   activeIndex: number | null;
   selectedPath: string | null;
@@ -106,6 +107,19 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   const [firstRow, setFirstRow] = useState(0);
   const [rowHeight, setRowHeight] = useState(DIRECTORY_ROW_REM * 16);
   const [visibleRows, setVisibleRows] = useState(1);
+  // Keep only the previous view, never the previous selection or keyboard targets.
+  const [previous, setPrevious] = useState<{ options: PickerOption[]; empty: ReactNode }>();
+  const retained = loading ? previous : undefined;
+  const options = retained?.options ?? incoming;
+  const empty = retained?.empty ?? children;
+  useEffect(() => {
+    if (!loading) setPrevious(incoming.length || children ? { options: incoming, empty: children } : undefined);
+  }, [loading, incoming, children]);
+  useEffect(() => {
+    if (!retained) return;
+    const timer = window.setTimeout(() => setPrevious(undefined), DIRECTORY_SKELETON_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [retained]);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -125,9 +139,9 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   }, []);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport) return;
+    if (!viewport || retained) return;
     viewport.scrollTop = initialScrollTop;
-  }, [options, initialScrollTop, visitRevision]);
+  }, [options, initialScrollTop, visitRevision, retained]);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -146,7 +160,8 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
     <span ref={rulerRef} aria-hidden="true" className="invisible absolute w-0" style={{ height: `${DIRECTORY_ROW_REM}rem` }} />
     <div {...props} ref={viewportRef} aria-busy={loading} className={cn("snap-y snap-proximity", className)} style={{ height: options.length ? visibleRows * rowHeight : "100%" }} onScroll={event => setFirstRow(Math.floor(event.currentTarget.scrollTop / rowHeight))}>
       <Scrollbar compact />
-      <SidebarSelectionHighlight role="presentation" className="relative" style={{ height: options.length * rowHeight }}
+      <SidebarSelectionHighlight role="presentation" className="relative" style={{ height: empty ? "100%" : options.length * rowHeight }}
+        {...(retained ? { inert: "", "aria-hidden": true } : {})}
         scope="workspace-directory" activeId={activeIndex === null ? selectedPath : options[activeIndex]?.path ?? null}
         targetSelector={activeIndex === null ? '[aria-selected="true"]' : '[data-keyboard-active]'}>
         {options.slice(start, end).map((option, offset) => {
@@ -155,9 +170,9 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
             {renderOption(option, index)}
           </div>;
         })}
+        {empty}
       </SidebarSelectionHighlight>
-      {loading && <WorkspaceDirectorySkeleton rows={Math.max(1, visibleRows)} rowHeight={rowHeight} />}
-      {children}
+      {loading && !retained && <WorkspaceDirectorySkeleton rows={Math.max(1, visibleRows)} rowHeight={rowHeight} />}
     </div>
     </div>
   );

@@ -451,6 +451,38 @@ describe("Workspace project picker", () => {
     }
   });
 
+  it("keeps the last rows visible but inert while switching recent projects", async () => {
+    let finish!: (result: WorkspaceDirectoriesPayload) => void;
+    const pending = new Promise<WorkspaceDirectoriesPayload>(resolve => { finish = resolve; });
+    const browse = async (path: string) => path === "/srv/beta" ? pending : {
+      ...directory, path, entries: [{ name: "alpha", path: `${path}/alpha` }],
+    };
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls}
+      onLoadProjects={async () => catalog} onBrowseDirectories={browse} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Switch directory" }));
+    const row = await screen.findByRole("option", { name: "/srv/workspace/alpha" });
+
+    fireEvent.click(screen.getByRole("button", { name: "/srv/beta" }));
+    const target = screen.getByRole("listbox", { name: "/srv/beta" });
+    expect(target).toHaveAttribute("aria-busy", "true");
+    expect(row).toBeVisible();
+    expect(row.closest("[inert]")).not.toBeNull();
+    expect(within(target).queryByRole("option")).toBeNull();
+    expect(within(target).queryByRole("status")).toBeNull();
+
+    await within(target).findByRole("status", { name: "Loading folders" });
+    expect(row).not.toBeInTheDocument();
+    await act(async () => { finish({ ...directory, path: "/srv/beta", entries: [] }); });
+    expect(target).toHaveAttribute("aria-busy", "false");
+    expect(within(target).getByText("No subfolders")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "/srv/alpha" }));
+    expect(screen.getByText("No subfolders").closest("[inert]")).not.toBeNull();
+    expect(screen.queryByRole("status", { name: "Loading folders" })).toBeNull();
+    expect(await screen.findByRole("option", { name: "/srv/alpha/alpha" })).toBeVisible();
+    expect(screen.queryByText("No subfolders")).toBeNull();
+  });
+
   it("handles errors, loading confirmation, path validation, minimal host capabilities, and late close responses", async () => {
     const user = setupUser();
 
