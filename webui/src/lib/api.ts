@@ -10,7 +10,7 @@ export {
 } from "./endpoints/history";
 export * from "./endpoints/previews";
 export {
-  fetchSessionAutomations, fetchAutomations, fetchSessionAutomationCounts,
+  fetchSessionAutomations, fetchAutomations, fetchAutomationCalendar, fetchSessionAutomationCounts,
   AUTOMATION_BINDINGS_CHANGED, fetchAutomationChats, changeAutomationChat,
   fetchAutomationRunResult, runAutomationAction, updateAutomation,
 } from "./endpoints/automations";

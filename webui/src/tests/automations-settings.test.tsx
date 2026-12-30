@@ -1085,27 +1085,60 @@ describe("Automation task list and detail sheet", () => {
       fireEvent.click(screen.getByRole("button", { name: "Today" }));
       expect(screen.getByRole("heading", { name: month })).toBeVisible();
     }
+    boundary.unmount();
+
+    // The gateway runs Monday at 23:30 UTC, which is Tuesday morning in Shanghai.
+    const weekly = {
+      ...task, schedule: { kind: "cron", expr: "30 23 * * MON" },
+      state: { next_run_at_ms: Date.parse("2030-02-04T23:30:00Z") },
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({
+      [weekly.id]: [Date.parse("2030-02-11T23:30:00Z")],
+    }));
+    render(<Harness token="test" payload={{ jobs: [weekly] }} settingsSnapshot={{
+      ...modelSettings, agent: { ...modelSettings.agent, timezone: "Asia/Shanghai" },
+    }} />);
+    expect(screen.getByRole("button", { name: /PR watch.*07:30 AM.*Planned/ })).toBeVisible();
+    const estimate = (await screen.findAllByRole("button", { name: /PR watch.*Scheduled/ }))[0];
+    expect({
+      date: estimate.closest(".automation-calendar-day")?.querySelector("time")?.dateTime,
+      label: estimate.getAttribute("aria-label"),
+    }).toEqual({ date: "2030-02-12", label: "PR watch, 07:30 AM, Scheduled" });
+
     resetAutomationsView();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-31T18:00:00Z"));
     const cronJob: SessionAutomationJob = {
       ...task,
       id: "weekday-cron",
       name: "Weekday standup",
       schedule: { kind: "cron", expr: "30 9 * * 1-5", tz: "Asia/Shanghai" },
-      state: { next_run_at_ms: now + 3_600_000 },
+      state: { next_run_at_ms: Date.parse("2030-02-01T01:30:00Z") },
     };
     const intervalJob: SessionAutomationJob = {
       ...task,
       id: "daily-interval",
       name: "Daily backup",
       schedule: { kind: "every", every_ms: 86_400_000 },
-      state: { next_run_at_ms: now + 7_200_000 },
+      state: { next_run_at_ms: Date.parse("2030-02-01T02:00:00Z") },
     };
     const tzSettings = {
       ...modelSettings,
       agent: { ...modelSettings.agent, timezone: "Asia/Shanghai" },
     } as SettingsPayload;
 
-    render(<Harness payload={{ jobs: [cronJob, intervalJob] }} settingsSnapshot={tzSettings} />);
+    const march = Array.from({ length: 31 }, (_, day) => Date.UTC(2030, 2, day + 1, 1, 30));
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      const query = new URL(String(url), "http://localhost").searchParams;
+      if (query.get("start") !== "2030-02-24") return Response.json({});
+      expect(query.get("days")).toBe("42");
+      expect(query.get("tz")).toBe("Asia/Shanghai");
+      return Response.json({
+        [cronJob.id]: march.filter(ms => ![0, 6].includes(new Date(ms).getUTCDay())),
+        [intervalJob.id]: march.map(ms => ms + 1_800_000),
+      });
+    });
+    const calendar = render(<Harness token="test" payload={{ jobs: [cronJob, intervalJob] }} settingsSnapshot={tzSettings} />);
     const tzFooter = document.querySelector("[data-automation-calendar-timezone]");
     expect(tzFooter).toHaveAttribute("data-automation-calendar-timezone", "Asia/Shanghai");
     expect(tzFooter).toHaveTextContent("Timezone: Asia/Shanghai");
@@ -1113,7 +1146,9 @@ describe("Automation task list and detail sheet", () => {
     // Advance to next month and verify projected recurring runs populate instead of empty state.
     fireEvent.click(screen.getByRole("button", { name: "Next month" }));
     expect(screen.queryByText("No runs in this month.")).not.toBeInTheDocument();
-    const projectedCron = screen.getAllByRole("button", { name: /Weekday standup.*Scheduled/ });
+    const projectedCron = await screen.findAllByRole("button", { name: /Weekday standup.*09:30 AM.*Scheduled/ });
+    calendar.rerender(<Harness token="test" payload={{ jobs: [{ ...cronJob }, { ...intervalJob }] }} settingsSnapshot={tzSettings} />);
+    expect(fetcher).toHaveBeenCalledTimes(2);
     expect(projectedCron.length).toBeGreaterThanOrEqual(18);
     expect(projectedCron[0]).toHaveAttribute("data-projected", "true");
     const projectedInterval = screen.getAllByRole("button", { name: /Daily backup.*Scheduled/ });

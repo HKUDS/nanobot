@@ -14,7 +14,8 @@ import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelUiOwner, channelUiPresentation } from "@/channel-plugins/registry";
-import { AutomationCalendar } from "@/components/settings/system/AutomationCalendar";
+import { AutomationCalendar, calendarWindow } from "@/components/settings/system/AutomationCalendar";
+import { fetchAutomationCalendar } from "@/lib/api";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
 import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
@@ -119,6 +120,28 @@ function useAutomationText() {
   return { t, tx, locale: i18n.resolvedLanguage || i18n.language };
 }
 
+function useCalendarEstimates(token: string, jobs: SessionAutomationJob[], month: Date, locale: string, zone: string) {
+  const { start, days } = calendarWindow(month, locale);
+  // The task list polls every five seconds. Only a changed schedule or window needs new estimates.
+  const schedules = jobs.filter(job => job.enabled && !job.delete_after_run && ["cron", "every"].includes(job.schedule.kind))
+    .map(job => [job.id, job.schedule, job.state.next_run_at_ms]);
+  const key = token && schedules.length ? JSON.stringify([token, start, days, zone, schedules]) : null;
+  const [result, setResult] = useState<{ key: string; runs?: Record<string, number[]>; error?: string }>();
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetchAutomationCalendar(token, start, days, zone, signal).then(
+      runs => { if (!signal.aborted) setResult({ key, runs }); },
+      error => { if (!signal.aborted) setResult({ key, error: error.message }); },
+    );
+    return () => controller.abort();
+  }, [key, start, days, zone, token]);
+  const current = result?.key === key ? result : undefined;
+  useSettingsError("automation-calendar", current?.error);
+  return current?.runs;
+}
+
 function AutomationsSettingsInner({
   token = "",
   payload, loading, filter, actionKey, error,
@@ -184,6 +207,7 @@ function AutomationsSettingsInner({
   const filtered = groups[filter];
   const calendarZone = resolveCalendarTimeZone(filtered, settingsSnapshot?.agent?.timezone);
   const month = browsedMonth ?? currentMonth(calendarZone);
+  const estimates = useCalendarEstimates(view === "calendar" ? token : "", filtered, month, locale, calendarZone);
   const initialLoading = loading && !payload;
   const loadingLabel = initialLoading ? tx("settings.automations.loading", "Loading automations...") : undefined;
   const noEntries = filtered.length ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
@@ -410,6 +434,7 @@ function AutomationsSettingsInner({
               <AutomationCalendar
                 renderRunDialog={(props) => <AutomationRunDialog token={token} {...props} />}
                 jobs={filtered}
+                estimates={estimates}
                 loadingLabel={loadingLabel}
                 month={month}
                 locale={locale}

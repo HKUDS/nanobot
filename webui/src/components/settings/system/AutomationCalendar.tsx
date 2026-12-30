@@ -14,9 +14,7 @@ import {
   dateKeyInTimeZone,
   firstDayOfWeek,
   formatDateKey,
-  projectRecurringOccurrences,
   resolveCalendarTimeZone,
-  zonedWallTimeToUtcMs,
 } from "./automation-schedule-projection";
 import "./automation-calendar.css";
 
@@ -38,6 +36,7 @@ type CalendarCopy = Record<
 
 interface AutomationCalendarProps {
   jobs: SessionAutomationJob[];
+  estimates?: Record<string, number[]>;
   loadingLabel?: string;
   month: Date;
   locale: string;
@@ -73,12 +72,15 @@ function dateKey(date: Date) {
   return formatDateKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }
 
-function entriesForJob(
-  job: SessionAutomationJob,
-  windowStartMs: number,
-  windowEndMs: number,
-  displayTimeZone: string,
-) {
+export function calendarWindow(month: Date, locale: string) {
+  const offset = (month.getDay() - firstDayOfWeek(locale) + 7) % 7;
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const days = offset + daysInMonth > 35 ? 42 : 35;
+  const gridDay = (i: number) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i);
+  return { start: dateKey(gridDay(0)), end: dateKey(gridDay(days)), days, gridDay };
+}
+
+function entriesForJob(job: SessionAutomationJob, estimates: number[] = []) {
   const { state } = job;
   const next = job.enabled ? state.next_run_at_ms : null;
   const entries: CalendarEntry[] = [];
@@ -91,7 +93,7 @@ function entriesForJob(
   } else if (!entries.length && state.last_run_at_ms != null) {
     record({ run_at_ms: state.last_run_at_ms, status: state.last_status ?? "unknown", error: state.last_error }, 0);
   }
-  for (const startMs of projectRecurringOccurrences(job, { windowStartMs, windowEndMs, displayTimeZone })) {
+  for (const startMs of estimates) {
     entries.push({ id: `${job.id}:projected:${startMs}`, job, startMs, run: null, projected: true });
   }
   return entries;
@@ -186,7 +188,7 @@ function CalendarOverflowEntries({ entries, dayLabel, ...actions }:
   );
 }
 
-export function AutomationCalendar({ jobs, loadingLabel, month, locale, timeZone, copy, onInspect, renderRunDialog }: AutomationCalendarProps) {
+export function AutomationCalendar({ jobs, estimates, loadingLabel, month, locale, timeZone, copy, onInspect, renderRunDialog }: AutomationCalendarProps) {
   const calendarRef = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Pick<AutomationRunProps, "job" | "run" | "open"> & { trigger: HTMLElement }>();
   function inspect({ job, run }: CalendarEntry, trigger: HTMLElement) {
@@ -216,27 +218,18 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, timeZone
   }, []);
 
   const activeTimeZone = useMemo(() => resolveCalendarTimeZone(jobs, timeZone), [jobs, timeZone]);
-  const { monthKey, direction, monthLabel, weekdays, weekStart, format } = useAutomationMonth(month, locale);
+  const { monthKey, direction, monthLabel, weekdays, format } = useAutomationMonth(month, locale);
   const today = dateKeyInTimeZone(Date.now(), activeTimeZone);
-  const start = new Date(month.getFullYear(), month.getMonth(), month.getDate() - weekStart);
-  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const dayCount = weekStart + daysInMonth > 35 ? 42 : 35;
-  const gridDay = (index: number) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
-  const endDate = gridDay(dayCount);
-  const windowStartMs = zonedWallTimeToUtcMs(
-    start.getFullYear(), start.getMonth() + 1, start.getDate(), 0, 0, activeTimeZone,
-  ) ?? start.getTime();
-  const windowEndMs = zonedWallTimeToUtcMs(
-    endDate.getFullYear(), endDate.getMonth() + 1, endDate.getDate(), 0, 0, activeTimeZone,
-  ) ?? endDate.getTime();
+  const { start, end, days: dayCount, gridDay } = calendarWindow(month, locale);
   const sorted = useMemo(
-    () => jobs.flatMap(job => entriesForJob(job, windowStartMs, windowEndMs, activeTimeZone)).sort((a, b) => a.startMs - b.startMs),
-    [jobs, windowStartMs, windowEndMs, activeTimeZone],
+    () => jobs.flatMap(job => entriesForJob(job, job.schedule.kind === "local" ? undefined : estimates?.[job.id]))
+      .sort((a, b) => a.startMs - b.startMs),
+    [jobs, estimates],
   );
   const entriesByDay = new Map<string, CalendarEntry[]>();
   for (const entry of sorted) {
-    if (!(entry.startMs >= windowStartMs && entry.startMs < windowEndMs)) continue;
     const key = dateKeyInTimeZone(entry.startMs, activeTimeZone);
+    if (key < start || key >= end) continue;
     if (!entriesByDay.has(key)) entriesByDay.set(key, []);
     entriesByDay.get(key)!.push(entry);
   }
