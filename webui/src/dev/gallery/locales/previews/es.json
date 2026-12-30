@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · Edición de secretos",
     "description": "Edita, muestra, guarda y sustituye un secreto; comprueba el borrador tras un fallo.",
-    "options": "configured indica el estado guardado y onSave persiste el secreto. Las funciones de la galería solo actualizan el estado local.",
+    "options": "configured indica si el secreto está guardado. El componente padre controla el borrador y en esta vista previa solo lo guarda localmente.",
     "state": "Estado del secreto",
     "error": "Falló el guardado de ejemplo.",
     "hint": "Introduce un texto y guárdalo, o elige el estado de error para comprobar que se conserva el borrador."

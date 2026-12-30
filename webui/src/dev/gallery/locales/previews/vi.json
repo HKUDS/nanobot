@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · Sửa khóa bí mật",
     "description": "Sửa, hiện, lưu và thay khóa; kiểm tra giữ bản nháp khi lưu thất bại.",
-    "options": "configured chỉ trạng thái đã lưu; onSave lưu lâu dài khóa bí mật. Hàm gọi lại của thư viện chỉ cập nhật trạng thái cục bộ.",
+    "options": "configured cho biết khóa bí mật đã được lưu hay chưa. Thành phần cha quản lý bản nháp và chỉ lưu cục bộ trong bản xem trước này.",
     "state": "Trạng thái khóa bí mật",
     "error": "Lưu ví dụ thất bại.",
     "hint": "Nhập văn bản ví dụ rồi lưu, hoặc chọn trạng thái lỗi để kiểm tra việc giữ bản nháp."

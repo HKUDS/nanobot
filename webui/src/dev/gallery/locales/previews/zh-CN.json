@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · 密钥编辑",
     "description": "编辑、保存密钥并检查失败时的草稿保留。",
-    "options": "configured 为已保存状态；onSave 负责持久化。画廊回调仅更新本地状态。",
+    "options": "configured 表示是否已保存。父组件管理草稿，预览中仅在本地保存。",
     "state": "密钥状态",
     "error": "示例保存失败。",
     "hint": "输入示例文本并保存，或切换错误状态检查草稿保留。"

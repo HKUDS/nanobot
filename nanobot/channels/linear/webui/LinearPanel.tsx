@@ -46,7 +46,6 @@ export function LinearPanel({
   );
   const [touchedFields, setTouchedFields] = useState<Set<string>>(() => new Set());
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
-  const [clearedSecrets, setClearedSecrets] = useState<Set<string>>(() => new Set());
   const [editingSecrets, setEditingSecrets] = useState<Set<string>>(() => new Set());
   const [secretErrors, setSecretErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -90,7 +89,6 @@ export function LinearPanel({
     setFieldValues(defaultChannelFieldValues(editableFields, feature.config_values));
     setTouchedFields(new Set());
     setVisibleSecrets({});
-    setClearedSecrets(new Set());
     setEditingSecrets(new Set());
     setSecretErrors({});
     setNotice(null);
@@ -116,7 +114,7 @@ export function LinearPanel({
   const hasWhitespaceSecretDraft = editableFields.some(
     (field) => field.secret && Boolean(fieldValues[field.key]) && !fieldValues[field.key].trim(),
   );
-  const dirty = clearedSecrets.size > 0 || ordinaryDirty || hasUnsavedSecretDraft || hasWhitespaceSecretDraft;
+  const dirty = ordinaryDirty || hasUnsavedSecretDraft || hasWhitespaceSecretDraft;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const hasUnsavedSecretDraftRef = useRef(hasUnsavedSecretDraft);
@@ -218,12 +216,6 @@ export function LinearPanel({
       }
       return next;
     });
-    setClearedSecrets((current) => {
-      if (!current.has(key)) return current;
-      const next = new Set(current);
-      next.delete(key);
-      return next;
-    });
     setSecretErrors((current) => {
       if (!(key in current)) return current;
       const next = { ...current };
@@ -248,15 +240,6 @@ export function LinearPanel({
       delete next[key];
       return next;
     });
-    if (!editing) {
-      setFieldValues((current) => (current[key] === "" ? current : { ...current, [key]: "" }));
-      setTouchedFields((current) => {
-        if (!current.has(key)) return current;
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
-    }
     setNotice(null);
   }, []);
 
@@ -274,7 +257,6 @@ export function LinearPanel({
     if (saving || resetting || Boolean(actionKey) || connecting) return;
     setFieldValues(defaultChannelFieldValues(editableFields, feature.config_values));
     setTouchedFields(new Set());
-    setClearedSecrets(new Set());
     setVisibleSecrets({});
     setEditingSecrets(new Set());
     setSecretErrors({});
@@ -302,20 +284,14 @@ export function LinearPanel({
       }
     }
 
-    const patch: Record<string, string | null> = {};
+    const patch: Record<string, string> = {};
     let includesSecret = false;
     for (const field of editableFields) {
       if (field.secret) {
-        if (!includeSecrets) continue;
-        if (clearedSecrets.has(field.key)) {
-          patch[field.key] = null;
+        const raw = fieldValues[field.key] ?? "";
+        if (includeSecrets && raw.trim()) {
+          patch[field.key] = raw;
           includesSecret = true;
-        } else {
-          const raw = fieldValues[field.key] ?? "";
-          if (raw.trim()) {
-            patch[field.key] = raw;
-            includesSecret = true;
-          }
         }
       } else {
         const currentValue = fieldValues[field.key] ?? "";
@@ -333,7 +309,6 @@ export function LinearPanel({
 
     const submittedValues = fieldValues;
     const submittedTouched = touchedFields;
-    const submittedCleared = clearedSecrets;
     const save = (async () => {
       setSaving(true);
       setSaved(false);
@@ -350,7 +325,6 @@ export function LinearPanel({
           ?? (includesSecret ? await fetchNanobotFeatures(token) : undefined);
         if (nextFeatures) onFeaturesUpdate(nextFeatures);
         setTouchedFields((current) => (current === submittedTouched ? new Set() : current));
-        setClearedSecrets((current) => (current === submittedCleared ? new Set() : current));
         setVisibleSecrets({});
         setFieldValues((current) => (current !== submittedValues ? current : Object.fromEntries(
           editableFields.map((field) => [field.key, field.secret ? "" : current[field.key] ?? ""]),
@@ -376,7 +350,7 @@ export function LinearPanel({
     const result = await save;
     if (savePromiseRef.current === save) savePromiseRef.current = null;
     return result;
-  }, [resetting, actionKey, connecting, editableFields, fieldValues, savedValues, clearedSecrets,
+  }, [resetting, actionKey, connecting, editableFields, fieldValues, savedValues,
     touchedFields, client, feature.name, token, onFeaturesUpdate, tx]);
 
   const saveSettingsRef = useRef(saveSettings);
@@ -458,7 +432,6 @@ export function LinearPanel({
     values: fieldValues,
     configuredFields,
     visibleSecrets,
-    clearedSecrets,
     onChange: setFieldValue,
     onToggleSecret: (key: string) => {
       setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }));
@@ -494,7 +467,6 @@ export function LinearPanel({
     }}
     editingSecrets={editingSecrets}
     secretErrors={secretErrors}
-    onSecretChange={setFieldValue}
     onSecretEditingChange={handleSecretEditingChange}
     onSave={() => saveSettings({ includeSecrets: true })}
     onDiscardChanges={discardChanges}
@@ -514,7 +486,6 @@ export function LinearPanel({
         setEditingSecrets(new Set());
         setSecretErrors({});
         setTouchedFields(new Set());
-        setClearedSecrets(new Set());
         setNotice(null);
         setSaved(false);
         setWorkspaceNotice(null);

@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · Penyuntingan rahasia",
     "description": "Edit, tampilkan, simpan, dan ganti rahasia; periksa draf setelah penyimpanan gagal.",
-    "options": "configured menunjukkan status tersimpan; onSave menyimpan secara permanen. Callback galeri hanya memperbarui status lokal.",
+    "options": "configured menunjukkan status tersimpan. Komponen induk mengelola draf dan hanya menyimpannya secara lokal dalam pratinjau ini.",
     "state": "Status rahasia",
     "error": "Penyimpanan contoh gagal.",
     "hint": "Masukkan teks contoh lalu simpan, atau pilih status kesalahan untuk memeriksa apakah draf tetap ada."

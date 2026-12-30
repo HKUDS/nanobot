@@ -12,131 +12,55 @@ import {
   BlurMorph,
 } from "@/components/ui/motion-primitives";
 
-type LinearSecretFieldBaseProps = {
+type LinearSecretFieldProps = {
   field: ChannelConfigField;
   configured: boolean;
   disabled: boolean;
-  onDraftChange?: (key: string, hasDraft: boolean) => void;
-};
-
-type LinearSecretFieldStandaloneProps = LinearSecretFieldBaseProps & {
-  onSave: (key: string, value: string) => Promise<void>;
-  value?: undefined;
-  editing?: undefined;
-  error?: undefined;
-  saving?: undefined;
-  onChange?: undefined;
-  onEditingChange?: undefined;
-};
-
-type LinearSecretFieldUnifiedProps = LinearSecretFieldBaseProps & {
   value: string;
   onChange: (key: string, value: string) => void;
   editing: boolean;
   onEditingChange: (key: string, editing: boolean) => void;
   error?: string;
   saving?: boolean;
-  onSave?: undefined;
 };
 
-export type LinearSecretFieldProps =
-  | LinearSecretFieldStandaloneProps
-  | LinearSecretFieldUnifiedProps;
-
-export function LinearSecretField(props: LinearSecretFieldProps) {
-  const { field, configured, disabled, onDraftChange } = props;
-  const controlled = props.value !== undefined;
+export function LinearSecretField({
+  field, configured, disabled, value, onChange, editing, onEditingChange, error, saving = false,
+}: LinearSecretFieldProps) {
   const { t } = useTranslation();
   const tx = channelTranslator(t, "linear");
-  const [localEditing, setLocalEditing] = useState(false);
-  const [localValue, setLocalValue] = useState("");
   const [visible, setVisible] = useState(false);
-  const [localSaving, setLocalSaving] = useState(false);
-  const [localError, setLocalError] = useState("");
-  const inFlight = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const inputId = channelFieldInputId(field.key);
-  const editing = props.value !== undefined ? props.editing : localEditing;
-  const value = props.value !== undefined ? props.value : localValue;
-  const saving = props.value !== undefined ? Boolean(props.saving) : localSaving;
-  const error = props.value !== undefined ? (props.error ?? "") : localError;
   const displaySaved = configured && !editing;
   const locked = disabled || saving;
-  const hasDraft = Boolean(value.trim()) && !saving;
 
   useEffect(() => {
     if (!value) setVisible(false);
   }, [value]);
 
   useEffect(() => {
-    onDraftChange?.(field.key, hasDraft);
-  }, [field.key, hasDraft, onDraftChange]);
-
-  useEffect(() => () => {
-    onDraftChange?.(field.key, false);
-  }, [field.key, onDraftChange]);
-
-  useEffect(() => {
-    if (editing && !disabled && !saving) inputRef.current?.focus();
-    else if (!editing && restoreFocus.current && !disabled && !saving) {
+    if (locked) return;
+    if (editing) inputRef.current?.focus();
+    else if (restoreFocus.current) {
       replaceRef.current?.focus();
       restoreFocus.current = false;
     }
-  }, [editing, disabled, saving, configured]);
+  }, [editing, locked, configured]);
 
   const startEditing = () => {
     setVisible(false);
-    if (props.value !== undefined) {
-      props.onEditingChange(field.key, true);
-    } else {
-      setLocalError("");
-      setLocalEditing(true);
-    }
+    onEditingChange(field.key, true);
   };
 
   const cancel = () => {
-    if (locked || inFlight.current) return;
+    if (locked) return;
     setVisible(false);
     restoreFocus.current = configured;
-    if (props.value !== undefined) {
-      props.onChange(field.key, "");
-      props.onEditingChange(field.key, false);
-    } else {
-      setLocalValue("");
-      setLocalError("");
-      setLocalEditing(false);
-    }
-  };
-
-  const handleChange = (nextValue: string) => {
-    if (props.value !== undefined) {
-      props.onChange(field.key, nextValue);
-    } else {
-      setLocalValue(nextValue);
-      setLocalError("");
-    }
-  };
-
-  const save = async () => {
-    if (props.value !== undefined || locked || inFlight.current) return;
-    if (!value.trim()) { setLocalError(tx("custom.enterSecret", "Enter secret")); inputRef.current?.focus(); return; }
-    inFlight.current = true;
-    setLocalSaving(true);
-    setLocalError("");
-    try {
-      await props.onSave(field.key, value);
-      setLocalValue("");
-      setVisible(false);
-      restoreFocus.current = true;
-      setLocalEditing(false);
-    } catch {
-      setLocalError(tx("custom.secretSaveFailed", "Could not confirm the save. Try again or cancel."));
-    } finally {
-      inFlight.current = false;
-      setLocalSaving(false);
-    }
+    onChange(field.key, "");
+    onEditingChange(field.key, false);
   };
 
   const inputElement = (
@@ -145,10 +69,9 @@ export function LinearSecretField(props: LinearSecretFieldProps) {
         value={value} autoComplete="off" spellCheck={false} disabled={locked}
         placeholder={tx("custom.enterSecret", "Enter secret")}
         aria-invalid={!!error} aria-describedby={error ? `${inputId}-error` : undefined}
-        onChange={event => handleChange(event.target.value)}
+        onChange={event => onChange(field.key, event.target.value)}
         onKeyDown={event => {
-          if (!controlled && event.key === "Enter") { event.preventDefault(); event.stopPropagation(); void save(); }
-          if (event.key === "Escape" && (editing || value)) {
+          if (event.key === "Escape" && !event.defaultPrevented && (editing || value)) {
             event.preventDefault(); event.stopPropagation(); cancel();
           }
         }}
@@ -189,36 +112,15 @@ export function LinearSecretField(props: LinearSecretFieldProps) {
           </div>
         ) : (
           <div>
-            {controlled ? (
-              <div className="flex items-center gap-1.5">
-                {inputElement}
-                {configured && editing ? (
-                  <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={cancel}
-                    className="h-9 shrink-0 rounded-full px-3 text-[12px] text-muted-foreground">
-                    {t("settings.actions.cancel", { defaultValue: "Cancel" })}
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <>
-                {inputElement}
-                <AnimatedPresencePanel open={Boolean(editing || value)}>
-                  <div className="mt-1.5 flex min-h-8 flex-wrap items-center justify-end gap-1.5">
-                    <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={cancel}
-                      className="h-8 rounded-full px-3 text-[12px] text-muted-foreground">
-                      {t("settings.actions.cancel", { defaultValue: "Cancel" })}
-                    </Button>
-                    <Button type="button" variant="secondary" size="sm" disabled={locked}
-                      onClick={() => void save()} className="h-8 min-w-16 rounded-full px-3 text-[12px]">
-                      <BlurMorph contentKey={saving ? "saving" : "save"}>
-                        {saving ? t("settings.actions.saving", { defaultValue: "Saving" })
-                          : t("settings.actions.save", { defaultValue: "Save" })}
-                      </BlurMorph>
-                    </Button>
-                  </div>
-                </AnimatedPresencePanel>
-              </>
-            )}
+            <div className="flex items-center gap-1.5">
+              {inputElement}
+              {configured && editing ? (
+                <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={cancel}
+                  className="h-9 shrink-0 rounded-full px-3 text-[12px] text-muted-foreground">
+                  {t("settings.actions.cancel", { defaultValue: "Cancel" })}
+                </Button>
+              ) : null}
+            </div>
             <AnimatedPresencePanel open={Boolean(error)}>
               {error ? <p id={`${inputId}-error`} role="alert" className="mt-1.5 text-[12px] leading-5 text-destructive">
                 {error}

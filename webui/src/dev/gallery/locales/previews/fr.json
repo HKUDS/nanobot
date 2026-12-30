@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · Édition des secrets",
     "description": "Modifiez, révélez, enregistrez et remplacez un secret ; vérifiez le brouillon après un échec.",
-    "options": "configured indique l’état enregistré ; onSave persiste le secret. Les rappels de la galerie modifient uniquement l’état local.",
+    "options": "configured indique si le secret est enregistré. Le composant parent gère le brouillon et ne l’enregistre que localement dans cet aperçu.",
     "state": "État du secret",
     "error": "Échec de l’enregistrement d’exemple.",
     "hint": "Saisissez un exemple et enregistrez, ou choisissez l’état d’erreur pour vérifier la conservation du brouillon."

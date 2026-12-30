@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · Secret editing",
     "description": "Edit, reveal, save and replace a secret; check draft retention after a failed save.",
-    "options": "configured indicates saved state; onSave persists the secret. Gallery callbacks only update local state.",
+    "options": "configured indicates saved state. The parent controls the draft and saves it locally in this preview.",
     "state": "Secret state",
     "error": "Example save failed.",
     "hint": "Enter example text and save, or select the error state to check draft retention."

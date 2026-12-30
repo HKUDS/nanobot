@@ -73,11 +73,25 @@ function SecretPreview() {
   const { t } = useTranslation();
   const { t: g } = useGalleryTranslation();
   const [mode, setMode] = useState<"new" | "saved" | "disabled" | "error">("new");
-  const [configured, setConfigured] = useState(false);
+  const [value, setValue] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const selectMode = (next: typeof mode) => {
+    setMode(next);
+    setValue("");
+    setEditing(false);
+    setFailed(false);
+  };
   return <><StatePicker label={g("previews.secret.state")} value={mode} options={["new", "saved", "disabled", "error"]}
-    onChange={(next) => { setMode(next); setConfigured(next === "saved"); }} />
-    <LinearSecretField field={{ key: "api_key", label: t("settings.byok.apiKey"), secret: true }} configured={configured} disabled={mode === "disabled"}
-      onSave={async () => { if (mode === "error") throw new Error(g("previews.secret.error")); setConfigured(true); }} />
+    onChange={selectMode} />
+    <LinearSecretField field={{ key: "api_key", label: t("settings.byok.apiKey"), secret: true }}
+      configured={mode === "saved"} disabled={mode === "disabled"} value={value} editing={editing}
+      onChange={(_, next) => { setValue(next); setFailed(false); }} onEditingChange={(_, next) => setEditing(next)}
+      error={failed ? g("previews.secret.error") : undefined} />
+    <Button type="button" size="sm" className="mt-3" disabled={!value.trim() || mode === "disabled"}
+      onClick={() => mode === "error" ? setFailed(true) : selectMode("saved")}>
+      {t("settings.actions.save")}
+    </Button>
     <p className="mt-4 text-xs text-muted-foreground">{g("previews.secret.hint")}</p></>;
 }
 
@@ -101,7 +115,7 @@ export const standaloneExamples: ComponentExample[] = [
     code: '<LinearAvatar name="Nanobot" />\n<LinearAvatar name="Nanobot" workspace />\n<WebSocketIcon />' },
   { title: "previews.secret.title", files: ["nanobot/channels/linear/webui/LinearSecretField.tsx"], Preview: SecretPreview,
     description: "previews.secret.description", options: "previews.secret.options",
-    code: '<LinearSecretField field={field} configured={configured} disabled={false} onSave={save} />' },
+    code: '<LinearSecretField field={field} configured={configured} disabled={false} value={value} editing={editing} onChange={onChange} onEditingChange={onEditingChange} />' },
   { title: "previews.channelHelp.title", files: ["nanobot/channels/linear/webui/LinearHelpContent.tsx"], Preview: ChannelHelpPreview,
     description: "previews.channelHelp.description", options: "previews.channelHelp.options",
     code: '<ChannelHelpMenu feature={channelFeatures.linear} />' },

@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField - Noslēpuma rediģēšana",
     "description": "Rediģējiet, parādiet, saglabājiet un nomainiet noslēpumu; pārbaudiet melnraksta saglabāšanos pēc neveiksmīgas saglabāšanas.",
-    "options": "configured norāda saglabāto stāvokli; onSave saglabā noslēpumu. Galerijas atzvanījumi atjaunina tikai lokālo stāvokli.",
+    "options": "configured norāda, vai noslēpums ir saglabāts. Vecākkomponents pārvalda melnrakstu un šajā priekšskatījumā to saglabā tikai lokāli.",
     "state": "Noslēpuma stāvoklis",
     "error": "Piemēra saglabāšana neizdevās.",
     "hint": "Ievadiet piemēra tekstu un saglabājiet vai atlasiet kļūdas stāvokli, lai pārbaudītu melnraksta saglabāšanos."

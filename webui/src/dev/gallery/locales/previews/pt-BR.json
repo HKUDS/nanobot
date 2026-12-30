@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · Edição de segredos",
     "description": "Edite, revele, salve e substitua um segredo; verifique o rascunho após uma falha.",
-    "options": "configured indica o estado salvo; onSave persiste o segredo. Os callbacks da galeria apenas atualizam o estado local.",
+    "options": "configured indica se o segredo foi salvo. O componente pai controla o rascunho e nesta prévia só o salva localmente.",
     "state": "Estado do segredo",
     "error": "Falha ao salvar o exemplo.",
     "hint": "Digite um exemplo e salve, ou selecione o estado de erro para verificar a preservação do rascunho."

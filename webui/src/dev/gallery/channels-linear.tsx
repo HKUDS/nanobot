@@ -194,9 +194,6 @@ function PanelComposition({ story }: { story: PanelStory }) {
       delete next[key];
       return next;
     });
-    if (!editing) {
-      setValues(current => (current[key] === "" ? current : { ...current, [key]: "" }));
-    }
     setNotice(null);
   };
   const save = async (): Promise<boolean> => {
@@ -257,7 +254,6 @@ function PanelComposition({ story }: { story: PanelStory }) {
       disconnectingId: null, notice: null, error: workspaceError }}
     editingSecrets={editingSecrets}
     secretErrors={secretErrors}
-    onSecretChange={updateValue}
     onSecretEditingChange={handleSecretEditingChange}
     onSave={save}
     onDiscardChanges={discardChanges}

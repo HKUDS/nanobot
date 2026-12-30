@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField: edycja poufnej wartości",
     "description": "Edytuj, pokaż, zapisz i zastąp poufną wartość. Sprawdź, czy po nieudanym zapisie wersja robocza zostaje zachowana.",
-    "options": "Właściwość configured wskazuje, czy wartość jest już zapisana, a onSave ją zapisuje. Funkcje zwrotne w galerii aktualizują tylko stan lokalny.",
+    "options": "Właściwość configured wskazuje, czy wartość jest już zapisana. Komponent nadrzędny zarządza wersją roboczą i w tym podglądzie zapisuje ją tylko lokalnie.",
     "state": "Stan poufnej wartości",
     "error": "Nie udało się zapisać przykładowej wartości.",
     "hint": "Wpisz przykładowy tekst i zapisz go lub wybierz stan błędu, aby sprawdzić, czy wersja robocza zostanie zachowana."

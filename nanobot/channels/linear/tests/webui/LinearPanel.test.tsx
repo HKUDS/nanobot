@@ -208,9 +208,19 @@ describe("Linear channel UI", () => {
     )).toBeVisible();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
-      target: { value: "client-secret" },
-    });
+    const secret = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
+    expect(secret).toHaveValue("");
+    expect(secret).toHaveAttribute("placeholder", "Enter secret");
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+    fireEvent.change(secret, { target: { value: "   " } });
+    fireEvent.click(saveButton);
+    expect(secret).toHaveAccessibleDescription("Enter secret");
+    expect(secret).toHaveFocus();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.change(secret, { target: { value: "client-secret" } });
+    expect(secret).not.toHaveAccessibleDescription();
+    fireEvent.keyDown(secret, { key: "Enter" });
+    fireEvent.blur(secret);
     fireEvent.change(screen.getByLabelText("Webhook signing secret", { exact: true, selector: "input" }), {
       target: { value: "webhook-secret" },
     });
@@ -369,26 +379,41 @@ describe("Linear channel UI", () => {
     const feature = savedFeature();
     mockFeature(feature);
     mockSavedInspection();
-    requestMutationMock.mockResolvedValueOnce({
-      saved: true, nanobot_features: { features: [feature], enabled_count: 0 },
-    });
+    let finish!: (value: unknown) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await screen.findByText(/No workspaces are authorized/);
+    const clientGroup = screen.getByRole("group", { name: "OAuth client secret" });
+    expect(within(clientGroup).getByRole("status")).toHaveTextContent("Saved");
+    expect(clientGroup.querySelector("input")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show secret" })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Saved secret")).not.toBeInTheDocument();
     expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
     const replaceInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
     expect(replaceInput).toHaveFocus();
     fireEvent.change(replaceInput, { target: { value: "replacement-secret" } });
+    fireEvent.keyDown(replaceInput, { key: "Enter" });
     fireEvent.blur(replaceInput);
     fireEvent.submit(replaceInput.closest("form")!);
+    expect(within(clientGroup).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(actionCalls()).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    const save = screen.getByRole("button", { name: "Save configuration" });
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(clientGroup).toHaveAttribute("aria-busy", "true");
+    expect(within(clientGroup).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(within(clientGroup).queryByText("Saved")).not.toBeInTheDocument();
+    fireEvent.keyDown(replaceInput, { key: "Escape" });
+    expect(replaceInput).toBeDisabled();
+    expect(replaceInput).toHaveValue("replacement-secret");
     await waitFor(() => expect(actionCalls()).toHaveLength(1));
     const replaceParams = actionCalls()[0][1] as { values: Record<string, unknown> };
     expect(replaceParams.values).toEqual({ "channels.linear.clientSecret": "replacement-secret" });
+    await act(async () => finish({ saved: true, nanobot_features: { features: [feature], enabled_count: 0 } }));
     await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
     expect(screen.queryByDisplayValue("replacement-secret")).not.toBeInTheDocument();
 
@@ -415,7 +440,19 @@ describe("Linear channel UI", () => {
     expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeEnabled();
     expect(actionCalls()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
-    expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("");
+    const draft = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
+    expect(draft).toHaveValue("");
+    fireEvent.change(draft, { target: { value: "draft" } });
+    fireEvent.blur(draft);
+    fireEvent.click(screen.getByRole("button", { name: "Show secret" }));
+    expect(draft).toHaveAttribute("type", "text");
+    draft.focus();
+    fireEvent.keyDown(draft, { key: "Escape" });
+    const prompt = await screen.findByRole("alertdialog", { name: "Unsaved secret draft" });
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(prompt).not.toBeInTheDocument());
+    expect(screen.getByLabelText("OAuth client secret", { selector: "input" })).toHaveValue("draft");
+    expect(actionCalls()).toHaveLength(0);
 
     resetScenario();
 
@@ -512,6 +549,11 @@ describe("Linear channel UI", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("keep-draft");
     expect(secretDialog).toBeVisible();
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue(" keep-draft ");
+    requestMutationMock.mockResolvedValueOnce({ saved: true, nanobot_features: { features: [savedFeature()], enabled_count: 0 } });
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
+    expect(actionCalls()).toHaveLength(2);
+    expect(actionCalls()[1][1].values).toEqual({ "channels.linear.clientSecret": " keep-draft " });
 
     resetScenario();
 
@@ -1053,8 +1095,11 @@ describe("Linear channel UI", () => {
       saved: true,
       nanobot_features: { features: [linearFeature], enabled_count: 0 },
     });
+    expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.click(within(mcpPrompt).getByRole("button", { name: "Discard draft" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(actionCalls()).toHaveLength(1);
+    expect(actionCalls()[0][1].values).toEqual({ "channels.linear.publicBaseUrl": "https://nanobot.example.com" });
   });
 
   it("distinguishes expired and failed authorization states from user cancellation", async () => {

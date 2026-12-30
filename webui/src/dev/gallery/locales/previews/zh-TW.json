@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField · 金鑰編輯",
     "description": "編輯、儲存金鑰並檢查失敗時的草稿保留。",
-    "options": "configured 為已儲存狀態；onSave 負責持久儲存。元件庫回呼僅更新本機狀態。",
+    "options": "configured 表示是否已儲存。父元件管理草稿，預覽中僅在本機儲存。",
     "state": "金鑰狀態",
     "error": "範例儲存失敗。",
     "hint": "輸入範例文字並儲存，或切換錯誤狀態檢查草稿保留。"

@@ -323,7 +323,7 @@
   "secret": {
     "title": "LinearSecretField – Redigering av hemlighet",
     "description": "Redigera, visa, spara och ersätt en hemlighet; kontrollera att utkastet behålls efter en misslyckad sparning.",
-    "options": "configured indikerar sparat tillstånd; onSave sparar hemligheten permanent. Galleriåteranrop uppdaterar bara lokalt tillstånd.",
+    "options": "configured visar om hemligheten har sparats. Den överordnade komponenten hanterar utkastet och sparar det bara lokalt i förhandsvisningen.",
     "state": "Hemlighetstillstånd",
     "error": "Exempelsparningen misslyckades.",
     "hint": "Ange exempeltext och spara, eller välj feltillståndet för att kontrollera att utkastet behålls."

@@ -77,7 +77,6 @@ interface LinearPanelViewProps {
   workspaces: LinearPanelWorkspaces;
   editingSecrets: Set<string>;
   secretErrors: Record<string, string>;
-  onSecretChange: (key: string, value: string) => void;
   onSecretEditingChange: (key: string, editing: boolean) => void;
   onSave: () => Promise<boolean>;
   onDiscardChanges: () => void;
@@ -111,7 +110,7 @@ function normalizeCallbackPath(raw: string | undefined, fallback: string): strin
 }
 
 export function LinearPanelView({ feature, fields, advancedFields, formProps, state, workspaces,
-  editingSecrets, secretErrors, onSecretChange, onSecretEditingChange,
+  editingSecrets, secretErrors, onSecretEditingChange,
   onSave: saveSettings, onDiscardChanges, discardSecretPromptOpen = false,
   onResolveDiscardSecretPrompt, onRefreshWorkspaces: loadInstallations,
   onDisconnectWorkspace: disconnectWorkspace, onClearWorkspaceError, onRequestConnection, onConfigureMcp,
@@ -288,7 +287,7 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
                 editing={editingSecrets.has(field.key)}
                 error={secretErrors[field.key]}
                 saving={saving}
-                onChange={onSecretChange}
+                onChange={formProps.onChange}
                 onEditingChange={onSecretEditingChange}
               />
             ) : <CredentialForm key={field.key} {...formProps} fields={[field]} />)}
