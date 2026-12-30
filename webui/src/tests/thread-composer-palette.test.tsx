@@ -5,6 +5,7 @@ import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import userEvent from "@testing-library/user-event";
 import { ComposerUsagePopover } from "@/components/thread/ComposerUsagePopover";
 import { ToastProvider } from "@/components/ui/toast";
+import { ComposerDraftStore } from "@/lib/composer-draft";
 import type { SlashCommand } from "@/lib/types";
 
 function stubVisualViewport({
@@ -974,41 +975,59 @@ describe("ThreadComposer", () => {
     expect(onQuoteChange).not.toHaveBeenCalled();
   });
 
-  it("shows an explicit host shell mode chip for leading ! and exits shell mode via button or Escape", () => {
+  it.each(["button", "Escape"])("leaves the entire draft as a normal message on shell exit via %s", exit => {
     const onSend = vi.fn();
     render(<ThreadComposer onSend={onSend} />);
-    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
-
-    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+    const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "Please explain !pwd" } });
     expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
 
-    fireEvent.change(input, { target: { value: "!pwd" } });
-    const chip = screen.getByTestId("composer-shell-mode-chip");
-    expect(chip).toHaveTextContent("Host shell command");
-    fireEvent.click(within(chip).getByRole("button", { name: "Exit shell mode" }));
-    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
-    expect(input).toHaveValue("pwd");
-    expect(screen.getByRole("button", { name: "Send message" })).toBeInTheDocument();
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("pwd", undefined, undefined);
+    for (const text of ["!pwd", "!!urgent check", "  ! !urgent check  ", "![alt](chart.png)"]) {
+      onSend.mockClear();
+      fireEvent.change(input, { target: { value: text } });
+      const chip = screen.getByTestId("composer-shell-mode-chip");
+      expect(chip).toHaveTextContent("Host shell command");
+      if (exit === "button") fireEvent.click(within(chip).getByRole("button", { name: "Exit shell mode" }));
+      else fireEvent.keyDown(input, { key: "Escape" });
+      expect(onSend).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+      expect(input).toHaveValue(text);
+      expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSend).toHaveBeenCalledWith(text, undefined, undefined);
+    }
+  });
 
-    fireEvent.change(input, { target: { value: "!!urgent check" } });
-    expect(screen.getByTestId("composer-shell-mode-chip")).toBeVisible();
-    fireEvent.keyDown(input, { key: "Escape" });
+  it("keeps a literal ! through edits and draft restoration until the prefix is removed and retyped", () => {
+    const onSend = vi.fn();
+    const store = new ComposerDraftStore();
+    const composer = (key: string, draftStore = store) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} persistDraft onSend={onSend} />
+    );
+    const view = render(composer("a"));
+    const input = () => screen.getByLabelText("Message input");
+    const change = (value: string) => fireEvent.change(input(), { target: { value } });
+    change("!note");
+    fireEvent.keyDown(input(), { key: "Escape" });
+    view.rerender(composer("b"));
+    change("!note");
+    expect(screen.getByRole("button", { name: "Run Shell command" })).toBeVisible();
+    view.rerender(composer("a", new ComposerDraftStore()));
+    expect(input()).toHaveValue("!note");
+    change("!note $workflow");
+    expect(screen.queryByTestId("composer-shell-prefix")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+    change("note");
+    fireEvent.keyDown(input(), { key: "z", ctrlKey: true });
+    expect(input()).toHaveValue("!note $workflow");
     expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
-    expect(input).toHaveValue("urgent check");
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend).toHaveBeenLastCalledWith("urgent check", undefined, undefined);
+    change("note");
+    change("!note");
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("!note", undefined, { sideChannel: true, userShell: true });
 
-    fireEvent.change(input, { target: { value: "! !urgent check" } });
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
-    expect(input).toHaveValue("urgent check");
-
-    resetComposerTest();
-    render(<ThreadComposer onSend={vi.fn()} userShellEnabled={false} />);
-    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "!pwd" } });
+    view.rerender(<ThreadComposer onSend={onSend} userShellEnabled={false} />);
+    change("!pwd");
     expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
   });
 

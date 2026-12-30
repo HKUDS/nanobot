@@ -119,6 +119,7 @@ interface ThreadComposerProps extends ComposerValidationProps, MentionSources, C
   pendingQueueKey?: string | null;
   temporaryQueueChatId?: string;
   draftStore?: ComposerDraftStore;
+  userShellEnabled?: boolean;
   persistDraft?: boolean;
   quotedContext?: DraftQuotes;
   onRevealQuote?: (quote: DraftQuote) => void;
@@ -166,8 +167,11 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   }, [surfaceRef]);
   useLiquidGlass(composerSurfaceRef, { rim: "diagonal", refract: false });
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
-  const [draft, setDraft] = useState<AnchoredDraft>(() => ({ value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [] }));
-  const { value, anchors } = draft;
+  const [draft, setDraft] = useState<AnchoredDraft & Pick<ComposerDraft, "literalBang">>(() => ({
+    value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [], literalBang: initialDraft?.literalBang,
+  }));
+  const { value, anchors, literalBang } = draft;
+  const isUserShell = props.userShellEnabled !== false && !literalBang && value.trimStart().startsWith("!");
   const [sendPending, setSendPending] = useState(false);
   const [modelSwitchPending, setModelSwitchPending] = useState(false);
   const scopeIdentity = `${workspaceScope?.project_path ?? ""}:${workspaceScope?.access_mode ?? ""}`;
@@ -191,8 +195,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const showToast = useToast();
   const {
     reportError, validatePrompt, maxTextBytes, textTooLargeMessage, upload,
-    isUserShell, requiresModelSetup, offlineBlocked, modelSetupAttempt, blockedAction,
-  } = useComposerValidation(t, focusTextarea, scopeIdentity, value, props);
+    requiresModelSetup, offlineBlocked, modelSetupAttempt, blockedAction,
+  } = useComposerValidation(t, focusTextarea, scopeIdentity, isUserShell, props);
 
   const editorLocked = !!disabled || sendPending;
   const deliveryLocked = editorLocked || modelSwitchPending || stopPending;
@@ -289,7 +293,12 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const { anchored, setBound: setBoundSessionMentions, payload } = mentions;
   const activeSessionMentions = payload.sessionMentions;
   const editMentionInput = useCallback((edit: ComposerInputEdit, fromHistory = false) => {
-    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => matchesAttachment(r, i))) : edit.anchors });
+    setDraft(current => ({
+      value: edit.value,
+      anchors: fromHistory ? edit.anchors.filter(r => images.some(i => matchesAttachment(r, i))) : edit.anchors,
+      // Keep an escaped prefix literal while editing. Undo must not arm a command either.
+      literalBang: (current.literalBang || fromHistory) && edit.value.trimStart().startsWith("!") ? true : undefined,
+    }));
     setDismissed(null);
     setCursorPosition(edit.cursor);
   }, [images]);
@@ -367,7 +376,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     }
     if (!draftKey || !draftStore || !draftAttachmentsReady) return;
     saveDraft(draftStore, draftKey, {
-      text: draftText,
+      text: draftText, literalBang,
       ...(anchors.length ? { anchors } : {}),
       attachments: images.flatMap((image): ComposerDraft["attachments"] => (
         image.local ? [image.local] : image.file instanceof File ? [{ file: image.file, id: image.id }] : []
@@ -376,7 +385,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       quotedContext,
     }, persistDraft);
   }, [activeSessionMentions, anchors, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext,
-    draftText, queueScope, cancelPathInspection, clear, editMentionInput, setBoundSessionMentions]);
+    draftText, literalBang, queueScope, cancelPathInspection, clear, editMentionInput, setBoundSessionMentions]);
   useEffect(() => {
     if (draftKey && draftStore && persistDraft) return () => draftStore.flush(draftKey);
   }, [draftKey, draftStore, persistDraft]);
@@ -438,6 +447,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     const next = hasComposerContent || normalizedQuotedContext ? queue.collect(prompt) : pending;
     if (!queue.clear()) return;
     replaceMentionInput({ value: next.text, cursor: next.text.length, anchors: next.anchors ?? [] });
+    // Queued guidance never represents a Shell command.
+    if (next.text.trimStart().startsWith("!")) setDraft(current => ({ ...current, literalBang: true }));
     setBoundSessionMentions(next.sessionMentions ?? []);
     onQuotedContextChange?.(next.quotedContext ?? null);
     restoreReadyImages(next.images ?? []);
@@ -486,13 +497,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   };
 
   const exitUserShellMode = useCallback(() => {
-    const match = /^(\s*)(!(?:\s*!)*)/.exec(draft.value);
-    if (!match) return;
-    const start = match[1].length;
-    const end = start + match[2].length;
-    replaceMentionInput(replaceRange(draft, { start, end }, "", rawSelection().start));
+    setDraft(current => ({ ...current, literalBang: true }));
     focusTextarea();
-  }, [draft, focusTextarea, rawSelection, replaceMentionInput]);
+  }, [focusTextarea]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     // WebKit can fire compositionend before the IME's Enter, leaving only keyCode 229.
@@ -705,7 +712,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           )}>
             <span
               data-testid="composer-shell-mode-chip"
-              className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-orange-500/12 py-1 pe-1.5 ps-2.5 text-[12px] font-medium leading-none text-orange-700 dark:bg-orange-400/15 dark:text-orange-300"
+              className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-orange-500/[0.12] ps-2.5 text-[12px] font-medium leading-none text-orange-700 dark:bg-orange-400/15 dark:text-orange-300 [@media(pointer:coarse)]:my-1.5"
             >
               <Terminal className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span className="truncate">{t("thread.composer.shell.modeBadge", "Host shell command")}</span>
@@ -718,9 +725,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 aria-label={t("thread.composer.shell.exitMode", "Exit shell mode")}
                 title={t("thread.composer.shell.exitMode", "Exit shell mode")}
                 onClick={exitUserShellMode}
-                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-orange-700/80 transition-colors hover:bg-orange-500/20 hover:text-orange-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 dark:text-orange-200/80 dark:hover:bg-orange-400/25 dark:hover:text-orange-100"
+                className="touch-target group/exit inline-flex size-8 shrink-0 items-center justify-center text-orange-700/80 hover:text-orange-900 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 dark:text-orange-200/80 dark:hover:text-orange-100"
               >
-                <X className="h-3 w-3" aria-hidden />
+                <X className="size-7 rounded-full p-1.5 transition-colors group-hover/exit:bg-orange-500/20 group-focus-visible/exit:ring-2 group-focus-visible/exit:ring-ring dark:group-hover/exit:bg-orange-400/25" aria-hidden />
               </button>
             </span>
           </div>
@@ -741,6 +748,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
               overlayRef={mentionOverlayRef}
               segments={inlineSegments}
               slashCommand={slashCommand?.command ?? null}
+              isUserShell={isUserShell}
               isHero={isHero}
               isComposing={mentionInput.isComposing}
               className={inputTextClasses}

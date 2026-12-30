@@ -36,6 +36,7 @@ export function quoteText(value: DraftQuotes): string | null {
 
 export interface ComposerDraft {
   text: string;
+  literalBang?: boolean;
   attachments: Array<{ file: File; id: string } | LocalAttachment>;
   anchors?: AttachmentAnchor[];
   sessionMentions: SessionMention[];
@@ -101,7 +102,11 @@ function readDraft(raw: string): ComposerDraft | undefined {
   const rawAttachments = Array.isArray(value.attachments) ? value.attachments : value.localAttachments;
   const attachments = Array.isArray(rawAttachments) ? rawAttachments.filter(isLocalAttachment) : [];
   const anchors = readAnchors(value.anchors);
-  return { text: value.text, quotedContext: value.quotedContext, sessionMentions, attachments, ...(anchors.length ? { anchors } : {}) };
+  return {
+    text: value.text, quotedContext: value.quotedContext, sessionMentions, attachments,
+    ...(value.literalBang === true ? { literalBang: true } : {}),
+    ...(anchors.length ? { anchors } : {}),
+  };
 }
 
 export function clearStoredComposerDrafts(scope?: string): void {
@@ -172,13 +177,13 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
 
   private persistDraft(key: string, draft: ComposerDraft): void {
     try {
-      const { quotedContext, sessionMentions } = draft;
+      const { quotedContext, sessionMentions, literalBang } = draft;
       // Browser Files stay in memory, so their inline references must not outlive the page either.
       const uploads = draft.anchors?.filter(r => "uploadId" in r).sort((a, b) => b.start - a.start);
       let stored = { value: draft.text, anchors: draft.anchors ?? [] };
       for (const ref of uploads ?? []) stored = replaceRange(stored, ref, "");
       const attachments = draft.attachments.filter(isLocalAttachment);
-      const raw = JSON.stringify({ text: stored.value, quotedContext, sessionMentions, attachments, anchors: stored.anchors });
+      const raw = JSON.stringify({ text: stored.value, literalBang, quotedContext, sessionMentions, attachments, anchors: stored.anchors });
       if (raw.length <= MAX_STORED_CHARS) {
         localStorage.setItem(this.prefix + key, raw);
         this.saved.set(key, raw);
@@ -214,6 +219,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
     const previous = super.get(key);
     const unchanged = previous
       && previous.text === draft.text
+      && previous.literalBang === draft.literalBang
       && previous.anchors === draft.anchors
       && previous.quotedContext === draft.quotedContext
       && previous.attachments.length === draft.attachments.length

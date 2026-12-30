@@ -26,7 +26,6 @@ export interface ComposerValidationProps {
   imageInputBlocked?: boolean;
   onInspectImagePreset?: () => void;
   modelNeedsSetup?: boolean;
-  userShellEnabled?: boolean;
   onModelBadgeClick?: () => void;
   connectionOffline?: boolean;
   blockSendWhileOffline?: boolean;
@@ -42,11 +41,10 @@ function useSendBlocker(t: TFunction, scope: unknown, dedupeKey: string, message
   }, [begin, dedupeKey, message, label, run, t]);
 }
 
-export function useComposerValidation(t: TFunction, focusTextarea: () => void, scopeIdentity: string, value: string, {
-  draftKey, ingressLimits, imageInputBlocked, onInspectImagePreset, modelNeedsSetup, userShellEnabled = true,
+export function useComposerValidation(t: TFunction, focusTextarea: () => void, scopeIdentity: string, isUserShell: boolean, {
+  draftKey, ingressLimits, imageInputBlocked, onInspectImagePreset, modelNeedsSetup,
   onModelBadgeClick, connectionOffline, blockSendWhileOffline,
 }: ComposerValidationProps) {
-  const isUserShell = userShellEnabled && value.trimStart().startsWith("!");
   const requiresModelSetup = !!modelNeedsSetup && !isUserShell;
   const offlineBlocked = !!blockSendWhileOffline && !!connectionOffline && !isUserShell;
   const [modelSetupAttempt, setModelSetupAttempt] = useState(0);
@@ -110,7 +108,8 @@ export function useComposerValidation(t: TFunction, focusTextarea: () => void, s
   }, [upload, ingressLimits, maxAttachments, maxFileBytes]);
 
   const validatePrompt = useCallback((prompt: QueuedPromptContent, checkedText = false): boolean => {
-    if (modelNeedsSetup && !(userShellEnabled && prompt.text.trimStart().startsWith("!"))) {
+    // Only ordinary messages and queued guidance reach this validator.
+    if (modelNeedsSetup) {
       promptModelSetup();
       return false;
     }
@@ -123,11 +122,11 @@ export function useComposerValidation(t: TFunction, focusTextarea: () => void, s
     if (error) reportError(error);
     return error === null;
   }, [imageInputBlocked, modelNeedsSetup, promptPreset, promptModelSetup, attachmentError, reportError,
-    userShellEnabled, maxTextBytes, textTooLargeMessage]);
+    maxTextBytes, textTooLargeMessage]);
 
   return {
     reportError, validatePrompt, maxTextBytes, textTooLargeMessage, upload,
-    isUserShell, requiresModelSetup, offlineBlocked,
+    requiresModelSetup, offlineBlocked,
     modelSetupAttempt: requiresModelSetup ? modelSetupAttempt : 0,
     blockedAction: requiresModelSetup ? promptModelSetup : offlineBlocked ? promptOfflineSend : undefined,
   };
