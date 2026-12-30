@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Vous avez saisi un secret qui n'a pas encore été enregistré. Restez pour l'enregistrer ou supprimez le brouillon.",
     "keepEditing": "Continuer la modification",
     "discardDraft": "Ignorer le brouillon",
-    "saveSettings": "Enregistrer la configuration",
+    "saveSettings": "Enregistrer",
     "saveSecretsBeforeConnecting": "Enregistrez les secrets avant de vous connecter",
-    "discardChanges": "Ignorer les modifications",
+    "discardChanges": "Ignorer",
     "connectRequiresFields": "Renseignez les champs requis pour connecter : {{fields}}",
     "saveBeforeManagingWorkspaces": "Enregistrez ou ignorez vos modifications pour gérer les espaces."
   },

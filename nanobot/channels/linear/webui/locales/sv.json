@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Du har angett en hemlighet som inte har sparats ännu. Stanna kvar för att spara den eller förkasta utkastet.",
     "keepEditing": "Fortsätt redigera",
     "discardDraft": "Förkasta utkast",
-    "saveSettings": "Spara konfiguration",
+    "saveSettings": "Spara",
     "saveSecretsBeforeConnecting": "Spara hemligheterna innan du ansluter",
-    "discardChanges": "Förkasta ändringar",
+    "discardChanges": "Förkasta",
     "connectRequiresFields": "Fyll i obligatoriska fält för att ansluta: {{fields}}",
     "saveBeforeManagingWorkspaces": "Spara eller förkasta ändringarna för att hantera arbetsytor."
   },

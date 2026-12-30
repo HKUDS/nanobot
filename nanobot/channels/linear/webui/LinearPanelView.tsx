@@ -189,29 +189,10 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
       <form noValidate className="flex min-w-0 flex-col gap-3" onSubmit={(event) => event.preventDefault()}>
         <div className="flex flex-wrap items-center gap-2 pe-20">
-          <div className="flex items-center gap-3">
+          <div className="me-auto flex items-center gap-3">
             <ChannelLogo feature={feature} />
             <h3 className="text-ui-heading">{displayName}</h3>
           </div>
-          <span role="status" aria-live="polite" aria-atomic="true"
-            className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-            <BlurMorph
-              contentKey={saving ? "saving" : saved ? "saved" : "idle"}
-              className="justify-start gap-1.5"
-            >
-              {saving ? (
-                <>
-                  <LoadingRing className="h-3 w-3" />
-                  {t("settings.actions.saving", { defaultValue: "Saving" })}
-                </>
-              ) : saved ? (
-                <>
-                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
-                  {t("settings.channels.savedSettings", { defaultValue: "Settings saved." })}
-                </>
-              ) : null}
-            </BlurMorph>
-          </span>
           {feature.runtime_status === "running" ? (
             <BlurMorph contentKey="running" className="ms-auto shrink-0">
               <span role="status" className={cn(
@@ -317,7 +298,7 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
             </div>
           </DisclosureContent>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {dirty ? (
             <Button
               type="button"
@@ -325,28 +306,33 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
               size="sm"
               disabled={busy || connecting}
               onClick={onDiscardChanges}
-              className="h-9 rounded-full px-3 text-[12px] text-muted-foreground"
+              className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
             >
-              {tx("custom.discardChanges", "Discard changes")}
+              {tx("custom.discardChanges", "Discard")}
             </Button>
           ) : null}
           <Button
             type="button"
             onClick={() => void saveSettings()}
-            variant={dirty ? "default" : "secondary"}
+            variant="secondary"
             size="sm"
             disabled={busy || connecting || !dirty}
-            className="h-9 min-w-28 rounded-full px-4 text-[12px] font-semibold"
+            aria-live="polite"
+            aria-atomic="true"
+            className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover"
           >
-            <BlurMorph contentKey={saving ? "saving" : "save"} className="gap-1.5">
+            <BlurMorph contentKey={saving ? "saving" : saved ? "saved" : "save"} className="gap-1.5">
               {saving ? (
                 <>
                   <LoadingRing className="h-3.5 w-3.5" />
                   {t("settings.actions.saving", { defaultValue: "Saving" })}
                 </>
-              ) : (
-                tx("custom.saveSettings", "Save configuration")
-              )}
+              ) : saved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" aria-hidden />
+                  {tx("custom.secretSaved", "Saved")}
+                </>
+              ) : tx("custom.saveSettings", "Save")}
             </BlurMorph>
           </Button>
         </div>

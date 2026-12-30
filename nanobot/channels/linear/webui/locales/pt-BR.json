@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Você digitou um segredo que ainda não foi salvo. Fique para salvá-lo ou descarte o rascunho.",
     "keepEditing": "Continuar editando",
     "discardDraft": "Descartar rascunho",
-    "saveSettings": "Salvar configuração",
+    "saveSettings": "Salvar",
     "saveSecretsBeforeConnecting": "Salve os segredos antes de conectar",
-    "discardChanges": "Descartar alterações",
+    "discardChanges": "Descartar",
     "connectRequiresFields": "Preencha os campos obrigatórios para conectar: {{fields}}",
     "saveBeforeManagingWorkspaces": "Salve ou descarte as alterações para gerenciar os workspaces."
   },

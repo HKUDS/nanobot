@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "You entered a secret that has not been saved yet. Stay to save it, or discard the draft.",
     "keepEditing": "Keep editing",
     "discardDraft": "Discard draft",
-    "saveSettings": "Save configuration",
+    "saveSettings": "Save",
     "saveSecretsBeforeConnecting": "Save your secrets before connecting",
-    "discardChanges": "Discard changes",
+    "discardChanges": "Discard",
     "connectRequiresFields": "Complete required fields to connect: {{fields}}",
     "saveBeforeManagingWorkspaces": "Save or discard changes to manage workspaces."
   },

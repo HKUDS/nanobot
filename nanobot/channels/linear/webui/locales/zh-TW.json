@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "你還有尚未儲存的金鑰輸入。請留在此頁面儲存，或放棄此草稿。",
     "keepEditing": "繼續編輯",
     "discardDraft": "放棄草稿",
-    "saveSettings": "儲存設定",
+    "saveSettings": "儲存",
     "saveSecretsBeforeConnecting": "請先儲存密鑰再連接",
-    "discardChanges": "放棄變更",
+    "discardChanges": "捨棄",
     "connectRequiresFields": "請先填寫以下必填項後再連接：{{fields}}",
     "saveBeforeManagingWorkspaces": "請先儲存或放棄變更後再管理工作區。"
   },

@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "まだ保存されていないシークレットが入力されています。このまま残って保存するか、下書きを破棄してください。",
     "keepEditing": "編集を続ける",
     "discardDraft": "下書きを破棄",
-    "saveSettings": "設定を保存",
+    "saveSettings": "保存",
     "saveSecretsBeforeConnecting": "接続前にシークレットを保存してください",
-    "discardChanges": "変更を破棄",
+    "discardChanges": "破棄",
     "connectRequiresFields": "接続するには必須項目を入力してください: {{fields}}",
     "saveBeforeManagingWorkspaces": "ワークスペースを管理するには、変更を保存または破棄してください。"
   },

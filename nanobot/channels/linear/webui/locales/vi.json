@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Bạn đã nhập khóa bí mật nhưng chưa lưu. Ở lại để lưu hoặc bỏ bản nháp.",
     "keepEditing": "Tiếp tục chỉnh sửa",
     "discardDraft": "Bỏ bản nháp",
-    "saveSettings": "Lưu cấu hình",
+    "saveSettings": "Lưu",
     "saveSecretsBeforeConnecting": "Lưu khóa bí mật trước khi kết nối",
-    "discardChanges": "Bỏ thay đổi",
+    "discardChanges": "Hủy",
     "connectRequiresFields": "Hãy điền các trường bắt buộc để kết nối: {{fields}}",
     "saveBeforeManagingWorkspaces": "Hãy lưu hoặc bỏ các thay đổi để quản lý không gian làm việc."
   },

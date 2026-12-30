@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Ievadītais noslēpums vēl nav saglabāts. Palieciet šeit, lai to saglabātu, vai atmetiet melnrakstu.",
     "keepEditing": "Turpināt rediģēt",
     "discardDraft": "Atmest melnrakstu",
-    "saveSettings": "Saglabāt konfigurāciju",
+    "saveSettings": "Saglabāt",
     "saveSecretsBeforeConnecting": "Pirms savienojuma izveides saglabājiet noslēpumus",
-    "discardChanges": "Atmest izmaiņas",
+    "discardChanges": "Atmest",
     "connectRequiresFields": "Lai savienotu, aizpildiet obligātos laukus: {{fields}}",
     "saveBeforeManagingWorkspaces": "Saglabājiet vai atmetiet izmaiņas, lai pārvaldītu darbvietas."
   },

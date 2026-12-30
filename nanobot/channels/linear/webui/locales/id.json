@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Anda memasukkan rahasia yang belum disimpan. Tetap di sini untuk menyimpannya, atau buang draf.",
     "keepEditing": "Lanjutkan mengedit",
     "discardDraft": "Buang draf",
-    "saveSettings": "Simpan konfigurasi",
+    "saveSettings": "Simpan",
     "saveSecretsBeforeConnecting": "Simpan rahasia sebelum menghubungkan",
-    "discardChanges": "Buang perubahan",
+    "discardChanges": "Buang",
     "connectRequiresFields": "Lengkapi kolom wajib untuk menghubungkan: {{fields}}",
     "saveBeforeManagingWorkspaces": "Simpan atau buang perubahan untuk mengelola ruang kerja."
   },

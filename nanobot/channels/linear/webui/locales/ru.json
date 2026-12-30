@@ -111,9 +111,9 @@
     "unsavedSecretDescription": "Вы ввели секрет, который ещё не сохранён. Останьтесь, чтобы сохранить его, или сбросьте черновик.",
     "keepEditing": "Продолжить редактирование",
     "discardDraft": "Сбросить черновик",
-    "saveSettings": "Сохранить настройки",
+    "saveSettings": "Сохранить",
     "saveSecretsBeforeConnecting": "Сохраните секреты перед подключением",
-    "discardChanges": "Отменить изменения",
+    "discardChanges": "Отменить",
     "connectRequiresFields": "Заполните обязательные поля для подключения: {{fields}}",
     "saveBeforeManagingWorkspaces": "Сохраните или отмените изменения, чтобы управлять рабочими областями."
   },

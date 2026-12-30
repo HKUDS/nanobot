@@ -183,7 +183,7 @@ describe("Linear channel UI", () => {
 
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const saveButton = await screen.findByRole("button", { name: "Save configuration" });
+    const saveButton = await screen.findByRole("button", { name: "Save" });
     expect(saveButton).toBeDisabled();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
     expect(screen.getByText(
@@ -247,11 +247,10 @@ describe("Linear channel UI", () => {
         150_000,
       ),
     );
-    expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+    expect(await screen.findByRole("button", { name: "Saved" })).toBeDisabled();
+    expectSavedSecrets();
     expect(screen.queryByDisplayValue("client-secret")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("webhook-secret")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
 
     resetScenario();
@@ -284,7 +283,7 @@ describe("Linear channel UI", () => {
     fireEvent.change(screen.getByLabelText("Webhook signing secret", { exact: true, selector: "input" }), {
       target: { value: "webhook-secret" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
     expect(await screen.findByRole("link", { name: "Continue in Linear" })).toHaveAttribute(
@@ -351,7 +350,7 @@ describe("Linear channel UI", () => {
 
     resetScenario();
 
-    // Failed save before Connect retains draft, does not start OAuth, and supports Discard changes and empty-field guidance.
+    // Failed save before Connect retains the draft and supports Discard without starting OAuth.
     mockFeature(savedFeature());
     mockSavedInspection();
     requestMutationMock.mockRejectedValueOnce(new Error("Unable to save settings"));
@@ -368,7 +367,7 @@ describe("Linear channel UI", () => {
     fireEvent.change(clientIdInput, { target: { value: "" } });
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
     expect(screen.getByText("Complete required fields to connect: OAuth client ID")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(clientIdInput).toHaveValue("client-id");
     expect(screen.queryByText(/Complete required fields to connect/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
@@ -389,7 +388,7 @@ describe("Linear channel UI", () => {
     expect(clientGroup.querySelector("input")).toBeNull();
     expect(screen.queryByRole("button", { name: "Show secret" })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Saved secret")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+    expectSavedSecrets();
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
     const replaceInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
     expect(replaceInput).toHaveFocus();
@@ -400,9 +399,10 @@ describe("Linear channel UI", () => {
     expect(within(clientGroup).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(actionCalls()).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
-    const save = screen.getByRole("button", { name: "Save configuration" });
+    const save = screen.getByRole("button", { name: "Save" });
     fireEvent.click(save);
     expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleName("Saving");
     fireEvent.click(save);
     expect(clientGroup).toHaveAttribute("aria-busy", "true");
     expect(within(clientGroup).getByRole("button", { name: "Cancel" })).toBeDisabled();
@@ -414,7 +414,7 @@ describe("Linear channel UI", () => {
     const replaceParams = actionCalls()[0][1] as { values: Record<string, unknown> };
     expect(replaceParams.values).toEqual({ "channels.linear.clientSecret": "replacement-secret" });
     await act(async () => finish({ saved: true, nanobot_features: { features: [feature], enabled_count: 0 } }));
-    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
+    await waitFor(expectSavedSecrets);
     expect(screen.queryByDisplayValue("replacement-secret")).not.toBeInTheDocument();
 
     resetScenario();
@@ -434,9 +434,9 @@ describe("Linear channel UI", () => {
     expect(connect).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(connect).toBeEnabled();
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+    expectSavedSecrets();
     expect(screen.getByRole("button", { name: "Replace OAuth client secret" })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeEnabled();
     expect(actionCalls()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
@@ -474,8 +474,8 @@ describe("Linear channel UI", () => {
     expect(screen.queryByText(/Complete required fields to connect/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
     expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
-    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(expectSavedSecrets);
     expect(screen.queryByDisplayValue("first-secret")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     expect(actionCalls()[0][1].values).toEqual({ "channels.linear.clientSecret": "first-secret" });
@@ -502,8 +502,8 @@ describe("Linear channel UI", () => {
     fireEvent.click(within(webhookGroup).getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Replace Webhook signing secret" })).toBeEnabled();
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("client-draft");
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
-    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(expectSavedSecrets);
     expect(actionCalls()).toHaveLength(1);
     expect(actionCalls()[0][1].values).toEqual({ "channels.linear.clientSecret": "client-draft" });
   });
@@ -519,12 +519,13 @@ describe("Linear channel UI", () => {
     fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
       target: { value: "retry-draft" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm the save");
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("retry-draft");
-    expect(screen.queryByText("Settings saved.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Saved" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+    expectSavedSecrets();
 
     resetScenario();
 
@@ -539,7 +540,7 @@ describe("Linear channel UI", () => {
     fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
       target: { value: " keep-draft " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const secretDialog = screen.getByRole("dialog");
     fireEvent.click(within(secretDialog).getByRole("button", { name: "Close" }));
     expect(secretDialog).toBeVisible();
@@ -550,8 +551,8 @@ describe("Linear channel UI", () => {
     expect(secretDialog).toBeVisible();
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue(" keep-draft ");
     requestMutationMock.mockResolvedValueOnce({ saved: true, nanobot_features: { features: [savedFeature()], enabled_count: 0 } });
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
-    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(expectSavedSecrets);
     expect(actionCalls()).toHaveLength(2);
     expect(actionCalls()[1][1].values).toEqual({ "channels.linear.clientSecret": " keep-draft " });
 
@@ -1169,6 +1170,10 @@ function mountSettingsView(options?: Parameters<typeof renderSettingsView>[0]) {
   const view = renderSettingsView(options);
   mountedViews.push(view);
   return view;
+}
+
+function expectSavedSecrets() {
+  expect(screen.getAllByText("Saved", { selector: '[role="group"] [role="status"]' })).toHaveLength(2);
 }
 
 function resetScenario() {
