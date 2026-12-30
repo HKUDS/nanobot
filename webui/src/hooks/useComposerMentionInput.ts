@@ -172,6 +172,8 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     segments: start && compositionValue !== null ? composerCompositionSegments(start.segments, compositionValue, start.selection) : segments,
     isComposing: compositionValue !== null,
     rawSelection,
+    rawOffset: (offset: number) => mentionTextOffset(text, offset, "toRaw"),
+    displayOffset: (offset: number) => mentionTextOffset(text, offset, "toDisplay"),
     replace,
     onChange,
     onKeyDown,

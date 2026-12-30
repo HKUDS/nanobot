@@ -1984,7 +1984,17 @@ describe("AgentActivityCluster", () => {
     }
   });
 
-  it("renders branded MCP tool rows, honors brandLogos preference, and refreshes connecting metadata", async () => {
+  it("names each MCP server once in the preview and keeps it on expanded rows", async () => {
+    const calls = ["mcp_linear_list_teams", "mcp_browserbase_code_run"].map(name => ({
+      phase: "start" as const, call_id: name, name: "call_tool", arguments: { name, arguments: {} },
+    }));
+    const traces = calls.map(call => `call_tool(${JSON.stringify(call.arguments)})`);
+    render(<AgentActivityCluster messages={[{
+      id: "parallel", role: "tool", kind: "trace", createdAt: 1, content: traces.join("\n"), traces, toolEvents: calls,
+    }]} isTurnStreaming hasBodyBelow={false} mcpPresets={[BROWSERBASE_MCP]} />);
+    expect(getActivityDisclosure()).toHaveAccessibleName(/^Running in parallel/);
+    expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent(/^Code run Browserbase$/);
+    resetSubScenario();
     {
       render(
         <AgentActivityCluster
@@ -2011,14 +2021,10 @@ describe("AgentActivityCluster", () => {
       );
 
       expect(screen.getByRole("button", { name: /^Calling Browserbase/ })).toBeInTheDocument();
-      expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent("Opening example.com Browserbase");
+      expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent(/^Opening example\.com$/);
       expect(screen.queryByText(/browser_navigate/)).not.toBeInTheDocument();
       const mark = screen.getByTestId("activity-mcp-logo-browserbase");
       expect(mark.querySelector("img")).toHaveAttribute("src", BROWSERBASE_MCP.icons![0].src);
-      act(() => writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, brandLogos: false }));
-      expect(mark.querySelector("svg")).toBeInTheDocument();
-      expect(mark.querySelector("img")).toBeNull();
-      act(() => writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, brandLogos: true }));
       openLiveActivity(/^Calling Browserbase/);
       const content = screen.getByTestId("agent-activity-content");
       expect(content).toHaveTextContent("Opening example.com Browserbase");
@@ -2044,6 +2050,13 @@ describe("AgentActivityCluster", () => {
         const marks = () => screen.getAllByTestId("activity-mcp-logo-team_docs");
         await waitFor(() => expect(marks().every(mark => mark.querySelector("img")?.src === connected.icons[0].src)).toBe(true));
         expect(fetch).toHaveBeenCalledTimes(1);
+        const tool = "https://docs.example/page.png";
+        act(() => catalog.setMcpPresets({ installed_count: 1, presets: [connected],
+          tool_icons: { team_docs: { find_page: [{ src: tool }] } },
+        }));
+        expect(marks().every(mark => mark.querySelector("img")?.src === tool)).toBe(true);
+        fireEvent.error(marks()[0].querySelector("img")!);
+        expect(marks()[0].querySelector("img")).toHaveAttribute("src", connected.icons[0].src);
         act(() => catalog.setMcpPresets({ installed_count: 1, presets: [{ ...connected, icons: [] }] }));
         expect(marks().every(mark => mark.querySelector('[data-product-icon="mcp"]'))).toBe(true);
         await catalog.requestMcpPresets(false);

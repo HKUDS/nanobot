@@ -34,6 +34,7 @@ import { AutomationEditDialog, AutomationsSettings } from "./system/AutomationsS
 import { ChannelsSettings } from "./system/ChannelsSettings";
 import type { RuntimeConfigPage } from "./system/runtime-config-fields";
 import { RuntimeConfigSettings } from "./system/RuntimeConfigSettings";
+import { MobileDevicesSettings } from "./MobileDevicesSettings";
 import { ProfileImport } from "./system/ProfileImport";
 import { RuntimeSettings } from "./system/RuntimeSettings";
 import type { SettingsController } from "./useSettingsController";
@@ -134,7 +135,7 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
   };
 }
 
-function useSettingsSearch({ settings, runtimeConfigState, t }: SettingsController,
+function useSettingsSearch({ settings, runtimeConfigState, devicesSupported, t }: SettingsController,
   select: ReturnType<typeof useSettingsNavigation>["select"], showSidebar: boolean,
   sandboxSupported: boolean, profileImportSupported: boolean) {
   const scrollportRef = useRef<HTMLDivElement | null>(null);
@@ -145,9 +146,9 @@ function useSettingsSearch({ settings, runtimeConfigState, t }: SettingsControll
   const hasEnglish = i18n.hasResourceBundle("en", "common");
   const runtimeValue = runtimeConfigState.value;
   const searchItems = useMemo(() => showSidebar ? buildSettingsSearchItems({
-    t, settings, runtimeValue, sandboxSupported, profileImportSupported,
+    t, settings, runtimeValue, sandboxSupported, profileImportSupported, devicesSupported,
     englishT: locale !== "en" && hasEnglish ? i18n.getFixedT("en", "common") : null,
-  }) : undefined, [locale, runtimeValue, hasEnglish, sandboxSupported, profileImportSupported, englishReady, settings, showSidebar, t]);
+  }) : undefined, [locale, runtimeValue, hasEnglish, sandboxSupported, profileImportSupported, devicesSupported, englishReady, settings, showSidebar, t]);
   const onSelectSearchDestination = useCallback((destination: SettingsSearchDestination) => {
     select(destination.section, () => setReveal({ ...destination, nonce: ++nonce.current }));
   }, [select]);
@@ -247,7 +248,6 @@ export function SettingsPage(props: SettingsPageProps) {
     trigger: HTMLButtonElement | null;
     onAdded?: (provider: string) => void;
   } | null>(null);
-  const showBrandLogos = preferences.localPrefs.brandLogos;
   const nativeHost = (settings?.surface ?? settings?.runtime_surface) === "native";
   const isRestarting = props.isRestarting || controller.hostEngineApplying;
   const restart = { onRestart: restartViaSettingsSurface, isRestarting };
@@ -267,7 +267,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const appsSection = isAppsSection(activeSection);
   const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
   const localSection = activeSection === "appearance" || activeSection === "notifications";
-  const sectionReady = localSection || settings !== null || appsSection || activeSection === "automations";
+  const sectionReady = localSection || settings !== null || appsSection || activeSection === "automations" || activeSection === "devices";
   const pageError = localSection && !settings ? null : error;
   const showToast = useToast();
   useEffect(() => {
@@ -287,6 +287,8 @@ export function SettingsPage(props: SettingsPageProps) {
 
   function renderSection() {
     switch (activeSection) {
+      case "devices":
+        return <section aria-label={t("settings.nav.devices")}><MobileDevicesSettings /></section>;
       case "appearance":
         return <AppearanceSettings {...preferences} themePreference={props.themePreference} onChangeTheme={props.onChangeTheme} />;
       case "notifications":
@@ -307,7 +309,6 @@ export function SettingsPage(props: SettingsPageProps) {
             loading={systemState.nanobotFeaturesLoading}
             actionKey={systemState.nanobotFeatureAction}
             chatAppsDocsUrl={settings?.docs?.chat_apps_url}
-            showBrandLogos={showBrandLogos}
             error={systemState.nanobotFeaturesError}
             restartReasons={restartReasons}
             onAction={systemActions.handleNanobotFeatureAction}
@@ -334,7 +335,6 @@ export function SettingsPage(props: SettingsPageProps) {
             mcpFieldValues={systemState.mcpFieldValues}
             customMcpForm={systemState.customMcpForm}
             mcpConfigImport={systemState.mcpConfigImport}
-            showBrandLogos={showBrandLogos}
             requiresRestartPending={!showSidebar && restartReasons.includes("mcp")}
             onQueryChange={systemState.setAppsQuery}
             onCliAction={systemActions.handleCliAppAction}
@@ -414,7 +414,6 @@ export function SettingsPage(props: SettingsPageProps) {
         return (
           <OverviewSettings
             settings={settings}
-            showBrandLogos={showBrandLogos}
             onSelectSection={select}
             usageCard={<TokenUsageOverview {...usage} onOpenUsagePage={() => select("usage")} />}
           />
@@ -435,7 +434,6 @@ export function SettingsPage(props: SettingsPageProps) {
               error={error}
               settings={settings}
               dirty={controller.modelDirty}
-              showBrandLogos={showBrandLogos}
               onAddProvider={(trigger, onAdded) => {
                 providerSetupOrigin.current = { trigger, onAdded };
                 setProviderPanel({ kind: "add" });
@@ -472,7 +470,6 @@ export function SettingsPage(props: SettingsPageProps) {
               nanobotFeatures={systemState.nanobotFeatures}
               featureAction={systemState.nanobotFeatureAction}
               capabilityError={systemState.nanobotFeaturesError}
-              showBrandLogos={showBrandLogos}
               remoteBrowserAccess={remoteBrowserAccess}
             />}
           </div>
@@ -487,7 +484,7 @@ export function SettingsPage(props: SettingsPageProps) {
           onClose: () => { void editor.editCompletion.commit(); },
         });
         const embedded = (id: keyof typeof featureErrors) => ({
-          ...restart, settings, showBrandLogos, embedded: true,
+          ...restart, settings, embedded: true,
           advancedOpenSignal: reveal?.featureDialog === id && reveal.openAdvanced ? reveal.nonce : undefined,
           requiresRestartPending: sectionPending(id),
         });
@@ -684,6 +681,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <div className={showSidebar ? "mx-auto flex w-full max-w-[960px] flex-col lg:flex-row lg:items-start lg:gap-8 lg:px-6" : "w-full"}>
         {showSidebar && <GatewaySettingsSidebar
           {...sidebar}
+          devicesSupported={controller.devicesSupported}
           requestExit={requestExit}
           activeSection={activeSection}
           onSelectSection={select}

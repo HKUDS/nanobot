@@ -142,7 +142,6 @@ describe("i18n", () => {
     "settings.rows.activityMode",
     "settings.rows.fileEditDisplay",
     "settings.rows.codeWrap",
-    "settings.rows.brandLogos",
     "settings.rows.browserNotifications",
     "settings.rows.notificationReplyPreview",
     "settings.rows.notificationSound",

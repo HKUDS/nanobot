@@ -200,12 +200,12 @@ test("Apps MCP rows, runtime connections, AgentPluginDialog, MCP management, and
     }
   }
 
-  // Unbranded Apps initials stay readable across light/dark and logos shown/hidden (merged from apps-icons.spec.ts)
-  for (const logos of ["shown", "hidden"]) {
+  // Unbranded Apps initials stay readable across light/dark
+  {
     const page = await context.newPage();
     try {
       await page.route("**/missing-app-icon.svg", (route) => route.fulfill({ status: 404, body: "" }));
-      await page.goto(`/browser/fixture.html?case=apps&logos=${logos}`);
+      await page.goto("/browser/fixture.html?case=apps");
       for (const theme of ["light", "dark"]) {
         await page.locator("html").evaluate((element, dark) => element.classList.toggle("dark", dark), theme === "dark");
         for (const initials of ["NW", "TM"]) {

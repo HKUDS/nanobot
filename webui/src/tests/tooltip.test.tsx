@@ -580,32 +580,51 @@ describe("combobox", () => {
   }
 
   describe("combobox navigation", () => {
-    it("exposes listbox semantics and selects the active option from the keyboard", () => {
+    it("exposes listbox semantics, highlights the initial active option, keeps aria-selected bound to selectedValue, and preserves input focus on pointerdown", () => {
       render(<ComboboxHarness />);
 
       const input = screen.getByRole("combobox", { name: "Options" });
+      const alpha = screen.getByRole("option", { name: "Alpha" });
+      const beta = screen.getByRole("option", { name: "Beta" });
+      const gamma = screen.getByRole("option", { name: "Gamma" });
+
       expect(input).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByRole("option", { name: "Beta" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      expect(beta).toHaveAttribute("aria-selected", "true");
+      expect(beta).toHaveAttribute("data-highlighted", "");
+      expect(alpha).toHaveAttribute("aria-selected", "false");
+      expect(alpha).not.toHaveAttribute("data-highlighted");
+      expect(input).toHaveAttribute("aria-activedescendant", beta.id);
 
       fireEvent.keyDown(input, { key: "ArrowDown" });
-      expect(screen.getByRole("option", { name: "Beta" })).toHaveAttribute(
-        "aria-selected",
-        "false",
-      );
-      expect(screen.getByRole("option", { name: "Gamma" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      expect(input).toHaveAttribute(
-        "aria-activedescendant",
-        screen.getByRole("option", { name: "Gamma" }).id,
-      );
+      expect(beta).toHaveAttribute("aria-selected", "true");
+      expect(beta).not.toHaveAttribute("data-highlighted");
+      expect(gamma).toHaveAttribute("aria-selected", "false");
+      expect(gamma).toHaveAttribute("data-highlighted", "");
+      expect(input).toHaveAttribute("aria-activedescendant", gamma.id);
+
+      fireEvent.pointerMove(alpha, { pointerType: "mouse" });
+      expect(beta).toHaveAttribute("aria-selected", "true");
+      expect(alpha).toHaveAttribute("aria-selected", "false");
+      expect(alpha).not.toHaveAttribute("data-highlighted");
+
+      input.focus();
+      expect(input).toHaveFocus();
+      const pointerDown = createEvent.pointerDown(alpha, { pointerType: "mouse", button: 0 });
+      fireEvent(alpha, pointerDown);
+      expect(pointerDown.defaultPrevented).toBe(true);
+      const mouseDown = createEvent.mouseDown(alpha, { button: 0 });
+      fireEvent(alpha, mouseDown);
+      expect(mouseDown.defaultPrevented).toBe(true);
+      expect(input).toHaveFocus();
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(gamma).toHaveAttribute("data-highlighted", "");
       fireEvent.keyDown(input, { key: "Enter" });
 
       expect(screen.getByRole("status", { name: "Selection" })).toHaveTextContent("Gamma");
+      expect(gamma).toHaveAttribute("aria-selected", "true");
+      expect(beta).toHaveAttribute("aria-selected", "false");
     });
 
     it("preserves native text editing keys", () => {
@@ -1296,6 +1315,7 @@ describe("toast", () => {
     rerender(<Harness dialogOpen={false} />);
     const threadViewport = screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']") as HTMLElement;
     expect(threadViewport).toHaveClass("z-[89]");
+    expect(within(threadViewport).getByRole("status", { hidden: true })).toHaveTextContent("Pane notice");
     await waitFor(() => expect(threadViewport).toBeVisible());
     const threadAnchor = document.querySelector("[data-toast-anchor='thread']") as HTMLElement;
     const threadHost = threadAnchor.parentElement as HTMLElement;

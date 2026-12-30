@@ -157,9 +157,9 @@ it("opens existing topics and DMs by their full keys from the platform filter, s
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(DM.key)}`);
   fireEvent.click(screen.getByTestId("topbar-search-button"));
   const results = within(await screen.findByTestId("session-search-scroll"));
-  const search = screen.getByRole("textbox", { name: "Search" });
+  const search = screen.getByRole("combobox", { name: "Search" });
   fireEvent.change(search, { target: { value: "@cats" } });
-  await waitFor(() => expect(results.getAllByRole("button")).toHaveLength(1));
+  await waitFor(() => expect(results.getAllByRole("option")).toHaveLength(1));
   fireEvent.keyDown(search, { key: "Enter" });
   expect(await within(await screen.findByTestId("thread-message-region")).findByText("Cat topic answer")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename: Cat topic prompt" })).not.toBeInTheDocument();

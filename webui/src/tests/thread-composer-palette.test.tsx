@@ -32,7 +32,7 @@ function stubVisualViewport({
 afterEach(resetComposerTest);
 
 describe("ThreadComposer", () => {
-  it("opens slash command palette, ranks recents/stop/current status, scrolls selection, and dismisses outside", () => {
+  it("opens slash command palette, ranks recents/stop/current status, scrolls selection, and dismisses outside", async () => {
     const onSend = vi.fn();
     render(
       <div>
@@ -59,6 +59,12 @@ describe("ThreadComposer", () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
 
+    fireEvent.change(input, { target: { value: "/inspect 42" } });
+    expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("/inspect 42", undefined, { sideChannel: true });
+    onSend.mockClear();
+
     fireEvent.change(input, { target: { value: "/sto" } });
     expect(screen.getByRole("option", { name: /\/stop/i })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(input, { key: "Enter" });
@@ -81,13 +87,36 @@ describe("ThreadComposer", () => {
     expect(screen.getByText("/model [preset]")).toBeInTheDocument();
 
     resetComposerTest();
+    const user = userEvent.setup();
     const onStop = vi.fn();
-    render(<ThreadComposer onSend={vi.fn()} onStop={onStop} isStreaming placeholder="Type your message..." slashCommands={COMMANDS} />);
+    render(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming slashCommands={COMMANDS} />);
     const streamInput = screen.getByLabelText("Message input");
+    for (const value of ["/", "/sto", "/stop"]) {
+      for (const shift of [false, true]) {
+        await user.clear(streamInput);
+        await user.type(streamInput, value);
+        expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
+        await user.tab({ shift });
+        expect(onStop, value).not.toHaveBeenCalled();
+        expect(onSend, value).not.toHaveBeenCalled();
+        expect(streamInput).toHaveValue(shift ? value : "/stop");
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+        if (!shift && value !== "/stop") {
+          expect(streamInput).toHaveFocus();
+          await user.tab();
+        }
+        expect(streamInput).not.toHaveFocus();
+      }
+    }
+
     fireEvent.change(streamInput, { target: { value: "/" } });
     expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(streamInput, { key: "Enter" });
     expect(onStop).toHaveBeenCalledTimes(1);
+    expect(streamInput).toHaveValue("");
+    fireEvent.change(streamInput, { target: { value: "/sto" } });
+    fireEvent.click(screen.getByRole("option", { name: /Stop task/i }));
+    expect(onStop).toHaveBeenCalledTimes(2);
     expect(streamInput).toHaveValue("");
     expect(window.localStorage.getItem("nanobot.webui.slashCommandRecents")).toBeNull();
 
@@ -551,13 +580,13 @@ describe("ThreadComposer", () => {
       {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} renderContextUsage={renderContextUsage} />}
     </ComposerUsagePopover>);
     fireEvent.click(screen.getByTestId("composer-context-usage"));
-    expect(await screen.findByRole("button", { name: "b.md" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /\/b\.md/ })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
     const replay = screen.getByRole("button", { name: "Play context history" });
     fireEvent.click(replay);
     expect(replay).toBeDisabled();
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "10");
-    expect(await screen.findByRole("button", { name: "a.md" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /\/a\.md/ })).toBeInTheDocument();
     await waitFor(() => expect(replay).toBeEnabled(), { timeout: 2500 });
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
 

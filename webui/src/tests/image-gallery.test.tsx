@@ -381,9 +381,12 @@ describe("image-lightbox", () => {
       expect(image.style.transform).toContain("scale(1)");
     });
 
-    it("pans with focused arrow keys within the image bounds", () => {
+    it("pans with focused arrow keys only when zoomed and lets unzoomed arrow keys scroll naturally", () => {
       const { viewport, image } = renderImage();
       viewport.focus();
+      for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+        expect(fireEvent.keyDown(viewport, { key }), `unzoomed ${key}`).toBe(true);
+      }
       fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
       expect(fireEvent.keyDown(viewport, { key: "ArrowRight" })).toBe(false);
       expect(image.style.transform).toBe("translate3d(-40px, 0px, 0) scale(1.5)");
@@ -399,6 +402,7 @@ describe("image-lightbox", () => {
       expect(image.style.transform).toBe("translate3d(-200px, -150px, 0) scale(1.5)");
       fireEvent.keyDown(viewport, { key: "0" });
       expect(image.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+      expect(fireEvent.keyDown(viewport, { key: "ArrowDown" })).toBe(true);
     });
 
     it("leaves outside keys and browser zoom shortcuts alone", () => {

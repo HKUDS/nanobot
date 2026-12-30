@@ -11,7 +11,7 @@ test("loaded session search covers desktop/mobile selection, placeholder contras
       await page.goto("/browser/fixture.html?case=loaded-session-search");
       await page.getByRole("button", { name: "Search", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Search", exact: true });
-      const input = dialog.getByRole("textbox", { name: "Search", exact: true });
+      const input = dialog.getByRole("combobox", { name: "Search", exact: true });
 
       if (viewport.width === 1280) {
         for (const dark of [false, true]) {
@@ -59,7 +59,7 @@ test("loaded session search covers desktop/mobile selection, placeholder contras
       await clearButton.click();
       await expect(dialog.getByText("Topic 0", { exact: true })).toBeVisible();
       await input.fill("权限");
-      await expect(dialog.getByRole("button").filter({ hasText: /Topic/ })).toHaveCount(1);
+      await expect(dialog.getByRole("option").filter({ hasText: /Topic/ })).toHaveCount(1);
       await expect(dialog.getByText("Topic 1", { exact: true })).toBeVisible();
       await expect(dialog.getByText("我们讨论权限与配对")).toBeVisible();
       if (viewport.width === 390) {
@@ -97,7 +97,7 @@ test("loaded session search covers desktop/mobile selection, placeholder contras
       for (const reducedMotion of ["no-preference", "reduce"] as const) {
         await page.emulateMedia({ reducedMotion });
         await trigger.click();
-        const input = page.getByRole("textbox", { name: "Search" });
+        const input = page.getByRole("combobox", { name: "Search" });
         await input.fill("Topic 1");
         await expect(page.getByText("Topic 1", { exact: true })).toBeVisible();
         const hold = await page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important; }' });
@@ -134,7 +134,7 @@ test("loaded session search covers desktop/mobile selection, placeholder contras
 
       const dialog = page.getByRole("dialog", { name: "Search", exact: true });
       const searchRow = dialog.locator(".session-search-input");
-      const input = dialog.getByRole("textbox", { name: "Search", exact: true });
+      const input = dialog.getByRole("combobox", { name: "Search", exact: true });
       await expect(input).toBeFocused();
       await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "pointer");
       await expect(searchRow).toHaveCSS("box-shadow", "none");

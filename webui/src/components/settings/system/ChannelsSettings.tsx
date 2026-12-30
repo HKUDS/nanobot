@@ -22,7 +22,7 @@ import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/compone
 type ChannelFilter = "all" | "enabled";
 
 export function ChannelsSettings({
-  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query, searchPending,
+  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, query, searchPending,
   error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
   onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
 }: {
@@ -31,7 +31,6 @@ export function ChannelsSettings({
   loading: boolean;
   actionKey: string | null;
   chatAppsDocsUrl?: string;
-  showBrandLogos: boolean;
   query: string;
   searchPending?: boolean;
   error: string | null;
@@ -200,7 +199,7 @@ export function ChannelsSettings({
             <SettingsGroup>
             <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
             {group.channels.map((feature) => (
-              <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
+              <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature}
                 actionKey={actionKey} onAction={onAction}
                 installationPending={pendingInstall(feature)}
                 channelPending={pendingRestart(feature)}
@@ -249,7 +248,6 @@ export function ChannelsSettings({
               </div>
               <LocalToastViewport surface="catalog">{failure}</LocalToastViewport>
               {selectedChannel ? <ChannelSetupPanel token={token} feature={selectedChannel} actionKey={actionKey}
-                showBrandLogos={showBrandLogos}
                 onAction={onAction} onFeaturesUpdate={onFeaturesUpdate} connectRequestId={connectRequestId}
                 onConfigureMcp={onConfigureMcp}
                 onBeforeCloseChange={setBeforeChannelClose} /> : null}

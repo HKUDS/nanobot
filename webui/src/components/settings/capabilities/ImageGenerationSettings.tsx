@@ -65,7 +65,6 @@ export function ImageGenerationSettings(props: ImageProps) {
             provider={form.provider}
             models={selected?.models ?? []}
             value={form.model}
-            showProviderLogos={props.showBrandLogos}
             emptyLabel={t("settings.image.selectModel", "Select image model")}
             searchPlaceholder={t("settings.image.searchOrTypeModel", "Search or type model ID")}
             emptyMessage={t("settings.image.typeModelId", "Type the model ID supported by this provider.")}

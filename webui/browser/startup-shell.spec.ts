@@ -51,8 +51,8 @@ async function selectColdResult(page: Page, { keyboard = false, query = "needle"
   await page.goto("/#/chat");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("textbox").fill(query);
-  const result = dialog.getByRole("button", { name: /Earlier conversation/ });
+  await dialog.getByRole("combobox").fill(query);
+  const result = dialog.getByRole("option", { name: /Earlier conversation/ });
   await expect(result).toBeVisible();
   await expect(result).toBeEnabled();
   await expect(dialog.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "false");

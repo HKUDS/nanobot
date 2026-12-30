@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "服務商圖示",
     "description": "比較一般、緊密與填滿尺寸，以及選擇器未設定狀態。",
-    "options": "provider 選擇既有圖示；compact 與 fill 控制尺寸。showBrandLogos=false 使用內建圖示。",
+    "options": "provider 選擇既有圖示；compact 與 fill 控制尺寸。",
     "size": "圖示尺寸"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "已新增 {{name}}",
     "signedIn": "預覽授權狀態已設為已登入",
     "signedOut": "預覽授權狀態已設為未登入",
-    "builtInIcons": "使用內建圖示",
-    "brandIcons": "使用品牌圖示",
     "configured": "已設定服務商數量：{{count}}",
     "providerAdded": "已新增服務商"
   },

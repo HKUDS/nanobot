@@ -22,7 +22,6 @@ const CHANNEL_ACTION_CLASS = "relative h-7 w-[38px] min-w-0 shrink-0 rounded-ful
 export function ChannelCatalogRow(props: {
   feature: NanobotFeatureInfo;
   searchQuery?: string;
-  showBrandLogos: boolean;
   onSelect: (trigger: HTMLButtonElement | null, connect?: boolean) => void;
   actionKey: string | null;
   installationPending?: boolean;
@@ -52,7 +51,7 @@ export function ChannelCatalogRow(props: {
 
   const channelIdentity = (
     <>
-      <ChannelLogo feature={feature} showBrandLogos={props.showBrandLogos} />
+      <ChannelLogo feature={feature} />
       <div className="min-w-0 flex-1">
         <h3 className="text-[14px] font-semibold leading-5 text-foreground [overflow-wrap:anywhere]">
           <SearchMark text={displayName} query={props.searchQuery ?? ""} />

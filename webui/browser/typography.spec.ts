@@ -173,7 +173,7 @@ test("reading hierarchy, control selection, keyboard persistence, and stress lay
           localStorage.clear();
           localStorage.setItem("nanobot.locale", "en");
           localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
-            schemaVersion: 1, codeWrap: false, brandLogos: false, activityMode: "expanded", notificationSound: true,
+            schemaVersion: 1, codeWrap: false, activityMode: "expanded", notificationSound: true,
           }));
         }
       });
@@ -192,7 +192,7 @@ test("reading hierarchy, control selection, keyboard persistence, and stress lay
       await page.reload();
       await expect(page.getByRole("radio", { name: "Large reading text", exact: true })).toBeChecked();
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!))).toMatchObject({
-        readingTextSize: "large", codeWrap: false, brandLogos: false, activityMode: "expanded", notificationSound: true,
+        readingTextSize: "large", codeWrap: false, activityMode: "expanded", notificationSound: true,
       });
     } finally {
       await page.close();

@@ -101,7 +101,6 @@ interface ModelProps {
   error?: string | null;
   settings: SettingsPayload;
   dirty: boolean;
-  showBrandLogos: boolean;
   onAddProvider: (trigger: HTMLButtonElement | null, onAdded: (provider: string) => void) => void;
   onConfigureProvider: (provider: string, trigger: HTMLButtonElement | null) => void;
   onManageProviders: (trigger: HTMLButtonElement) => void;
@@ -136,7 +135,7 @@ function presetList(settings: SettingsPayload, state: ModelSettingsState) {
 }
 
 export function ModelsSettings(props: ModelProps) {
-  const { modelState, modelActions, token, settings, editCompletion: edits, dirty, error, showBrandLogos, imageInputPreset } = props;
+  const { modelState, modelActions, token, settings, editCompletion: edits, dirty, error, imageInputPreset } = props;
   const { form, patchModel, saving, modelCallOrder: callOrder, modelPresetCreating: creating,
     modelConfigurationSaving: creatingSaving, modelMigrationSaving: migrationSaving, modelPresetNameError } = modelState;
   const { changeModelCallOrder, providerEditor: { onProviderOAuthLogin } } = modelActions;
@@ -404,7 +403,7 @@ export function ModelsSettings(props: ModelProps) {
       </SettingsRow>
       <SettingsRow title={t("settings.rows.provider")}>
         <ProviderPicker providers={[...providers.values()]} value={providers.has(form.provider) ? form.provider : ""}
-          emptyLabel={form.provider || t("settings.byok.noConfiguredProviders")} showProviderLogos={showBrandLogos}
+          emptyLabel={form.provider || t("settings.byok.noConfiguredProviders")} showProviderLogos
           onAddProvider={trigger => props.onAddProvider(trigger, selectProvider)}
           onConfigureProvider={selectedProvider ? props.onConfigureProvider : undefined}
           onChange={selectProvider} />
@@ -421,7 +420,7 @@ export function ModelsSettings(props: ModelProps) {
       <SettingsRow title={t("settings.rows.model")}>
         <div ref={modelPickerWrap} className="w-full">
           <ModelIdPicker token={token} settings={settings} provider={form.provider} value={form.model}
-            showProviderLogos={showBrandLogos} onProviderOAuthLogin={onProviderOAuthLogin}
+            onProviderOAuthLogin={onProviderOAuthLogin}
             providerSigningIn={signingIn} onChange={selectModel} />
           {presetError(modelError, undefined, "model-preset-model-error")}
         </div>
@@ -604,8 +603,8 @@ export function ModelsSettings(props: ModelProps) {
                             className="col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-control text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             <span className={cn("relative aspect-square min-w-8", primary ? "w-9 sm:w-[calc(var(--preset-title-size)*1.375+1.5rem)]" : "h-8")}>
                               <span className="absolute inset-0 grid place-items-center">
-                                {presetConfigured ? <ProviderIcon provider={provider} showBrandLogos={showBrandLogos} fill />
-                                  : <ProviderPickerIcon provider={provider} showBrandLogos={showBrandLogos} unconfigured />}
+                                {presetConfigured ? <ProviderIcon provider={provider} fill />
+                                  : <ProviderPickerIcon provider={provider} unconfigured />}
                               </span>
                             </span>
                             <span className="min-w-0 flex-1">

@@ -10,12 +10,13 @@ export function isCapabilityMentionStart(value: string, position: number): boole
 
 export type CapabilityMentionSegment =
   | { kind: "text"; text: string }
-  | { kind: "attachment"; text: string }
+  | { kind: "attachment"; text: string; badge?: { kind: "image" | "video" | "file"; number: number } }
   | { kind: "cli"; text: string; app: CliAppInfo }
   | { kind: "mcp"; text: string; preset: McpPresetInfo }
   | { kind: "session"; text: string; mention: SessionMention };
 
 export function composerMentionLabel(segment: CapabilityMentionSegment): string {
+  if (segment.kind === "attachment" && segment.badge) return `\u2003\u00a0#${segment.badge.number}`;
   const app = segment.kind === "cli" ? segment.app : segment.kind === "mcp" ? segment.preset : null;
   if (!app) return segment.text;
   const gap = app.logo_url ? "\u00a0" : "";
@@ -35,7 +36,7 @@ export function composerMentionText(segments: CapabilityMentionSegment[]): Compo
   const mentions: MentionRange[] = [];
   for (const segment of segments) {
     const label = composerMentionLabel(segment);
-    if (segment.kind === "cli" || segment.kind === "mcp") {
+    if (segment.kind === "cli" || segment.kind === "mcp" || (segment.kind === "attachment" && segment.badge)) {
       mentions.push({
         start: raw.length,
         end: raw.length + segment.text.length,

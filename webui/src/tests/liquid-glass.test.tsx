@@ -1477,7 +1477,7 @@ describe("touch-input", () => {
       // In-flow coarse touch controls reserve real horizontal layout width and keep ::before within 100% width.
       for (const selector of [
         ".touch-target-hit",
-        ':where(.icon-action:not(.thread-composer-round-action):not(.absolute))',
+        ':where(.icon-action:not(.thread-composer-round-action):not([class~="absolute"]))',
         '[role="tab"]',
         ".settings-control > button.settings-hover",
         ".segmented-control > button",
@@ -1496,6 +1496,10 @@ describe("touch-input", () => {
         expect(widths, selector).not.toContain("max(100%, 2.75rem)");
         expect(widths, selector).not.toContain("max(100%, 2.5rem)");
       }
+
+      expect(declsFor('.icon-action[class~="absolute"]:not(.thread-composer-round-action)::before')).toContainEqual(
+        expect.objectContaining({ prop: "width", value: "max(100%, 2.75rem)" }),
+      );
 
       // Stacked file-edit diff toggles reserve real 44px row height so adjacent rows do not overlap vertically.
       expect(declsFor('[data-testid="file-edit-diff-toggle"]')).toContainEqual(

@@ -261,7 +261,7 @@ const HeaderTrigger = memo(function HeaderTrigger({
 
   const className = cn(
     "group/activity-trigger touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-2 rounded-compact px-1.5",
-    compactPreview && "col-start-1 row-start-1",
+    compactPreview ? "col-start-1 row-start-1" : hasPreview && "max-w-[50%]",
   );
   const tone = cn(
     "transition-colors duration-150",
@@ -274,10 +274,10 @@ const HeaderTrigger = memo(function HeaderTrigger({
       <TrajectoryMiniGraph status={status} hasBranches={hasBranches} hasEdits={hasEdits} />
       {!compactPreview && (
         <span className="inline-flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap text-[12.5px] font-medium leading-4 tracking-[-0.005em] tabular-nums">
+          <span className="inline-flex min-w-0 items-baseline gap-1 whitespace-nowrap text-[12.5px] font-medium leading-5 tracking-[-0.005em] tabular-nums">
             <span
               data-sheen-text={active ? header.label : undefined}
-              className={cn("inline-block max-w-full truncate align-bottom", tone, active && "streaming-text-sheen")}
+              className={cn("min-w-0 truncate", tone, active && "streaming-text-sheen")}
             >
               {header.label}
             </span>

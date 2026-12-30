@@ -74,6 +74,14 @@ The agent can name a saved topic once the task is clear, or rename it when you s
 - **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
 - **Navigate long conversations:** Press `Cmd/Ctrl+F` or open message navigation to search questions and replies in the current conversation, including older messages you haven’t loaded. Select a result to jump to it. Leave the search empty to browse your questions, or use the message rail on wide screens. Scroll past the top (or pull down on touch devices) to load older history. `Cmd/Ctrl+K` searches across conversations.
 
+### Keyboard shortcuts
+
+Press `?` outside a text field, `Cmd/Ctrl+/` while typing, or choose **More → Keyboard shortcuts**. To run an action without remembering the keys, open search with `Cmd/Ctrl+K` and type `>` in the empty field. Only commands available in the current view appear. Use `↑` and `↓` to choose, `Enter` to run, or `Esc` to close.
+
+Use `Alt+↑/↓` to switch topics in the same project. Add `Shift` to switch panes instead. `Cmd/Ctrl+Shift+E` archives only the active topic. `F8` focuses the newest actionable notification. Check the topic name, then press `Enter` on **Undo** to restore it.
+
+These shortcuts for switching and archiving stay inactive while the current pane has a draft, even after you move focus. To switch deliberately, use the command list or select a topic. When editing a sent message, resend or cancel the edit before switching or archiving from the command list.
+
 ### Edit a sent message
 
 In a saved topic, wait for the reply to finish, then choose **Edit message** beside one of your messages. On mobile, open **Message actions** to find it. Edit the text directly in the bubble. Below it, **×** cancels without changing the conversation or your composer draft. **✓** resends: it replaces the selected message and everything after it in the same topic, then generates a new reply. It does not undo earlier tool actions such as file changes. To keep the original conversation, use **New chat from here** instead.
@@ -233,6 +241,19 @@ Saving settings does not restart the gateway or disconnect your chat. Run limits
 - **Settings → Appearance → Style → Custom** accepts PNG, JPEG or WebP images up to 6 MiB each. **Texture** uses one image for both modes or a different one for each, stored in this browser. Like Paper and Sunset, it fades into the margins during conversations. **Wallpaper** fills the window and shares the image, blur and fade settings across the instance. Switching styles keeps both sets of images.
 - **Notifications:** Open **Settings → Notifications** to turn on **Browser notifications** (alerts you when a background task finishes or needs attention; click **Test notification** to verify) and **Completion sound**. Works on localhost or HTTPS (on iPhone/iPad, open from the Home Screen).
 - **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
+
+## Pair a phone
+
+Open the WebUI at an address your phone can reach. Pairing never changes the listener, restarts the gateway or provides a relay.
+
+- On a trusted LAN, you can connect directly to a private IPv4 or IPv6 unique-local address, for example `http://192.168.1.5:8765`. The gateway must already listen there. HTTP and WS send credentials and chats without encryption.
+- For public addresses, hostnames and proxies, use [gateway TLS](./websocket.md#tlsssl) or a local HTTPS reverse proxy such as Tailscale Serve. Preserve the public host and set `X-Forwarded-Proto: https` for HTTP and WebSocket requests. If needed, configure `channels.websocket.publicWsUrl` with the public `wss://` address.
+
+1. In **Settings → Devices**, choose **Connect phone** and scan the single-use code within five minutes.
+2. Choose **Allow** only if you just scanned the code yourself. The phone gets access to the WebUI, including chats and settings. Approval expires after 45 seconds or when the code expires, whichever comes first.
+3. To disconnect a phone, remove it from **Devices**. It must pair again to reconnect.
+
+You can also run `nanobot mobile pair --host https://your-host` and approve in the terminal. With `--no-wait` or piped output, approve in **Settings → Devices** instead.
 
 ## Sharing Access
 

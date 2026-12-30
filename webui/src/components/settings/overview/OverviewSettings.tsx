@@ -32,12 +32,10 @@ export { AppearanceSettingsView as AppearanceSettings } from "./AppearanceSettin
 export function OverviewSettings({
   settings,
   onSelectSection,
-  showBrandLogos,
   usageCard,
 }: {
   settings: SettingsPayload;
   onSelectSection: (section: SettingsSectionKey) => void;
-  showBrandLogos: boolean;
   usageCard?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -71,7 +69,7 @@ export function OverviewSettings({
           {description ? <span className="sr-only">{description}</span> : null}
         </span>
         <span className="ml-auto flex min-w-0 max-w-[48%] items-center gap-2">
-          {showBrandLogos && <ProviderValueLogo provider={logoProvider} surface="overview" />}
+          <ProviderValueLogo provider={logoProvider} surface="overview" />
           <span className="truncate text-right text-[13px] leading-5 text-muted-foreground">{value}</span>
           <ChevronRight
             className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"

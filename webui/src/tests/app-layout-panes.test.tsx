@@ -185,7 +185,7 @@ describe("App layout", () => {
         if (mobile) {
           fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
           const search = await screen.findByRole("dialog", { name: "Search" });
-          const childOption = within(search).getByRole("button", { name: /child topic/ });
+          const childOption = within(search).getByRole("option", { name: /child topic/ });
           await waitFor(() => expect(childOption).toBeEnabled());
           fireEvent.click(childOption);
           await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument());
@@ -198,7 +198,7 @@ describe("App layout", () => {
         expect(capture).toHaveBeenCalledTimes(mobile ? 1 : 0);
         fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
         const dialog = await screen.findByRole("dialog", { name: "Search" });
-        const otherOption = within(dialog).getByRole("button", { name: /other topic/ });
+        const otherOption = within(dialog).getByRole("option", { name: /other topic/ });
         await waitFor(() => expect(otherOption).toBeEnabled());
         fireEvent.click(otherOption);
         await screen.findByTestId("workbench-pane-websocket:other", undefined, { timeout: 3000 });

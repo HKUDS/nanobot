@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "Ikony dostawców",
     "description": "Porównaj ikony standardowe, pomniejszone i wypełniające dostępne miejsce. Zobacz też pole wyboru bez skonfigurowanego dostawcy.",
-    "options": "Właściwość provider wskazuje dostępną ikonę, a compact i fill sterują jej rozmiarem. Ustawienie showBrandLogos=false włącza wbudowane ikony.",
+    "options": "Właściwość provider wskazuje dostępną ikonę, a compact i fill sterują jej rozmiarem.",
     "size": "Rozmiar ikony"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "Dodano dostawcę {{name}}",
     "signedIn": "W podglądzie ustawiono stan po zalogowaniu",
     "signedOut": "W podglądzie ustawiono stan po wylogowaniu",
-    "builtInIcons": "Użyj wbudowanych ikon",
-    "brandIcons": "Użyj ikon marek",
     "configured": "Liczba skonfigurowanych dostawców: {{count}}",
     "providerAdded": "Dodano dostawcę"
   },

@@ -1088,6 +1088,8 @@ describe("NanobotClient", () => {
     const pairing = vi.fn();
     client.onPairingChange(() => { throw new Error("view failed"); });
     const unsubPairing = client.onPairingChange(pairing);
+    const mobile = vi.fn();
+    const unsubMobile = client.onMobileDevicesChanged(mobile);
     const runtimeModel = vi.fn();
     client.onRuntimeModelUpdate(runtimeModel);
     const chatModel = vi.fn();
@@ -1106,6 +1108,12 @@ describe("NanobotClient", () => {
     socket.fakeMessage({ event: "pairing_changed" });
     expect(pairing).toHaveBeenCalledTimes(1);
     expect(pairing).toHaveBeenCalledWith();
+    expect(mobile).not.toHaveBeenCalled();
+    socket.fakeMessage({ event: "mobile_devices_changed" });
+    expect(mobile).toHaveBeenCalledWith();
+    unsubMobile();
+    socket.fakeMessage({ event: "mobile_devices_changed" });
+    expect(mobile).toHaveBeenCalledTimes(1);
     unsubPairing();
     socket.fakeMessage({ event: "pairing_changed" });
     expect(pairing).toHaveBeenCalledTimes(1);

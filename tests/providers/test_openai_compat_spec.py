@@ -742,30 +742,27 @@ async def test_responses_api_fallback_and_circuit_breaker() -> None:
     mock_responses.assert_awaited_once()
     mock_chat.assert_awaited_once()
 
-    mock_chat = AsyncMock(return_value=_fake_chat_response("from chat"))
-    mock_responses = AsyncMock(return_value=_fake_responses_response("from responses"))
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_class:
-        mock_client_class.return_value.chat.completions.create = mock_chat
-        mock_client_class.return_value.responses.create = mock_responses
-        provider = OpenAICompatProvider(api_key="sk-test-key", default_model="gpt-5-chat", spec=openai_spec)
-        for _ in range(3):
-            provider._record_responses_failure("gpt-5-chat", None)
-        result = await provider.chat(messages=[{"role": "user", "content": "hello"}], model="gpt-5-chat")
-    assert result.content == "from chat"
-    mock_responses.assert_not_awaited()
-    mock_chat.assert_awaited_once()
+    # Both entry points share one circuit. A successful response resets earlier failures.
+    messages = [{"role": "user", "content": "hello"}]
+    mock_responses.side_effect = None
+    mock_responses.return_value = _fake_responses_response("from responses")
+    assert (await provider.chat(messages)).content == "from responses"
+    mock_responses.reset_mock()
+    mock_chat.reset_mock()
+    mock_responses.side_effect = _FakeResponsesError(400, "Unknown parameter: max_output_tokens for Responses API")
+    mock_chat.side_effect = [
+        _fake_chat_stream("fallback stream"), _fake_chat_response("from chat"),
+        _fake_chat_stream("fallback stream"), _fake_chat_response("from chat"),
+    ]
+    assert (await provider.chat_stream(messages)).content == "fallback stream"
+    assert (await provider.chat(messages)).content == "from chat"
+    assert (await provider.chat_stream(messages)).content == "fallback stream"
+    assert mock_responses.await_count == mock_chat.await_count == 3
 
-    mock_chat = AsyncMock(return_value=_fake_chat_stream("fallback stream"))
-    mock_responses = AsyncMock(
-        side_effect=_FakeResponsesError(400, "Unknown parameter: max_output_tokens for Responses API")
-    )
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_class:
-        mock_client_class.return_value.chat.completions.create = mock_chat
-        mock_client_class.return_value.responses.create = mock_responses
-        provider = OpenAICompatProvider(api_key="sk-test-key", default_model="gpt-5-chat", spec=openai_spec)
-        result = await provider.chat_stream(messages=[{"role": "user", "content": "hello"}], model="gpt-5-chat")
-    assert result.content == "fallback stream"
-    mock_responses.assert_awaited_once()
+    mock_responses.reset_mock()
+    mock_chat.reset_mock()
+    assert (await provider.chat(messages)).content == "from chat"
+    mock_responses.assert_not_awaited()
     mock_chat.assert_awaited_once()
 
     mock_chat = AsyncMock(return_value=_fake_chat_response("from chat"))

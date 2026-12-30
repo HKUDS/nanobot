@@ -1,4 +1,7 @@
-import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, type RefObject, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { CommandPalette, CommandsButton, ShortcutGuide } from "@/components/session/CommandPalette";
+import type { Command, Commands, SearchMode } from "@/lib/shortcuts";
 import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
@@ -15,9 +18,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { displayTitle, visibleSessionPreview } from "@/lib/format";
+import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { findLoadedMessage } from "@/lib/loaded-message-search";
 import { HISTORY_SEARCH_LIMIT, type MessageLocation, type SearchMessageTarget } from "@/lib/history-search";
 import { useHistorySearch, useHistorySearchInput } from "@/hooks/useHistorySearch";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
   formatCompactRelativeTime,
@@ -25,6 +30,7 @@ import {
   type SessionAttentionState,
 } from "@/lib/session-intelligence";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import type { ChatSummary } from "@/lib/types";
@@ -48,21 +54,24 @@ const statuses = new Map<string, Status>(statusAliases.flatMap(([status, aliases
 ));
 
 const PROJECT_PREFIXES = [
-  "in:", "project:", "项目:", "專案:", "proyecto:", "projet:",
-  "פרויקט:", "proyek:", "プロジェクト:", "프로젝트:", "projeto:", "проект:", "dự-án:", "projekt:", "projekts:",
+  "in", "project", "项目", "專案", "proyecto", "projet",
+  "פרויקט", "proyek", "プロジェクト", "프로젝트", "projeto", "проект", "dự-án", "projekt", "projekts",
 ];
+// Only project values consume spaces. The closing quote may still be missing while typing.
+const queryTokens = new RegExp(
+  String.raw`(?:${PROJECT_PREFIXES.join("|")})[:：](?:"([^"]*)"?|'([^']*)'?|“([^”]*)”?|(\S+))|\S+`, "g",
+);
 
 function parseSessionSearchQuery(raw: string) {
   let status: Status | undefined;
   const projects: string[] = [];
   const terms: string[] = [];
-  for (const rawToken of raw.split(/\s+/).filter(Boolean)) {
-    const token = rawToken.replace("：", ":");
-    const match = statuses.get(token);
-    const prefix = PROJECT_PREFIXES.find(value => token.startsWith(value));
-    if (match) status = match;
-    else if (prefix && token.length > prefix.length) projects.push(token.slice(prefix.length));
-    else terms.push(rawToken);
+  for (const [token, double, single, curly, plain] of raw.matchAll(queryTokens)) {
+    const project = (double ?? single ?? curly ?? plain)?.trim();
+    const match = statuses.get(token.replace("：", ":"));
+    if (project) projects.push(project);
+    else if (match) status = match;
+    else terms.push(token);
   }
   const matches = (text: string) => terms.every(term => text.includes(term));
   const textQuery = terms.join(" ");
@@ -76,7 +85,12 @@ function parseSessionSearchQuery(raw: string) {
 
 interface SessionSearchDialogProps {
   open: boolean;
+  mode?: SearchMode;
+  onModeChange?: (mode: SearchMode) => void;
+  commands?: Commands;
+  topicTitle?: string;
   sessions: readonly ChatSummary[];
+  temporarySessions?: readonly ChatSummary[];
   activeKey: string | null;
   loading: boolean;
   titleOverrides?: Record<string, string>;
@@ -97,7 +111,7 @@ interface SessionSearchDialogProps {
 type SessionSearchResult = ReturnType<typeof useSessionIndex>[number] & { target?: MessageLocation };
 
 function useSessionIndex({
-  sessions, activeKey, titleOverrides, projectNameOverrides, defaultWorkspacePath,
+  sessions, temporarySessions, activeKey, titleOverrides, projectNameOverrides, defaultWorkspacePath,
   automationCountsByKey, archivedKeys, runningChatIds, updatedChatIds, recoveryChatIds,
 }: SessionSearchDialogProps) {
   const { t } = useTranslation();
@@ -108,19 +122,28 @@ function useSessionIndex({
     const updated = new Set(updatedChatIds);
     const general = t("chat.groups.all");
     const fallback = t("chat.newChat");
+    const temporaryFallback = t("temporaryChat.title");
     const titles = titleOverrides ?? {};
     const projects = projectNameOverrides ?? {};
-    return sessions.map(session => {
+    const temporaryIds = new Set(temporarySessions?.map(session => session.chatId));
+    const entries = temporarySessions?.length
+      ? [...temporarySessions, ...sessions.filter(session => !temporaryIds.has(session.chatId))]
+      : sessions;
+    return entries.map(session => {
       const { key, chatId, handle } = session;
-      const title = displayTitle(session, titles, fallback);
+      const temporary = temporaryIds.has(chatId);
+      const title = temporary
+        ? deriveTemporaryChatTitle(session.preview, temporaryFallback)
+        : displayTitle(session, titles, fallback);
       const { name, path } = resolveProjectIdentity(session, projects, defaultWorkspacePath,
         general, platform => channelPlatformLabel(t, platform));
       const attention: SessionAttentionState = recovery.has(chatId) ? "recovery"
         : running.has(chatId) ? "running" : updated.has(chatId) && key !== activeKey ? "updated" : "idle";
       const preview = visibleSessionPreview(session.preview);
-      const text = [title, name, path, handle && `@${handle.name}`].filter(Boolean).join(" ").toLowerCase();
+      const text = [title, name, path, handle && `@${handle.name}`, temporary ? temporaryFallback : undefined]
+        .filter(Boolean).join(" ").toLowerCase();
       return {
-        session, title, preview, attention,
+        session, title, preview, attention, temporary,
         archived: archived.has(key),
         automationCount: automationCountsByKey?.get(key) ?? 0,
         updatedMs: Date.parse(session.updatedAt ?? session.createdAt ?? "") || 0,
@@ -131,7 +154,7 @@ function useSessionIndex({
       };
     });
   }, [activeKey, archivedKeys, automationCountsByKey, defaultWorkspacePath, projectNameOverrides,
-    recoveryChatIds, runningChatIds, sessions, t, titleOverrides, updatedChatIds]);
+    recoveryChatIds, runningChatIds, sessions, t, temporarySessions, titleOverrides, updatedChatIds]);
 }
 
 const noSubscription = () => () => {};
@@ -144,12 +167,91 @@ function isCoarsePointer(): boolean {
 }
 
 export function SessionSearchDialog(props: SessionSearchDialogProps) {
-  const { open, sessions, activeKey, loading, messageCache, getToken, onOpenChange, onPresenceChange, onSelect } = props;
-  const { t, i18n } = useTranslation();
-  const enrichedSessions = useSessionIndex(props);
+  const { open, mode = "sessions", onModeChange, onOpenChange, onPresenceChange, commands, topicTitle } = props;
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const afterClose = useRef<(() => void) | null>(null);
   const contentRef = useCallback((node: HTMLDivElement | null) => onPresenceChange?.(!!node), [onPresenceChange]);
+  const guideRef = useRef<HTMLButtonElement>(null);
+  const previousMode = useRef(mode);
+  useLayoutEffect(() => {
+    if (open && mode !== previousMode.current) (inputRef.current ?? guideRef.current)?.focus({ preventScroll: true });
+    previousMode.current = mode;
+  }, [open, mode]);
+
+  function execute(id: Command) {
+    if (id === "search") return onModeChange?.("sessions");
+    const run = commands?.[id];
+    if (!run) return;
+    // A picker should inherit the original opener, not a closing dialog's input.
+    if (id === "find" || id === "model" || id === "thinking" || id === "access" || id === "project") {
+      afterClose.current = run;
+      return onOpenChange(false);
+    }
+    if (id !== "theme" && id !== "pin" && id !== "unpin" && id !== "copy") returnFocus.current = null;
+    // Release the modal focus trap before a command focuses its destination.
+    flushSync(() => onOpenChange(false));
+    run();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        ref={contentRef}
+        placement="top"
+        showCloseButton={false}
+        {...(mode === "shortcuts" ? { "aria-describedby": undefined } : {})}
+        {...(!open ? { inert: "" } : {})}
+        onKeyDown={event => {
+          if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onOpenChange(false);
+          } else if (mode === "shortcuts" && event.key === ">") {
+            event.preventDefault();
+            onModeChange?.("commands");
+          }
+        }}
+        onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
+        overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          (inputRef.current ?? guideRef.current)?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+          const next = afterClose.current;
+          afterClose.current = null;
+          next?.();
+        }}
+        className={cn(
+          "session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]",
+          mode === "shortcuts" && "max-w-[46rem]",
+        )}
+      >
+        {mode === "shortcuts" && onModeChange ? (
+          <ShortcutGuide buttonRef={guideRef} onCommands={() => onModeChange("commands")} />
+        ) : mode === "commands" && onModeChange && commands ? (
+          <CommandPalette inputRef={inputRef} commands={commands} topicTitle={topicTitle} onExecute={execute} onModeChange={onModeChange} />
+        ) : (
+          <SessionResults {...props} inputRef={inputRef} onSelect={(key, target) => {
+            returnFocus.current = null;
+            if (target) props.onSelect(key, target);
+            else props.onSelect(key);
+          }} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SessionResults(props: SessionSearchDialogProps & { inputRef: RefObject<HTMLInputElement> }) {
+  const { open, activeKey, loading, messageCache, getToken, onOpenChange, onModeChange, onSelect, inputRef } = props;
+  const { t, i18n } = useTranslation();
+  const listboxId = useId();
+  const enrichedSessions = useSessionIndex(props);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const visibleRows = useRef(new Map<number, HTMLButtonElement>());
@@ -182,7 +284,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     return candidates.sort((a, b) => a.rank - b.rank || b.entry.updatedMs - a.entry.updatedMs);
   }, [effectiveStatus, enrichedSessions, parsed]);
 
-  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3)
+  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3 && !c.entry.temporary)
     .map(c => c.entry.session.chatId), [candidates]);
   const history = useHistorySearch(open && !search.pending ? getToken : undefined, parsed.textQuery, chatIds);
 
@@ -195,10 +297,11 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         continue;
       }
       const { key, chatId, kind } = entry.session;
+      const cacheKey = entry.temporary ? chatId : key;
       const hit = matches.get(chatId)
-        ?? (kind !== "channel" && messageCache ? findLoadedMessage(messageCache.readLoadedMessages(key), parsed.textQuery) : undefined);
+        ?? (kind !== "channel" && messageCache ? findLoadedMessage(messageCache.readLoadedMessages(cacheKey), parsed.textQuery) : undefined);
       if (hit) results.push({ ...entry, preview: hit.preview, target: hit });
-      else if (!history.pending && parsed.matches(entry.summaryText)) results.push(entry);
+      else if ((entry.temporary || !history.pending) && parsed.matches(entry.summaryText)) results.push(entry);
     }
     return results;
   }, [candidates, history.pending, history.matches, messageCache, parsed, searchRevision]);
@@ -208,6 +311,10 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
   const rowHeight = 62;
   const windowStart = Math.max(0, Math.min(itemCount - 1, Math.floor(scrollTop / rowHeight) - 4));
   const windowEnd = Math.min(itemCount, windowStart + 24);
+  const optionId = (index: number) => `${listboxId}-option-${index}`;
+  const activeOptionId = highlightedIndex >= windowStart && highlightedIndex < windowEnd
+    ? optionId(highlightedIndex)
+    : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -237,7 +344,6 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
 
   const handleSelect = ({ session, target }: SessionSearchResult) => {
     if (searchPending) return;
-    returnFocus.current = null;
     onOpenChange(false);
     if (!target) return onSelect(session.key);
     const { messageId, cursor, generation } = target;
@@ -251,7 +357,11 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
   };
 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key === ">" && !query && onModeChange && event.target === inputRef.current) {
+      event.preventDefault();
+      return onModeChange("commands");
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const focused = [...visibleRows.current].find(([, button]) => button === event.target);
@@ -271,49 +381,34 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     }
   };
 
-  const emptyLabel = history.pending ? t("message.agentActivity.searchingPlain") : searchQuery
+  const searching = history.pending || (search.pending && !!normalizedQuery);
+  const emptyLabel = searching ? t("message.activityLive.searching") : searchQuery
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
+  const narrow = useMediaQuery("(max-width: 639px)");
   const placeholderText = t("sidebar.searchFilterPlaceholder", {
     defaultValue: "in:project is:archived is:live @handle",
   });
-  const canOfferArchivedToggle = !history.pending
+  const canOfferArchivedToggle = !searching
     && history.error === undefined
     && effectiveStatus === "active"
     && !itemCount
     && enrichedSessions.some(entry => entry.archived);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        ref={contentRef}
-        placement="top"
-        showCloseButton={false}
-        {...(!open ? { inert: "" } : {})}
-        onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
-        overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          inputRef.current?.focus({ preventScroll: true });
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
-        }}
-        onKeyDown={handleDialogKeyDown}
-        className={cn(
-          "session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]",
-        )}
-      >
+    <div className="contents" onKeyDown={handleDialogKeyDown}>
         <DialogTitle className="sr-only">{t("sidebar.searchAria")}</DialogTitle>
         <DialogDescription className="sr-only">
           {placeholderText}
         </DialogDescription>
 
-        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText} maxLength={256}
+        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={narrow ? undefined : placeholderText} maxLength={256}
+          role="combobox" aria-expanded={itemCount > 0} aria-controls={listboxId}
+          aria-autocomplete="list" aria-activedescendant={activeOptionId}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
+          leading={searching ? <LoadingRing className="size-4 shrink-0 text-muted-foreground" /> : undefined}
+          trailing={!query && onModeChange && <CommandsButton onClick={() => onModeChange("commands")} />}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
         <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.error !== undefined || loading} count={itemCount} />
 
@@ -340,7 +435,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         >
           <Scrollbar compact />
           <section>
-            {loading && sessions.length === 0 ? (
+            {loading && enrichedSessions.length === 0 ? (
               <div className="px-2 py-7 text-center text-ui text-muted-foreground">
                 {t("chat.loading")}
               </div>
@@ -362,10 +457,12 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                   ) : null}
                 </div>
               )
-            ) : (
-              <ul className={cn(itemCount > 6 && "pb-3")}>
-                <li aria-hidden style={{ height: windowStart * rowHeight }} />
-                {sessionResults.slice(windowStart, windowEnd).map((result, offset) => {
+            ) : null}
+            <ul id={listboxId} role="listbox" aria-label={t("sidebar.searchAria")} hidden={!itemCount}
+              className={cn(itemCount > 6 && "pb-3")}>
+              <li aria-hidden style={{ height: windowStart * rowHeight }} />
+              {sessionResults.slice(windowStart, windowEnd)
+                .map((result, offset) => {
                   const index = windowStart + offset;
                   const { session, title, preview } = result;
                   const showPreview =
@@ -375,13 +472,18 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                   const active = session.key === activeKey;
 
                   return (
-                    <li key={session.key} style={{ height: rowHeight }}>
+                    <li key={session.key} role="presentation" style={{ height: rowHeight }}>
                       <button
                         ref={(node) => {
                           if (node) visibleRows.current.set(index, node);
                           else visibleRows.current.delete(index);
                         }}
+                        id={optionId(index)}
                         type="button"
+                        role="option"
+                        aria-selected={highlighted}
+                        aria-setsize={itemCount}
+                        aria-posinset={index + 1}
                         disabled={searchPending}
                         onFocus={() => setHighlightedKey(session.key)}
                         onMouseEnter={() => setHighlightedKey(session.key)}
@@ -398,6 +500,8 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                           <div className="flex min-w-0 flex-1 items-baseline gap-2">
                             {result.attention !== "idle" ? (
                               <SessionStatusDot state={result.attention} className="self-center" />
+                            ) : result.temporary ? (
+                              <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-amber-500/75" aria-hidden />
                             ) : null}
                             <span className={cn("min-w-0 truncate text-control-label", result.archived && "text-muted-foreground/75")}>
                               <SearchMark text={title} query={highlightTerms} />
@@ -411,9 +515,9 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                                 <AutomationProtectedBadge count={result.automationCount} compact />
                               </span>
                             ) : null}
-                            {result.archived ? (
+                            {result.archived || (result.temporary && title !== t("temporaryChat.title")) ? (
                               <span className="shrink-0 text-caption text-muted-foreground/60">
-                                {t("chat.groups.archived")}
+                                {result.temporary ? t("temporaryChat.title") : t("chat.groups.archived")}
                               </span>
                             ) : null}
                           </div>
@@ -440,15 +544,13 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                     </li>
                   );
                 })}
-                <li aria-hidden style={{ height: (itemCount - windowEnd) * rowHeight }} />
-              </ul>
-            )}
+              <li aria-hidden style={{ height: (itemCount - windowEnd) * rowHeight }} />
+            </ul>
           </section>
         </div>
         {history.matches?.length === HISTORY_SEARCH_LIMIT && (
           <p className="px-4 pb-2 text-caption text-muted-foreground">{t("sidebar.searchLimit", { count: HISTORY_SEARCH_LIMIT })}</p>
         )}
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }

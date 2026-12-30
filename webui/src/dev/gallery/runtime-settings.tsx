@@ -53,7 +53,7 @@ function ChatBindingPreview() {
     <Dialog><DialogTrigger asChild><Button variant="outline">{t("controls.chatBinding.setChat")}</Button></DialogTrigger>
       <DialogContent padding="none" showCloseButton={false} aria-describedby={undefined} className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col">
         <AutomationChatBindingView job={mode === "pending" ? { ...task, state: { pending: true } } : task}
-          data={data} loadError={mode === "load-error"} showBrandLogos={false} onReload={() => setMode("ready")}
+          data={data} loadError={mode === "load-error"} onReload={() => setMode("ready")}
           onSave={async (_task, values) => {
             if (mode === "conflict") throw new Error("automation_chat_conflict");
             setTask((current) => ({ ...current, chat_binding_revision: `${current.chat_binding_revision}-next`, payload: { ...current.payload, message: values.message } }));
@@ -120,7 +120,7 @@ export const runtimeSettingsExamples: ComponentExample[] = [
   { title: "controls.chatBinding.title", files: ["webui/src/components/settings/system/AutomationChatBindingView.tsx"], Preview: ChatBindingPreview,
     description: "controls.chatBinding.description",
     options: "controls.chatBinding.options",
-    code: '<AutomationChatBindingView job={job} data={chats} loadError={false} showBrandLogos={false} onSave={save} onSaved={updateCurrent} onReload={reload}>{renderDetails}</AutomationChatBindingView>' },
+    code: '<AutomationChatBindingView job={job} data={chats} loadError={false} onSave={save} onSaved={updateCurrent} onReload={reload}>{renderDetails}</AutomationChatBindingView>' },
   { title: "controls.about.title", files: ["webui/src/components/settings/overview/AboutSettingsView.tsx", "webui/src/components/settings/overview/VersionCheckRowView.tsx"], Preview: AboutPreview,
     description: "controls.about.description",
     options: "controls.about.options",

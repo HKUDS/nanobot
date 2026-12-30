@@ -97,9 +97,9 @@ export function useComposerMentions(
   const segments = useMemo<CapabilityMentionSegment[]>(
     () => isUserShell ? [{ kind: "text", text: value }]
       : splitRanges(value, anchored).flatMap<CapabilityMentionSegment>(({ text, ref }) => ref
-        ? [{ kind: "attachment", text }]
+        ? [{ kind: "attachment", text, badge: "uploadId" in ref ? { kind: images[ref.index].kind, number: ref.number } : undefined }]
         : splitCapabilityMentionSegments(text, cliApps, mcpPresets, catalog)),
-    [anchored, cliApps, isUserShell, mcpPresets, catalog, value],
+    [anchored, cliApps, images, isUserShell, mcpPresets, catalog, value],
   );
   const payload = useMemo(() => activeMentions(segments), [segments]);
   const active = payload.sessionMentions;

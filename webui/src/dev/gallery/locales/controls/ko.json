@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "제공업체 아이콘",
     "description": "일반, 작은 크기, 채우기 크기와 선택기의 미설정 상태를 비교합니다.",
-    "options": "provider가 기존 아이콘을 선택하고 compact와 fill이 크기를 제어합니다. showBrandLogos=false는 내장 아이콘을 사용합니다.",
+    "options": "provider가 기존 아이콘을 선택하고 compact와 fill이 크기를 제어합니다.",
     "size": "아이콘 크기"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "{{name}} 추가됨",
     "signedIn": "미리보기 인증을 로그인 상태로 설정했습니다",
     "signedOut": "미리보기 인증을 로그아웃 상태로 설정했습니다",
-    "builtInIcons": "내장 아이콘 사용",
-    "brandIcons": "브랜드 아이콘 사용",
     "configured": "설정된 제공업체 수: {{count}}",
     "providerAdded": "제공업체를 추가했습니다"
   },

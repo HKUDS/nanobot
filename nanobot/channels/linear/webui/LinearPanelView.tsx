@@ -68,7 +68,6 @@ interface LinearPanelWorkspaces {
 
 interface LinearPanelViewProps {
   feature: ChannelPluginPanelProps["feature"];
-  showBrandLogos: boolean;
   fields: ChannelConfigField[];
   advancedFields: ChannelConfigField[];
   formProps: Omit<ComponentProps<typeof CredentialForm>, "fields">;
@@ -106,7 +105,7 @@ function normalizeCallbackPath(raw: string | undefined, fallback: string): strin
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
-export function LinearPanelView({ feature, showBrandLogos, fields, advancedFields, formProps, state, workspaces,
+export function LinearPanelView({ feature, fields, advancedFields, formProps, state, workspaces,
   onSave: saveSettings, onSaveSecret: saveSecret, onSecretDraftChange, discardSecretPromptOpen = false,
   onResolveDiscardSecretPrompt, onRefreshWorkspaces: loadInstallations,
   onDisconnectWorkspace: disconnectWorkspace, onClearWorkspaceError, onRequestConnection, onConfigureMcp,
@@ -177,7 +176,7 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
       }}>
         <div className="flex flex-wrap items-center gap-2 pe-20">
           <div className="flex items-center gap-3">
-            <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
+            <ChannelLogo feature={feature} />
             <h3 className="text-ui-heading">{displayName}</h3>
           </div>
           <span role="status" aria-live="polite" aria-atomic="true"

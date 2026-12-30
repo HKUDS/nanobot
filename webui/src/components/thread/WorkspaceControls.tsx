@@ -13,6 +13,7 @@ import {
 import type { HTMLAttributes, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
 import { floatingItemClassName, floatingItemFocusClassName } from "@/components/ui/floating-surface";
@@ -291,6 +292,10 @@ export function DirectoryPicker({
   const [keyboardInteraction, setKeyboardInteraction] = useState(false);
   const openedWithKeyboard = useRef(false);
   const escapeFocus = useOverlayEscapeFocus();
+  useWorkspaceCommand("project", projectLabel && !disabled ? () => {
+    escapeFocus.rememberOpener();
+    changeOpen(true);
+  } : undefined);
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const optionsId = useId();
@@ -855,6 +860,11 @@ export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef
   const isFull = scope.access_mode === "full";
   const { label, description, Icon: AccessIcon } = modes[isFull ? 1 : 0];
   const accessLabel = t("thread.composer.workspace.accessAria");
+  const escapeFocus = useOverlayEscapeFocus();
+  useWorkspaceCommand("access", !disabled && onChange ? () => {
+    escapeFocus.rememberOpener();
+    setOpen(true);
+  } : undefined);
 
   useEffect(() => { if (disabled || !onChange) setOpen(false); }, [disabled, onChange]);
   useEffect(() => { if (!hintEnabled) setHintOpen(false); }, [hintEnabled]);
@@ -900,8 +910,11 @@ export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef
       <DropdownMenuContent side="top" align="start" sideOffset={8} aria-label={accessLabel}
         onPointerDownCapture={pointer} onPointerDownOutside={pointer}
         // Radix handles Escape at the document layer before React's content key handler.
-        onKeyDownCapture={keyboard} onEscapeKeyDown={keyboard}
-        onCloseAutoFocus={event => { if (!restoreTriggerFocus.current) event.preventDefault(); }}
+        onKeyDownCapture={keyboard} onEscapeKeyDown={() => { keyboard(); escapeFocus.contentProps.onEscapeKeyDown(); }}
+        onCloseAutoFocus={event => {
+          escapeFocus.contentProps.onCloseAutoFocus(event);
+          if (!restoreTriggerFocus.current) event.preventDefault();
+        }}
         className="w-72 max-w-[calc(100vw-2rem)]">
         {modes.map(({ mode, label, description, Icon }) => {
           const optionDescriptionId = `${descriptionId}-${mode}`;

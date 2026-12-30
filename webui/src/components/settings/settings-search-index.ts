@@ -33,6 +33,7 @@ interface BuildSettingsSearchOptions {
   runtimeValue?: (path: string) => string | boolean;
   sandboxSupported?: boolean;
   profileImportSupported?: boolean;
+  devicesSupported?: boolean;
 }
 
 const DIALOG_LABELS = {
@@ -54,6 +55,7 @@ export function buildSettingsSearchItems({
   runtimeValue,
   sandboxSupported = false,
   profileImportSupported = false,
+  devicesSupported = false,
 }: BuildSettingsSearchOptions): SettingsSearchItem[] {
   const items: SettingsSearchItem[] = [];
 
@@ -104,7 +106,6 @@ export function buildSettingsSearchItems({
   row("appearance", "code-wrap", "settings.rows.codeWrap", { help: ["settings.help.codeWrap"] });
   row("appearance", "streaming-text", "settings.rows.streamingText", appearance("streamLetterHelp", "streamWordHelp", "streamPhraseHelp"));
   row("appearance", "language", "settings.rows.language", { help: ["sidebar.language.ariaLabel"] });
-  row("appearance", "brand-logos", "settings.rows.brandLogos", { help: ["settings.legal.thirdPartyBrands"] });
   row("appearance", "activity-mode", "settings.rows.activityMode", appearance("process", "processHelp", "autoHelp", "expandedHelp"));
   row("appearance", "file-edit-display", "settings.rows.fileEditDisplay", appearance("summaryHelp", "diffHelp", "collapsedHelp"));
 
@@ -113,6 +114,12 @@ export function buildSettingsSearchItems({
     help: ["settings.help.notificationReplyPreview"], fallbackTargetId: "notifications:browser",
   });
   row("notifications", "sound", "settings.rows.notificationSound", { help: ["settings.help.notificationSound"] });
+  if (devicesSupported) {
+    add({ section: "devices" }, t("settings.nav.devices"), [
+      "settings.nav.devices", "mobileDevices.section", "mobileDevices.connect", "mobileDevices.add",
+      "mobileDevices.scan", "mobileDevices.qrAlt", "mobileDevices.copyCode",
+    ]);
+  }
   add({ section: "usage" }, t("settings.nav.usage"), ["settings.nav.usage"]);
   add({ section: "channels" }, t("settings.nav.channels"), ["settings.nav.channels"], {
     help: ["settings.channels.search"],

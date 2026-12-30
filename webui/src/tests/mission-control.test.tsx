@@ -724,6 +724,67 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(props.onArchiveMany).not.toHaveBeenCalled();
   });
 
+  it("keeps QuickAction row buttons keyboard-reachable and implements roving tabIndex in ProjectRail", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const intelligence = buildFixture([
+      {
+        key: "websocket:web-1",
+        channel: "websocket",
+        chatId: "web-1",
+        createdAt: minsAgo(40),
+        updatedAt: minsAgo(5),
+        title: "Polish landing page",
+        preview: "Updated hero",
+        workspaceScope: { project_path: "/code/web", project_name: "web", access_mode: "restricted" },
+        projectLocked: true,
+      },
+    ]);
+    const onScopeChange = vi.fn();
+    const props = { ...missionProps(), intelligence, onScopeChange, onCreateTab: vi.fn() };
+    const { rerender } = render(<MissionControlView {...props} />);
+
+    const allTab = screen.getByRole("tab", { name: "All" });
+    const infraTab = screen.getByRole("tab", { name: "infra" });
+    const webTab = screen.getByRole("tab", { name: "web" });
+    expect(allTab).toHaveAttribute("tabindex", "0");
+    expect(infraTab).toHaveAttribute("tabindex", "-1");
+    expect(webTab).toHaveAttribute("tabindex", "-1");
+
+    allTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(infraTab).toHaveFocus();
+    expect(onScopeChange).toHaveBeenLastCalledWith({ projectId: "project:/code/infra" });
+
+    rerender(<MissionControlView {...props} scope={{ projectId: "project:/code/infra" }} />);
+    expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("tab", { name: "infra" })).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tab", { name: "web" })).toHaveAttribute("tabindex", "-1");
+
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "web" })).toHaveFocus();
+    expect(onScopeChange).toHaveBeenLastCalledWith({ projectId: "project:/code/web" });
+
+    await user.keyboard("{Home}");
+    expect(screen.getByRole("tab", { name: "All" })).toHaveFocus();
+    expect(onScopeChange).toHaveBeenLastCalledWith("all");
+
+    rerender(<MissionControlView {...props} scope="all" />);
+    const readyRow = screen.getByRole("button", { name: /^Fix arm64 cache/ });
+    readyRow.focus();
+    await user.tab();
+    const archiveQuickAction = screen.getByRole("button", { name: "Archive: Fix arm64 cache" });
+    expect(archiveQuickAction).not.toHaveAttribute("tabindex", "-1");
+    expect(archiveQuickAction).toHaveFocus();
+    await user.tab();
+    const pinQuickAction = within(readyRow.closest("li")!).getByRole("button", { name: "Pin" });
+    expect(pinQuickAction).not.toHaveAttribute("tabindex", "-1");
+    expect(pinQuickAction).toHaveFocus();
+    await user.tab();
+    const groupQuickAction = screen.getByRole("button", { name: "Group: Fix arm64 cache" });
+    expect(groupQuickAction).not.toHaveAttribute("tabindex", "-1");
+    expect(groupQuickAction).toHaveFocus();
+  });
+
   it("shows the global menu active dot only for views represented in the More menu, not remote connections", async () => {
     const user = userEvent.setup();
 

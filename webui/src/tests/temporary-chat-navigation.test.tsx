@@ -773,4 +773,30 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
       vi.useRealTimers();
     }
   });
+
+  it("reopens a temporary chat from its cached reply via Ctrl+K without sending its ID to history search", async () => {
+    render(<App />);
+    await openNewTopic();
+    act(() => TestSocket.current.open());
+    const chatId = await startTemporaryChat("Scratchpad release notes");
+    const turnId = TestSocket.current.sent.find(frame => frame.type === "message")?.turn_id;
+    act(() => {
+      TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text: "Draft notes ready" });
+      TestSocket.current.receive({ event: "turn_end", chat_id: chatId, turn_id: turnId });
+    });
+
+    await selectTopic("Regular topic");
+    await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aregular"));
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = await screen.findByRole("combobox", { name: "Search" });
+    fireEvent.change(input, { target: { value: "Draft notes ready" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
+    await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
+      .getByText("Draft notes ready")).toBeInTheDocument());
+    const requests = vi.mocked(fetch).mock.calls.map(([url, init]) => `${String(url)} ${String(init?.body ?? "")}`);
+    expect(requests.some((entry) => entry.includes(chatId))).toBe(false);
+  });
 });

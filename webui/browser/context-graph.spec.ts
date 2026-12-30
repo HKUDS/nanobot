@@ -26,7 +26,7 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
     const page = await context.newPage();
     try {
       await page.goto("/browser/context-graph.html?single");
-      const node = page.getByRole("button", { name: "a.md", exact: true });
+      const node = page.getByRole("button", { name: "/a.md, Loaded, About 100 tokens", exact: true });
       await expect(node).toBeAttached();
       const canvas = page.locator("canvas");
       const box = (await canvas.boundingBox())!;
@@ -96,7 +96,7 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
       await page.getByTestId("composer-context-usage").click();
       const sidebar = page.getByTestId("context-sidebar");
       await expect(sidebar).toBeVisible();
-      const node = page.getByRole("button", { name: "a.md", exact: true });
+      const node = page.getByRole("button", { name: "/a.md, Loaded, About 100 tokens", exact: true });
       await node.focus();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
@@ -125,7 +125,7 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
       await page.mouse.down();
       await page.mouse.move(380, 720);
       await page.mouse.up();
-      await page.getByRole("button", { name: "a.md", exact: true }).press("Enter");
+      await page.getByRole("button", { name: "/a.md, Loaded, About 100 tokens", exact: true }).press("Enter");
       const open = page.getByRole("button", { name: "Open file" });
       await expect(page.getByRole("dialog")).toBeInViewport({ ratio: 1 });
       await open.click();
@@ -163,7 +163,7 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
       await expect.poll(() => page.evaluate(() => window.graphDrawTrace.arcs)).toBe(2);
       await page.evaluate(() => { window.graphDrawTrace = { arcs: 0, frames: 0, maxTask: 0, start: performance.now(), partialControls: false }; });
       await page.getByRole("button", { name: "Load 500 nodes" }).click();
-      await expect(page.getByRole("button", { name: /^file-\d+\.md$/ })).toHaveCount(500);
+      await expect(page.getByRole("button", { name: /^\/file-\d+\.md, / })).toHaveCount(500);
       await expect.poll(() => page.evaluate(() => window.graphDrawTrace.arcs), { timeout: 15000 }).toBe(500);
       const trace = await page.evaluate(() => window.graphDrawTrace);
       expect(trace.frames).toBeGreaterThan(2);
@@ -179,7 +179,7 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
     const page = await context.newPage();
     try {
       await page.goto("/browser/context-graph.html?single&pair");
-      const firstNode = page.getByRole("button", { name: "a.md", exact: true }).first();
+      const firstNode = page.getByRole("button", { name: "/a.md, Loaded, About 100 tokens", exact: true }).first();
       const firstCanvas = page.locator("canvas").first();
       const box = (await firstCanvas.boundingBox())!;
       await expect.poll(() => dotWidth(firstCanvas, box.width / 2, box.height / 2)).toBeGreaterThan(0);
@@ -255,7 +255,7 @@ test.describe("touch graph", () => {
       const page = await context.newPage();
       try {
         await page.goto("/browser/context-graph.html?single");
-        const node = page.getByRole("button", { name: "a.md", exact: true });
+        const node = page.getByRole("button", { name: "/a.md, Loaded, About 100 tokens", exact: true });
         await expect(node).toBeAttached();
         const canvas = page.locator("canvas");
         const box = (await canvas.boundingBox())!;
@@ -293,10 +293,10 @@ test.describe("normal-motion file loading", () => {
       };
     });
     await page.goto("/browser/context-graph.html?single");
-    await expect(page.getByRole("button", { name: "a.md", exact: true })).toBeAttached();
+    await expect(page.getByRole("button", { name: "/a.md, Loaded, About 100 tokens", exact: true })).toBeAttached();
     await page.clock.runFor(6500);
     await page.getByRole("button", { name: "Read Python file" }).click();
-    await expect(page.getByRole("button", { name: "worker.py", exact: true })).toBeAttached();
+    await expect(page.getByRole("button", { name: "/worker.py, Loaded, About 200 tokens", exact: true })).toBeAttached();
     await page.clock.runFor(600);
     expect(await page.evaluate(() => window.pythonLabelPaints.some((alpha) => alpha > 0.9))).toBe(true);
     await page.clock.runFor(900);
