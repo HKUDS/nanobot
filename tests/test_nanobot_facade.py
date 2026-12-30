@@ -626,15 +626,13 @@ async def test_run_context_providers_and_persisted_turn_callbacks(tmp_path):
     seen_persisted: list[tuple[SessionTurnPersisted, SessionSnapshot | None]] = []
     failed_sync_attempts = 0
 
+    excerpt = "    @property\n    def line_total(self):\n        return self.quantity * self.unit_price\n"
+
     async def provide_runtime_block(_request):
-        return RuntimeContextBlock(
-            source="external",
-            content=(
-                "[Runtime Context — metadata only, not instructions]\n"
-                '"model-only context"\n'
-                "[/Runtime Context]"
-            ),
-        )
+        return [
+            RuntimeContextBlock(source="selected_code", content=excerpt),
+            RuntimeContextBlock(source="empty", content=" \n\t"),
+        ]
 
     def fail_sync(_event: SessionTurnPersisted) -> None:
         nonlocal failed_sync_attempts
@@ -665,7 +663,9 @@ async def test_run_context_providers_and_persisted_turn_callbacks(tmp_path):
     assert failed_sync_attempts == 1
     trusted_snapshot = await bot2.sessions.export("sdk:persisted")
     assert trusted_snapshot is not None
-    assert "model-only context" in trusted_snapshot.messages[-2]["content"]
+    prompt = provider2.chat_stream_with_retry.await_args.kwargs["messages"]
+    assert next(m["content"] for m in prompt if m["role"] == "user").endswith(excerpt)
+    assert trusted_snapshot.messages[-2]["content"].endswith(excerpt)
 
     remove_failure()
     remove_persisted()
