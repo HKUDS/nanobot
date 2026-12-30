@@ -49,7 +49,7 @@ describe("DesktopWindowChrome", () => {
     }
   });
 
-  it("renders capsule window controls, forwards actions, and tracks maximized and theme state", async () => {
+  it("renders animated icon-action capsule controls, forwards actions, and tracks maximized, theme, and locale", async () => {
     const postMessage = vi.fn();
     const listeners = new Set<MessageListener>();
     Object.defineProperty(window.navigator, "userAgent", {
@@ -71,34 +71,49 @@ describe("DesktopWindowChrome", () => {
     );
 
     const group = screen.getByTestId("topbar-window-controls");
+    const minButton = screen.getByTestId("window-control-minimize");
+    const maxButton = screen.getByTestId("window-control-maximize");
+    const closeButton = screen.getByTestId("window-control-close");
+
     expect(group).toHaveClass("liquid-glass-capsule");
+    expect(minButton).toHaveClass("icon-action");
+    expect(maxButton).toHaveClass("icon-action");
+    expect(closeButton).toHaveClass("icon-action");
+    expect(minButton.querySelector('[data-icon="window-minimize"]')).not.toBeNull();
+    expect(maxButton.querySelector('[data-icon="window-maximize"]')).not.toBeNull();
+    expect(closeButton.querySelector('[data-icon="window-close"]')).not.toBeNull();
     expect(document.querySelector("[data-desktop-drag-strip]")).not.toBeNull();
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "queryState" });
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowTheme: "light" });
+    expect(postMessage).toHaveBeenCalledWith({ nanobotWindowLocale: "en" });
 
-    fireEvent.click(screen.getByTestId("window-control-minimize"));
-    fireEvent.click(screen.getByTestId("window-control-maximize"));
-    fireEvent.click(screen.getByTestId("window-control-close"));
+    fireEvent.click(minButton);
+    fireEvent.click(maxButton);
+    fireEvent.click(closeButton);
 
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "minimize" });
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "toggleMaximize" });
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "close" });
 
-    expect(screen.getByTestId("window-control-maximize")).toHaveAttribute("aria-label", "Maximize");
+    expect(maxButton).toHaveAttribute("aria-label", "Maximize");
 
     act(() => {
       for (const listener of listeners) {
         listener({ data: { nanobotWindowState: { maximized: true } } });
       }
     });
-    expect(screen.getByTestId("window-control-maximize")).toHaveAttribute("aria-label", "Restore");
+    expect(maxButton).toHaveAttribute("aria-label", "Restore");
+    expect(maxButton.querySelector('[data-icon="window-restore"]')).not.toBeNull();
 
     await act(async () => {
       await setAppLanguage("zh-CN");
     });
-    expect(screen.getByTestId("window-control-maximize")).toHaveAttribute("aria-label", "向下还原");
-    expect(screen.getByTestId("window-control-minimize")).toHaveAttribute("aria-label", "最小化");
-    expect(screen.getByTestId("window-control-close")).toHaveAttribute("aria-label", "关闭");
+    expect(maxButton).toHaveAttribute("aria-label", "向下还原");
+    expect(minButton).toHaveAttribute("aria-label", "最小化");
+    expect(closeButton).toHaveAttribute("aria-label", "关闭");
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith({ nanobotWindowLocale: "zh-CN" });
+    });
 
     act(() => {
       document.documentElement.classList.add("dark");

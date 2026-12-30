@@ -96,4 +96,36 @@ internal static class TitlebarLayout
             return null;
         }
     }
+
+    public static string? ReadWindowLocale(string? message)
+    {
+        if (string.IsNullOrEmpty(message) || message.Length > MaxMessageLength)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("nanobotWindowLocale", out var value)
+                || value.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            var locale = value.GetString()?.Trim();
+            if (string.IsNullOrEmpty(locale) || locale.Length > 32)
+            {
+                return null;
+            }
+
+            return TrayStrings.NormalizeLocale(locale);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 }

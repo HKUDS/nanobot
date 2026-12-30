@@ -18,10 +18,31 @@ export const Moon = /*#__PURE__*/ createIcon("moon", <path d="M13.85 9.25A4.75 4
 export const Sun = /*#__PURE__*/ createIcon("sun", <><circle cx="8" cy="8" r="2.55"/><path d="M8 1.85V3.15M8 12.85V14.15M1.85 8H3.15M12.85 8H14.15M3.65 3.65L4.57 4.57M11.43 11.43L12.35 12.35M12.35 3.65L11.43 4.57M4.57 11.43L3.65 12.35" fill="none"/></>);
 export const Plus = /*#__PURE__*/ createIcon("plus", <path d="M8 3.25V12.75M3.25 8H12.75" fill="none"/>);
 export const Minus = /*#__PURE__*/ createIcon("minus", <path d="M3.25 8H12.75" fill="none"/>);
-export const WindowMinimize = /*#__PURE__*/ createIcon("window-minimize", <path d="M4.25 8H11.75" fill="none"/>);
-export const WindowMaximize = /*#__PURE__*/ createIcon("window-maximize", <rect x="4" y="4" width="8" height="8" rx="1.75" fill="none"/>);
-export const WindowRestore = /*#__PURE__*/ createIcon("window-restore", <><rect x="3.5" y="5.5" width="7" height="7" rx="1.5" fill="none"/><path d="M5.75 3.5H11C11.83 3.5 12.5 4.17 12.5 5V10.25" fill="none"/></>);
-export const WindowClose = /*#__PURE__*/ createIcon("window-close", <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none"/>);
+export const WindowMinimize = /*#__PURE__*/ createIcon(
+  "window-minimize",
+  <>
+    <path d="M3.25 7.5V5.5C3.25 3.9 4.05 3.25 5.65 3.25H10.35C11.95 3.25 12.75 3.9 12.75 5.5V7.5" fill="none" />
+    <path d="M3.75 12.25H12.25" fill="none" />
+  </>,
+);
+export const WindowMaximize = /*#__PURE__*/ createIcon(
+  "window-maximize",
+  <>
+    <path d="M9.25 12.75H5.65C4.05 12.75 3.25 11.95 3.25 10.35V6.75" fill="none" />
+    <path d="M6.75 3.25H10.35C11.95 3.25 12.75 4.05 12.75 5.65V9.25" fill="none" />
+  </>,
+);
+export const WindowRestore = /*#__PURE__*/ createIcon(
+  "window-restore",
+  <>
+    <path d="M5.1 5.75H8.4C9.55 5.75 10.25 6.45 10.25 7.6V10.9C10.25 12.05 9.55 12.75 8.4 12.75H5.1C3.95 12.75 3.25 12.05 3.25 10.9V7.6C3.25 6.45 3.95 5.75 5.1 5.75Z" fill="none" />
+    <path d="M5.85 3.25H10.4C11.9 3.25 12.75 4.1 12.75 5.6V10.15" fill="none" />
+  </>,
+);
+export const WindowClose = /*#__PURE__*/ createIcon(
+  "window-close",
+  <path d="M4.75 4.75L11.25 11.25M11.25 4.75L4.75 11.25" fill="none" />,
+);
 export const X = /*#__PURE__*/ createIcon("x", <path d="M4 4L12 12M12 4L4 12" fill="none"/>);
 export const Check = /*#__PURE__*/ createIcon("check", <path d="M3.25 8.1L6.5 11.35L13 4.1" fill="none"/>);
 export const Menu = /*#__PURE__*/ createIcon("menu", <path d="M2.5 4.5H13.5M2.5 8H13.5M2.5 11.5H13.5" fill="none"/>);

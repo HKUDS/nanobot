@@ -17,6 +17,11 @@ internal sealed partial class DesktopWindow
     private bool _customTitlebar = true;
     private bool _webThemeSynced;
     private bool _darkTheme;
+    private TrayStrings _strings = TrayStrings.For(null);
+
+    public event EventHandler<string>? LocaleChanged;
+
+    public void SetStrings(TrayStrings strings) => _strings = strings;
 
     internal static bool IsSystemDarkTheme()
     {
@@ -147,6 +152,12 @@ internal sealed partial class DesktopWindow
         {
             _webThemeSynced = true;
             ApplyTheme(dark);
+            return true;
+        }
+
+        if (TitlebarLayout.ReadWindowLocale(args.WebMessageAsJson) is { } locale)
+        {
+            LocaleChanged?.Invoke(this, locale);
             return true;
         }
 

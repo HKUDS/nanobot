@@ -30,13 +30,15 @@ export type DesktopWindowAction = "minimize" | "toggleMaximize" | "close";
 export interface DesktopWindowControlsBridge {
   perform(action: DesktopWindowAction): void;
   syncTheme(theme: "light" | "dark"): void;
+  syncLocale(locale: string): void;
   subscribeMaximized(listener: (maximized: boolean) => void): () => void;
 }
 
 type WebViewHostMessage =
   | { nanobotDocument: string }
   | { nanobotWindowControl: DesktopWindowAction | "queryState" }
-  | { nanobotWindowTheme: "light" | "dark" };
+  | { nanobotWindowTheme: "light" | "dark" }
+  | { nanobotWindowLocale: string };
 
 interface WebViewMessageEvent {
   data?: unknown;
@@ -144,6 +146,9 @@ export function desktopWindowControls(): DesktopWindowControlsBridge | null {
     },
     syncTheme(theme) {
       webview.postMessage({ nanobotWindowTheme: theme });
+    },
+    syncLocale(locale) {
+      if (locale) webview.postMessage({ nanobotWindowLocale: locale });
     },
     subscribeMaximized(listener) {
       const onMessage = (event: WebViewMessageEvent) => {

@@ -40,6 +40,46 @@ internal static class Program
                      """{"nanobotWindowTheme":true}""", new string('b', 300) })
             Require(TitlebarLayout.ReadWindowTheme(invalid) == null, "malformed or unknown theme message must be ignored");
 
+        Require(TitlebarLayout.ReadWindowLocale("""{"nanobotWindowLocale":"zh-CN"}""") == "zh-CN",
+            "zh-CN locale message should parse");
+        Require(TitlebarLayout.ReadWindowLocale("""{"nanobotWindowLocale":"zh-Hans-SG"}""") == "zh-CN",
+            "zh-Hans-SG locale message should normalize to zh-CN");
+        Require(TitlebarLayout.ReadWindowLocale("""{"nanobotWindowLocale":"zh-HK"}""") == "zh-TW",
+            "zh-HK locale message should normalize to zh-TW");
+        Require(TitlebarLayout.ReadWindowLocale("""{"nanobotWindowLocale":"pt-PT"}""") == "pt-BR",
+            "pt-PT locale message should normalize to pt-BR");
+        Require(TitlebarLayout.ReadWindowLocale("""{"nanobotWindowLocale":"iw-IL"}""") == "he",
+            "legacy iw-IL locale should normalize to he");
+        foreach (var invalid in new[] { null, "", "{}", "null", """{"nanobotWindowLocale":""}""",
+                     """{"nanobotWindowLocale":123}""", new string('c', 300) })
+            Require(TitlebarLayout.ReadWindowLocale(invalid) == null, "malformed locale message must be ignored");
+
+        var english = TrayStrings.For("en");
+        Require(TrayStrings.SupportedCodes.Length == 15, "all 15 supported locales must be registered");
+        foreach (var code in TrayStrings.SupportedCodes)
+        {
+            var loc = TrayStrings.For(code);
+            Require(loc.Code == code, $"locale {code} should resolve to itself");
+            Require(loc.IsRtl == (code == "he"), $"RTL flag mismatch for {code}");
+            Require(!string.IsNullOrWhiteSpace(loc.OpenNanobot)
+                && !string.IsNullOrWhiteSpace(loc.GatewayRunning)
+                && !string.IsNullOrWhiteSpace(loc.StartWithWindows)
+                && !string.IsNullOrWhiteSpace(loc.QuitNanobot)
+                && !string.IsNullOrWhiteSpace(loc.Advanced),
+                $"empty tray strings in locale {code}");
+            if (code != "en")
+            {
+                Require(loc.OpenNanobot != english.OpenNanobot
+                    && loc.GatewayRunning != english.GatewayRunning
+                    && loc.QuitNanobot != english.QuitNanobot,
+                    $"locale {code} must not fall back to English");
+            }
+            var clamped = TrayStrings.ClampNotifyIconText($"{DesktopChannel.DisplayName} - {loc.GatewayRunning}");
+            Require(clamped.Length <= 63, $"NotifyIcon tooltip exceeded 63 chars for {code}");
+        }
+        Require(TrayStrings.ClampNotifyIconText(new string('x', 80)).Length == 63,
+            "oversized NotifyIcon tooltip must clamp to 63 chars");
+
         var origin = new Uri("http://127.0.0.1:8765");
         Require(DesktopDocument.ReadTicket("""{"nanobotDocument":"Abc-123_="}""") == "Abc-123_=",
             "recognize only a document ticket from the local WebUI");
