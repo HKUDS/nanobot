@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { m } from "motion/react";
 import type { IconComponent } from "@/icons";
 
@@ -44,6 +44,21 @@ type LineProps = Pick<ActivityStepProps,
   tooltip?: string;
   primaryAction?: boolean;
 };
+
+export function useRowDisclosure(onLayoutChange?: () => void) {
+  const id = useId();
+  const [state, setState] = useState<"open" | "closing" | "closed">("closed");
+  const open = state === "open";
+  const change = useCallback((next: typeof state) => {
+    setState(next);
+    if (onLayoutChange) requestAnimationFrame(onLayoutChange);
+  }, [onLayoutChange]);
+  const release = useCallback(() => change("closed"), [change]);
+  return {
+    id, open, mounted: state !== "closed", toggle: () => change(open ? "closing" : "open"), release,
+    trigger: { "aria-expanded": open, "aria-controls": id },
+  };
+}
 
 export function toolLabel({ label, detail, aside }: { label: string; detail: string; aside?: string }) {
   return { label, target: detail || undefined, aside: aside || undefined };

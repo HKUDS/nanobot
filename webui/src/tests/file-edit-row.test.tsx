@@ -51,6 +51,16 @@ describe("file edit row", () => {
     rerender(inline(growing(162)));
     expect(screen.getByText("line 162")).toBeVisible();
     expect(screen.getByTestId("file-edit-diff-toggle")).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByTestId("file-edit-diff-collapse-lines"));
+    rerender(inline(growing(561)));
+    fireEvent.click(screen.getByTestId("file-edit-diff-expand-lines"));
+    rerender(inline(growing(562)));
+    expect(screen.getByText("line 360")).toBeVisible();
+    expect(screen.queryByText("line 361")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("file-edit-diff-expand-all"));
+    rerender(inline(growing(563)));
+    expect(screen.getByText("line 563")).toBeVisible();
   });
 
   it("distinguishes reverted and unavailable changes and opens the file when there is no combined diff", () => {

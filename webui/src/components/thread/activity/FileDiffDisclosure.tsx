@@ -67,15 +67,14 @@ export const FileDiffBody = memo(function FileDiffBody({ text, truncated, previe
   onCollapseLines?: () => void;
 }) {
   const { t } = useTranslation();
-  const [visibleLines, setVisibleLines] = useState(INITIAL_VISIBLE_DIFF_LINES);
-  const [showAll, setShowAll] = useState(false);
+  const [visibleLines, setVisibleLines] = useState<number | "all">(INITIAL_VISIBLE_DIFF_LINES);
   const { diff, count } = useMemo(() => {
     const diff = parseRenderableFileDiff({ format: "unified", text });
     return { diff, count: diff.hunks.reduce((n, hunk) => n + hunk.lines.length, 0) };
   }, [text]);
   if (!count) return <p className="border-t border-border/50 px-3 py-2 text-xs text-muted-foreground">{t("message.fileEditDiffUnavailable")}</p>;
-  const lineLimit = showAll ? count : Math.min(count, visibleLines);
-  const remaining = Math.max(0, count - lineLimit);
+  const lineLimit = visibleLines === "all" ? count : Math.min(count, visibleLines);
+  const remaining = count - lineLimit;
   const nextChunk = Math.min(DIFF_LINE_PAGE_SIZE, remaining);
   const canCollapse = lineLimit > INITIAL_VISIBLE_DIFF_LINES;
   return (
@@ -91,11 +90,7 @@ export const FileDiffBody = memo(function FileDiffBody({ text, truncated, previe
               type="button"
               className={cn(actionClass, "text-[11px]")}
               data-testid="file-edit-diff-expand-lines"
-              onClick={() => {
-                const next = Math.min(count, lineLimit + DIFF_LINE_PAGE_SIZE);
-                if (next >= count) setShowAll(true);
-                setVisibleLines(next);
-              }}
+              onClick={() => setVisibleLines(nextChunk === remaining ? "all" : lineLimit + nextChunk)}
             >
               <ChevronDown className="h-3 w-3" aria-hidden />
               <BlurMorph contentKey={`more:${nextChunk}`}>
@@ -108,10 +103,7 @@ export const FileDiffBody = memo(function FileDiffBody({ text, truncated, previe
               type="button"
               className={cn(actionClass, "text-[11px]")}
               data-testid="file-edit-diff-expand-all"
-              onClick={() => {
-                setShowAll(true);
-                setVisibleLines(count);
-              }}
+              onClick={() => setVisibleLines("all")}
             >
               {t("message.fileEditShowAllLines", { count, defaultValue: "Show all ({{count}})" })}
             </button>
@@ -122,7 +114,6 @@ export const FileDiffBody = memo(function FileDiffBody({ text, truncated, previe
               className={cn(actionClass, "text-[11px]")}
               data-testid="file-edit-diff-collapse-lines"
               onClick={() => {
-                setShowAll(false);
                 setVisibleLines(INITIAL_VISIBLE_DIFF_LINES);
                 onCollapseLines?.();
               }}

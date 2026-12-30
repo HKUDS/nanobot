@@ -1,5 +1,5 @@
 import {
-  Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type ReactElement, type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
@@ -21,7 +21,7 @@ import type { FileEditDisplayMode } from "@/lib/local-preferences";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import { cn } from "@/lib/utils";
 
-import { ActivityStep, toolLabel, ToolLine, TRAJECTORY_ROW_CLASS } from "./ActivityStep";
+import { ActivityStep, toolLabel, ToolLine, TRAJECTORY_ROW_CLASS, useRowDisclosure } from "./ActivityStep";
 import { compactActivityPath, redactShellCommand, safeActivityDetail } from "./activity-text";
 import { ClockActivityIcon, useClockPresentation } from "./ClockActivityIcon";
 import { CliAppLogoMark } from "./CliAppLogoMark";
@@ -482,21 +482,6 @@ function useRowMeasure<E extends HTMLElement, T>(ref: RefObject<E>, enabled: boo
 }
 
 const clipped = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
-
-function useRowDisclosure(onLayoutChange: () => void) {
-  const id = useId();
-  const [state, setState] = useState<"open" | "closing" | "closed">("closed");
-  const open = state === "open";
-  const change = useCallback((next: typeof state) => {
-    setState(next);
-    requestAnimationFrame(onLayoutChange);
-  }, [onLayoutChange]);
-  const release = useCallback(() => change("closed"), [change]);
-  return {
-    id, open, mounted: state !== "closed", toggle: () => change(open ? "closing" : "open"), release,
-    trigger: { "aria-expanded": open, "aria-controls": id },
-  };
-}
 
 function RowChevron({ open, kind }: { open: boolean; kind: "thought" | "terminal" | "file" }) {
   return (

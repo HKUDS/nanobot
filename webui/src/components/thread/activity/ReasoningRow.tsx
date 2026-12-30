@@ -1,4 +1,3 @@
-import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
@@ -7,7 +6,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { ChevronRight } from "@/icons";
 import { cn } from "@/lib/utils";
 
-import { ActivityStep } from "./ActivityStep";
+import { ActivityStep, useRowDisclosure } from "./ActivityStep";
 import { compactReasoningPreview } from "./reasoning-preview";
 
 export function reasoningLabel(preview: string) {
@@ -23,20 +22,13 @@ export function ReasoningRow({ text, streaming, className, onOpenFilePreview }: 
   onOpenFilePreview?: (path: string) => void;
 }) {
   const { t } = useTranslation();
-  const contentId = useId();
-  const [expanded, setExpanded] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const { id, open, mounted, toggle, release, trigger } = useRowDisclosure();
   const trimmed = text.trim();
   const expandable = trimmed.length > 0;
   const fallback = streaming
     ? t("message.reasoningStreaming", { defaultValue: "Thinking…" })
     : t("message.reasoning", { defaultValue: "Thinking" });
   const preview = compactReasoningPreview(text) || fallback;
-  const toggle = () => {
-    if (!expandable) return;
-    if (!expanded) setMounted(true);
-    setExpanded(value => !value);
-  };
   const marker = streaming ? (
     <LoadingRing data-testid="activity-reasoning-marker" data-state="thinking" className="h-3 w-3 shrink-0 text-muted-foreground/70" />
   ) : (
@@ -61,7 +53,7 @@ export function ReasoningRow({ text, streaming, className, onOpenFilePreview }: 
           marker={marker}
           active={streaming}
           tone={streaming ? "active" : "neutral"}
-          tooltipContent={expanded ? undefined : preview}
+          tooltipContent={open ? undefined : preview}
           labelClassName={cn(
             "font-normal italic text-foreground/[0.66] transition-colors",
             expandable && "group-hover/reasoning:text-foreground/85",
@@ -72,24 +64,23 @@ export function ReasoningRow({ text, streaming, className, onOpenFilePreview }: 
           <button
             type="button"
             data-testid="reasoning-row-toggle"
-            aria-expanded={expanded}
-            aria-controls={contentId}
-            aria-label={expanded
+            {...trigger}
+            aria-label={open
               ? t("message.collapseReasoning", { defaultValue: "Collapse thinking" })
               : t("message.expandReasoning", { defaultValue: "Expand thinking" })}
             onClick={toggle}
             className="touch-target inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-mark text-muted-foreground/60 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRight
-              className={cn("h-3 w-3 transition-transform duration-200 motion-reduce:transition-none", expanded && "rotate-90 text-foreground/80")}
+              className={cn("h-3 w-3 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90 text-foreground/80")}
               aria-hidden
             />
           </button>
         )}
       </div>
       {expandable && (
-        <DisclosureContent id={contentId} open={expanded} onExitComplete={() => setMounted(false)}>
-          {(expanded || mounted) && (
+        <DisclosureContent id={id} open={open} onExitComplete={release}>
+          {mounted && (
             <div
               data-testid="reasoning-row-content"
               className="ms-[1.625rem] pb-1.5 pt-0.5 text-[12px] leading-5 text-muted-foreground/85"
