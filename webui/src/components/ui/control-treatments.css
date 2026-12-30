@@ -138,7 +138,8 @@
       position: relative;
     }
 
-    :where(.icon-action:not(.thread-composer-round-action):not(.absolute)) {
+    /* A bare .absolute lets Tailwind generate a 44px flex item for after:absolute. */
+    :where(.icon-action:not(.thread-composer-round-action):not([class~="absolute"])) {
       min-width: 2.75rem;
     }
 
@@ -153,7 +154,7 @@
       transform: translate(-50%, -50%);
     }
 
-    .icon-action.absolute:not(.thread-composer-round-action)::before {
+    .icon-action[class~="absolute"]:not(.thread-composer-round-action)::before {
       width: max(100%, 2.75rem);
     }
   }
