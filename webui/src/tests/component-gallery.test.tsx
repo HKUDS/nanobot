@@ -212,6 +212,11 @@ describe("component-gallery", () => {
       expect(token).toHaveAttribute("aria-invalid", "true");
       expect(preview.getByRole("switch", { name: "Enable channel" })).not.toBeChecked();
       await user.type(token, "gallery-example-token");
+      await user.tab();
+      expect(preview.getByRole("switch", { name: "Enable channel" })).toBeDisabled();
+      await user.click(preview.getByRole("button", { name: "Save" }));
+      expect(token).toHaveValue("");
+      expect(token).toHaveAttribute("placeholder", "Saved secret");
       await user.click(preview.getByRole("switch", { name: "Enable channel" }));
       expect(preview.getByRole("switch", { name: "Enable channel" })).toBeChecked();
       await user.click(preview.getByRole("button", { name: "Advanced" }));
