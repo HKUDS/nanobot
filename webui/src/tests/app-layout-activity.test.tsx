@@ -1,4 +1,4 @@
-import { scenario, connectSpy, attachSpy, statusHandlers, activeDialogueHandlers, updateActiveDialogueSpy, setRunning, sessionUpdateHandlers, openTopBarGlobalMenu, clickTopBarMenuItem, queryDrawerButton, getDrawerButton, findDrawerButton, resetAppScenario, archiveSessionsSpy, deleteChatSpy, setSidebarStateSpy, requestMutationSpy, sessionsChangedHandlers, getTopBar, mockFetchRoutes, archiveComposer, topicKey, archiveTopics, openArchiveTarget } from "./app-layout-fixture";
+import { scenario, connectSpy, attachSpy, statusHandlers, activeDialogueHandlers, sidebarStateUpdateHandlers, updateActiveDialogueSpy, setRunning, sessionUpdateHandlers, openTopBarGlobalMenu, clickTopBarMenuItem, queryDrawerButton, getDrawerButton, findDrawerButton, resetAppScenario, archiveSessionsSpy, deleteChatSpy, setSidebarStateSpy, requestMutationSpy, sessionsChangedHandlers, getTopBar, mockFetchRoutes, archiveComposer, topicKey, archiveTopics, openArchiveTarget } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -159,7 +159,8 @@ describe("App layout", () => {
       expect(activeRow).toBeVisible();
       expect(within(activeRow).queryByRole("img")).toBeNull();
       fireEvent.click(within(activePanel).getByTestId("active-dialogue-pin-websocket:chat-b"));
-      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
+      expect(within(activePanel).getByTestId("active-dialogue-pin-websocket:chat-b")).toHaveAttribute("aria-pressed", "true");
+      expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({ pinned_keys: [topicKey("b")] }));
       fireEvent.click(within(activePanel).getByTestId("active-dialogue-archive-websocket:chat-b"));
       await waitFor(() => expect(archiveSessionsSpy).toHaveBeenCalledWith(["websocket:chat-b"], true));
     }
@@ -301,6 +302,46 @@ describe("App layout", () => {
     }
   }, 30_000);
 
+  it("uses the feed for pins until sidebar preferences are available", async () => {
+    vi.useFakeTimers();
+    scenario.mockSessions = archiveTopics(["a", "b"]);
+    const key = topicKey("b");
+    mockFetchRoutes({ "/api/webui/sidebar-state": () => { throw new Error("unavailable"); } });
+    render(<App />);
+    await act(async () => {});
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    const snapshot = (pinned: boolean) => act(() => activeDialogueHandlers.forEach(handler => handler([{
+      key, sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
+      running: false, queued: false, recovery: false, unread: false, pinned,
+    }])));
+    snapshot(false);
+    fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+    const pin = () => screen.getByTestId(`active-dialogue-pin-${key}`);
+    fireEvent.click(pin());
+    expect(updateActiveDialogueSpy.mock.calls).toEqual([[key, { pinned: true }]]);
+    snapshot(true);
+    expect(pin()).toHaveAttribute("aria-pressed", "true");
+    act(() => statusHandlers.forEach(handler => handler("closed")));
+    expect(screen.queryByTestId(`active-dialogue-pin-${key}`)).not.toBeInTheDocument();
+    act(() => statusHandlers.forEach(handler => handler("open")));
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    vi.useRealTimers();
+    fireEvent.keyDown(pin(), { key: "Escape" });
+    const drawer = await openOverview();
+    fireEvent.pointerDown(within(drawer).getByRole("button", { name: "Topic actions for Topic b" }), { button: 0 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin" }));
+    expect(updateActiveDialogueSpy.mock.calls).toEqual([[key, { pinned: true }], [key, { pinned: false }]]);
+    expect(setSidebarStateSpy).not.toHaveBeenCalled();
+
+    act(() => sidebarStateUpdateHandlers.forEach(handler => handler({ pinned_keys: [topicKey("a")] } as SidebarStatePayload)));
+    fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+    expect(pin()).toHaveAttribute("aria-pressed", "false");
+    await act(async () => { fireEvent.click(pin()); });
+    expect(setSidebarStateSpy).toHaveBeenCalledWith(expect.objectContaining({ pinned_keys: [topicKey("a"), key] }));
+    expect(updateActiveDialogueSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("unifies topic pin state across Overview and Active topics and distinguishes the panel dock control", async () => {
     vi.stubGlobal("innerWidth", 1440);
     scenario.mockSessions = [
@@ -328,12 +369,15 @@ describe("App layout", () => {
       const drawer = await openOverview();
       await findDrawerButton(drawer, "Pinned target");
 
+      let finishPin!: () => void;
+      setSidebarStateSpy.mockImplementationOnce((state: SidebarStatePayload) => new Promise(resolve => {
+        finishPin = () => resolve(state);
+      }));
       fireEvent.pointerDown(within(drawer).getByRole("button", { name: "Topic actions for Pinned target" }), { button: 0 });
       fireEvent.click(await screen.findByRole("menuitem", { name: "Pin" }));
       await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ pinned_keys: ["websocket:chat-b"] }),
       ));
-      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
 
       fireEvent.click(screen.getByTestId("live-pulse-trigger"));
       const popover = screen.getByRole("dialog", { name: "Active topics" });
@@ -351,7 +395,9 @@ describe("App layout", () => {
       expect(undockButton.querySelector('svg[data-icon="pin-off"]')).toBeNull();
 
       fireEvent.click(within(docked).getByTestId("active-dialogue-pin-websocket:chat-b"));
-      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: false });
+      expect(within(docked).queryByTestId("active-dialogue-pin-websocket:chat-b")).not.toBeInTheDocument();
+      expect(setSidebarStateSpy).toHaveBeenCalledTimes(1);
+      await act(async () => finishPin());
       await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ pinned_keys: [] }),
       ));
@@ -362,12 +408,14 @@ describe("App layout", () => {
         running: false, queued: false, recovery: false, unread: false, pinned: false,
       }])));
       fireEvent.click(within(docked).getByTestId("active-dialogue-pin-websocket:chat-b"));
-      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
+      expect(within(docked).getByTestId("active-dialogue-pin-websocket:chat-b")).toHaveAttribute("aria-pressed", "true");
       await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ pinned_keys: ["websocket:chat-b"] }),
       ));
       fireEvent.pointerDown(within(drawer).getByRole("button", { name: "Topic actions for Pinned target" }), { button: 0 });
       expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeVisible();
+      expect(setSidebarStateSpy).toHaveBeenCalledTimes(3);
+      expect(updateActiveDialogueSpy).not.toHaveBeenCalled();
     } finally {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
       vi.unstubAllGlobals();

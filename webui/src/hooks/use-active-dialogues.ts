@@ -63,10 +63,7 @@ export function useDialogueFeed(client: DialogueClient) {
       client.updateActiveDialogue(key, { viewed: true, unread: false });
     }
   }, [client]);
-  const togglePin = useCallback((key: string, pinned: boolean) => {
-    client.updateActiveDialogue(key, { pinned });
-  }, [client]);
-  return { sharedRows, online, views, recordView, clearVisible, togglePin };
+  return { sharedRows, online, views, recordView, clearVisible };
 }
 
 export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;

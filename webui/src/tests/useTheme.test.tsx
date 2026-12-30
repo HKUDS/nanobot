@@ -594,7 +594,7 @@ describe("use-active-dialogues", () => {
     return renderHook(props => {
       const feed = useDialogueFeed(client);
       const rows = useActiveDialogues(client, { ...props, feed });
-      return { rows, recordView: feed.recordView, togglePin: feed.togglePin, keys: rows.map(r => r.key) };
+      return { rows, recordView: feed.recordView, keys: rows.map(r => r.key) };
     }, { initialProps });
   }
   const initial = { temporary: [], archived: empty, deleting: empty, updatedChatIds: empty, visible: empty, catalog: catalog() };
@@ -776,8 +776,8 @@ describe("use-active-dialogues", () => {
       row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
     );
     act(() => shell.result.current.recordView(key("private"), true));
-    act(() => shell.result.current.togglePin(key("stay"), true));
-    act(() => shell.result.current.togglePin(key("private"), true));
+    a.client.updateActiveDialogue(key("stay"), { pinned: true });
+    a.client.updateActiveDialogue(key("private"), { pinned: true });
     expect(a.socket.intents).toEqual([{ type: "update_active_dialogue", key: key("stay"), pinned: true }]);
     expect(shell.result.current.rows.find(r => r.key === key("private"))?.pinnable).toBe(false);
     expect(shell.result.current.rows.find(r => r.key === key("stay"))?.pinnable).toBe(true);
@@ -805,7 +805,7 @@ describe("use-active-dialogues", () => {
       [key("stay"), "pinned", true],
     ]);
 
-    act(() => shell.result.current.togglePin(key("stay"), false));
+    a.client.updateActiveDialogue(key("stay"), { pinned: false });
     expect(a.socket.intents.at(-1)).toEqual({ type: "update_active_dialogue", key: key("stay"), pinned: false });
     broadcast();
     expect(shell.result.current.rows).toEqual([]);

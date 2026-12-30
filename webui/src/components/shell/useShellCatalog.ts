@@ -45,23 +45,6 @@ export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) 
       return workbench === current.workbench ? current : { ...current, workbench };
     });
   }, [update]);
-  const onTogglePin = useCallback((key: string, pinned?: boolean) => {
-    let resolved: boolean | undefined = pinned;
-    update(current => {
-      const currentlyPinned = current.pinned_keys.includes(key);
-      const nextPinned = pinned ?? !currentlyPinned;
-      resolved = nextPinned;
-      if (nextPinned === currentlyPinned) return current;
-      return {
-        ...current,
-        pinned_keys: nextPinned
-          ? [...current.pinned_keys, key]
-          : current.pinned_keys.filter(pin => pin !== key),
-      };
-    });
-    const nextPinned = resolved ?? !state.pinned_keys.includes(key);
-    client.updateActiveDialogue(key, { pinned: nextPinned });
-  }, [client, state.pinned_keys, update]);
   const titleForSession = useCallback((session: ChatSummary) => (
     state.title_overrides[session.key] || session.title || deriveTitle(session.preview, t("chat.newChat"))
   ), [state.title_overrides, t]);
@@ -87,7 +70,7 @@ export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) 
 
   return {
     source, sidebar, catalogLoaded, sessionsLoaded, setIncludeArchived, workbenchState: state.workbench,
-    updateWorkbenchState, onTogglePin, titleForSession, deletingKeys, setDeletingKeys, archive,
+    updateWorkbenchState, titleForSession, deletingKeys, setDeletingKeys, archive,
     topicSessions, sessionsByKey, nativeSessionKeys, archivedPaneKeys, visiblePins, runningChatIds, running, recoveryChatIds,
   };
 }

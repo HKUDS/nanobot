@@ -87,7 +87,7 @@ export interface MissionControlViewProps {
   onSelectWorkbenchGroup: (tabKey: string) => void;
   onNewChat: () => void;
   onNewChatInProject: (projectPath: string, projectName: string) => void;
-  onTogglePin: (key: string) => void;
+  onTogglePin?: (key: string, pinned: boolean) => void;
   onArchiveMany: (keys: string[], archive: boolean) => void;
   onRequestDeleteMany: (items: SessionDeleteItem[]) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
@@ -804,7 +804,7 @@ function RowActions({ item, model }: RowProps) {
   const { title, session: { key, kind }, workbenchTabKey: tab } = item;
   const native = kind !== "channel";
   const pinLabel = t(item.pinned ? "chat.unpin" : "chat.pin");
-  const pin = () => props.onTogglePin(key);
+  const pin = props.onTogglePin && (() => props.onTogglePin?.(key, !item.pinned));
   const archive = canArchive(item) && (() => batch.archiveOne(key));
   const detach = tab && props.onDetachPaneFromTab && (() => props.onDetachPaneFromTab?.(tab, key));
   const join = native && !tab && groupItems(model, [key]);
@@ -817,7 +817,7 @@ function RowActions({ item, model }: RowProps) {
     <>
       {canHover && <>
         {archive && <QuickAction icon={Archive} run={archive} hint={t("chat.archive")} label={t("missionControl.archiveNamed", { title })} />}
-        <QuickAction icon={item.pinned ? PinOff : Pin} run={pin} hint={pinLabel} />
+        {pin && <QuickAction icon={item.pinned ? PinOff : Pin} run={pin} hint={pinLabel} />}
         {detach && <QuickAction icon={Ungroup} run={detach} hint={t("missionControl.removeFromGroup")} label={t("missionControl.removeFromGroupNamed", { title })} />}
         {split && (
           <DropdownMenu modal={false}>
@@ -841,7 +841,7 @@ function RowActions({ item, model }: RowProps) {
           {t(batch.selection.has(key) ? "missionControl.deselect" : "missionControl.select")}
         </DropdownMenuItem>
         {native && <DropdownMenuItem onSelect={() => navigation.rename(key)}>{t("chat.rename")}</DropdownMenuItem>}
-        <DropdownMenuItem onSelect={pin}>{pinLabel}</DropdownMenuItem>
+        {pin && <DropdownMenuItem onSelect={pin}>{pinLabel}</DropdownMenuItem>}
         {detach && <DropdownMenuItem onSelect={detach}>{t("missionControl.removeFromGroup")}</DropdownMenuItem>}
         {split}
         {join && (

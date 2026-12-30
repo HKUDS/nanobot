@@ -152,7 +152,6 @@ export interface WorkspaceTopBarProps {
   onOpenOverview: (scope: OverviewScope) => void;
   onBackToChat?: () => void;
   onSelectSession: (key: string) => void;
-  onTogglePinActiveDialogue?: (key: string, pinned: boolean) => void;
   onDetachPane?: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
@@ -161,7 +160,7 @@ export interface WorkspaceTopBarProps {
   onArchiveSession: (key: string, archive: boolean) => void;
   onOpenSearch: () => void;
   onOpenShortcuts?: () => void;
-  onTogglePin?: (key: string) => void;
+  onTogglePin?: (key: string, pinned: boolean) => void;
   onOpenApps: () => void;
   onOpenSkills?: () => void;
   onOpenChannels?: () => void;
@@ -472,7 +471,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   useWorkspaceCommand("archive", !activeSession?.archived ? archiveActive : undefined);
   useWorkspaceCommand("rename", inChat && renameKey && !editing ? () => setEditingKey(renameKey) : undefined);
   useWorkspaceCommand(activeSession?.pinned ? "unpin" : "pin", inChat && activeKey && !activeSession?.archived && props.onTogglePin
-    ? () => props.onTogglePin?.(activeKey) : undefined);
+    ? () => props.onTogglePin?.(activeKey, !activeSession?.pinned) : undefined);
 
   function openThreadAction(name: string) {
     return () => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(name)));
@@ -753,7 +752,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           activeKey={inChat ? (activeKey ?? activeTemporaryKey ?? null) : null}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
-          onTogglePinTopic={props.onTogglePinActiveDialogue}
+          onTogglePinTopic={props.onTogglePin}
           getArchiveAction={({ key, reason }) => {
             // The activity feed can report a running turn before the catalog catches up.
             const topic = intelligence.byKey.get(key);

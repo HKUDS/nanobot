@@ -138,7 +138,7 @@ async function openActiveTopics(
     Object.assign(rows.find(r => r.key === sessions[i].key)!, fields);
     socket.send(snapshot());
   };
-  return { start, update, commands };
+  return { start, update, commands, get pins() { return sidebarState.pinned_keys; } };
 }
 
 async function minPatchLuma(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<number> {
@@ -902,7 +902,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
         { title: "Quick scratch", handle: "quick", row: { running: false, viewed_until_ms: baseNow + eightHours } },
         { title: "Overnight bug fix", project: { path: "/demo/nanobot", name: "nanobot" }, handle: "tira", row: { running: false, viewed_until_ms: baseNow + eightHours } },
       ];
-      const { commands } = await openActiveTopics(page, 1440, seed);
+      const gateway = await openActiveTopics(page, 1440, seed);
       const panel = page.getByRole("region", { name: "Active topics" });
       const topicRows = panel.locator("button[data-active-dialogue-item]");
       await expect(topicRows).toHaveCount(2);
@@ -923,7 +923,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await pinBug.hover();
       await expect(page.getByRole("tooltip", { name: "Pin topic" })).toBeVisible();
       await pinBug.click();
-      await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: true });
+      await expect.poll(() => gateway.pins).toEqual(["websocket:topic-1"]);
       await expect(topicRows.nth(0)).toContainText("Overnight bug fix");
       await expect(topicRows.nth(1)).toContainText("Quick scratch");
       await expect(panel.locator('li[role="separator"]')).toHaveCount(1);
@@ -949,7 +949,8 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
 
       await topicRows.first().hover();
       await pinBug.click();
-      await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: false });
+      await expect.poll(() => gateway.pins).toEqual([]);
+      expect(gateway.commands).not.toContainEqual(expect.objectContaining({ type: "update_active_dialogue", pinned: expect.any(Boolean) }));
       await expect(panel).toHaveCount(0);
     } finally {
       await page.close();

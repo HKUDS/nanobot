@@ -305,7 +305,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       await user.click(within(row).getByRole("button", { name: `Topic actions for ${title}` }));
       expect(screen.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("menuitem", { name: "Pin" }));
-      expect(protectedProps.onTogglePin).toHaveBeenLastCalledWith(key);
+      expect(protectedProps.onTogglePin).toHaveBeenLastCalledWith(key, true);
       expect(protectedProps.onSelectSession).not.toHaveBeenCalled();
       await user.click(within(row).getByRole("button", { name: `Select: ${title}` }));
     }

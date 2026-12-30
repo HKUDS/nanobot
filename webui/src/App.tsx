@@ -255,7 +255,6 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
           {...actions.overview}
           {...deletion}
           onSelectWorkbenchGroup={actions.onSelectWorkbenchGroup}
-          onTogglePin={catalog.onTogglePin}
           onRequestRenameProject={rename.onRequestRenameProject}
           onRequestRenameTab={rename.onRequestRenameTab}
         />
@@ -342,7 +341,6 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
           <WorkspaceTopBar
             {...common}
             {...shortcuts.topBar}
-            onTogglePin={catalog.onTogglePin}
             view={managing ? "remote" : view}
             activeSettingsSection={settingsSection}
             activeDialogues={overview.activeDialogues}
@@ -357,7 +355,6 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
             availableUpdate={availableUpdate}
             onOpenOverview={overview.onOpenOverview}
             onBackToChat={back}
-            onTogglePinActiveDialogue={catalog.onTogglePin}
             onDetachPane={actions.workbench.onDetachPane}
             onArchiveSession={(key, archive) => deletion.onArchiveMany([key], archive)}
             onOverviewIntent={() => void MissionControlView.preload()}

@@ -50,10 +50,23 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
     defaultWorkspacePath: fallback?.project_path ?? null,
   }), [archive.archivedKeys, automationCountsByKey, fallback?.project_path, projectNameOverrides, recoveryChatIds,
     runningChatIds, titleOverrides, unread, visibleKey]);
+  // Until preferences load, the feed can change a single pin without replacing unknown state.
+  const sidebarReady = !sidebar.loading && sidebar.loadError === null;
+  const feedRows = sidebarReady ? null : feed.sharedRows;
+  const { update } = sidebar;
+  const onTogglePin = useCallback((key: string, pinned: boolean) => {
+    if (!sidebarReady) return client.updateActiveDialogue(key, { pinned });
+    update(current => {
+      const pins = current.pinned_keys;
+      if (pins.includes(key) === pinned) return current;
+      return { ...current, pinned_keys: pinned ? [...pins, key] : pins.filter(pin => pin !== key) };
+    });
+  }, [client, sidebarReady, update]);
   const intelligence = useMemo(() => buildSessionIntelligence(sidebar.loading ? [] : topicSessions, {
-    ...search, paneGroups, pinnedKeys: visiblePins, generalLabel: t("chat.groups.all", { defaultValue: "Topics" }),
+    ...search, paneGroups, pinnedKeys: feedRows ? feedRows.filter(row => row.pinned).map(row => row.key) : visiblePins,
+    generalLabel: t("chat.groups.all", { defaultValue: "Topics" }),
     channelLabel: platform => channelPlatformLabel(t, platform), fallbackTitle: t("chat.newChat"),
-  }), [paneGroups, search, sidebar.loading, t, topicSessions, visiblePins]);
+  }), [feedRows, paneGroups, search, sidebar.loading, t, topicSessions, visiblePins]);
   const temporaryDialogues = useMemo(() => temps.map((session): TemporaryDialogue => ({
     session, title: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
     attention: running.has(session.chatId) ? "running" : "idle",
@@ -61,7 +74,7 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   const activeDialogues = useActiveDialogues(client, {
     catalog: intelligence.byKey, temporary: temporaryDialogues, feed, deleting: catalog.deletingKeys,
     archived: catalog.archivedPaneKeys, updatedChatIds: unread, visible: visibleSessionKeys,
-    pinnedKeys: sidebar.loading || sidebar.loadError ? undefined : visiblePins,
+    pinnedKeys: sidebarReady ? visiblePins : undefined,
     fallbackTitle: t("chat.newChat"),
   });
 
@@ -105,7 +118,8 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
 
   return {
     search, intelligence, activeDialogues, showHero, emptyError, onOpenOverview,
-    shared: { intelligence, temporarySessions: sidebar.loading ? [] : temps, onNewChat, onNewChatInProject },
+    shared: { intelligence, temporarySessions: sidebar.loading ? [] : temps, onNewChat, onNewChatInProject,
+      onTogglePin: sidebarReady || feed.online ? onTogglePin : undefined },
     overview: { request, scope, onScopeChange, refreshAutomationCounts, loading: sidebar.loading, activeKey: nav.chatKey },
   };
 }
