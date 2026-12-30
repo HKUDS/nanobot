@@ -310,7 +310,11 @@ final class DesktopCoreTests: XCTestCase {
 
     func testStatusTrackerPreservesActiveErrorsAcrossBackgroundPolls() {
         var tracker = DesktopStatusTracker()
+        XCTAssertEqual(tracker.status, "Starting...")
+        XCTAssertFalse(tracker.isRunning)
         tracker.beginOperation("Starting Nanobot...")
+        tracker.updateProgress("Checking gateway...")
+        XCTAssertEqual(tracker.status, "Checking gateway...")
         tracker.finishOperation(running: false, error: "Port 18790 is already in use.")
 
         // 5-second background poll must not overwrite an active error while still stopped.
@@ -335,7 +339,20 @@ final class DesktopCoreTests: XCTestCase {
         XCTAssertEqual(tracker.status, "nanobot is running")
         XCTAssertNil(tracker.activeError)
 
-        // Incomplete installation stays reported across background polls.
+        tracker.beginOperation("Stopping nanobot...")
+        tracker.recordError("Could not quit nanobot. Please try again.", running: true)
+        tracker.applyPoll(running: true)
+        XCTAssertEqual(tracker.status, "Could not quit nanobot. Please try again.")
+        XCTAssertTrue(tracker.isRunning)
+        tracker.beginOperation("Stopping nanobot...")
+        tracker.finishOperation(running: false, error: nil)
+        XCTAssertEqual(tracker.status, "Ready")
+        XCTAssertFalse(tracker.isRunning)
+
+        // Clearing a login-item error restores the current installation status immediately.
+        tracker.recordError("Login item failed: disabled", running: false)
+        tracker.clearError(installationComplete: false)
+        XCTAssertEqual(tracker.status, "Nanobot installation is incomplete")
         tracker.applyPoll(running: false, installationComplete: false)
         XCTAssertEqual(tracker.status, "Nanobot installation is incomplete")
     }

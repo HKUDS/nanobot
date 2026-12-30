@@ -23,15 +23,13 @@ struct DesktopStatusTracker: Equatable {
         status = message
     }
 
-    mutating func finishOperation(running: Bool, error: String?, idleStatus: String = "Ready") {
-        isRunning = running
+    mutating func finishOperation(running: Bool, error: String?) {
         if let error, !error.isEmpty {
-            activeError = error
-            runningAtError = running
-            status = error
+            recordError(error, running: running)
         } else {
+            isRunning = running
             activeError = nil
-            status = running ? "nanobot is running" : idleStatus
+            status = running ? "nanobot is running" : "Ready"
         }
     }
 
@@ -42,8 +40,9 @@ struct DesktopStatusTracker: Equatable {
         status = message
     }
 
-    mutating func clearError() {
+    mutating func clearError(installationComplete: Bool) {
         activeError = nil
+        applyPoll(running: isRunning, installationComplete: installationComplete)
     }
 
     mutating func applyPoll(running: Bool, installationComplete: Bool = true) {
@@ -70,8 +69,9 @@ final class DesktopController: ObservableObject {
         case idle, operating, quitPending, quitting
     }
 
-    @Published private(set) var status = "Starting..."
-    @Published private(set) var isRunning = false
+    @Published private var statusTracker = DesktopStatusTracker()
+    var status: String { statusTracker.status }
+    var isRunning: Bool { statusTracker.isRunning }
     @Published private var activity = Activity.idle
     @Published private(set) var startAtLogin = SMAppService.mainApp.status == .enabled
     @Published private(set) var hasLegacyTerminalCommand = false
@@ -84,7 +84,6 @@ final class DesktopController: ObservableObject {
     private let terminalAccess = TerminalAccess()
     private let runtime = RuntimeManager()
     private let desktopWindow = DesktopWindowController()
-    private var statusTracker = DesktopStatusTracker()
     private var monitor: Task<Void, Never>?
     private var quitObserver: NSObjectProtocol?
     private var operationGeneration = 0
@@ -143,7 +142,6 @@ final class DesktopController: ObservableObject {
                 do { _ = try await runtime.localMain("recover") }
                 catch {
                     statusTracker.recordError(error.localizedDescription, running: isRunning)
-                    syncStatus()
                     AppLog.error("Local beta recovery", error)
                     activity = .idle
                     return
@@ -266,13 +264,10 @@ final class DesktopController: ObservableObject {
             }
             startAtLogin = SMAppService.mainApp.status == .enabled
             if statusTracker.activeError?.hasPrefix("Login item failed:") == true {
-                statusTracker.clearError()
-                statusTracker.applyPoll(running: isRunning, installationComplete: AppPaths.activeLayout() != nil)
-                syncStatus()
+                statusTracker.clearError(installationComplete: AppPaths.activeLayout() != nil)
             }
         } catch {
             statusTracker.recordError("Login item failed: \(error.localizedDescription)", running: isRunning)
-            syncStatus()
         }
     }
 
@@ -314,7 +309,6 @@ final class DesktopController: ObservableObject {
         }
         operationGeneration += 1
         statusTracker.beginOperation("Stopping nanobot...")
-        syncStatus()
         Task {
             do {
                 try await gateway.stop()
@@ -323,7 +317,6 @@ final class DesktopController: ObservableObject {
                 activity = .idle
                 let running = await gateway.isHealthy()
                 statusTracker.recordError("Could not quit nanobot. Please try again.", running: running)
-                syncStatus()
                 // Keep the host and its window alive while shutdown is unconfirmed.
                 NSApplication.shared.reply(toApplicationShouldTerminate: false)
                 return
@@ -347,13 +340,7 @@ final class DesktopController: ObservableObject {
         let running = await gateway.isHealthy()
         guard !isBusy, generation == operationGeneration else { return }
         statusTracker.applyPoll(running: running, installationComplete: AppPaths.activeLayout() != nil)
-        syncStatus()
         startAtLogin = SMAppService.mainApp.status == .enabled
-    }
-
-    private func syncStatus() {
-        status = statusTracker.status
-        isRunning = statusTracker.isRunning
     }
 
     private func perform(
@@ -363,7 +350,6 @@ final class DesktopController: ObservableObject {
         guard !isBusy else { return }
         activity = .operating
         statusTracker.beginOperation(pendingStatus)
-        syncStatus()
         operationGeneration += 1
         let generation = operationGeneration
         Task { [self] in
@@ -373,7 +359,6 @@ final class DesktopController: ObservableObject {
                     Task { @MainActor in
                         guard let self, self.isBusy, generation == self.operationGeneration else { return }
                         self.statusTracker.updateProgress(message)
-                        self.syncStatus()
                     }
                 }
             } catch {
@@ -382,7 +367,6 @@ final class DesktopController: ObservableObject {
             }
             let running = await gateway.isHealthy()
             statusTracker.finishOperation(running: running, error: failure)
-            syncStatus()
             let shouldQuit = activity == .quitPending
             activity = .idle
             if shouldQuit { prepareToQuit() }
