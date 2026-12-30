@@ -25,7 +25,7 @@ from nanobot.session.manager import (
 )
 from nanobot.session.snapshot_capacity import snapshot_capacity
 from nanobot.session.sqlite_store import SessionConflictError, SqliteSessionStore
-from nanobot.session.summary import session_summary_from_metadata
+from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
 from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
 
@@ -1372,23 +1372,28 @@ class SessionState:
         messages: Sequence[Mapping[str, Any]],
         *,
         metadata: Mapping[str, Any] | None = None,
-        require_empty: bool = False,
+        restore: bool = False,
     ) -> Session:
         records = deepcopy([dict(message) for message in messages])
         values = deepcopy(dict(metadata or {}))
         if _RESERVED_KEYS.intersection(values):
             raise ValueError("cannot import active turn state as metadata")
-        for record in records:
+        last_archived = 0
+        for index, record in enumerate(records):
             if record.get("role") not in {"user", "assistant", "tool", "system"}:
                 raise ValueError("unsupported message role")
             if "content" not in record:
                 raise ValueError("messages must include content")
+            if restore and "_last_summary" in values and is_summary_checkpoint(record):
+                last_archived = index
 
         def change(session: Session) -> Session:
             if session.metadata.get(_PENDING_KEY):
                 raise SessionConflictError("cannot import into an active or interrupted session")
-            if require_empty and session.messages:
-                raise SessionConflictError("restore target is not empty")
+            if restore:
+                if session.messages:
+                    raise SessionConflictError("restore target is not empty")
+                session.last_archived = last_archived
             if records:
                 session.messages.extend(records)
                 session.invalidate_model_context()

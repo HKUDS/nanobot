@@ -71,7 +71,7 @@ class SessionClient:
         if not key:
             raise ValueError("restored snapshots must include a session key")
         session = await self._state.import_messages(
-            key, snapshot.messages, metadata=snapshot.metadata, require_empty=True,
+            key, snapshot.messages, metadata=snapshot.metadata, restore=True,
         )
         return snapshot_from_session(session)
 

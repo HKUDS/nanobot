@@ -306,12 +306,14 @@ describe("App layout", () => {
       expect(screen.getByLabelText("WebUI password")).toBe(password);
       expect(submit).toBeEnabled();
       expect(password).toHaveAccessibleDescription("Incorrect password");
-      expect(password).toHaveValue("");
+      expect(password).toHaveValue("wrong-password");
       expect(password).toHaveAttribute("type", "password");
       expect(password).toHaveAttribute("aria-invalid", "true");
       expect(password).toHaveFocus();
+      expect((password as HTMLInputElement).selectionStart).toBe(0);
+      expect((password as HTMLInputElement).selectionEnd).toBe("wrong-password".length);
       expect(connectSpy).not.toHaveBeenCalled();
-      await user.type(password, "retry-password");
+      await user.keyboard("retry-password");
       expect(password).toHaveValue("retry-password");
       expect(password).not.toHaveAccessibleDescription();
       expect(password).not.toHaveAttribute("aria-invalid");

@@ -546,6 +546,9 @@ describe("Settings capabilities", () => {
     const key = screen.getByPlaceholderText("Enter API key");
     fireEvent.change(key, { target: { value: "sk-deepseek-search-key" } });
     fireEvent.blur(key);
+    await act(async () => {});
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.web_search.update",
       { provider: "deepseek", api_key: "sk-deepseek-search-key", max_results: 5, timeout: 30, use_jina_reader: true },
@@ -569,6 +572,7 @@ describe("Settings capabilities", () => {
       providers: [...racePayload.web_search.providers, { name: "deepseek", label: "DeepSeek", credential: "api_key" }] };
     let finish!: (value: SettingsPayload) => void;
     requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { finish = resolve; }))
+      .mockRejectedValueOnce(new Error("Search key not saved"))
       .mockResolvedValue({ ...racePayload, web_search: { ...racePayload.web_search, api_key_hint: "latest-key" } });
     renderSettingsView({ initialSection: "browser", initialSettings: racePayload });
     const credential = screen.getByText("old-key").parentElement!;
@@ -576,7 +580,7 @@ describe("Settings capabilities", () => {
     const raceKey = credential.querySelector("input")!;
     fireEvent.focus(raceKey);
     fireEvent.change(raceKey, { target: { value: "first-key" } });
-    fireEvent.blur(raceKey);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
     fireEvent.focus(raceKey);
     fireEvent.change(raceKey, { target: { value: "latest-key" } });
@@ -585,9 +589,17 @@ describe("Settings capabilities", () => {
     expect(raceKey).toHaveValue("latest-key");
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
     fireEvent.blur(raceKey);
-    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+    await act(async () => {});
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Search key not saved")).toBeVisible();
+    expect(raceKey).toHaveValue("latest-key");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("latest-key")).toBeVisible();
+    expect(requestMutationMock).toHaveBeenCalledTimes(3);
+    expect(requestMutationMock).toHaveBeenLastCalledWith(
       "settings.web_search.update", expect.objectContaining({ api_key: "latest-key" }), 20_000,
-    ));
+    );
   });
 
   it("saves the web proxy switch separately from the shared address in Advanced", async () => {
@@ -760,7 +772,7 @@ describe("Settings capabilities", () => {
     );
   });
 
-  it("clears a saved optional web search API key via Edit blank without clearing prematurely on Edit click", async () => {
+  it("keeps the optional search key on blur and ordinary saves, and clears it only after confirmation", async () => {
     const optionalSavedPayload = {
       ...settingsPayload(),
       web_search: {
@@ -773,10 +785,9 @@ describe("Settings capabilities", () => {
         ],
       },
     };
-    requestMutationMock.mockResolvedValueOnce({
-      ...optionalSavedPayload,
-      web_search: { ...optionalSavedPayload.web_search, api_key_hint: null },
-    });
+    const updated = { ...optionalSavedPayload.web_search, max_results: 8 };
+    requestMutationMock.mockResolvedValueOnce({ ...optionalSavedPayload, web_search: updated })
+      .mockResolvedValueOnce({ ...optionalSavedPayload, web_search: { ...updated, api_key_hint: null } });
     renderSettingsView({ initialSection: "browser", initialSettings: optionalSavedPayload });
 
     const credential = screen.getByText("kn-1...99").parentElement!;
@@ -785,9 +796,25 @@ describe("Settings capabilities", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
 
     const keyInput = credential.querySelector("input")!;
-    expect(keyInput).toHaveAttribute("placeholder", "Enter API key");
-    fireEvent.focus(keyInput);
-    fireEvent.blur(keyInput);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Advanced options" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.type(keyInput, "partial");
+    const count = screen.getByDisplayValue("5");
+    fireEvent.change(count, { target: { value: "8" } });
+    fireEvent.blur(count);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.web_search.update", { provider: "keenable", max_results: 8, timeout: 30, use_jina_reader: true }, 20_000,
+    ));
+    expect(keyInput).toHaveValue("partial");
+    await user.clear(keyInput);
+    const remove = screen.getByRole("button", { name: "Remove credentials" });
+    await user.click(remove);
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    await user.click(remove);
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove credentials" }));
 
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(
@@ -795,13 +822,98 @@ describe("Settings capabilities", () => {
         {
           provider: "keenable",
           api_key: "",
-          max_results: 5,
+          max_results: 8,
           timeout: 30,
           use_jina_reader: true,
         },
         20_000,
       ),
     );
+  });
+
+  it("cancels web search API key edits with Keep existing or Escape without erasing saved secrets", async () => {
+    const user = userEvent.setup();
+    const requiredSavedPayload = {
+      ...settingsPayload(),
+      web_search: {
+        ...settingsPayload().web_search,
+        provider: "deepseek",
+        api_key_hint: "sk-d...key",
+        providers: [
+          { name: "duckduckgo", label: "DuckDuckGo", credential: "none" as const },
+          { name: "deepseek", label: "DeepSeek", credential: "api_key" as const },
+          { name: "keenable", label: "Keenable", credential: "optional_api_key" as const },
+        ],
+      },
+    };
+    requestMutationMock.mockResolvedValue({
+      ...requiredSavedPayload,
+      web: { ...requiredSavedPayload.web, fetch: { use_jina_reader: false } },
+    });
+    renderSettingsView({ initialSection: "browser", initialSettings: requiredSavedPayload });
+
+    const editButton = () => within(screen.getByText("sk-d...key").parentElement!).getByRole("button", { name: "Edit" });
+    await user.click(editButton());
+    const keyInput = screen.getByLabelText("API key");
+    expect(keyInput).toHaveFocus();
+    await user.type(keyInput, "sk-partial-typo");
+    await user.tab();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(keyInput).toHaveAttribute("type", "text");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Keep existing" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Hide API key" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep existing" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("sk-d...key")).toBeVisible();
+    expect(editButton()).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Keep existing" })).not.toBeInTheDocument();
+
+    await user.click(editButton());
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByLabelText("API key")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("sk-d...key")).toBeVisible();
+    expect(editButton()).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Advanced options" }));
+    await user.click(screen.getByRole("switch", { name: "Jina reader" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.web_search.update",
+      expect.objectContaining({ provider: "deepseek", use_jina_reader: false }),
+      20_000,
+    ));
+
+    await resetScenario();
+    const optionalSavedPayload = {
+      ...settingsPayload(),
+      web_search: {
+        ...settingsPayload().web_search,
+        provider: "keenable",
+        api_key_hint: "kn-1...99",
+        providers: [
+          { name: "duckduckgo", label: "DuckDuckGo", credential: "none" as const },
+          { name: "keenable", label: "Keenable", credential: "optional_api_key" as const },
+        ],
+      },
+    };
+    renderSettingsView({ initialSection: "browser", initialSettings: optionalSavedPayload });
+
+    const editOptional = within(screen.getByText("kn-1...99").parentElement!).getByRole("button", { name: "Edit" });
+    await user.click(editOptional);
+    expect(screen.getByLabelText("API key")).toHaveFocus();
+    await user.tab();
+    await user.keyboard("{Escape}");
+    expect(editOptional).toHaveFocus();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    await user.click(editOptional);
+    await user.click(screen.getByRole("button", { name: "Keep existing" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("kn-1...99")).toBeVisible();
   });
 
   it("validates capability numbers inline without stuck saving, unblocks navigation via Unsaved changes dialog, and clears stale errors on section switch", async () => {
