@@ -7,12 +7,14 @@ namespace Nanobot.DesktopAgent;
 internal sealed partial class DesktopWindow
 {
     private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwcpRound = 2;
     private const int WmNcCalcSize = 0x0083;
     private const int WmSettingChange = 0x001A;
     private const uint MonitorDefaultToNearest = 2;
 
     private bool _supportsCaption;
-    private bool _customTitlebar;
+    private bool _customTitlebar = true;
     private bool _webThemeSynced;
     private bool _darkTheme;
 
@@ -52,6 +54,8 @@ internal sealed partial class DesktopWindow
     {
         base.OnHandleCreated(e);
         ApplyTheme(_darkTheme);
+        var corner = DwmwcpRound;
+        _ = DwmSetWindowAttribute(Handle, DwmwaWindowCornerPreference, ref corner, sizeof(int));
     }
 
     private void SetCustomTitlebar(bool enabled)
@@ -108,7 +112,6 @@ internal sealed partial class DesktopWindow
     private bool TryHandleWindowMessage(CoreWebView2WebMessageReceivedEventArgs args)
     {
         if (IsDisposed
-            || _navigationFailed
             || _allowedOrigin is not { } origin
             || !Uri.TryCreate(args.Source, UriKind.Absolute, out var page)
             || !DesktopNavigationPolicy.HasSameOrigin(page, origin)

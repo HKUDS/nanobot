@@ -151,6 +151,7 @@ internal sealed partial class DesktopWindow : Form
             {
                 // Older WebView2 runtimes keep the standard frame.
                 _supportsCaption = false;
+                SetCustomTitlebar(false);
             }
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.UserAgent += " nanobot-documents/1";

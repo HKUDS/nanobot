@@ -44,6 +44,7 @@ Var RegisteredDir
 Var ProfileOwner
 Var UninstallRemoveData
 Var UninstallRemoveDataCheck
+Var RetryCount
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${APP_ICON}"
@@ -208,6 +209,24 @@ Section "${TITLE}"
     !insertmacro StopTray
   ${EndIf}
 
+  ${If} ${FileExists} "$INSTDIR\NanobotTray.exe"
+    StrCpy $RetryCount 0
+    ${DoWhile} ${FileExists} "$INSTDIR\NanobotTray.exe"
+      ClearErrors
+      Delete "$INSTDIR\NanobotTray.exe"
+      ${IfNot} ${FileExists} "$INSTDIR\NanobotTray.exe"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $RetryCount $RetryCount + 1
+      ${If} $RetryCount >= 25
+        MessageBox MB_ICONSTOP|MB_OK "Could not replace $INSTDIR\NanobotTray.exe because it is still in use. Close ${TITLE} and try again." /SD IDOK
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      Sleep 200
+    ${Loop}
+  ${EndIf}
+
   ${If} $ProfileOwner == ""
     ClearErrors
     CreateDirectory "$INSTDIR\data"
@@ -219,7 +238,13 @@ Section "${TITLE}"
   ${EndIf}
 
   SetOutPath "$INSTDIR"
+  ClearErrors
   File "${BUILD_ROOT}\publish\win-x64\NanobotTray.exe"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP|MB_OK "Could not install $INSTDIR\NanobotTray.exe." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
 
   SetOutPath "$INSTDIR\resources\ThirdPartyNotices"
   File /oname=nanobot-desktop-LICENSE.txt "..\LICENSE"
