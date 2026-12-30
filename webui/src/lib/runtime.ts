@@ -31,6 +31,7 @@ declare global {
     chrome?: { webview?: { postMessage(message: { nanobotDocument: string }): void } };
     webkit?: { messageHandlers?: {
       nanobotTitlebarDrag?: { postMessage(value: null): void };
+      nanobotTitlebarMenu?: { postMessage(value: null): void };
       nanobotDocument?: { postMessage(ticket: string): Promise<boolean> };
     } };
   }

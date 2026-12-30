@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -115,24 +115,6 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
     {(alignToCapsule || open) && <DropdownMenuContent align="start" alignOffset={alignToCapsule ? offset : undefined}
       sideOffset={8} className={className} data-testid={testId && `${testId}-popover`}>{children}</DropdownMenuContent>}
   </DropdownMenu>;
-}
-
-const NON_DRAG_TITLEBAR_SELECTOR =
-  'button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], [role="textbox"], [contenteditable], [data-no-drag]';
-
-export function canDragFromTitlebarTarget(container: HTMLElement, target: EventTarget | null): boolean {
-  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
-  if (!element || !container.contains(element)) return false;
-  return !element.closest(NON_DRAG_TITLEBAR_SELECTOR);
-}
-
-function dragWindowFromBackground(event: MouseEvent<HTMLElement>) {
-  if (event.defaultPrevented || event.button !== 0 || !event.nativeEvent.isTrusted) return;
-  if (!canDragFromTitlebarTarget(event.currentTarget, event.target)) return;
-  const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
-  if (!drag) return;
-  event.preventDefault();
-  drag.postMessage(null);
 }
 
 function navigationItemClass(current: boolean) {
@@ -543,7 +525,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   useLiquidGlass(backCapsuleRef, { rim: "along", refract: true, enabled: showBackToChat });
   useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showSessionDetail });
   useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
-  const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
+  const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && window.top === window
+    && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
 
   function capsuleEndPadding() {
     if (!hasChatBreadcrumb) return "pe-3.5";
@@ -559,7 +542,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
       data-workspace-topbar={mobile ? "mobile" : "desktop"}
       data-topbar-overlay={overlayTopBar ? "" : undefined}
       data-theme-surface
-      onMouseDown={dragWindowFromBackground}
       className={cn(
         "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-[var(--page-gutter)] py-1.5 transition-colors sm:gap-3",
         overlayTopBar

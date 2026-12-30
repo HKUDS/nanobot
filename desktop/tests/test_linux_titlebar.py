@@ -119,9 +119,10 @@ class LinuxTitlebarTests(unittest.TestCase):
             None,
         )
         manager.add_script.assert_called_once_with(webkit.UserScript.new.return_value)
-        self.assertIn("[data-dialog-backdrop]", module.TITLEBAR_SCRIPT)
-        self.assertIn(".startup-topbar", module.TITLEBAR_SCRIPT)
+        self.assertIn("nanobotTitlebarDrag", module.TITLEBAR_SCRIPT)
         self.assertIn("nanobotTitlebarMenu", module.TITLEBAR_SCRIPT)
+        self.assertIn("event.isTrusted", module.TITLEBAR_SCRIPT)
+        self.assertIn("window.__nanobotTitlebarDragInstalled", module.TITLEBAR_SCRIPT)
 
     def test_right_click_opens_system_window_menu_with_popover_fallback(self) -> None:
         monotonic = [2_000_000]
@@ -175,6 +176,25 @@ class LinuxTitlebarTests(unittest.TestCase):
         bar.drag(None, None)
         self.assertEqual(bar.drag_start, (220, 16))
         bar.pointer.set_propagation_phase.assert_called_with(gtk.PropagationPhase.CAPTURE)
+
+        # Neither a page message alone nor a local press carried over from another page suffices.
+        for mapped, uri, y, elapsed in (
+            (False, "http://127.0.0.1:8765/", 16, 0),
+            (True, "https://example.org/", 16, 0),
+            (True, "http://127.0.0.1:8765/", 48, 0),
+            (True, "http://127.0.0.1:8765/", 16, 500_000),
+        ):
+            with self.subTest(mapped=mapped, uri=uri, y=y, elapsed=elapsed):
+                bar.view.get_mapped.return_value = mapped
+                bar.view.get_uri.return_value = uri
+                bar.pressed(None, 2, 200, y)
+                bar.context_pressed(MagicMock(), 1, 200, y)
+                monotonic[0] += elapsed
+                bar.drag(None, None)
+                bar.window_menu(None, None)
+                self.assertEqual(bar.actions, [("window.toggle-maximized", None)])
+                bar.root.get_surface.return_value.show_window_menu.assert_not_called()
+                bar.menu.popup.assert_not_called()
 
 
 if __name__ == "__main__":

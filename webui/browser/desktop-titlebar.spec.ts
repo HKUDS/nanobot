@@ -5,6 +5,19 @@ const settings = "/#/settings?section=appearance";
 const sections = { name: "Settings sections" };
 const signOut = { name: "Sign out", exact: true };
 
+async function recordTitlebarMessages(page: Page, linux = false) {
+  await page.addInitScript(linux => {
+    const record = (key: string) => () => {
+      const { dataset } = document.documentElement;
+      dataset[key] = String(Number(dataset[key] ?? 0) + 1);
+    };
+    window.webkit = { messageHandlers: {
+      nanobotTitlebarDrag: { postMessage: record("drags") },
+      nanobotTitlebarMenu: linux ? { postMessage: record("windowMenus") } : undefined,
+    } };
+  }, linux);
+}
+
 async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow = [left, right] }: {
   layout: string;
   left: number;
@@ -13,15 +26,8 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
   narrow?: number[];
 }) {
   await page.setViewportSize({ width: 800, height: 600 });
-  if (layout) {
-    await page.addInitScript(() => {
-      const postMessage = () => {
-        const root = document.documentElement;
-        root.dataset.drags = String(Number(root.dataset.drags ?? 0) + 1);
-      };
-      window.webkit = { messageHandlers: { nanobotTitlebarDrag: { postMessage } } };
-    });
-  }
+  const linux = layout === "overlay" && !top;
+  if (layout) await recordTitlebarMessages(page, linux);
   let resume!: () => void;
   const gate = new Promise<void>(resolve => { resume = resolve; });
   await page.route("**/webui/bootstrap*", async route => {
@@ -57,6 +63,8 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
     if (layout) {
       await startup.click({ position: { x: 400, y: 12 + top } });
       await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
+      await startup.click({ button: "right", position: { x: 400, y: 12 + top } });
+      expect(await page.locator("html").getAttribute("data-window-menus")).toBe(linux ? "1" : null);
     }
   } finally {
     resume();
@@ -82,6 +90,10 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
     // Clicking a non-interactive flex wrapper gap inside the topbar also triggers window drag.
     await page.mouse.click(400, 24 + top);
     await expect(page.locator("html")).toHaveAttribute("data-drags", "3");
+    await cat.click({ button: "right" });
+    expect(await page.locator("html").getAttribute("data-window-menus")).toBe(linux ? "1" : null);
+    await page.mouse.click(400, 24 + top, { button: "right" });
+    expect(await page.locator("html").getAttribute("data-window-menus")).toBe(linux ? "2" : null);
   }
   await cat.click();
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
@@ -184,6 +196,39 @@ test.describe("overlay desktop window", () => {
     userAgent: devices["Desktop Safari"].userAgent + " nanobot-window/overlay",
   });
 
+  test("handles trusted blank presses before the app downloads, without intercepting controls", async ({ page }) => {
+    await recordTitlebarMessages(page, true);
+    await page.route(/\/(?:src\/main\.tsx|assets\/index-[^/]+\.(?:js|css))$/, route => route.abort());
+    await page.goto("/#/new");
+    const root = page.locator("html");
+    const bar = page.locator(".startup-topbar");
+    await bar.click();
+    await expect(root).toHaveAttribute("data-drags", "1");
+    await bar.dispatchEvent("mousedown");
+    await bar.dispatchEvent("contextmenu");
+    await bar.click({ button: "middle" });
+    await bar.evaluate(el => {
+      el.addEventListener("mousedown", event => event.preventDefault(), { once: true });
+      el.addEventListener("contextmenu", event => event.preventDefault(), { once: true });
+    });
+    await bar.click();
+    await bar.click({ button: "right" });
+    await bar.evaluate(el => {
+      el.innerHTML = `<span>Title</span><span data-no-drag>Editor</span><span contenteditable>Input</span>`;
+      document.body.insertAdjacentHTML("beforeend", '<div role="menu" style="position:fixed;top:0;right:0">Popup</div>');
+    });
+    for (const label of ["Editor", "Input", "Popup"]) {
+      await page.getByText(label).click();
+      await page.getByText(label).click({ button: "right" });
+    }
+    await expect(root).toHaveAttribute("data-drags", "1");
+    expect(await root.getAttribute("data-window-menus")).toBeNull();
+    await page.getByText("Title").click();
+    await expect(root).toHaveAttribute("data-drags", "2");
+    await page.getByText("Title").click({ button: "right" });
+    await expect(root).toHaveAttribute("data-window-menus", "1");
+  });
+
   test("reserves side insets and top inset below window controls through resize", async ({ context }) => {
     for (const spec of [
       { layout: "overlay", left: 96, right: 82 },
@@ -211,12 +256,18 @@ test.describe("standard desktop window and embedded remote view", () => {
           localStorage.clear();
         }
       });
+      await recordTitlebarMessages(framePage, true);
       await installArchiveCatalog(framePage);
       await framePage.route("**/host-fixture", route => route.fulfill({
         contentType: "text/html", body: `<iframe width="1200" height="768" src="${settings}"></iframe>`,
       }));
       await framePage.goto("/host-fixture");
       const frame = framePage.frameLocator("iframe");
+      const header = frame.getByTestId("workspace-top-bar");
+      await header.click({ position: { x: 600, y: 2 } });
+      await header.click({ button: "right", position: { x: 600, y: 2 } });
+      expect(await frame.locator("html").getAttribute("data-drags")).toBeNull();
+      expect(await frame.locator("html").getAttribute("data-window-menus")).toBeNull();
       await frame.getByRole("button", signOut).click();
       await expect(frame.locator("#webui-access-password")).toBeVisible();
     } finally {

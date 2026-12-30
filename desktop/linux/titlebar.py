@@ -41,39 +41,22 @@ TITLEBAR_CSS = b"""
     }
 """
 
+# Only the blank document can be hit before the WebUI installs its own handlers.
 TITLEBAR_SCRIPT = """
 (() => {
-  if (window.top !== window || window.__nanobotTitlebarDragInstalled) return;
-  window.__nanobotTitlebarDragInstalled = true;
-  const nonDrag = 'button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], [role="textbox"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [contenteditable], [data-no-drag]';
-  const isTopStrip = (target, clientY) => {
-    const el = target instanceof Element ? target : target && target.parentElement;
-    if (!el || el.closest(nonDrag)) return false;
-    if (el.closest('[data-workspace-topbar], .startup-topbar')) return true;
-    if (clientY < 0 || clientY >= 48) return false;
-    return el === document.documentElement || el === document.body || Boolean(el.closest('[data-dialog-backdrop]'));
-  };
-  window.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !event.isTrusted) return;
-    if (!window.webkit?.messageHandlers?.nanobotTitlebarDrag) return;
-    if (!document.querySelector('[data-dialog-backdrop], [role="menu"]')) return;
-    if (!isTopStrip(event.target, event.clientY)) return;
-    event.stopPropagation();
-  }, true);
-  document.addEventListener('mousedown', (event) => {
-    if (event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
-    const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
-    if (!drag || !isTopStrip(event.target, event.clientY)) return;
+  if (window.top !== window) return;
+  function blankPress(event) {
+    if (window.__nanobotTitlebarDragInstalled || event.defaultPrevented || !event.isTrusted) return;
+    if (event.target !== document.documentElement && event.target !== document.body) return;
+    if (event.clientY < 0 || event.clientY >= 48) return;
+    const handlers = window.webkit?.messageHandlers;
+    const handler = event.type === 'contextmenu' ? handlers?.nanobotTitlebarMenu : handlers?.nanobotTitlebarDrag;
+    if (!handler || (event.type === 'mousedown' && event.button !== 0)) return;
     event.preventDefault();
-    drag.postMessage(null);
-  });
-  document.addEventListener('contextmenu', (event) => {
-    if (event.defaultPrevented || !event.isTrusted) return;
-    const menu = window.webkit?.messageHandlers?.nanobotTitlebarMenu;
-    if (!menu || !isTopStrip(event.target, event.clientY)) return;
-    event.preventDefault();
-    menu.postMessage(null);
-  });
+    handler.postMessage(null);
+  }
+  document.addEventListener('mousedown', blankPress);
+  document.addEventListener('contextmenu', blankPress);
 })();
 """
 

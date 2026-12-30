@@ -124,33 +124,18 @@ final class DesktopWindowController: NSObject,
     WKUIDelegate,
     WKDownloadDelegate {
     static let minimumWindowSize = NSSize(width: 420, height: 480)
+    // Cover a blank document during navigation, before the WebUI takes over hit testing.
     static let titlebarDragScript = #"""
-    (() => {
+    document.addEventListener('mousedown', event => {
       if (window.top !== window || window.__nanobotTitlebarDragInstalled) return;
-      window.__nanobotTitlebarDragInstalled = true;
-      const nonDrag = 'button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], [role="textbox"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [contenteditable], [data-no-drag]';
-      const isTopStrip = (target, clientY) => {
-        const el = target instanceof Element ? target : target && target.parentElement;
-        if (!el || el.closest(nonDrag)) return false;
-        if (el.closest('[data-workspace-topbar], .startup-topbar')) return true;
-        if (clientY < 0 || clientY >= 48) return false;
-        return el === document.documentElement || el === document.body || Boolean(el.closest('[data-dialog-backdrop]'));
-      };
-      window.addEventListener('pointerdown', (event) => {
-        if (event.button !== 0 || !event.isTrusted) return;
-        if (!window.webkit?.messageHandlers?.nanobotTitlebarDrag) return;
-        if (!document.querySelector('[data-dialog-backdrop], [role="menu"]')) return;
-        if (!isTopStrip(event.target, event.clientY)) return;
-        event.stopPropagation();
-      }, true);
-      document.addEventListener('mousedown', (event) => {
-        if (event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
-        const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
-        if (!drag || !isTopStrip(event.target, event.clientY)) return;
-        event.preventDefault();
-        drag.postMessage(null);
-      });
-    })();
+      if (event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
+      if (event.target !== document.documentElement && event.target !== document.body) return;
+      if (event.clientY < 0 || event.clientY >= 48) return;
+      const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
+      if (!drag) return;
+      event.preventDefault();
+      drag.postMessage(null);
+    });
     """#
 
     private var window: DesktopWebWindow?

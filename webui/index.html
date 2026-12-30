@@ -99,6 +99,7 @@
         } else if (tokens.includes("nanobot-window/overlay")) {
           document.documentElement.classList.add("window-controls-overlay");
         }
+        // Take over from WebKit's blank document handler before the startup shell paints.
         if (window.top === window && !window.__nanobotTitlebarDragInstalled) {
           window.__nanobotTitlebarDragInstalled = true;
           var nonDrag =
@@ -114,24 +115,26 @@
               Boolean(el.closest("[data-dialog-backdrop]"))
             );
           }
-          window.addEventListener(
-            "pointerdown",
-            function (event) {
-              if (event.button !== 0 || !event.isTrusted) return;
-              if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nanobotTitlebarDrag)) return;
-              if (!document.querySelector('[data-dialog-backdrop], [role="menu"]')) return;
-              if (!isTopStripDragTarget(event.target, event.clientY)) return;
-              event.stopPropagation();
-            },
-            true
-          );
-          document.addEventListener("mousedown", function (event) {
-            if (event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
-            var drag = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nanobotTitlebarDrag;
-            if (!drag || !isTopStripDragTarget(event.target, event.clientY)) return;
+          // Keep outside-press dismissal from closing overlays before mousedown.
+          window.addEventListener("pointerdown", function (event) {
+            if (event.button !== 0 || !event.isTrusted) return;
+            var handlers = window.webkit && window.webkit.messageHandlers;
+            if (!handlers || !handlers.nanobotTitlebarDrag) return;
+            if (!document.querySelector('[data-dialog-backdrop], [role="menu"]')) return;
+            if (isTopStripDragTarget(event.target, event.clientY)) event.stopPropagation();
+          }, true);
+          function titlebarPress(event) {
+            if (event.defaultPrevented || !event.isTrusted) return;
+            if (event.type === "mousedown" && event.button !== 0) return;
+            var handlers = window.webkit && window.webkit.messageHandlers;
+            if (!handlers) return;
+            var handler = event.type === "contextmenu" ? handlers.nanobotTitlebarMenu : handlers.nanobotTitlebarDrag;
+            if (!handler || !isTopStripDragTarget(event.target, event.clientY)) return;
             event.preventDefault();
-            drag.postMessage(null);
-          });
+            handler.postMessage(null);
+          }
+          document.addEventListener("mousedown", titlebarPress);
+          document.addEventListener("contextmenu", titlebarPress);
         }
         try {
           var stored = null;
