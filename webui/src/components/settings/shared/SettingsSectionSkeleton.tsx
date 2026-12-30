@@ -42,7 +42,7 @@ function RestartBadgePlaceholder() {
   return (
     <span
       aria-hidden="true"
-      className="invisible inline-flex shrink-0 select-none items-center gap-1.5 rounded-full bg-transparent px-2 py-0.5 text-[11px] font-medium leading-4 text-transparent"
+      className="invisible inline-flex min-w-0 select-none items-center text-caption"
     >
       <span>{t("settings.status.requiresRestart", "Requires restart")}</span>
     </span>

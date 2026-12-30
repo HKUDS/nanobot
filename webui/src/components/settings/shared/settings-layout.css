@@ -102,10 +102,6 @@
   }
   .settings-section-heading > .settings-section-title { margin: 0; padding: 0; }
   .settings-stack > .settings-section-heading + :not([hidden]) { margin-block-start: 20px; }
-  .settings-restart-badge-pending {
-    background-color: color-mix(in srgb, var(--temporary-control-active) 14%, transparent);
-    color: var(--temporary-control-active);
-  }
   .settings-restart-dot {
     background-color: var(--temporary-control-active);
   }

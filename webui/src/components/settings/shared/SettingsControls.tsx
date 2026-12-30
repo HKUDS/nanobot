@@ -170,8 +170,8 @@ export function RestartStateBadge({ state, className }: {
     <span
       data-restart-badge={state}
       className={cn(
-        "inline-flex shrink-0 select-none items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 transition-colors duration-200",
-        pending ? "settings-restart-badge-pending" : "bg-muted/75 text-muted-foreground",
+        "inline-flex min-w-0 select-none items-center gap-1.5 text-caption transition-colors duration-200",
+        pending ? "font-medium text-foreground" : "text-muted-foreground",
         className,
       )}
     >
