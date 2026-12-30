@@ -1,7 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DesktopWindowChrome, DesktopWindowControls } from "@/components/shell/DesktopWindowControls";
+import { DesktopWindowChrome } from "@/components/shell/DesktopWindowControls";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { TooltipProvider } from "@/components/ui/tooltip-primitives";
 import { setAppLanguage } from "@/i18n";
 
@@ -29,6 +36,7 @@ describe("DesktopWindowChrome", () => {
       window.chrome = originalChrome;
     }
     document.documentElement.classList.remove("dark");
+    document.body.style.pointerEvents = "";
     await setAppLanguage("en");
   });
 
@@ -41,8 +49,7 @@ describe("DesktopWindowChrome", () => {
       Object.defineProperty(window.navigator, "userAgent", { value: ua, configurable: true });
       const { container } = render(
         <TooltipProvider>
-          <DesktopWindowControls />
-          <DesktopWindowChrome showFallbackControls fallbackDrag />
+          <DesktopWindowChrome fallbackDrag />
         </TooltipProvider>,
       );
       expect(container.firstChild, ua).toBeNull();
@@ -50,7 +57,7 @@ describe("DesktopWindowChrome", () => {
     }
   });
 
-  it("renders inline capsule controls and syncs maximized, theme, and locale state", async () => {
+  it("renders root capsule controls and syncs maximized, theme, and locale state", async () => {
     const postMessage = vi.fn();
     const listeners = new Set<MessageListener>();
     Object.defineProperty(window.navigator, "userAgent", {
@@ -67,8 +74,7 @@ describe("DesktopWindowChrome", () => {
 
     render(
       <TooltipProvider>
-        <DesktopWindowControls inChat />
-        <DesktopWindowChrome showFallbackControls={false} fallbackDrag={false} />
+        <DesktopWindowChrome fallbackDrag={false} />
       </TooltipProvider>,
     );
 
@@ -78,6 +84,7 @@ describe("DesktopWindowChrome", () => {
     const closeButton = screen.getByTestId("window-control-close");
 
     expect(group).toHaveClass("liquid-glass-capsule");
+    expect(group.closest("[data-desktop-window-controls]")).toHaveClass("z-[70]");
     expect(minButton).toHaveClass("icon-action");
     expect(maxButton).toHaveClass("icon-action");
     expect(closeButton).toHaveClass("icon-action");
@@ -125,7 +132,7 @@ describe("DesktopWindowChrome", () => {
     });
   });
 
-  it("renders fallback controls and drag strip when WorkspaceTopBar is absent", () => {
+  it("renders fallback drag strip on auth and error screens", () => {
     const postMessage = vi.fn();
     Object.defineProperty(window.navigator, "userAgent", {
       value: "Mozilla/5.0 nanobot-window/overlay nanobot-window-controls/1",
@@ -135,11 +142,86 @@ describe("DesktopWindowChrome", () => {
 
     render(
       <TooltipProvider>
-        <DesktopWindowChrome showFallbackControls fallbackDrag />
+        <DesktopWindowChrome fallbackDrag />
       </TooltipProvider>,
     );
 
     expect(screen.getByTestId("topbar-window-controls")).toBeInTheDocument();
     expect(document.querySelector("[data-desktop-drag-strip]")).not.toBeNull();
+  });
+
+  it("fires window actions on the first click while a modal Dialog is open without dismissing it", async () => {
+    const postMessage = vi.fn();
+    const onOpenChange = vi.fn();
+    Object.defineProperty(window.navigator, "userAgent", {
+      value: "Mozilla/5.0 nanobot-window/overlay nanobot-window-controls/1",
+      configurable: true,
+    });
+    window.chrome = { webview: { postMessage } };
+
+    render(
+      <TooltipProvider>
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent>
+            <DialogTitle>Modal</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        <DesktopWindowChrome />
+      </TooltipProvider>,
+    );
+
+    // Wait past Radix DismissableLayer's setTimeout(0) listener registration.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(document.body.style.pointerEvents).toBe("none");
+
+    const minButton = screen.getByTestId("window-control-minimize");
+    const closeButton = screen.getByTestId("window-control-close");
+
+    fireEvent.pointerDown(minButton, { button: 0 });
+    fireEvent.click(minButton);
+    expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "minimize" });
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(closeButton, { button: 0 });
+    fireEvent.click(closeButton);
+    expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "close" });
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("fires close on the first click while a modal DropdownMenu is open", async () => {
+    const postMessage = vi.fn();
+    const onOpenChange = vi.fn();
+    Object.defineProperty(window.navigator, "userAgent", {
+      value: "Mozilla/5.0 nanobot-window/overlay nanobot-window-controls/1",
+      configurable: true,
+    });
+    window.chrome = { webview: { postMessage } };
+
+    render(
+      <TooltipProvider>
+        <DropdownMenu open onOpenChange={onOpenChange}>
+          <DropdownMenuTrigger asChild>
+            <button type="button">More</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Settings</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DesktopWindowChrome />
+      </TooltipProvider>,
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(document.body.style.pointerEvents).toBe("none");
+
+    const closeButton = screen.getByTestId("window-control-close");
+    fireEvent.pointerDown(closeButton, { button: 0 });
+    fireEvent.click(closeButton);
+    expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "close" });
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

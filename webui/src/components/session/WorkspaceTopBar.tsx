@@ -35,7 +35,6 @@ import { LazyHostSwitcher, LazyHostSwitcherMenuItem, LazyHostSwitcherSheet } fro
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
 import { canArchive } from "@/application/topics/overview";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
-import { DesktopWindowControls } from "@/components/shell/DesktopWindowControls";
 import { PaneMenuRow } from "@/components/workbench/PaneWorkbench";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
@@ -863,7 +862,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             <LazyHostSwitcherSheet {...hostSheet} />
           </div>
         </div>
-        <DesktopWindowControls inChat={inChat} />
       </div>
     </header>
   );

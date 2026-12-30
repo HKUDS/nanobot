@@ -148,10 +148,7 @@ export default function App() {
   return (
     <>
       {content}
-      <DesktopWindowChrome
-        showFallbackControls={state.status !== "ready"}
-        fallbackDrag={state.status === "auth" || state.status === "error"}
-      />
+      <DesktopWindowChrome fallbackDrag={state.status === "auth" || state.status === "error"} />
     </>
   );
 }

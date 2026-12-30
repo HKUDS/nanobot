@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { groupRemoteProfiles, isCompatibilityError, needsRemoteSetup } from "@/lib/remote-instances";
 import { LazyRemoteConnectionsPage } from "./LazyRemoteConnectionsPage";
-import { DesktopWindowControls } from "@/components/shell/DesktopWindowControls";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { useHostSessions } from "./useHostSessions";
 import { HostNavigationContext, type HostPicker } from "./host-navigation";
@@ -212,11 +211,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}
               clientVersion={directory?.client_version} onClose={() => setVersionOpen(false)} />
           </Suspense>
-        ) : null}
-        {selected && !managing ? (
-          <div data-desktop-window-controls="" dir="ltr" className="fixed right-4 top-1.5 z-[70] flex h-9 items-center">
-            <DesktopWindowControls />
-          </div>
         ) : null}
       </div>
     </HostNavigationContext.Provider>

@@ -140,7 +140,14 @@ internal sealed partial class DesktopWindow
                     PostWindowState();
                     return true;
                 case DesktopWindowAction.Close:
-                    Close();
+                    if (IsHandleCreated)
+                    {
+                        BeginInvoke(Close);
+                    }
+                    else
+                    {
+                        Close();
+                    }
                     return true;
                 case DesktopWindowAction.QueryState:
                     PostWindowState();

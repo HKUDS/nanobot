@@ -67,8 +67,8 @@
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > * {
         margin-top: var(--window-controls-top, 0px);
       }
-      html.window-controls-win .startup-topbar {
-        --window-controls-right: 7.5rem;
+      html.window-controls-win {
+        --window-controls-right: calc(var(--page-gutter, 1rem) + 6.5rem);
       }
       html.window-controls-win:not(:has([role="dialog"], [role="menu"])) :is(.startup-topbar, [data-workspace-topbar], [data-desktop-drag-strip]) {
         pointer-events: auto;
