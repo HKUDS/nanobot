@@ -160,7 +160,9 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
   try {
     await openActiveTopics(touchPage, 820, titles, true);
     const bar = touchPage.getByTestId("workspace-top-bar");
-    await expect(bar.getByRole("button", { name: /Rename: Review release notes/ })).toBeInViewport();
+    const current = bar.getByRole("button", { name: /Rename: Review release notes/ });
+    await expect(current).toBeInViewport();
+    expect((await current.boundingBox())!.width).toBeGreaterThanOrEqual(44);
     await bar.getByRole("button", { name: titles[1], exact: true }).tap();
     await expect(bar.getByRole("button", { name: /Rename: Check browser layout/ })).toBeInViewport();
   } finally {
