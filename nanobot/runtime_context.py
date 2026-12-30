@@ -82,11 +82,10 @@ def normalize_runtime_context_blocks(result: RuntimeContextResult) -> list[Runti
         if not isinstance(block, RuntimeContextBlock):
             raise TypeError("runtime context providers must return RuntimeContextBlock values")
         source = block.source.strip()
-        content = block.content.strip()
         if not source:
             raise ValueError("runtime context block source must not be empty")
-        if content:
-            blocks.append(RuntimeContextBlock(source=source, content=content))
+        if block.content.strip():
+            blocks.append(RuntimeContextBlock(source=source, content=block.content))
     return blocks
 
 
