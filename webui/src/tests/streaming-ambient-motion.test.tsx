@@ -233,8 +233,14 @@ describe("NAN-1037 streaming clarity, paused ambient reading motion, and throttl
       rerender(<LatestActivityWheel visible row={<span key="b" data-step="b">Search web</span>} />);
       expect(wheel).toHaveTextContent("Search web");
 
+      // Same-key progress refreshes the incoming row without interrupting the current roll.
+      act(() => { vi.advanceTimersByTime(50); });
+      rerender(<LatestActivityWheel visible row={<span key="b" data-step="b">Search web (done)</span>} />);
+      expect(wheel).toHaveTextContent("Read brief.md");
+      expect(wheel).toHaveTextContent("Search web (done)");
+
       // Rapid burst inside the dwell window holds the current label and coalesces intermediates.
-      act(() => { vi.advanceTimersByTime(100); });
+      act(() => { vi.advanceTimersByTime(50); });
       rerender(<LatestActivityWheel visible row={<span key="c" data-step="c">Fetch page 1</span>} />);
       act(() => { vi.advanceTimersByTime(100); });
       rerender(<LatestActivityWheel visible row={<span key="d" data-step="d">Fetch page 2</span>} />);
@@ -247,10 +253,12 @@ describe("NAN-1037 streaming clarity, paused ambient reading motion, and throttl
       expect(wheel).not.toHaveTextContent("Fetch page 3");
 
       // Once the minimum dwell floor elapses, the wheel transitions directly to the latest tool.
-      act(() => { vi.advanceTimersByTime(ACTIVITY_WHEEL_MIN_DWELL_MS - 300); });
+      act(() => { vi.advanceTimersByTime(79); });
+      expect(wheel).not.toHaveTextContent("Fetch page 3");
+      act(() => { vi.advanceTimersByTime(1); });
       const steps = wheel.querySelectorAll("[data-step]");
       expect(steps).toHaveLength(2);
-      expect(steps[0]).toHaveTextContent("Search web");
+      expect(steps[0]).toHaveTextContent("Search web (done)");
       expect(steps[1]).toHaveTextContent("Fetch page 3");
       expect(wheel).not.toHaveTextContent("Fetch page 1");
       expect(wheel).not.toHaveTextContent("Fetch page 2");
@@ -298,6 +306,10 @@ describe("NAN-1037 streaming clarity, paused ambient reading motion, and throttl
       rerender(<LatestActivityWheel visible={false} row={<span key="e" data-step="e">Step E</span>} />);
       expect(wheel.querySelectorAll("[data-step]")).toHaveLength(1);
       expect(wheel).toHaveTextContent("Step E");
+      rerender(<LatestActivityWheel visible row={<span key="f" data-step="f">Step F</span>} />);
+      expect(wheel).toHaveTextContent("Step F");
+      act(() => { vi.advanceTimersByTime(ACTIVITY_WHEEL_MIN_DWELL_MS); });
+      expect(wheel).toHaveTextContent("Step F");
     } finally {
       restoreMedia();
     }
