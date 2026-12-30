@@ -1,16 +1,28 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
-import postcss from "postcss";
+import postcss, { type Root } from "postcss";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { compiledGlobalCss } from "./compiled-global-css";
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(cleanup);
+
+function declarations(css: Root, selector: string, mode: "normal" | "reduced" | "forced" = "reduced") {
+  const values: Record<string, string> = {};
+  css.walkRules(selector, rule => {
+    const parent = rule.parent;
+    const media = parent?.type === "atrule" && parent.name === "media" ? parent.params : "";
+    if (media.includes("prefers-reduced-motion: reduce") !== (mode !== "normal")) return;
+    if (media.includes("forced-colors: active") !== (mode === "forced")) return;
+    for (const node of rule.nodes) {
+      if (node.type === "decl") values[node.prop] = node.value;
+    }
+  });
+  return values;
+}
 
 describe("LoadingRing", () => {
   it("renders a default spinning arc with an optional track and custom dasharray", () => {
@@ -33,50 +45,20 @@ describe("LoadingRing", () => {
     const css = postcss.parse(
       readFileSync(resolve(process.cwd(), "src/components/ui/loading-ring.css"), "utf8"),
     );
+    const reduced = declarations(css, ".loading-ring-arc");
+    expect(declarations(css, ".loading-ring-arc", "normal").animation).toContain("loading-ring-spin");
+    expect(reduced.animation).toBe("none");
+    expect(reduced["stroke-dasharray"]).toBeDefined();
+    expect(reduced["stroke-dashoffset"]).toBeDefined();
 
-    const parsed: {
-      normalAnimation: string | null;
-      reducedAnimation: string | null;
-      reducedDasharray: string | null;
-      reducedDashoffset: string | null;
-    } = {
-      normalAnimation: null,
-      reducedAnimation: null,
-      reducedDasharray: null,
-      reducedDashoffset: null,
-    };
-
-    css.walkRules(".loading-ring-arc", (rule) => {
-      const inReducedMotion =
-        rule.parent?.type === "atrule"
-        && rule.parent.name === "media"
-        && rule.parent.params.includes("prefers-reduced-motion: reduce");
-
-      for (const node of rule.nodes) {
-        if (node.type !== "decl") continue;
-        if (inReducedMotion) {
-          if (node.prop === "animation") parsed.reducedAnimation = node.value;
-          if (node.prop === "stroke-dasharray") parsed.reducedDasharray = node.value;
-          if (node.prop === "stroke-dashoffset") parsed.reducedDashoffset = node.value;
-        } else if (node.prop === "animation") {
-          parsed.normalAnimation = node.value;
-        }
-      }
-    });
-
-    expect(parsed.normalAnimation).toContain("loading-ring-spin");
-    expect(parsed.reducedAnimation).toBe("none");
-    expect(parsed.reducedDasharray).not.toBeNull();
-    expect(parsed.reducedDashoffset).not.toBeNull();
-
-    const [dash, gap] = (parsed.reducedDasharray ?? "").trim().split(/\s+/).map(Number);
+    const [dash, gap] = reduced["stroke-dasharray"].trim().split(/\s+/).map(Number);
     expect(dash).toBeGreaterThan(0);
     expect(gap).toBeGreaterThan(0);
     const circumference = 2 * Math.PI * 10;
     const segments = circumference / (dash + gap);
     expect(segments).toBeCloseTo(Math.round(segments), 3);
     expect(Math.round(segments)).toBeGreaterThanOrEqual(4);
-    expect(Number(parsed.reducedDashoffset)).toBeCloseTo(dash / 2, 3);
+    expect(Number(reduced["stroke-dashoffset"])).toBeCloseTo(dash / 2, 3);
   });
 });
 
@@ -106,79 +88,13 @@ describe("StreamingLabelSheen", () => {
 
   it("provides a distinct static active indicator under prefers-reduced-motion", async () => {
     const css = await compiledGlobalCss('class="streaming-text-sheen file-reference-sheen text-muted-foreground"');
-
-    const parsed: {
-      reducedColor: string | null;
-      reducedDotContent: string | null;
-      reducedDotDisplay: string | null;
-      reducedDotBackground: string | null;
-      reducedAfterAnimation: string | null;
-      reducedAfterContent: string | null;
-      fileRefColor: string | null;
-      fileRefBeforeContent: string | null;
-      forcedColorsDotBg: string | null;
-    } = {
-      reducedColor: null,
-      reducedDotContent: null,
-      reducedDotDisplay: null,
-      reducedDotBackground: null,
-      reducedAfterAnimation: null,
-      reducedAfterContent: null,
-      fileRefColor: null,
-      fileRefBeforeContent: null,
-      forcedColorsDotBg: null,
-    };
-
-    css.walkRules((rule) => {
-      if (rule.parent?.type !== "atrule" || rule.parent.name !== "media") return;
-      const params = rule.parent.params;
-      if (!params.includes("prefers-reduced-motion: reduce")) return;
-
-      if (params.includes("forced-colors: active")) {
-        if (rule.selector === ".streaming-text-sheen::before") {
-          for (const node of rule.nodes) {
-            if (node.type === "decl" && node.prop === "background-color") parsed.forcedColorsDotBg = node.value;
-          }
-        }
-        return;
-      }
-
-      if (rule.selector === ".streaming-text-sheen") {
-        for (const node of rule.nodes) {
-          if (node.type === "decl" && node.prop === "color") parsed.reducedColor = node.value;
-        }
-      } else if (rule.selector === ".streaming-text-sheen::before") {
-        for (const node of rule.nodes) {
-          if (node.type !== "decl") continue;
-          if (node.prop === "content") parsed.reducedDotContent = node.value;
-          if (node.prop === "display") parsed.reducedDotDisplay = node.value;
-          if (node.prop === "background-color") parsed.reducedDotBackground = node.value;
-        }
-      } else if (rule.selector === ".streaming-text-sheen::after") {
-        for (const node of rule.nodes) {
-          if (node.type !== "decl") continue;
-          if (node.prop === "animation") parsed.reducedAfterAnimation = node.value;
-          if (node.prop === "content") parsed.reducedAfterContent = node.value;
-        }
-      } else if (rule.selector === ".file-reference-sheen") {
-        for (const node of rule.nodes) {
-          if (node.type === "decl" && node.prop === "color") parsed.fileRefColor = node.value;
-        }
-      } else if (rule.selector === ".file-reference-sheen::before") {
-        for (const node of rule.nodes) {
-          if (node.type === "decl" && node.prop === "content") parsed.fileRefBeforeContent = node.value;
-        }
-      }
+    expect(declarations(css, ".streaming-text-sheen").color).toBe("hsl(var(--foreground))");
+    expect(declarations(css, ".streaming-text-sheen::before")).toMatchObject({
+      content: '""', display: "inline-block", "background-color": "var(--content-link)",
     });
-
-    expect(parsed.reducedColor).toBe("hsl(var(--foreground))");
-    expect(parsed.reducedDotContent).toBe('""');
-    expect(parsed.reducedDotDisplay).toBe("inline-block");
-    expect(parsed.reducedDotBackground).toBe("var(--content-link)");
-    expect(parsed.reducedAfterAnimation).toBe("none");
-    expect(parsed.reducedAfterContent).toBe("none");
-    expect(parsed.fileRefColor).toBe("inherit");
-    expect(parsed.fileRefBeforeContent).toBe("none");
-    expect(parsed.forcedColorsDotBg).toBe("Highlight");
+    expect(declarations(css, ".streaming-text-sheen::after")).toMatchObject({ animation: "none", content: "none" });
+    expect(declarations(css, ".file-reference-sheen").color).toBe("inherit");
+    expect(declarations(css, ".file-reference-sheen::before").content).toBe("none");
+    expect(declarations(css, ".streaming-text-sheen::before", "forced")["background-color"]).toBe("Highlight");
   });
 });
