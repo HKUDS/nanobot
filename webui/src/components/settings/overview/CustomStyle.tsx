@@ -7,7 +7,6 @@ import type { ThemeArtwork } from "@/hooks/useThemeArtwork";
 import { ImagePlus, X } from "@/icons";
 import {
   clampBackgroundVeil,
-  DEFAULT_BACKGROUND_VEIL,
   LOW_FADE_WARNING_THRESHOLD,
   MAX_BACKGROUND_VEIL,
   MIN_BACKGROUND_VEIL,
@@ -87,17 +86,47 @@ function ArtworkInput({ mode, label, image, opacity, onChange, setBusy }: {
   </div>;
 }
 
-export function CustomStyle({ draft, onChange, setBusy, busy = false }: {
-  draft: ThemeArtwork; onChange: (draft: ThemeArtwork) => void; setBusy: (busy: boolean) => void; busy?: boolean;
+export function BackgroundSlider({ kind, value, disabled, onChange }: {
+  kind: "blur" | "fade"; value: number; disabled: boolean; onChange: (next: number) => void;
 }) {
   const { t } = useTranslation();
-  const veilId = useId();
-  const fadeWarningId = useId();
+  const id = useId();
+  const fade = kind === "fade";
+  const min = fade ? MIN_BACKGROUND_VEIL : 0;
+  const max = fade ? MAX_BACKGROUND_VEIL : 20;
+  const warningId = fade && value < LOW_FADE_WARNING_THRESHOLD ? `${id}-warning` : undefined;
+  return <div className="background-blur-control">
+    <div className="flex items-center justify-between gap-3">
+      <label htmlFor={id} className="text-control-label">
+        {t(fade ? "settings.appearance.backgroundFade" : "settings.appearance.backgroundBlur")}
+      </label>
+      <output htmlFor={id} className="text-xs tabular-nums text-muted-foreground">
+        <RollingNumber value={`${value}${fade ? "%" : " px"}`} numericValue={value} />
+      </output>
+    </div>
+    <input id={id} type="range" min={min} max={max} step={1} value={value} disabled={disabled}
+      aria-describedby={warningId}
+      style={{ "--slider-progress": `${((value - min) * 100) / (max - min)}%` } as CSSProperties}
+      onChange={event => {
+        const next = event.currentTarget.valueAsNumber;
+        onChange(fade ? clampBackgroundVeil(next) : next);
+      }} />
+    {warningId && (
+      <p id={warningId} role="status" className="text-[12px] leading-4 text-amber-700 dark:text-amber-300">
+        {t("settings.appearance.backgroundLowFadeWarning", {
+          defaultValue: "Low background fade may make text harder to read.",
+        })}
+      </p>
+    )}
+  </div>;
+}
+
+export function CustomStyle({ draft, onChange, setBusy, busy }: {
+  draft: ThemeArtwork; onChange: (draft: ThemeArtwork) => void; setBusy: (busy: boolean) => void; busy: boolean;
+}) {
+  const { t } = useTranslation();
   const hasArtwork = Boolean(draft.light || draft.dark);
-  const veil = clampBackgroundVeil(draft.veil ?? DEFAULT_BACKGROUND_VEIL);
-  const opacity = textureOpacityFromVeil(veil);
-  const lowFadeWarning = hasArtwork && veil < LOW_FADE_WARNING_THRESHOLD;
-  const sliderProgress = ((veil - MIN_BACKGROUND_VEIL) * 100) / (MAX_BACKGROUND_VEIL - MIN_BACKGROUND_VEIL);
+  const opacity = textureOpacityFromVeil(draft.veil);
 
   return <div className="grid min-w-0 gap-4">
     <div className="grid min-w-0 grid-cols-2 items-start gap-3">
@@ -106,33 +135,7 @@ export function CustomStyle({ draft, onChange, setBusy, busy = false }: {
         onChange={image => onChange({ ...draft, [mode]: image })} />)}
     </div>
     <AnimatedPresencePanel open={hasArtwork} innerClassName="grid gap-3">
-      <div className="background-blur-control">
-        <div className="flex items-center justify-between gap-3">
-          <label htmlFor={veilId} className="text-control-label">{t("settings.appearance.backgroundFade")}</label>
-          <output htmlFor={veilId} className="text-xs tabular-nums text-muted-foreground">
-            <RollingNumber value={`${veil}%`} numericValue={veil} />
-          </output>
-        </div>
-        <input
-          id={veilId}
-          type="range"
-          min={MIN_BACKGROUND_VEIL}
-          max={MAX_BACKGROUND_VEIL}
-          step={1}
-          value={veil}
-          disabled={busy}
-          aria-describedby={lowFadeWarning ? fadeWarningId : undefined}
-          style={{ "--slider-progress": `${sliderProgress}%` } as CSSProperties}
-          onChange={event => onChange({ ...draft, veil: clampBackgroundVeil(Number(event.currentTarget.value)) })}
-        />
-        {lowFadeWarning && (
-          <p id={fadeWarningId} role="status" className="text-[12px] leading-4 text-amber-700 dark:text-amber-300">
-            {t("settings.appearance.backgroundLowFadeWarning", {
-              defaultValue: "Low background fade may make text harder to read.",
-            })}
-          </p>
-        )}
-      </div>
+      <BackgroundSlider kind="fade" value={draft.veil} disabled={busy} onChange={veil => onChange({ ...draft, veil })} />
     </AnimatedPresencePanel>
   </div>;
 }

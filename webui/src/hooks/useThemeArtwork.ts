@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { clampBackgroundVeil, DEFAULT_BACKGROUND_VEIL } from "@/lib/background-guardrails";
 
-export type ThemeArtwork = { light: Blob | null; dark: Blob | null; veil?: number };
+export type ThemeArtwork = { light: Blob | null; dark: Blob | null; veil: number };
 const STORE = "nanobot-webui.theme-artwork";
 
-function normalizeArtwork(value: ThemeArtwork | null | undefined): ThemeArtwork | null {
+function normalizeArtwork(value: Partial<ThemeArtwork> | null | undefined): ThemeArtwork | null {
   if (!value || (!value.light && !value.dark)) return null;
   return {
     light: value.light ?? null,

@@ -119,11 +119,14 @@ it("shows a useful error for oversized files before saving", () => {
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 });
 
-it("previews background fade within the safe floor and saves it with the blur", async () => {
+it("previews legacy wallpaper at the safe floor without marking it changed and saves an edited fade with the blur", async () => {
+  background.veil = 0;
   render(<BackgroundSettings active="wallpaper" />);
   fireEvent.click(custom());
   const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
   expect(fadeSlider).toHaveAttribute("min", "70");
+  expect(fadeSlider).toHaveValue("70");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   fireEvent.change(fadeSlider, { target: { value: "76" } });
   expect(screen.getByText("76%")).toBeTruthy();
   expect(fadeSlider.style.getPropertyValue("--slider-progress")).toBe("20%");

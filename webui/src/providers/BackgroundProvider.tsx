@@ -120,7 +120,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     if (light) root.style.setProperty("--art-light", `url("${light}")`);
     if (dark) root.style.setProperty("--art-dark", `url("${dark}")`);
     if (themeStyle === "custom" && (light || dark)) {
-      const textureVeil = clampBackgroundVeil(artwork?.veil ?? DEFAULT_BACKGROUND_VEIL);
+      const textureVeil = artwork?.veil ?? DEFAULT_BACKGROUND_VEIL;
       root.style.setProperty("--custom-texture-opacity", String(textureOpacityFromVeil(textureVeil)));
       root.style.setProperty("--custom-texture-hero-opacity", String(textureHeroOpacityFromVeil(textureVeil)));
       root.dataset.themeStyle = "custom";
