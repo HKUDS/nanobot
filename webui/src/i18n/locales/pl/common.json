@@ -2027,14 +2027,8 @@
     "deselect": "Odznacz",
     "batchCheckFailed": "Nie udało się sprawdzić powiązanych automatyzacji.",
     "selectStaleHint": "Zaznacza nieprzypięte, nieaktywne wątki bez powiązanych automatyzacji, nieaktualizowane od co najmniej 7 dni.",
-    "deleteConfirmTitleSingle": "Trwale usunąć 1 wątek?",
-    "deleteConfirmDescriptionSingle": "„{{title}}” wraz z historią wiadomości zostanie trwale usunięty. Tej operacji nie można cofnąć.",
-    "deleteConfirmTitleMany": "Trwale usunąć wątki ({{count}})?",
-    "deleteConfirmDescriptionMany": "Zaznaczone wątki ({{count}}) wraz z historią wiadomości zostaną trwale usunięte. Tej operacji nie można cofnąć.",
-    "restoreAllConfirmTitleSingle": "Przywrócić 1 zarchiwizowany wątek?",
-    "restoreAllConfirmDescriptionSingle": "Spowoduje to przeniesienie 1 zarchiwizowanego wątku z powrotem do Aktywne.",
-    "restoreAllConfirmTitleMany": "Przywrócić zarchiwizowane wątki ({{count}})?",
-    "restoreAllConfirmDescriptionMany": "Spowoduje to przeniesienie zarchiwizowanych wątków ({{count}}) z powrotem do Aktywne."
+    "deleteConfirmTitleMany": "Usunąć zaznaczone wątki ({{count}})?",
+    "deleteConfirmDescriptionMany": "Historia wiadomości w tych wątkach również zostanie usunięta."
   },
   "connection": {
     "idle": "Bezczynne",
@@ -2297,7 +2291,8 @@
       "offlineBeforeSending": "Utracono połączenie z bramą. Oczekiwanie na ponowne połączenie…",
       "pasteOutsideWorkspace": "Ścieżka prowadzi poza bieżący obszar roboczy. Wklejono ją jako zwykły tekst.",
       "cancelGoalConfirmTitle": "Anulować ten cel?",
-      "cancelGoalConfirmDescription": "Zatrzyma to bieżący cel i anuluje pozostałe kroki. Historia rozmowy pozostanie bez zmian."
+      "cancelGoalConfirmDescription": "Pozostałe kroki zostaną anulowane. Historia rozmowy zostanie zachowana.",
+      "keepGoal": "Zachowaj cel"
     },
     "scrollToBottom": "Przewiń na dół",
     "returnToLive": "Wróć do najnowszych wiadomości",

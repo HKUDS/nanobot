@@ -2026,14 +2026,8 @@
     "deselect": "Atcelt atlasi",
     "batchCheckFailed": "Neizdevās pārbaudīt saistītās automatizācijas.",
     "selectStaleHint": "Atlasa nepiespraustas, neaktīvas tēmas bez piesaistītām automatizācijām, kas nav atjauninātas 7 dienas vai ilgāk.",
-    "deleteConfirmTitleSingle": "Neatgriezeniski dzēst 1 tēmu?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” un tās ziņojumu vēsture tiks neatgriezeniski dzēsta. Šo darbību nevar atsaukt.",
-    "deleteConfirmTitleMany": "Neatgriezeniski dzēst {{count}} tēmas?",
-    "deleteConfirmDescriptionMany": "Atlasītās tēmas ({{count}}) un to ziņojumu vēsture tiks neatgriezeniski dzēsta. Šo darbību nevar atsaukt.",
-    "restoreAllConfirmTitleSingle": "Atjaunot 1 arhivētu tēmu?",
-    "restoreAllConfirmDescriptionSingle": "Tas pārvietos 1 arhivētu tēmu atpakaļ uz Aktīvās.",
-    "restoreAllConfirmTitleMany": "Atjaunot {{count}} arhivētas tēmas?",
-    "restoreAllConfirmDescriptionMany": "Tas pārvietos {{count}} arhivētas tēmas atpakaļ uz Aktīvās."
+    "deleteConfirmTitleMany": "Dzēst atlasītās tēmas ({{count}})?",
+    "deleteConfirmDescriptionMany": "Tiks dzēsta arī to ziņojumu vēsture."
   },
   "connection": {
     "idle": "Dīkstāvē",
@@ -2296,7 +2290,8 @@
       "offlineBeforeSending": "Vārteja atvienota. Gaida atkārtotu savienošanos…",
       "pasteOutsideWorkspace": "Ceļš atrodas ārpus pašreizējās darbvietas; saglabāts kā vienkāršs teksts.",
       "cancelGoalConfirmTitle": "Atcelt šo mērķi?",
-      "cancelGoalConfirmDescription": "Tas apturēs aktīvo mērķi un atcels atlikušos soļus. Sarunas vēsture tiks saglabāta."
+      "cancelGoalConfirmDescription": "Atlikušās darbības tiks atceltas. Sarunas vēsture tiks saglabāta.",
+      "keepGoal": "Saglabāt mērķi"
     },
     "scrollToBottom": "Ritināt uz leju",
     "returnToLive": "Atgriezties pie jaunākajiem ziņojumiem",

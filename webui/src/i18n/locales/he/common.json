@@ -2026,14 +2026,8 @@
     "deselect": "בטל בחירה",
     "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות.",
     "selectStaleHint": "בוחר נושאים לא מוצמדים ולא פעילים ללא אוטומציות מקושרות שלא עודכנו במשך 7 ימים או יותר.",
-    "deleteConfirmTitleSingle": "למחוק נושא 1 לצמיתות?",
-    "deleteConfirmDescriptionSingle": "״{{title}}״ והיסטוריית ההודעות שלו יימחקו לצמיתות. לא ניתן לבטל פעולה זו.",
-    "deleteConfirmTitleMany": "למחוק {{count}} נושאים לצמיתות?",
-    "deleteConfirmDescriptionMany": "{{count}} הנושאים שנבחרו והיסטוריית ההודעות שלהם יימחקו לצמיתות. לא ניתן לבטל פעולה זו.",
-    "restoreAllConfirmTitleSingle": "לשחזר נושא 1 מהארכיון?",
-    "restoreAllConfirmDescriptionSingle": "פעולה זו מחזירה נושא 1 מהארכיון אל שיחות פעילות.",
-    "restoreAllConfirmTitleMany": "לשחזר {{count}} נושאים מהארכיון?",
-    "restoreAllConfirmDescriptionMany": "פעולה זו מחזירה {{count}} נושאים מהארכיון אל שיחות פעילות."
+    "deleteConfirmTitleMany": "למחוק {{count}} נושאים?",
+    "deleteConfirmDescriptionMany": "גם היסטוריית ההודעות שלהם תימחק."
   },
   "connection": {
     "idle": "לא פעיל",
@@ -2296,7 +2290,8 @@
       "offlineBeforeSending": "השער התנתק. ממתין לחיבור מחדש…",
       "pasteOutsideWorkspace": "הנתיב נמצא מחוץ לתיקיית העבודה הנוכחית; נשמר כטקסט רגיל.",
       "cancelGoalConfirmTitle": "לבטל יעד זה?",
-      "cancelGoalConfirmDescription": "פעולה זו עוצרת את היעד הפעיל ומבטלת את השלבים שנותרו. היסטוריית השיחה נשמרת."
+      "cancelGoalConfirmDescription": "השלבים הנותרים יבוטלו. היסטוריית השיחה תישמר.",
+      "keepGoal": "שמירת היעד"
     },
     "scrollToBottom": "גלילה לתחתית",
     "returnToLive": "חזרה לשידור חי",

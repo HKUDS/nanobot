@@ -46,7 +46,7 @@ import { cn } from "@/lib/utils";
 
 const SIDEBAR_ROW = "touch-target flex h-9 w-full items-center justify-start gap-2 rounded-xl px-2.5 text-left text-ui font-normal";
 const MENU_ROW = "min-h-11 gap-3 text-sm font-normal";
-const DESTRUCTIVE_HOVER = "text-destructive/85 hover:bg-destructive/10 hover:text-destructive";
+const DESTRUCTIVE_HOVER = "text-sidebar-content hover:bg-destructive/10 hover:text-destructive";
 const DESTRUCTIVE_FOCUS = "focus:bg-destructive/10 focus:text-destructive";
 
 const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
@@ -180,7 +180,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
         </DropdownMenuItem>
       );
     }
-    const tone = restart ? cn("settings-hover", pending && "settings-restart-pending", restartTone) : DESTRUCTIVE_HOVER;
+    const tone = restart
+      ? cn("settings-hover", pending && "settings-restart-pending", restartTone)
+      : cn(DESTRUCTIVE_HOVER, "focus-visible:bg-destructive/10 focus-visible:text-destructive");
     return (
       <Button type="button" variant="ghost" disabled={disabled} onClick={onClick ?? run}
         aria-describedby={restart && restartPending ? "settings-restart-status" : undefined} className={cn(SIDEBAR_ROW, tone)}>

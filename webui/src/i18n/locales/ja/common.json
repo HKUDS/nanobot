@@ -2025,14 +2025,8 @@
     "deselect": "選択解除",
     "batchCheckFailed": "関連する自動化を確認できませんでした。",
     "selectStaleHint": "ピン留めされておらず、自動化に紐づいていない、7日以上更新のない待機トピックを選択します。",
-    "deleteConfirmTitleSingle": "1件のトピックを完全に削除しますか？",
-    "deleteConfirmDescriptionSingle": "「{{title}}」とそのメッセージ履歴が完全に削除されます。この操作は取り消せません。",
-    "deleteConfirmTitleMany": "{{count}}件のトピックを完全に削除しますか？",
-    "deleteConfirmDescriptionMany": "選択した{{count}}件のトピックとそのメッセージ履歴が完全に削除されます。この操作は取り消せません。",
-    "restoreAllConfirmTitleSingle": "アーカイブ済みの1件を復元しますか？",
-    "restoreAllConfirmDescriptionSingle": "アーカイブ済みの1件を未アーカイブに戻します。",
-    "restoreAllConfirmTitleMany": "アーカイブ済みの{{count}}件を復元しますか？",
-    "restoreAllConfirmDescriptionMany": "アーカイブ済みの{{count}}件を未アーカイブに戻します。"
+    "deleteConfirmTitleMany": "{{count}}件のトピックを削除しますか？",
+    "deleteConfirmDescriptionMany": "メッセージ履歴も削除されます。"
   },
   "connection": {
     "idle": "待機中",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…",
       "pasteOutsideWorkspace": "パスが現在の作業ディレクトリ外のため、プレーンテキストとして保持しました。",
       "cancelGoalConfirmTitle": "この目標を取り消しますか？",
-      "cancelGoalConfirmDescription": "実行中の目標を停止し、残りのステップを取り消します。会話履歴は保持されます。"
+      "cancelGoalConfirmDescription": "残りのステップを取り消します。会話履歴は残ります。",
+      "keepGoal": "目標を保持"
     },
     "scrollToBottom": "一番下へスクロール",
     "returnToLive": "最新表示に戻る",

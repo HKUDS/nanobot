@@ -2025,14 +2025,8 @@
     "deselect": "取消选择",
     "batchCheckFailed": "无法检查关联的自动化。",
     "selectStaleHint": "选中 7 天未更新、未置顶且无关联自动化的闲置会话。",
-    "deleteConfirmTitleSingle": "永久删除 1 个会话？",
-    "deleteConfirmDescriptionSingle": "将永久删除“{{title}}”及其消息记录，此操作无法撤销。",
-    "deleteConfirmTitleMany": "永久删除 {{count}} 个会话？",
-    "deleteConfirmDescriptionMany": "将永久删除已选中的 {{count}} 个会话及其消息记录，此操作无法撤销。",
-    "restoreAllConfirmTitleSingle": "恢复 1 个已归档会话？",
-    "restoreAllConfirmDescriptionSingle": "将把 1 个已归档会话移回当前会话。",
-    "restoreAllConfirmTitleMany": "恢复 {{count}} 个已归档会话？",
-    "restoreAllConfirmDescriptionMany": "将把 {{count}} 个已归档会话移回当前会话。"
+    "deleteConfirmTitleMany": "删除 {{count}} 个会话？",
+    "deleteConfirmDescriptionMany": "会话中的消息记录也会删除。"
   },
   "connection": {
     "idle": "空闲",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "网关已断开，正在等待重新连接…",
       "pasteOutsideWorkspace": "路径不在当前工作目录内，保留为纯文本。",
       "cancelGoalConfirmTitle": "取消当前目标？",
-      "cancelGoalConfirmDescription": "将终止正在执行的目标并取消剩余步骤，已产生的对话记录会保留。"
+      "cancelGoalConfirmDescription": "将取消剩余步骤，保留对话记录。",
+      "keepGoal": "保留目标"
     },
     "scrollToBottom": "滚动到底部",
     "returnToLive": "回到实时对话",

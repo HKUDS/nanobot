@@ -542,16 +542,12 @@ describe("ThreadShell", () => {
       const input = screen.getByRole("textbox", { name: "Message input" });
       fireEvent.change(input, { target: { value: "Keep my draft" } });
       fireEvent.click(await screen.findByRole("button", { name: "Show full goal" }));
-      const goalDialog = screen.getByRole("dialog", { name: "Goal" });
-      fireEvent.click(within(goalDialog).getByRole("button", { name: "Close" }));
-      expect(screen.queryByRole("dialog", { name: "Goal" })).not.toBeInTheDocument();
-      expect(client.sendSystemCommand).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Show full goal" }));
       const button = screen.getByRole("button", { name: "Cancel goal" });
       fireEvent.click(button);
       const cancelAlert = screen.getByRole("alertdialog", { name: "Cancel this goal?" });
       expect(client.sendSystemCommand).not.toHaveBeenCalled();
-      fireEvent.click(within(cancelAlert).getByRole("button", { name: "Cancel" }));
+      fireEvent.click(within(cancelAlert).getByRole("button", { name: "Keep goal" }));
+      expect(screen.getByRole("dialog", { name: "Goal" })).toBeVisible();
       expect(client.sendSystemCommand).not.toHaveBeenCalled();
       fireEvent.click(button);
       fireEvent.click(within(screen.getByRole("alertdialog", { name: "Cancel this goal?" })).getByRole("button", { name: "Cancel goal" }));

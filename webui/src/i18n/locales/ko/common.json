@@ -2025,14 +2025,8 @@
     "deselect": "선택 해제",
     "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다.",
     "selectStaleHint": "고정되지 않았고 연결된 자동화가 없으며 7일 이상 업데이트되지 않은 유휴 주제를 선택합니다.",
-    "deleteConfirmTitleSingle": "주제 1개를 영구 삭제할까요?",
-    "deleteConfirmDescriptionSingle": "“{{title}}”과(와) 해당 메시지 기록이 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
-    "deleteConfirmTitleMany": "주제 {{count}}개를 영구 삭제할까요?",
-    "deleteConfirmDescriptionMany": "선택한 {{count}}개의 주제와 해당 메시지 기록이 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
-    "restoreAllConfirmTitleSingle": "보관된 주제 1개를 복원할까요?",
-    "restoreAllConfirmDescriptionSingle": "보관된 주제 1개를 활성 세션으로 되돌립니다.",
-    "restoreAllConfirmTitleMany": "보관된 주제 {{count}}개를 복원할까요?",
-    "restoreAllConfirmDescriptionMany": "보관된 주제 {{count}}개를 활성 세션으로 되돌립니다."
+    "deleteConfirmTitleMany": "주제 {{count}}개를 삭제할까요?",
+    "deleteConfirmDescriptionMany": "해당 메시지 기록도 삭제됩니다."
   },
   "connection": {
     "idle": "대기 중",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…",
       "pasteOutsideWorkspace": "경로가 현재 작업 디렉터리 밖에 있어 일반 텍스트로 유지했습니다.",
       "cancelGoalConfirmTitle": "이 목표를 취소할까요?",
-      "cancelGoalConfirmDescription": "실행 중인 목표를 중단하고 남은 단계를 취소합니다. 대화 기록은 유지됩니다."
+      "cancelGoalConfirmDescription": "남은 단계가 취소됩니다. 대화 기록은 유지됩니다.",
+      "keepGoal": "목표 유지"
     },
     "scrollToBottom": "맨 아래로 스크롤",
     "returnToLive": "실시간 대화로 돌아가기",

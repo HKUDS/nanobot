@@ -1,4 +1,4 @@
-import { CircleAlert, X } from "@/icons";
+import { CircleAlert } from "@/icons";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNarrowGoalViewport } from "./useNarrowGoalViewport";
 import { useTranslation } from "react-i18next";
@@ -85,13 +85,8 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
       setCancelling(false);
     }
   };
-  const closeButton = <Button type="button" variant="ghost" size="icon"
-    className="goal-island-close -me-1 -mt-0.5 ml-auto h-6 w-6 shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-    aria-label={t("common.close")}
-    onClick={() => changeOpen(false)}
-  ><X className="h-3.5 w-3.5" aria-hidden="true" /></Button>;
   const cancelButton = <Button type="button" variant="ghost" size="sm"
-    className="goal-island-cancel h-6 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium leading-none"
+    className="goal-island-cancel -mt-0.5 ml-auto h-6 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium leading-none"
     disabled={cancelDisabled || cancelling}
     aria-busy={cancelling}
     title={cancelDisabled ? t("thread.composer.cancelGoalOffline") : undefined}
@@ -164,20 +159,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
             if (node) syncGeometry(node);
           }}
           {...escapeFocus.contentProps}
-          onEscapeKeyDown={event => {
-            if (confirmOpen) {
-              event.preventDefault();
-              return;
-            }
-            escapeFocus.contentProps.onEscapeKeyDown();
-          }}
-          onPointerDownOutside={event => {
-            if (confirmOpen) event.preventDefault();
-          }}
           onInteractOutside={event => {
-            if (confirmOpen) event.preventDefault();
-          }}
-          onFocusOutside={event => {
             if (confirmOpen) event.preventDefault();
           }}
           className={
@@ -200,7 +182,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
               <div className="markdown-content min-w-0 flex-1">
                 <h2>{summary || (blocked ? blockedLabel : sheetTitle)}</h2>
               </div>
-              {closeButton}
+              {cancelButton}
             </div>
             <div ref={setScrollBody} className="goal-island-body">
               <div className="goal-island-document">
@@ -214,9 +196,6 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
                 {objective && <MarkdownText className={blocked ? "mt-2.5" : undefined}>{objective}</MarkdownText>}
                 {!blocked && recap && <MarkdownText className="goal-island-recap mt-2.5">{recap}</MarkdownText>}
               </div>
-            </div>
-            <div className="goal-island-footer">
-              {cancelButton}
             </div>
           </div>
         </PopoverContent>
@@ -233,7 +212,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           </AlertDialogHeader>
           <AlertDialogFooter className={compactAlert.footer}>
             <AlertDialogCancel className={compactAlert.cancel}>
-              {t("common.cancel")}
+              {t("thread.composer.keepGoal")}
             </AlertDialogCancel>
             <AlertDialogAction
               className={compactAlert.destructive}

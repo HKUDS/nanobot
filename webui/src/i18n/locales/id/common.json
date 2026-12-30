@@ -2025,14 +2025,8 @@
     "deselect": "Batal pilih",
     "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut.",
     "selectStaleHint": "Memilih topik tidak disematkan, tidak aktif, dan tanpa otomatisasi terkait yang tidak diperbarui selama 7 hari atau lebih.",
-    "deleteConfirmTitleSingle": "Hapus permanen 1 topik?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” beserta riwayat pesannya akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.",
-    "deleteConfirmTitleMany": "Hapus permanen {{count}} topik?",
-    "deleteConfirmDescriptionMany": "{{count}} topik yang dipilih beserta riwayat pesannya akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.",
-    "restoreAllConfirmTitleSingle": "Pulihkan 1 topik yang diarsipkan?",
-    "restoreAllConfirmDescriptionSingle": "Ini memindahkan 1 topik yang diarsipkan kembali ke Aktif.",
-    "restoreAllConfirmTitleMany": "Pulihkan {{count}} topik yang diarsipkan?",
-    "restoreAllConfirmDescriptionMany": "Ini memindahkan {{count}} topik yang diarsipkan kembali ke Aktif."
+    "deleteConfirmTitleMany": "Hapus {{count}} topik?",
+    "deleteConfirmDescriptionMany": "Riwayat pesannya juga akan dihapus."
   },
   "connection": {
     "idle": "Tidak aktif",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…",
       "pasteOutsideWorkspace": "Jalur berada di luar direktori kerja saat ini; dipertahankan sebagai teks biasa.",
       "cancelGoalConfirmTitle": "Batalkan tujuan ini?",
-      "cancelGoalConfirmDescription": "Ini menghentikan tujuan yang sedang berjalan dan membatalkan langkah tersisa. Riwayat percakapan tetap aman."
+      "cancelGoalConfirmDescription": "Langkah yang tersisa akan dibatalkan. Riwayat percakapan tetap tersimpan.",
+      "keepGoal": "Pertahankan tujuan"
     },
     "scrollToBottom": "Gulir ke bawah",
     "returnToLive": "Kembali ke siaran langsung",

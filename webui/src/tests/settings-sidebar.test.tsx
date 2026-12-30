@@ -269,6 +269,8 @@ describe("settings-sidebar", () => {
         const menu = screen.getByRole("menu", { name: "Settings sections" });
         const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
         expect(items.slice(-2)).toEqual(["Restart", "Sign out"]);
+        expect(within(menu).getByRole("menuitem", { name: "Sign out" }))
+          .toHaveClass("text-sidebar-content", "focus:text-destructive");
         await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
         const logoutDialog = screen.getByRole("alertdialog", { name: "Sign out of nanobot?" });
         expect(logoutDialog).toHaveAccessibleDescription(
@@ -312,6 +314,9 @@ describe("settings-sidebar", () => {
         const restartBtn = screen.getByRole("button", { name: "Restart" });
         const stopBtn = screen.getByRole("button", { name: "Shutdown" });
         const logoutBtn = screen.getByRole("button", { name: "Sign out" });
+        for (const button of [stopBtn, logoutBtn]) {
+          expect(button).toHaveClass("text-sidebar-content", "hover:text-destructive", "focus-visible:text-destructive");
+        }
         expect(restartBtn.parentElement).toHaveClass("gap-2");
         expect(stopBtn.parentElement).toHaveClass("gap-2", "border-t");
         expect(stopBtn.parentElement).toBe(logoutBtn.parentElement);

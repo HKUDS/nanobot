@@ -2025,14 +2025,8 @@
     "deselect": "Désélectionner",
     "batchCheckFailed": "Impossible de vérifier les automatisations liées.",
     "selectStaleHint": "Sélectionne les sujets non épinglés, inactifs et sans automatisation liée, non mis à jour depuis 7 jours ou plus.",
-    "deleteConfirmTitleSingle": "Supprimer définitivement 1 sujet ?",
-    "deleteConfirmDescriptionSingle": "« {{title}} » et son historique de messages seront définitivement supprimés. Cette action est irréversible.",
-    "deleteConfirmTitleMany": "Supprimer définitivement {{count}} sujets ?",
-    "deleteConfirmDescriptionMany": "{{count}} sujets sélectionnés et leur historique de messages seront définitivement supprimés. Cette action est irréversible.",
-    "restoreAllConfirmTitleSingle": "Restaurer 1 sujet archivé ?",
-    "restoreAllConfirmDescriptionSingle": "Cela déplace 1 sujet archivé vers Sessions actives.",
-    "restoreAllConfirmTitleMany": "Restaurer {{count}} sujets archivés ?",
-    "restoreAllConfirmDescriptionMany": "Cela déplace {{count}} sujets archivés vers Sessions actives."
+    "deleteConfirmTitleMany": "Supprimer {{count}} sujets ?",
+    "deleteConfirmDescriptionMany": "Leur historique de messages sera également supprimé."
   },
   "connection": {
     "idle": "Inactif",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…",
       "pasteOutsideWorkspace": "Le chemin se trouve hors du répertoire de travail actuel ; conservé en texte brut.",
       "cancelGoalConfirmTitle": "Annuler cet objectif ?",
-      "cancelGoalConfirmDescription": "Cela arrête l’objectif en cours et annule les étapes restantes. L’historique de conversation est conservé."
+      "cancelGoalConfirmDescription": "Les étapes restantes seront annulées. L’historique de la conversation sera conservé.",
+      "keepGoal": "Garder l’objectif"
     },
     "scrollToBottom": "Faire défiler vers le bas",
     "returnToLive": "Revenir au direct",

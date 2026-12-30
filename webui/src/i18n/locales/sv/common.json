@@ -2025,14 +2025,8 @@
     "deselect": "Avmarkera",
     "batchCheckFailed": "Kunde inte kontrollera kopplade automatiseringar.",
     "selectStaleHint": "Markerar ofästa, inaktiva ämnen utan länkade automatiseringar som inte har uppdaterats på 7 dagar eller mer.",
-    "deleteConfirmTitleSingle": "Ta bort 1 ämne permanent?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” och dess meddelandehistorik tas bort permanent. Detta går inte att ångra.",
-    "deleteConfirmTitleMany": "Ta bort {{count}} ämnen permanent?",
-    "deleteConfirmDescriptionMany": "{{count}} markerade ämnen och deras meddelandehistorik tas bort permanent. Detta går inte att ångra.",
-    "restoreAllConfirmTitleSingle": "Återställa 1 arkiverat ämne?",
-    "restoreAllConfirmDescriptionSingle": "Detta flyttar tillbaka 1 arkiverat ämne till Aktiva.",
-    "restoreAllConfirmTitleMany": "Återställa {{count}} arkiverade ämnen?",
-    "restoreAllConfirmDescriptionMany": "Detta flyttar tillbaka {{count}} arkiverade ämnen till Aktiva."
+    "deleteConfirmTitleMany": "Ta bort {{count}} ämnen?",
+    "deleteConfirmDescriptionMany": "Även meddelandehistoriken för dessa ämnen tas bort."
   },
   "connection": {
     "idle": "Inaktiv",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Gateway frånkopplad. Väntar på återanslutning…",
       "pasteOutsideWorkspace": "Sökvägen ligger utanför den aktuella arbetsytan och behålls som vanlig text.",
       "cancelGoalConfirmTitle": "Avbryta det här målet?",
-      "cancelGoalConfirmDescription": "Detta stoppar det pågående målet och avbryter återstående steg. Konversationshistoriken behålls."
+      "cancelGoalConfirmDescription": "Återstående steg avbryts. Konversationshistoriken finns kvar.",
+      "keepGoal": "Behåll mål"
     },
     "scrollToBottom": "Rulla längst ned",
     "returnToLive": "Återgå till live",

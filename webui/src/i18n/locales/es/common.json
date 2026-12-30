@@ -2025,14 +2025,8 @@
     "deselect": "Anular selección",
     "batchCheckFailed": "No se pudieron comprobar las automatizaciones vinculadas.",
     "selectStaleHint": "Selecciona temas sin fijar, inactivos y sin automatizaciones vinculadas que no se hayan actualizado en 7 días o más.",
-    "deleteConfirmTitleSingle": "¿Eliminar permanentemente 1 tema?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” y su historial de mensajes se eliminarán permanentemente. Esta acción no se puede deshacer.",
-    "deleteConfirmTitleMany": "¿Eliminar permanentemente {{count}} temas?",
-    "deleteConfirmDescriptionMany": "Los {{count}} temas seleccionados y su historial de mensajes se eliminarán permanentemente. Esta acción no se puede deshacer.",
-    "restoreAllConfirmTitleSingle": "¿Restaurar 1 tema archivado?",
-    "restoreAllConfirmDescriptionSingle": "Esto devuelve 1 tema archivado a Activas.",
-    "restoreAllConfirmTitleMany": "¿Restaurar {{count}} temas archivados?",
-    "restoreAllConfirmDescriptionMany": "Esto devuelve {{count}} temas archivados a Activas."
+    "deleteConfirmTitleMany": "¿Eliminar {{count}} temas?",
+    "deleteConfirmDescriptionMany": "También se eliminará su historial de mensajes."
   },
   "connection": {
     "idle": "Inactivo",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…",
       "pasteOutsideWorkspace": "La ruta está fuera del directorio de trabajo actual; se mantuvo como texto plano.",
       "cancelGoalConfirmTitle": "¿Cancelar este objetivo?",
-      "cancelGoalConfirmDescription": "Esto detiene el objetivo en curso y cancela los pasos restantes. El historial de conversación se mantiene."
+      "cancelGoalConfirmDescription": "Se cancelarán los pasos pendientes. Se conservará el historial de la conversación.",
+      "keepGoal": "Mantener objetivo"
     },
     "scrollToBottom": "Desplazarse al final",
     "returnToLive": "Volver al directo",

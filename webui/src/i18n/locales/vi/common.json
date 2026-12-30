@@ -2025,14 +2025,8 @@
     "deselect": "Bỏ chọn",
     "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết.",
     "selectStaleHint": "Chọn các chủ đề không ghim, đang rảnh và không có tác vụ tự động liên kết đã không cập nhật từ 7 ngày trở lên.",
-    "deleteConfirmTitleSingle": "Xóa vĩnh viễn 1 chủ đề?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” và lịch sử tin nhắn sẽ bị xóa vĩnh viễn. Không thể hoàn tác thao tác này.",
-    "deleteConfirmTitleMany": "Xóa vĩnh viễn {{count}} chủ đề?",
-    "deleteConfirmDescriptionMany": "{{count}} chủ đề đã chọn cùng lịch sử tin nhắn sẽ bị xóa vĩnh viễn. Không thể hoàn tác thao tác này.",
-    "restoreAllConfirmTitleSingle": "Khôi phục 1 chủ đề đã lưu trữ?",
-    "restoreAllConfirmDescriptionSingle": "Thao tác này đưa 1 chủ đề đã lưu trữ trở lại Phiên đang mở.",
-    "restoreAllConfirmTitleMany": "Khôi phục {{count}} chủ đề đã lưu trữ?",
-    "restoreAllConfirmDescriptionMany": "Thao tác này đưa {{count}} chủ đề đã lưu trữ trở lại Phiên đang mở."
+    "deleteConfirmTitleMany": "Xóa {{count}} chủ đề?",
+    "deleteConfirmDescriptionMany": "Lịch sử tin nhắn của các chủ đề này cũng sẽ bị xóa."
   },
   "connection": {
     "idle": "Rảnh",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…",
       "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần.",
       "cancelGoalConfirmTitle": "Hủy mục tiêu này?",
-      "cancelGoalConfirmDescription": "Thao tác này dừng mục tiêu đang chạy và hủy các bước còn lại. Lịch sử trò chuyện vẫn được giữ nguyên."
+      "cancelGoalConfirmDescription": "Các bước còn lại sẽ bị hủy. Lịch sử trò chuyện vẫn được giữ nguyên.",
+      "keepGoal": "Giữ mục tiêu"
     },
     "scrollToBottom": "Cuộn xuống cuối",
     "returnToLive": "Quay lại trực tiếp",

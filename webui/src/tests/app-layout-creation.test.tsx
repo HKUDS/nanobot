@@ -943,7 +943,7 @@ describe("App layout", () => {
       vi.useFakeTimers();
       try {
         fireEvent.click(bar.getByRole("button", { name: "Delete" }));
-        const bulkDialog = screen.getByRole("alertdialog", { name: "Delete 2 topics permanently?" });
+        const bulkDialog = screen.getByRole("alertdialog", { name: "Delete 2 topics?" });
         expect(deleteChatSpy).not.toHaveBeenCalled();
         fireEvent.click(within(bulkDialog).getByRole("button", { name: "Delete" }));
         expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();

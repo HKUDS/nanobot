@@ -2025,14 +2025,8 @@
     "deselect": "Deselect",
     "batchCheckFailed": "Could not check linked automations.",
     "selectStaleHint": "Selects unpinned, inactive topics without linked automations that have not been updated for 7 or more days.",
-    "deleteConfirmTitleSingle": "Delete 1 topic permanently?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” and its message history will be permanently deleted. This cannot be undone.",
-    "deleteConfirmTitleMany": "Delete {{count}} topics permanently?",
-    "deleteConfirmDescriptionMany": "{{count}} selected topics and their message history will be permanently deleted. This cannot be undone.",
-    "restoreAllConfirmTitleSingle": "Restore 1 archived topic?",
-    "restoreAllConfirmDescriptionSingle": "This moves 1 archived topic back to Active.",
-    "restoreAllConfirmTitleMany": "Restore {{count}} archived topics?",
-    "restoreAllConfirmDescriptionMany": "This moves {{count}} archived topics back to Active."
+    "deleteConfirmTitleMany": "Delete {{count}} topics?",
+    "deleteConfirmDescriptionMany": "This also deletes their message history."
   },
   "connection": {
     "idle": "Idle",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…",
       "pasteOutsideWorkspace": "Path is outside the current workspace; kept as plain text.",
       "cancelGoalConfirmTitle": "Cancel this goal?",
-      "cancelGoalConfirmDescription": "This stops the running goal and cancels its remaining steps. Conversation history stays intact."
+      "cancelGoalConfirmDescription": "The remaining steps will be cancelled. Conversation history stays intact.",
+      "keepGoal": "Keep goal"
     },
     "scrollToBottom": "Scroll to bottom",
     "returnToLive": "Return to live",

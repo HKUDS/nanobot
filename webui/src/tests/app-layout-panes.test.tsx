@@ -555,8 +555,7 @@ describe("App layout", () => {
       expect(deleteItem).toBeInTheDocument();
 
       fireEvent.click(deleteItem);
-      const confirmDialog = await screen.findByRole("alertdialog", { name: "Delete 1 topic permanently?" });
-      fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
       expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
       expect(queryDrawerButton(drawer, "Existing chat")).not.toBeInTheDocument();
     }

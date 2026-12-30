@@ -2025,14 +2025,8 @@
     "deselect": "取消選取",
     "batchCheckFailed": "無法檢查關聯的自動化。",
     "selectStaleHint": "選取超過 7 天未更新、未釘選且無關聯自動化的閒置對話。",
-    "deleteConfirmTitleSingle": "永久刪除 1 個對話？",
-    "deleteConfirmDescriptionSingle": "將永久刪除「{{title}}」及其訊息紀錄，此操作無法復原。",
-    "deleteConfirmTitleMany": "永久刪除 {{count}} 個對話？",
-    "deleteConfirmDescriptionMany": "將永久刪除已選取的 {{count}} 個對話及其訊息紀錄，此操作無法復原。",
-    "restoreAllConfirmTitleSingle": "還原 1 個已封存對話？",
-    "restoreAllConfirmDescriptionSingle": "將把 1 個已封存對話移回目前對話。",
-    "restoreAllConfirmTitleMany": "還原 {{count}} 個已封存對話？",
-    "restoreAllConfirmDescriptionMany": "將把 {{count}} 個已封存對話移回目前對話。"
+    "deleteConfirmTitleMany": "刪除 {{count}} 個對話？",
+    "deleteConfirmDescriptionMany": "對話中的訊息記錄也會刪除。"
   },
   "connection": {
     "idle": "閒置",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "閘道已中斷連線，正在等待重新連線…",
       "pasteOutsideWorkspace": "路徑不在目前工作目錄內，已保留為純文字。",
       "cancelGoalConfirmTitle": "取消目前目標？",
-      "cancelGoalConfirmDescription": "將終止正在執行的目標並取消剩餘步驟，已產生的對話紀錄會保留。"
+      "cancelGoalConfirmDescription": "將取消剩餘步驟，保留對話記錄。",
+      "keepGoal": "保留目標"
     },
     "scrollToBottom": "捲動到底部",
     "returnToLive": "回到即時對話",

@@ -2025,14 +2025,8 @@
     "deselect": "Desmarcar",
     "batchCheckFailed": "Não foi possível verificar as automações vinculadas.",
     "selectStaleHint": "Seleciona tópicos não fixados, inativos e sem automações vinculadas que não são atualizados há 7 dias ou mais.",
-    "deleteConfirmTitleSingle": "Excluir 1 tópico permanentemente?",
-    "deleteConfirmDescriptionSingle": "“{{title}}” e o histórico de mensagens serão excluídos permanentemente. Esta ação não pode ser desfeita.",
-    "deleteConfirmTitleMany": "Excluir {{count}} tópicos permanentemente?",
-    "deleteConfirmDescriptionMany": "{{count}} tópicos selecionados e o histórico de mensagens serão excluídos permanentemente. Esta ação não pode ser desfeita.",
-    "restoreAllConfirmTitleSingle": "Restaurar 1 tópico arquivado?",
-    "restoreAllConfirmDescriptionSingle": "Isso move 1 tópico arquivado de volta para Ativas.",
-    "restoreAllConfirmTitleMany": "Restaurar {{count}} tópicos arquivados?",
-    "restoreAllConfirmDescriptionMany": "Isso move {{count}} tópicos arquivados de volta para Ativas."
+    "deleteConfirmTitleMany": "Excluir {{count}} tópicos?",
+    "deleteConfirmDescriptionMany": "O histórico de mensagens deles também será excluído."
   },
   "connection": {
     "idle": "Ocioso",
@@ -2295,7 +2289,8 @@
       "offlineBeforeSending": "Gateway desconectado. Aguardando reconexão…",
       "pasteOutsideWorkspace": "O caminho está fora do diretório de trabalho atual; mantido como texto simples.",
       "cancelGoalConfirmTitle": "Cancelar este objetivo?",
-      "cancelGoalConfirmDescription": "Isso interrompe o objetivo em andamento e cancela as etapas restantes. O histórico da conversa é mantido."
+      "cancelGoalConfirmDescription": "As etapas restantes serão canceladas. O histórico da conversa será mantido.",
+      "keepGoal": "Manter objetivo"
     },
     "scrollToBottom": "Rolar para o final",
     "returnToLive": "Voltar ao vivo",
