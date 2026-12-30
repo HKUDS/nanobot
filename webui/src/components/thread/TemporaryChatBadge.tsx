@@ -17,7 +17,7 @@ export function TemporaryChatBadge({ className }: TemporaryChatBadgeProps) {
         tabIndex={0}
         data-testid="temporary-chat-badge"
         className={cn(
-          "host-no-drag inline-flex h-5 shrink-0 select-none items-center gap-1 rounded-full bg-foreground/[0.06] px-2 text-ui-micro font-medium leading-none text-muted-foreground transition-colors hover:bg-foreground/[0.09] hover:text-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.08] dark:hover:bg-white/[0.12]",
+          "host-no-drag inline-flex h-7 shrink-0 select-none items-center gap-1 rounded-sm px-0.5 text-caption text-muted-foreground transition-colors hover:text-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           className,
         )}
       >
