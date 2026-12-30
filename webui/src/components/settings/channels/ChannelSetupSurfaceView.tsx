@@ -32,6 +32,9 @@ interface ChannelSetupSurfaceViewProps {
   clearedSecrets: Set<string>;
   fieldErrors: Record<string, string>;
   actionPending: boolean;
+  pendingSecrets: boolean;
+  savingSecret?: string;
+  onSaveSecret: (key: string) => void;
   enabled: boolean;
   autoSaving: boolean;
   autoSaveState: "idle" | "saved";
@@ -76,6 +79,7 @@ export function ChannelSetupSurfaceView(props: ChannelSetupSurfaceViewProps) {
   const saveAndEnable = manual && !enabled && advancedFields.some(field => !field.optional);
   const showActions = credentials || manual || (connect && (feature.configured || enabled));
   const enableLabel = t("settings.channels.enable");
+  const toggleDisabled = actionPending || (!enabled && (props.pendingSecrets || clearedSecrets.size > 0));
   const visible = (field: ChannelConfigField) =>
     !!fieldErrors[field.key] || !field.visibleWhen || field.visibleWhen(fieldValues);
   const primary = props.primaryFields.filter(visible);
@@ -91,6 +95,8 @@ export function ChannelSetupSurfaceView(props: ChannelSetupSurfaceViewProps) {
     visibleSecrets: props.visibleSecrets,
     onChange: props.onChangeField,
     onToggleSecret: props.onToggleSecret,
+    onSaveSecret: props.onSaveSecret,
+    savingSecret: props.savingSecret,
     errors: fieldErrors,
     clearedSecrets,
     disabled: actionPending,
@@ -207,17 +213,17 @@ export function ChannelSetupSurfaceView(props: ChannelSetupSurfaceViewProps) {
         )}
         {showActions && (
           <div className="ms-auto flex min-h-10 flex-wrap items-center justify-end gap-x-3 gap-y-2 sm:min-h-9">
-            {(verify || saveAndEnable) && <Button size="sm" variant="secondary" disabled={actionPending}
+            {(verify || saveAndEnable) && <Button size="sm" variant="secondary" disabled={verify ? actionPending : toggleDisabled}
               className="h-10 rounded-full px-4 text-[12px] font-semibold sm:h-9"
               type={verify ? "button" : "submit"} onClick={verify ? () => props.onCheckConnection() : undefined}>
               {t(verify ? "settings.channels.checkConnection" : "settings.channels.saveAndEnable")}
             </Button>}
             <label className={cn(
               "inline-flex select-none items-center gap-2 text-[12.5px] font-medium",
-              actionPending ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer text-foreground",
+              toggleDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer text-foreground",
             )}>
               <span>{enabled ? t("settings.nanobotFeatures.enabled") : enableLabel}</span>
-              <ToggleButton checked={enabled} disabled={actionPending} label={enableLabel} onChange={props.onToggleEnabled} />
+              <ToggleButton checked={enabled} disabled={toggleDisabled} label={enableLabel} onChange={props.onToggleEnabled} />
             </label>
           </div>
         )}

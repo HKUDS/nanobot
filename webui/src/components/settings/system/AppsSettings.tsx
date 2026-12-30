@@ -937,7 +937,7 @@ function McpCustomServerPanel({
             <SettingsSaveButton size="sm" onSave={onSaveCustomMcp} disabled={busy} reason={required}
               className="h-9 w-full rounded-full px-4 text-[12.5px] font-semibold sm:w-auto">
               <ActionIcon busy={busy} icon={Check} />
-              {t("settings.mcp.saveCustom", "Save MCP server")}
+              {t("settings.actions.save")}
             </SettingsSaveButton>
           </div>
         </div>

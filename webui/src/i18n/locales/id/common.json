@@ -151,7 +151,6 @@
       "forgetHint": "Hanya koneksi tersimpan ini yang akan dihapus. Koneksi lain dan data di server tetap tersimpan."
     },
     "activeForgetWarning": "Semua tab yang memakai koneksi ini akan terputus. Pekerjaan yang belum disimpan dapat hilang.",
-    "saved": "Tersimpan",
     "pair": {
       "waitingForLocal": "Menghubungkan ke nanobot di komputer ini",
       "expiringDevice": "Otorisasi berakhir pada {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Akses web"
         }
       },
-      "save": "Simpan perubahan",
       "discard": "Buang perubahan",
       "saved": "Tersimpan.",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "Simpan",
       "apply": "Terapkan",
       "saving": "Menyimpan",
-      "savePreset": "Simpan",
       "delete": "Hapus",
       "deleting": "Menghapus",
       "edit": "Ubah",
@@ -991,6 +988,7 @@
       "opening": "Membuka",
       "exporting": "Mengekspor",
       "copyPath": "Salin jalur",
+      "discard": "Buang",
       "discardChanges": "Buang perubahan"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "Masukkan kredensial atau atur salah satu opsi penyedia.",
       "customProviderName": "Nama",
       "customProviderNamePlaceholder": "Penyedia model saya",
-      "saveProvider": "Simpan penyedia",
       "advancedOptions": "Opsi lanjutan",
       "saveAdvancedBeforeSignIn": "Simpan perubahan lanjutan sebelum masuk.",
       "supportedAPIs": "API yang didukung",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "Cari alat",
       "selectedCount": "{{count}} aktif",
       "noMatchingTools": "Tidak ada alat yang cocok",
-      "applyChanges": "Simpan perubahan",
       "requestTimeout": "Waktu permintaan habis",
       "connectionDetails": "Detail koneksi",
       "credentials": "Kredensial",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Penyiapan wajib",
       "savedSecretPlaceholder": "Kredensial tersimpan",
       "savedSettings": "Pengaturan disimpan.",
-      "saveSettings": "Simpan pengaturan",
       "selectChannel": "Lihat pengaturan {{name}}",
       "showSecret": "Tampilkan kredensial",
       "toggleChannel": "Aktifkan {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "Hapus {{count}} topik dan otomatisasi tertaut?"
   },
   "common": {
+    "saved": "Tersimpan",
     "copyCommand": "Salin perintah",
     "nameRequired": "Masukkan nama.",
     "noChanges": "Tidak ada perubahan untuk disimpan.",

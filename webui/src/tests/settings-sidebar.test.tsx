@@ -968,7 +968,7 @@ describe("settings-edit-completion", () => {
       expect(screen.getByRole("textbox", { name: "Preset name" })).toHaveValue("Renamed");
       fireEvent.click(saveBtn());
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
-      expect(await within(screen.getByTestId("model-preset-editor")).findByRole("button", { name: "Preset saved" })).toBeDisabled();
+      expect(await within(screen.getByTestId("model-preset-editor")).findByRole("button", { name: "Saved" })).toBeDisabled();
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       await resetSettingsSubtest();
@@ -986,7 +986,7 @@ describe("settings-edit-completion", () => {
       fireEvent.click(within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
       expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Save failed");
-      fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       await resetSettingsSubtest();
 
@@ -1055,7 +1055,7 @@ describe("settings-edit-completion", () => {
       const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
       expect(leave).not.toHaveBeenCalled();
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
         "settings.runtime_config.update", { values: { "gateway.port": 18799 } }, 20_000,
       ));

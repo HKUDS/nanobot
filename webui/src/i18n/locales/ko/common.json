@@ -151,7 +151,6 @@
       "forgetHint": "저장된 이 연결만 제거됩니다. 다른 연결과 서버의 데이터는 그대로 유지됩니다."
     },
     "activeForgetWarning": "이 연결을 사용하는 모든 탭의 연결이 끊어집니다. 저장하지 않은 내용이 손실될 수 있습니다.",
-    "saved": "저장됨",
     "pair": {
       "waitingForLocal": "이 컴퓨터의 nanobot에 연결 중",
       "expiringDevice": "인증이 {{date}}에 만료됩니다.",
@@ -749,7 +748,6 @@
           "title": "웹 접근"
         }
       },
-      "save": "변경 사항 저장",
       "discard": "변경 사항 취소",
       "saved": "저장했습니다.",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "저장",
       "apply": "적용",
       "saving": "저장 중",
-      "savePreset": "저장",
       "delete": "삭제",
       "deleting": "삭제 중",
       "edit": "편집",
@@ -991,6 +988,7 @@
       "opening": "여는 중",
       "exporting": "내보내는 중",
       "copyPath": "경로 복사",
+      "discard": "버리기",
       "discardChanges": "변경 사항 취소"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "인증 정보를 입력하거나 제공업체 설정 항목을 지정하세요.",
       "customProviderName": "이름",
       "customProviderNamePlaceholder": "내 모델 제공업체",
-      "saveProvider": "제공업체 저장",
       "advancedOptions": "고급 옵션",
       "saveAdvancedBeforeSignIn": "로그인하기 전에 고급 옵션을 저장하세요.",
       "supportedAPIs": "지원 API",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "도구 검색",
       "selectedCount": "{{count}}개 활성화",
       "noMatchingTools": "일치하는 도구가 없습니다",
-      "applyChanges": "변경 사항 저장",
       "requestTimeout": "요청 시간이 초과되었습니다",
       "connectionDetails": "연결 정보",
       "credentials": "인증 정보",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "필수 설정",
       "savedSecretPlaceholder": "저장된 비밀 값",
       "savedSettings": "설정을 저장했습니다.",
-      "saveSettings": "설정 저장",
       "selectChannel": "{{name}} 설정 보기",
       "showSecret": "비밀 값 표시",
       "toggleChannel": "{{name}} 활성화",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "{{count}}개의 토픽과 연결된 자동화를 삭제할까요?"
   },
   "common": {
+    "saved": "저장됨",
     "copyCommand": "명령 복사",
     "nameRequired": "이름을 입력하세요.",
     "noChanges": "저장할 변경 사항이 없습니다.",

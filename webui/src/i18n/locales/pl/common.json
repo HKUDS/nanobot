@@ -151,7 +151,6 @@
       "forgetHint": "Usunięte zostanie tylko to zapisane połączenie. Pozostałe połączenia i dane na serwerze pozostaną bez zmian."
     },
     "activeForgetWarning": "Wszystkie karty korzystające z tego połączenia zostaną rozłączone. Niezapisane zmiany mogą zostać utracone.",
-    "saved": "Zapisano",
     "pair": {
       "waitingForLocal": "Łączenie z lokalnym nanobotem",
       "expiringDevice": "Autoryzacja wygasa {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Dostęp do internetu"
         }
       },
-      "save": "Zapisz zmiany",
       "discard": "Odrzuć zmiany",
       "saved": "Zapisano.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "Szukaj narzędzi",
       "selectedCount": "Włączone: {{count}}",
       "noMatchingTools": "Brak pasujących narzędzi",
-      "applyChanges": "Zapisz zmiany",
       "requestTimeout": "Upłynął limit czasu żądania",
       "connectionDetails": "Szczegóły połączenia",
       "credentials": "Dane uwierzytelniające",
@@ -1190,7 +1187,6 @@
       "save": "Zapisz",
       "apply": "Zastosuj",
       "saving": "Zapisywanie",
-      "savePreset": "Zapisz",
       "edit": "Edytuj",
       "delete": "Usuń",
       "deleting": "Usuwanie",
@@ -1200,6 +1196,7 @@
       "opening": "Otwieranie",
       "exporting": "Eksportowanie",
       "copyPath": "Kopiuj ścieżkę",
+      "discard": "Odrzuć",
       "discardChanges": "Odrzuć zmiany"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "Podaj dane uwierzytelniające lub skonfiguruj jedno z ustawień dostawcy.",
       "customProviderName": "Nazwa",
       "customProviderNamePlaceholder": "Mój dostawca modeli",
-      "saveProvider": "Zapisz dostawcę",
       "advancedOptions": "Opcje zaawansowane",
       "saveAdvancedBeforeSignIn": "Zapisz zmiany zaawansowane przed zalogowaniem.",
       "supportedAPIs": "Obsługiwane API",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Wymagana konfiguracja",
       "savedSecretPlaceholder": "Zapisany sekret",
       "savedSettings": "Zapisano ustawienia.",
-      "saveSettings": "Zapisz ustawienia",
       "selectChannel": "Pokaż ustawienia {{name}}",
       "showSecret": "Pokaż sekret",
       "toggleChannel": "Kanał {{name}}",
@@ -2768,6 +2763,7 @@
     "confirmDeleteAutomationsMany": "Usunąć zaznaczone tematy ({{count}}) i powiązane automatyzacje?"
   },
   "common": {
+    "saved": "Zapisano",
     "copyCommand": "Kopiuj polecenie",
     "nameRequired": "Wpisz nazwę.",
     "noChanges": "Brak zmian do zapisania.",

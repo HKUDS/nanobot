@@ -321,7 +321,7 @@ describe("Settings providers", () => {
     renderProviderManager({ initialSection: "models", initialSettings: payload });
     fireEvent.click(screen.getByRole("button", { name: "MiniMax (OpenAI)" }));
     const select = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
-    const save = screen.getByRole("button", { name: "Save provider" });
+    const save = screen.getByRole("button", { name: "Save" });
     const test = screen.getByRole("button", { name: "Test connection" });
     select("Mainland China");
     fireEvent.click(save);
@@ -358,7 +358,7 @@ describe("Settings providers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ollama" }));
     fireEvent.change(screen.getByLabelText("API URL"), { target: { value: "http://localhost:11434/v1" } });
     const test = screen.getByRole("button", { name: "Test connection" });
-    const save = screen.getByRole("button", { name: "Save provider" });
+    const save = screen.getByRole("button", { name: "Save" });
     expect(test).toBeEnabled();
     expect(save).toBeEnabled();
     fireEvent.click(test);
@@ -476,7 +476,7 @@ describe("Settings providers", () => {
         target: { value: "https://gateway.example/v1" },
       });
       if (save) fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "gateway-key" } });
-      await user.click(screen.getByRole("button", { name: save ? "Save provider" : "Cancel" }));
+      await user.click(screen.getByRole("button", { name: save ? "Save" : "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "OpenAI" })).not.toBeInTheDocument());
       expect(screen.getByRole("dialog", { name: "New preset" }), `save=${save}`).toBeVisible();
       expect(name, `save=${save}`).toHaveValue("Keep this draft");
@@ -1038,7 +1038,7 @@ describe("Settings providers", () => {
       "title",
       "Save advanced changes before signing in.",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(
@@ -1056,7 +1056,7 @@ describe("Settings providers", () => {
     const codexProxy = screen.getByRole("switch", { name: "Use proxy" });
     expect(codexProxy).not.toBeChecked();
     fireEvent.click(codexProxy);
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(
@@ -1082,7 +1082,7 @@ describe("Settings providers", () => {
     const useProxy = screen.getByRole("switch", { name: "Use proxy" });
     expect(useProxy).toBeChecked();
     fireEvent.click(useProxy);
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.provider.update",
       { provider: "openrouter", apiBase: "https://openrouter.ai/api/v1", apiKey: undefined, use_proxy: false },
@@ -1165,7 +1165,7 @@ describe("Settings providers", () => {
     const xSearch = screen.getByRole("switch", { name: "X Search" });
     expect(xSearch).toHaveAttribute("aria-checked", "true");
     fireEvent.click(xSearch);
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.provider.update", expect.objectContaining({ provider: "xai_grok" }), 20_000,
     ));
@@ -1173,7 +1173,7 @@ describe("Settings providers", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "OpenAI Codex" }));
     fireEvent.click(screen.getByRole("switch", { name: "Fast" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.provider.update", expect.objectContaining({ provider: "openai_codex" }), 20_000,
     ));
@@ -1184,7 +1184,7 @@ describe("Settings providers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to providers" }));
     fireEvent.click(screen.getByRole("button", { name: "OpenAI" }));
     fireEvent.click(screen.getByRole("switch", { name: "OpenAI web search" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "OpenAI" })).toBeVisible());
 
     await waitFor(() => {
@@ -1247,7 +1247,7 @@ describe("Settings providers", () => {
     const searchSwitch = screen.getByRole("switch", { name: "OpenAI web search" });
     expect(searchSwitch).toHaveAttribute("aria-checked", "true");
     fireEvent.click(searchSwitch);
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       const updateCall = requestMutationMock.mock.calls.find(([action]) => action === "settings.provider.update");
@@ -1402,7 +1402,7 @@ describe("Settings providers", () => {
     await user.click(screen.getByRole("switch", { name: "Responses" }));
     await user.click(screen.getByRole("combobox", { name: "Default API" }));
     await user.click(screen.getByRole("option", { name: "Responses" }));
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
       provider: "tenant", api: { supported_apis: ["anthropic_messages", "responses"], preferred_api: "responses" },
     }), 20_000));
@@ -1431,7 +1431,7 @@ describe("Settings providers", () => {
     expect(screen.getByRole("combobox", { name: "Default API" })).toHaveTextContent("Responses");
     await user.click(screen.getByRole("combobox", { name: "Default API" }));
     await user.click(screen.getByRole("option", { name: "Chat Completions" }));
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("dialog", { name: "Manage providers" })).toBeVisible());
     expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
       provider: "openai", api: { supported_apis: ["chat_completions"], preferred_api: "chat_completions" },
@@ -1441,7 +1441,7 @@ describe("Settings providers", () => {
     expect(screen.getByRole("combobox", { name: "Default API" })).toHaveTextContent("Chat Completions");
     await user.click(screen.getByRole("combobox", { name: "Default API" }));
     await user.click(screen.getByRole("option", { name: "Auto" }));
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("dialog", { name: "Manage providers" })).toBeVisible());
     expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
       provider: "openai", api: null,
@@ -1464,7 +1464,7 @@ describe("Settings providers", () => {
     expect(screen.queryByRole("switch", { name: "OpenAI web search" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("API URL"), { target: { value: "https://gateway.test/v1" } });
     fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "gateway-key" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
       provider: "openai", apiBase: "https://gateway.test/v1", apiKey: "gateway-key",
     }), 20_000));
@@ -1556,7 +1556,7 @@ describe("Settings providers", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit API key" }));
     await user.type(screen.getByPlaceholderText("Leave blank to keep the current key"), "sk-updated-key");
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     const toastAlert = await screen.findByRole("alert");
     expect(toastAlert).toHaveTextContent("Gateway rejected provider save");
     expect(toastAlert.closest('body > [data-toast-viewport="catalog"]')).not.toBeNull();

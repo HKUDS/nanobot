@@ -151,7 +151,6 @@
       "forgetHint": "Tiks noņemts tikai šis saglabātais savienojums. Citi savienojumi un dati serverī paliks."
     },
     "activeForgetWarning": "Visas cilnes, kas izmanto šo savienojumu, tiks atvienotas. Nesaglabātais darbs var tikt zaudēts.",
-    "saved": "Saglabāts",
     "pair": {
       "waitingForLocal": "Savienojas ar vietējo nanobot",
       "expiringDevice": "Autorizācijas derīgums beidzas {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Tīmekļa piekļuve"
         }
       },
-      "save": "Saglabāt izmaiņas",
       "discard": "Atmest izmaiņas",
       "saved": "Saglabāts.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "Meklēt rīkus",
       "selectedCount": "{{count}} iespējoti",
       "noMatchingTools": "Šai meklēšanai neatbilst neviens rīks",
-      "applyChanges": "Saglabāt izmaiņas",
       "requestTimeout": "Pieprasījuma noildze",
       "connectionDetails": "Savienojuma detaļas",
       "credentials": "Piekļuves dati",
@@ -1190,7 +1187,6 @@
       "save": "Saglabāt",
       "apply": "Lietot",
       "saving": "Saglabā",
-      "savePreset": "Saglabāt",
       "edit": "Rediģēt",
       "delete": "Dzēst",
       "deleting": "Dzēš",
@@ -1200,6 +1196,7 @@
       "opening": "Atver",
       "exporting": "Eksportē",
       "copyPath": "Kopēt ceļu",
+      "discard": "Atmest",
       "discardChanges": "Atmest izmaiņas"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "Ievadiet piekļuves datus vai konfigurējiet sniedzēja iestatījumu.",
       "customProviderName": "Nosaukums",
       "customProviderNamePlaceholder": "Mans modeļu sniedzējs",
-      "saveProvider": "Saglabāt sniedzēju",
       "advancedOptions": "Papildu opcijas",
       "saveAdvancedBeforeSignIn": "Pirms pierakstīšanās saglabājiet papildu izmaiņas.",
       "supportedAPIs": "Atbalstītie API",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Obligātā iestatīšana",
       "savedSecretPlaceholder": "Saglabātais noslēpums",
       "savedSettings": "Iestatījumi saglabāti.",
-      "saveSettings": "Saglabāt iestatījumus",
       "selectChannel": "Skatīt {{name}} iestatījumus",
       "showSecret": "Rādīt noslēpumu",
       "toggleChannel": "Kanāls {{name}}",
@@ -2758,6 +2753,7 @@
     "confirmDeleteAutomationsMany": "Dzēst tēmas ({{count}}) un ar tām saistītās automatizācijas?"
   },
   "common": {
+    "saved": "Saglabāts",
     "copyCommand": "Kopēt komandu",
     "nameRequired": "Ievadiet nosaukumu.",
     "noChanges": "Nav izmaiņu, ko saglabāt.",

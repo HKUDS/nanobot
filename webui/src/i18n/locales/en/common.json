@@ -151,7 +151,6 @@
       "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
     },
     "activeForgetWarning": "All tabs using this connection will disconnect. Unsaved work may be lost.",
-    "saved": "Saved",
     "pair": {
       "waitingForLocal": "Connecting to local nanobot",
       "expiringDevice": "Authorization expires {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Web access"
         }
       },
-      "save": "Save changes",
       "discard": "Discard changes",
       "saved": "Saved.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "Search tools",
       "selectedCount": "{{count}} enabled",
       "noMatchingTools": "No tools match this search",
-      "applyChanges": "Save changes",
       "requestTimeout": "Request timed out",
       "connectionDetails": "Connection details",
       "credentials": "Credentials",
@@ -1190,7 +1187,6 @@
       "save": "Save",
       "apply": "Apply",
       "saving": "Saving",
-      "savePreset": "Save",
       "edit": "Edit",
       "delete": "Delete",
       "deleting": "Deleting",
@@ -1200,6 +1196,7 @@
       "opening": "Opening",
       "exporting": "Exporting",
       "copyPath": "Copy path",
+      "discard": "Discard",
       "discardChanges": "Discard changes"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "Enter a credential or configure a provider setting.",
       "customProviderName": "Name",
       "customProviderNamePlaceholder": "My model provider",
-      "saveProvider": "Save provider",
       "advancedOptions": "Advanced options",
       "saveAdvancedBeforeSignIn": "Save advanced changes before signing in.",
       "supportedAPIs": "Supported APIs",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Required setup",
       "savedSecretPlaceholder": "Saved secret",
       "savedSettings": "Settings saved.",
-      "saveSettings": "Save settings",
       "selectChannel": "View {{name}} settings",
       "showSecret": "Show secret",
       "toggleChannel": "{{name}} channel",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "Delete {{count}} topics and linked automations?"
   },
   "common": {
+    "saved": "Saved",
     "copyCommand": "Copy command",
     "nameRequired": "Enter a name.",
     "noChanges": "No changes to save.",

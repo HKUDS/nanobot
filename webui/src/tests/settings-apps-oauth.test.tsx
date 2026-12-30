@@ -374,7 +374,7 @@ describe("SettingsView Apps catalog", () => {
       expect(screen.getByText("Save the server, then select Connect to sign in.")).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("switch", { name: "Use proxy" }));
-      fireEvent.click(screen.getByRole("button", { name: "Save MCP server" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await waitFor(() => {
         const saveCall = requestMutationMock.mock.calls.find(([action]) => action === "settings.mcp.custom");

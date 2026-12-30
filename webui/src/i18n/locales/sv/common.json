@@ -151,7 +151,6 @@
       "forgetHint": "Endast den här sparade anslutningen tas bort. Andra anslutningar och data på servern finns kvar."
     },
     "activeForgetWarning": "Alla flikar som använder den här anslutningen kopplas från. Osparade ändringar kan gå förlorade.",
-    "saved": "Sparad",
     "pair": {
       "waitingForLocal": "Ansluter till lokal nanobot",
       "expiringDevice": "Auktoriseringen går ut {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Webbåtkomst"
         }
       },
-      "save": "Spara ändringar",
       "discard": "Förkasta ändringar",
       "saved": "Sparat.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "Sök verktyg",
       "selectedCount": "Aktiverade: {{count}}",
       "noMatchingTools": "Inga verktyg matchar den här sökningen",
-      "applyChanges": "Spara ändringar",
       "requestTimeout": "Tidsgränsen för begäran överskreds",
       "connectionDetails": "Anslutningsinformation",
       "credentials": "Autentiseringsuppgifter",
@@ -1190,7 +1187,6 @@
       "save": "Spara",
       "apply": "Tillämpa",
       "saving": "Sparar",
-      "savePreset": "Spara",
       "edit": "Redigera",
       "delete": "Ta bort",
       "deleting": "Tar bort",
@@ -1200,6 +1196,7 @@
       "opening": "Öppnar",
       "exporting": "Exporterar",
       "copyPath": "Kopiera sökväg",
+      "discard": "Förkasta",
       "discardChanges": "Förkasta ändringar"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "Ange autentiseringsuppgifter eller konfigurera en leverantörsinställning.",
       "customProviderName": "Namn",
       "customProviderNamePlaceholder": "Min modelleverantör",
-      "saveProvider": "Spara leverantör",
       "advancedOptions": "Avancerade alternativ",
       "saveAdvancedBeforeSignIn": "Spara avancerade ändringar innan du loggar in.",
       "supportedAPIs": "API:er som stöds",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Obligatorisk konfiguration",
       "savedSecretPlaceholder": "Sparad hemlighet",
       "savedSettings": "Inställningarna sparades.",
-      "saveSettings": "Spara inställningar",
       "selectChannel": "Visa inställningar för {{name}}",
       "showSecret": "Visa hemlighet",
       "toggleChannel": "Kanalen {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "Ta bort {{count}} ämnen och kopplade automatiseringar?"
   },
   "common": {
+    "saved": "Sparad",
     "copyCommand": "Kopiera kommando",
     "nameRequired": "Ange ett namn.",
     "noChanges": "Inga ändringar att spara.",

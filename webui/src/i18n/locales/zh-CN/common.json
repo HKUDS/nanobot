@@ -151,7 +151,6 @@
       "forgetHint": "只移除此电脑上的这条连接，其他连接和服务器上的数据会保留。"
     },
     "activeForgetWarning": "也会断开正在使用此连接的标签页，未保存的内容可能丢失。",
-    "saved": "已保存",
     "pair": {
       "waitingForLocal": "正在连接本机 nanobot",
       "expiringDevice": "授权将于 {{date}} 到期。",
@@ -749,7 +748,6 @@
           "title": "网页访问"
         }
       },
-      "save": "保存修改",
       "discard": "放弃修改",
       "saved": "已保存。",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "搜索工具",
       "selectedCount": "已启用 {{count}} 个",
       "noMatchingTools": "没有匹配的工具",
-      "applyChanges": "保存更改",
       "requestTimeout": "请求超时",
       "connectionDetails": "连接详情",
       "credentials": "凭据",
@@ -1190,7 +1187,6 @@
       "save": "保存",
       "apply": "应用",
       "saving": "正在保存",
-      "savePreset": "保存",
       "edit": "编辑",
       "delete": "删除",
       "deleting": "正在删除",
@@ -1200,6 +1196,7 @@
       "opening": "正在打开",
       "exporting": "正在导出",
       "copyPath": "复制路径",
+      "discard": "放弃",
       "discardChanges": "放弃更改"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "请输入凭据或配置一项提供商设置。",
       "customProviderName": "名称",
       "customProviderNamePlaceholder": "例如：公司模型网关",
-      "saveProvider": "保存提供商",
       "advancedOptions": "高级选项",
       "saveAdvancedBeforeSignIn": "请先保存高级选项再登录。",
       "supportedAPIs": "支持的协议",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "必需配置",
       "savedSecretPlaceholder": "已保存的密钥",
       "savedSettings": "设置已保存。",
-      "saveSettings": "保存设置",
       "selectChannel": "查看 {{name}} 设置",
       "showSecret": "显示密钥",
       "toggleChannel": "启用 {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "删除 {{count}} 个话题及关联的自动化？"
   },
   "common": {
+    "saved": "已保存",
     "copyCommand": "复制命令",
     "nameRequired": "请输入名称。",
     "noChanges": "没有需要保存的更改。",

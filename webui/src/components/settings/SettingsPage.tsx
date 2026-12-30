@@ -615,7 +615,7 @@ export function SettingsPage(props: SettingsPageProps) {
             <Button variant="outline" disabled={saving} onClick={navigation.discard}>{t("settings.runtimeConfig.discard")}</Button>
             {pending && !pending.failed && (
               <Button disabled={saving} onClick={navigation.save}>
-                {saving ? t("settings.actions.saving") : t("settings.runtimeConfig.save")}
+                {saving ? t("settings.actions.saving") : t("settings.actions.save")}
               </Button>
             )}
           </DialogFooter>

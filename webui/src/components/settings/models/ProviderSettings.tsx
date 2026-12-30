@@ -417,7 +417,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
           onSave={save} disabled={saving || (!oauth && needsKey)} reason={reason()}>
           {oauth && savingFields && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
           {savingFields ? t("settings.actions.saving") : oauth || provider?.configured
-            ? t("settings.providers.saveProvider", "Save provider") : t("settings.providers.addProvider", "Add provider")}
+            ? t("settings.actions.save") : t("settings.providers.addProvider", "Add provider")}
         </SettingsSaveButton>}
       </div>
     </>;

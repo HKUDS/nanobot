@@ -151,7 +151,6 @@
       "forgetHint": "Seule cette connexion enregistrée sera supprimée. Les autres connexions et les données du serveur restent intactes."
     },
     "activeForgetWarning": "Tous les onglets utilisant cette connexion seront déconnectés. Le travail non enregistré peut être perdu.",
-    "saved": "Enregistré",
     "pair": {
       "waitingForLocal": "Connexion à nanobot sur cet ordinateur",
       "expiringDevice": "L’autorisation expire le {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Accès web"
         }
       },
-      "save": "Enregistrer les modifications",
       "discard": "Annuler les modifications",
       "saved": "Enregistré.",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "Enregistrer",
       "apply": "Appliquer",
       "saving": "Enregistrement",
-      "savePreset": "Enregistrer",
       "delete": "Supprimer",
       "deleting": "Suppression",
       "edit": "Modifier",
@@ -991,6 +988,7 @@
       "opening": "Ouverture",
       "exporting": "Exportation",
       "copyPath": "Copier le chemin",
+      "discard": "Ignorer",
       "discardChanges": "Ignorer les modifications"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "Saisissez un identifiant ou configurez un paramètre du fournisseur.",
       "customProviderName": "Nom",
       "customProviderNamePlaceholder": "Mon fournisseur de modèles",
-      "saveProvider": "Enregistrer le fournisseur",
       "advancedOptions": "Options avancées",
       "saveAdvancedBeforeSignIn": "Enregistrez les options avancées avant de vous connecter.",
       "supportedAPIs": "API prises en charge",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "Rechercher des outils",
       "selectedCount": "{{count}} activés",
       "noMatchingTools": "Aucun outil correspondant",
-      "applyChanges": "Enregistrer",
       "requestTimeout": "La requête a expiré",
       "connectionDetails": "Détails de connexion",
       "credentials": "Identifiants",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Configuration requise",
       "savedSecretPlaceholder": "Secret enregistré",
       "savedSettings": "Paramètres enregistrés.",
-      "saveSettings": "Enregistrer les paramètres",
       "selectChannel": "Afficher les paramètres de {{name}}",
       "showSecret": "Afficher le secret",
       "toggleChannel": "Activer {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "Supprimer {{count}} sujets et leurs automatisations liées ?"
   },
   "common": {
+    "saved": "Enregistré",
     "copyCommand": "Copier la commande",
     "nameRequired": "Saisissez un nom.",
     "noChanges": "Aucune modification à enregistrer.",

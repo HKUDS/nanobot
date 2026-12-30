@@ -1086,7 +1086,7 @@ describe("shared-proxy-setup", () => {
       fireEvent.click(within(setup).getByRole("button", { name: "Cancel" }));
       fireEvent.click(within(parent).getByRole("tab", { name: "Tools" }));
       expect(within(parent).getByRole("switch", { name: "write_note" })).not.toBeChecked();
-      expect(within(parent).getByRole("button", { name: "Save changes" })).toBeEnabled();
+      expect(within(parent).getByRole("button", { name: "Save" })).toBeEnabled();
       expect(requestMutationMock).not.toHaveBeenCalled();
     });
 

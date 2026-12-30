@@ -219,7 +219,6 @@ describe("i18n", () => {
     "settings.channels.requiredSetup",
     "settings.channels.savedSecretPlaceholder",
     "settings.channels.savedSettings",
-    "settings.channels.saveSettings",
     "settings.channels.selectChannel",
     "settings.channels.showSecret",
     "settings.channels.toggleChannel",
@@ -598,6 +597,9 @@ describe("i18n", () => {
         expect(common.settings.rows.theme, `locale=${locale}`).toBeTruthy();
         expect(common.settings.status.loading, `locale=${locale}`).toBeTruthy();
         expect(common.settings.actions.save, `locale=${locale}`).toBeTruthy();
+        expect(common.settings.actions.discard, `locale=${locale}`).toBeTruthy();
+        expect(common.common.saved, `locale=${locale}`).toBeTruthy();
+        expect(common.common.saved, `locale=${locale}`).not.toEqual(common.settings.actions.save);
         expect(common.settings.actions.edit, `locale=${locale}`).toBeTruthy();
         expect(common.settings.byok.apiKeyRequired, `locale=${locale}`).toBeTruthy();
         expect(common.settings.byok.showApiKey, `locale=${locale}`).toBeTruthy();

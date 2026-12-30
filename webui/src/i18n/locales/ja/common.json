@@ -151,7 +151,6 @@
       "forgetHint": "この保存済み接続のみが削除されます。他の接続やサーバー上のデータは保持されます。"
     },
     "activeForgetWarning": "この接続を使用しているすべてのタブが切断されます。未保存の内容が失われる可能性があります。",
-    "saved": "保存済み",
     "pair": {
       "waitingForLocal": "このコンピューターの nanobot に接続しています",
       "expiringDevice": "認証は {{date}} に期限切れになります。",
@@ -749,7 +748,6 @@
           "title": "ウェブアクセス"
         }
       },
-      "save": "変更を保存",
       "discard": "変更を破棄",
       "saved": "保存しました。",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "保存",
       "apply": "適用",
       "saving": "保存中",
-      "savePreset": "保存",
       "delete": "削除",
       "deleting": "削除中",
       "edit": "編集",
@@ -991,6 +988,7 @@
       "opening": "開いています",
       "exporting": "書き出しています",
       "copyPath": "パスをコピー",
+      "discard": "破棄",
       "discardChanges": "変更を破棄"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "認証情報を入力するか、プロバイダーの設定項目を指定してください。",
       "customProviderName": "名前",
       "customProviderNamePlaceholder": "マイモデルプロバイダー",
-      "saveProvider": "プロバイダーを保存",
       "advancedOptions": "詳細オプション",
       "saveAdvancedBeforeSignIn": "サインインする前に詳細オプションを保存してください。",
       "supportedAPIs": "対応する API",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "ツールを検索",
       "selectedCount": "{{count}} 件有効",
       "noMatchingTools": "一致するツールはありません",
-      "applyChanges": "変更を保存",
       "requestTimeout": "リクエストがタイムアウトしました",
       "connectionDetails": "接続情報",
       "credentials": "認証情報",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "必要な設定",
       "savedSecretPlaceholder": "保存済みのシークレット",
       "savedSettings": "設定を保存しました。",
-      "saveSettings": "設定を保存",
       "selectChannel": "{{name}} の設定を表示",
       "showSecret": "シークレットを表示",
       "toggleChannel": "{{name}} を有効にする",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "{{count}} 件のトピックと関連する自動化を削除しますか？"
   },
   "common": {
+    "saved": "保存済み",
     "copyCommand": "コマンドをコピー",
     "nameRequired": "名前を入力してください。",
     "noChanges": "保存する変更はありません。",

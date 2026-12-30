@@ -70,7 +70,7 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
     expect(onToolsChange).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(onToolsChange).toHaveBeenCalledWith("docs", ["write_note", "list_sources"]);
     cleanup();
 
@@ -133,11 +133,11 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByText("0 enabled")).toBeInTheDocument();
     expect(enableAll).toBeEnabled();
     expect(disableAll).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeVisible();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(within(dialog).getByText("3 enabled")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Refresh tools" }));
     expect(onAction).toHaveBeenCalledWith("test", "docs");
@@ -168,7 +168,7 @@ describe("McpManagementDialog", () => {
     expect(details).toHaveAttribute("aria-expanded", "true");
     expect(within(describedDialog).getByText("Full-text query across indexed knowledge articles.")).toBeVisible();
     expect(within(describedDialog).getByRole("switch", { name: "search_docs" })).toBeChecked();
-    expect(within(describedDialog).queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(within(describedDialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(within(describedDialog).queryByRole("button", { name: "list_sources" })).not.toBeInTheDocument();
     fireEvent.change(within(describedDialog).getByRole("textbox", { name: "Search tools" }), {
       target: { value: "markdown" },
@@ -289,7 +289,7 @@ describe("McpManagementDialog", () => {
     expect(within(skeletonDialog).getByRole("switch", { name: /search_docs/ })).not.toBeChecked();
     expect(within(skeletonDialog).getByRole("switch", { name: /write_note/ })).toBeChecked();
     expect(within(skeletonDialog).getByText("2 enabled")).toBeInTheDocument();
-    expect(within(skeletonDialog).getByRole("button", { name: "Save changes" })).toBeEnabled();
+    expect(within(skeletonDialog).getByRole("button", { name: "Save" })).toBeEnabled();
     cleanup();
 
     for (const { error, message } of [
@@ -334,7 +334,7 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
-    expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeVisible();
     const overview = within(dialog).getByRole("tabpanel", { name: "Overview" });
     expect(within(overview).getByText("3 enabled")).toBeVisible();
 
@@ -358,7 +358,7 @@ describe("McpManagementDialog", () => {
     fireEvent.click(saveAndReconnect);
 
     const reconnectConfirm = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
-    fireEvent.click(within(reconnectConfirm).getByRole("button", { name: "Save changes" }));
+    fireEvent.click(within(reconnectConfirm).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onToolsChange).toHaveBeenCalledWith("docs", ["write_note", "list_sources"]));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith("reconnect", "docs", { api_key: "sk-new-secret" }));
 

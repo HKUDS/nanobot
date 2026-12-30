@@ -517,7 +517,7 @@ describe("Runtime configuration settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "gateway.port": 18791 } }, 20_000,
     ));
@@ -654,7 +654,7 @@ describe("Runtime configuration settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "System" }));
     const tabDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
-    fireEvent.click(within(tabDialog).getByRole("button", { name: "Save changes" }));
+    fireEvent.click(within(tabDialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
       "settings.runtime_config.update", { values: { "gateway.port": 18799 } }, 20_000,
     ));

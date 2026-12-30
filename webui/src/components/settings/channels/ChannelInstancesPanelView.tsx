@@ -130,13 +130,13 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
           <Button type="button" size="sm" variant="ghost" data-discard-edit="" disabled={!!pending}
             onClick={draft.reset}
             className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground">
-            {t("settings.actions.discardChanges")}
+            {t("settings.actions.discard")}
           </Button>
         )}
         <Button type="button" size="sm" variant="secondary" disabled={!!pending} onClick={() => void apply(selected)}
           className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
           {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
-          {t("settings.channels.saveSettings")}
+          {t("settings.actions.save")}
         </Button>
       </div>
     </form>

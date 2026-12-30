@@ -122,7 +122,7 @@ function presetSaveButton() {
 }
 
 function expectPresetSaved() {
-  expect(within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Preset saved", hidden: true })).toBeDisabled();
+  expect(within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Saved", hidden: true })).toBeDisabled();
 }
 
 function expectGuardedPresetSave() {
@@ -655,7 +655,7 @@ describe("Settings models", () => {
       fireEvent.blur(nameInput);
       expect(requestMutationMock).not.toHaveBeenCalled();
       fireEvent.click(presetSaveButton());
-      expect(await screen.findByRole("button", { name: "Preset saved" })).toBeDisabled();
+      expect(await screen.findByRole("button", { name: "Saved" })).toBeDisabled();
       expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.model_configuration.update", { include_usage: false, name: "primary", new_name: "Codex" }, 20_000,
       );
@@ -681,7 +681,7 @@ describe("Settings models", () => {
     expect(screen.getByTestId("model-call-order-row-primary")).toBeInTheDocument();
     expect(nameInput).toHaveValue("Codex");
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
-    expect(screen.queryByRole("button", { name: "Preset saved" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Saved" })).not.toBeInTheDocument();
     expect(nameInput).toHaveFocus();
   });
 
@@ -1995,7 +1995,7 @@ describe("Model preset image input", () => {
     const nameInput = screen.getByRole("textbox", { name: "Preset name" });
     fireEvent.focus(nameInput);
     fireEvent.change(nameInput, { target: { value: "broken-name" } });
-    const discardBtn = screen.getByRole("button", { name: "Discard changes" });
+    const discardBtn = screen.getByRole("button", { name: "Discard" });
     expect(discardBtn).toHaveAttribute("data-discard-edit");
     fireEvent.blur(nameInput, { relatedTarget: discardBtn });
     fireEvent.click(discardBtn);
@@ -2012,7 +2012,7 @@ describe("Model preset image input", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/default/i);
     expect(requestMutationMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(requestMutationMock).not.toHaveBeenCalled();
 
@@ -2021,7 +2021,7 @@ describe("Model preset image input", () => {
     fireEvent.keyDown(providerPicker, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "Anthropic" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Select or enter a model.");
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await togglePresetEditor("primary");
@@ -2033,7 +2033,7 @@ describe("Model preset image input", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a temperature between 0 and 2.");
     fireEvent.change(screen.getByLabelText("Context window"), { target: { value: "bogus" } });
     expect(screen.getAllByRole("alert").some((el) => /token count/i.test(el.textContent ?? ""))).toBe(true);
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("button", { name: "Discard changes" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Advanced options" })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

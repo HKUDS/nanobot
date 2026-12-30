@@ -151,7 +151,6 @@
       "forgetHint": "רק החיבור השמור הזה יוסר. חיבורים ונתונים אחרים בשרת יישארו."
     },
     "activeForgetWarning": "כל הכרטיסיות המשתמשות בחיבור זה יתנתקו. עבודה שלא נשמרה עלולה ללכת לאיבוד.",
-    "saved": "נשמר",
     "pair": {
       "waitingForLocal": "מתחבר ל־nanobot המקומי",
       "expiringDevice": "ההרשאה בתוקף עד {{date}}.",
@@ -749,7 +748,6 @@
           "title": "גישה לאינטרנט"
         }
       },
-      "save": "שמירת השינויים",
       "discard": "ביטול השינויים",
       "saved": "נשמר.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "חיפוש כלים",
       "selectedCount": "פעילים: {{count}}",
       "noMatchingTools": "אין כלים שתואמים לחיפוש זה",
-      "applyChanges": "שמירת השינויים",
       "requestTimeout": "תם הזמן שהוקצב לבקשה",
       "connectionDetails": "פרטי חיבור",
       "credentials": "פרטי גישה",
@@ -1190,7 +1187,6 @@
       "save": "שמירה",
       "apply": "החלה",
       "saving": "שומר…",
-      "savePreset": "שמירה",
       "edit": "עריכה",
       "delete": "מחיקה",
       "deleting": "מוחק",
@@ -1200,6 +1196,7 @@
       "opening": "פותח",
       "exporting": "מייצא",
       "copyPath": "העתק נתיב",
+      "discard": "ביטול",
       "discardChanges": "בטל שינויים"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "הזינו פרטי גישה או הגדירו אחת מהאפשרויות של הספק.",
       "customProviderName": "שם",
       "customProviderNamePlaceholder": "ספק המודלים שלי",
-      "saveProvider": "שמירת הספק",
       "advancedOptions": "אפשרויות מתקדמות",
       "saveAdvancedBeforeSignIn": "לפני הכניסה יש לשמור את השינויים בהגדרות המתקדמות.",
       "supportedAPIs": "ממשקי API נתמכים",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "הגדרה נדרשת",
       "savedSecretPlaceholder": "סוד שמור",
       "savedSettings": "ההגדרות נשמרו.",
-      "saveSettings": "שמירת ההגדרות",
       "selectChannel": "הצגת הגדרות {{name}}",
       "showSecret": "הצגת הסוד",
       "toggleChannel": "ערוץ {{name}}",
@@ -2758,6 +2753,7 @@
     "confirmDeleteAutomationsMany": "למחוק {{count}} נושאים ואוטומציות מקושרות?"
   },
   "common": {
+    "saved": "נשמר",
     "copyCommand": "העתקת הפקודה",
     "nameRequired": "הזינו שם.",
     "noChanges": "אין שינויים לשמירה.",

@@ -110,7 +110,7 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const description = mcpDescription(preset, t);
-  const saveLabel = t("settings.mcp.applyChanges", "Save changes");
+  const saveLabel = t("settings.actions.save");
 
   const remote = preset.transport !== "stdio";
   const fieldEdits = preset.required_fields.some(field => Boolean(values[field.name]?.trim()));

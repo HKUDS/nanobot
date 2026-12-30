@@ -151,7 +151,6 @@
       "forgetHint": "Будет удалено только это сохранённое подключение. Другие подключения и данные на сервере сохранятся."
     },
     "activeForgetWarning": "Все вкладки, использующие это подключение, будут отключены. Несохранённые данные могут быть потеряны.",
-    "saved": "Сохранён",
     "pair": {
       "waitingForLocal": "Подключение к локальному nanobot",
       "expiringDevice": "Срок действия авторизации истекает {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Веб-доступ"
         }
       },
-      "save": "Сохранить изменения",
       "discard": "Отменить изменения",
       "saved": "Сохранено.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "Поиск инструментов",
       "selectedCount": "Включено инструментов: {{count}}",
       "noMatchingTools": "Нет подходящих инструментов",
-      "applyChanges": "Сохранить изменения",
       "requestTimeout": "Истекло время ожидания запроса",
       "connectionDetails": "Сведения о подключении",
       "credentials": "Учётные данные",
@@ -1190,7 +1187,6 @@
       "save": "Сохранить",
       "apply": "Применить",
       "saving": "Сохранение",
-      "savePreset": "Сохранить",
       "edit": "Изменить",
       "delete": "Удалить",
       "deleting": "Удаление",
@@ -1200,6 +1196,7 @@
       "opening": "Открытие",
       "exporting": "Экспорт",
       "copyPath": "Скопировать путь",
+      "discard": "Отменить",
       "discardChanges": "Отменить изменения"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "Введите учётные данные или настройте параметр провайдера.",
       "customProviderName": "Название",
       "customProviderNamePlaceholder": "Мой провайдер моделей",
-      "saveProvider": "Сохранить провайдера",
       "advancedOptions": "Дополнительные параметры",
       "saveAdvancedBeforeSignIn": "Сохраните дополнительные изменения перед входом.",
       "supportedAPIs": "Поддерживаемые API",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Обязательная настройка",
       "savedSecretPlaceholder": "Сохранённый секрет",
       "savedSettings": "Настройки сохранены.",
-      "saveSettings": "Сохранить настройки",
       "selectChannel": "Просмотреть настройки {{name}}",
       "showSecret": "Показать секрет",
       "toggleChannel": "Канал {{name}}",
@@ -2768,6 +2763,7 @@
     "confirmDeleteAutomationsMany": "Удалить тем: {{count}} и связанные автоматизации?"
   },
   "common": {
+    "saved": "Сохранён",
     "copyCommand": "Копировать команду",
     "nameRequired": "Введите название.",
     "noChanges": "Нет изменений для сохранения.",

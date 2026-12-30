@@ -151,7 +151,6 @@
       "forgetHint": "Chỉ kết nối đã lưu này bị xóa. Các kết nối khác và dữ liệu trên máy chủ vẫn được giữ nguyên."
     },
     "activeForgetWarning": "Tất cả thẻ đang dùng kết nối này sẽ bị ngắt. Nội dung chưa lưu có thể bị mất.",
-    "saved": "Đã lưu",
     "pair": {
       "waitingForLocal": "Đang kết nối với nanobot trên máy tính này",
       "expiringDevice": "Quyền truy cập hết hạn vào {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Truy cập web"
         }
       },
-      "save": "Lưu thay đổi",
       "discard": "Hủy thay đổi",
       "saved": "Đã lưu.",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "Lưu",
       "apply": "Áp dụng",
       "saving": "Đang lưu",
-      "savePreset": "Lưu",
       "delete": "Xóa",
       "deleting": "Đang xóa",
       "edit": "Sửa",
@@ -991,6 +988,7 @@
       "opening": "Đang mở",
       "exporting": "Đang xuất",
       "copyPath": "Sao chép đường dẫn",
+      "discard": "Hủy",
       "discardChanges": "Hủy thay đổi"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "Nhập thông tin xác thực hoặc thiết lập một tùy chọn của nhà cung cấp.",
       "customProviderName": "Tên",
       "customProviderNamePlaceholder": "Nhà cung cấp mô hình của tôi",
-      "saveProvider": "Lưu nhà cung cấp",
       "advancedOptions": "Tùy chọn nâng cao",
       "saveAdvancedBeforeSignIn": "Lưu các thay đổi nâng cao trước khi đăng nhập.",
       "supportedAPIs": "API được hỗ trợ",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "Tìm công cụ",
       "selectedCount": "Đã bật {{count}}",
       "noMatchingTools": "Không có công cụ phù hợp",
-      "applyChanges": "Lưu thay đổi",
       "requestTimeout": "Yêu cầu đã hết thời gian chờ",
       "connectionDetails": "Chi tiết kết nối",
       "credentials": "Thông tin xác thực",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Thiết lập bắt buộc",
       "savedSecretPlaceholder": "Khóa bí mật đã lưu",
       "savedSettings": "Đã lưu cài đặt.",
-      "saveSettings": "Lưu cài đặt",
       "selectChannel": "Xem cài đặt {{name}}",
       "showSecret": "Hiện khóa bí mật",
       "toggleChannel": "Bật {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "Xóa {{count}} chủ đề và các tự động hóa liên kết?"
   },
   "common": {
+    "saved": "Đã lưu",
     "copyCommand": "Sao chép lệnh",
     "nameRequired": "Nhập tên.",
     "noChanges": "Không có thay đổi nào để lưu.",

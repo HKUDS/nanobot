@@ -151,7 +151,6 @@
       "forgetHint": "Solo se quitará esta conexión guardada. Las demás conexiones y los datos del servidor permanecerán."
     },
     "activeForgetWarning": "Se desconectarán todas las pestañas que usen esta conexión. El trabajo sin guardar puede perderse.",
-    "saved": "Guardado",
     "pair": {
       "waitingForLocal": "Conectando con nanobot en este equipo",
       "expiringDevice": "La autorización vence el {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Acceso web"
         }
       },
-      "save": "Guardar cambios",
       "discard": "Descartar cambios",
       "saved": "Guardado.",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "Guardar",
       "apply": "Aplicar",
       "saving": "Guardando",
-      "savePreset": "Guardar",
       "delete": "Eliminar",
       "deleting": "Eliminando",
       "edit": "Editar",
@@ -991,6 +988,7 @@
       "opening": "Abriendo",
       "exporting": "Exportando",
       "copyPath": "Copiar ruta",
+      "discard": "Descartar",
       "discardChanges": "Descartar cambios"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "Introduce una credencial o configura una opción del proveedor.",
       "customProviderName": "Nombre",
       "customProviderNamePlaceholder": "Mi proveedor de modelos",
-      "saveProvider": "Guardar proveedor",
       "advancedOptions": "Opciones avanzadas",
       "saveAdvancedBeforeSignIn": "Guarda los cambios avanzados antes de iniciar sesión.",
       "supportedAPIs": "API compatibles",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "Buscar herramientas",
       "selectedCount": "{{count}} activadas",
       "noMatchingTools": "No hay herramientas coincidentes",
-      "applyChanges": "Guardar cambios",
       "requestTimeout": "Se agotó el tiempo de espera de la solicitud",
       "connectionDetails": "Detalles de conexión",
       "credentials": "Credenciales",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Configuración requerida",
       "savedSecretPlaceholder": "Secreto guardado",
       "savedSettings": "Configuración guardada.",
-      "saveSettings": "Guardar configuración",
       "selectChannel": "Ver la configuración de {{name}}",
       "showSecret": "Mostrar secreto",
       "toggleChannel": "Activar {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "¿Eliminar {{count}} temas y sus automatizaciones vinculadas?"
   },
   "common": {
+    "saved": "Guardado",
     "copyCommand": "Copiar comando",
     "nameRequired": "Introduce un nombre.",
     "noChanges": "No hay cambios que guardar.",

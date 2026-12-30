@@ -46,10 +46,13 @@ export function useChannelDraft(
   function toggleSecret(key: string) {
     setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }));
   }
+  function hideSecret(key: string) {
+    setVisibleSecrets((current) => ({ ...current, [key]: false }));
+  }
   function reset() {
     setDraft({ identity, signature, values: defaultChannelFieldValues(fields, config), touched: new Set() });
     setVisibleSecrets({});
   }
 
-  return { values, touched, dirty: touched.size > 0, change, acknowledge, reset, visibleSecrets, toggleSecret };
+  return { values, touched, dirty: touched.size > 0, change, acknowledge, reset, visibleSecrets, toggleSecret, hideSecret };
 }

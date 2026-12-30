@@ -318,10 +318,10 @@ export function ModelsSettings(props: ModelProps) {
     setAdvancedOpen(false);
   }
   const discardButton = (nested: boolean) => (
-    <Button type="button" size="sm" variant={nested ? "secondary" : "ghost"} data-discard-edit=""
-      className={cn("rounded-full", !nested && "text-muted-foreground")}
+    <Button type="button" size="sm" variant="ghost" data-discard-edit=""
+      className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
       disabled={nested ? saving : busy} onClick={() => discard(nested)}>
-      {t("settings.actions.discardChanges")}
+      {t("settings.actions.discard")}
     </Button>
   );
   const newPreset = {
@@ -507,9 +507,10 @@ export function ModelsSettings(props: ModelProps) {
             {primarySelected && <span id="model-preset-delete-hint" className="sr-only">{deleteHint}</span>}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {!creating && dirty && discardButton(false)}
-          <SettingsSaveButton {...outlineButton} disabled={busy || presetSaved} reason={saveReason}
+          <SettingsSaveButton size="sm" variant="secondary" disabled={busy || presetSaved} reason={saveReason}
+            className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover"
             onSave={async () => {
               setAttemptedSave(true);
               if (await modelActions.saveModelSettings()) {
@@ -518,7 +519,7 @@ export function ModelsSettings(props: ModelProps) {
               }
             }}>
             {saving || creatingSaving ? t("settings.actions.saving")
-              : presetSaved ? t("settings.models.presetCreated") : t("settings.actions.savePreset")}
+              : presetSaved ? t("common.saved") : t("settings.actions.save")}
           </SettingsSaveButton>
         </div>
       </div>

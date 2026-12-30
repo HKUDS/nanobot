@@ -35,7 +35,7 @@ export function PairRouteSettingsView({
     role: "status", className: "mr-auto flex items-center gap-1.5 text-xs text-muted-foreground",
     children: <><CheckMotion fade={false} className="inline-flex text-emerald-600 dark:text-emerald-400">
       <Check aria-hidden className="h-3.5 w-3.5" />
-    </CheckMotion>{t("remote.saved")}</>,
+    </CheckMotion>{t("common.saved")}</>,
   };
   const hidden = { opacity: 0, x: -4, filter: "blur(2px)" };
   return <div className="space-y-3">

@@ -151,7 +151,6 @@
       "forgetHint": "只移除此電腦上的這筆連線，其他連線與伺服器上的資料會保留。"
     },
     "activeForgetWarning": "也會中斷正在使用此連線的分頁，未儲存的內容可能遺失。",
-    "saved": "已儲存",
     "pair": {
       "waitingForLocal": "正在連線到本機 nanobot",
       "expiringDevice": "授權將於 {{date}} 到期。",
@@ -749,7 +748,6 @@
           "title": "網路存取"
         }
       },
-      "save": "儲存變更",
       "discard": "捨棄變更",
       "saved": "已儲存。",
       "idleCompaction": {
@@ -981,7 +979,6 @@
       "save": "儲存",
       "apply": "套用",
       "saving": "正在儲存",
-      "savePreset": "儲存",
       "delete": "刪除",
       "deleting": "正在刪除",
       "edit": "編輯",
@@ -991,6 +988,7 @@
       "opening": "正在開啟",
       "exporting": "正在匯出",
       "copyPath": "複製路徑",
+      "discard": "捨棄",
       "discardChanges": "放棄變更"
     },
     "byok": {
@@ -1165,7 +1163,6 @@
       "enterConfiguration": "請輸入憑證或設定一個供應商選項。",
       "customProviderName": "名稱",
       "customProviderNamePlaceholder": "例如：公司模型閘道",
-      "saveProvider": "儲存供應商",
       "advancedOptions": "進階選項",
       "saveAdvancedBeforeSignIn": "請先儲存進階選項再登入。",
       "supportedAPIs": "支援的協定",
@@ -1386,7 +1383,6 @@
       "searchToolsPlaceholder": "搜尋工具",
       "selectedCount": "已啟用 {{count}} 個",
       "noMatchingTools": "找不到符合的工具",
-      "applyChanges": "儲存變更",
       "requestTimeout": "請求逾時",
       "connectionDetails": "連線詳細資料",
       "credentials": "憑證",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "必要設定",
       "savedSecretPlaceholder": "已儲存的金鑰",
       "savedSettings": "設定已儲存。",
-      "saveSettings": "儲存設定",
       "selectChannel": "檢視 {{name}} 設定",
       "showSecret": "顯示金鑰",
       "toggleChannel": "{{name}} 通訊管道",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "刪除 {{count}} 個話題及關聯的自動化？"
   },
   "common": {
+    "saved": "已儲存",
     "copyCommand": "複製指令",
     "nameRequired": "請輸入名稱。",
     "noChanges": "沒有需要儲存的變更。",

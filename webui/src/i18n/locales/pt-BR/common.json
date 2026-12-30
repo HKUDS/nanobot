@@ -151,7 +151,6 @@
       "forgetHint": "Apenas esta conexão salva será removida. Outras conexões e dados no servidor serão mantidos."
     },
     "activeForgetWarning": "Todas as abas que usam esta conexão serão desconectadas. O trabalho não salvo pode ser perdido.",
-    "saved": "Salvo",
     "pair": {
       "waitingForLocal": "Conectando ao nanobot neste computador",
       "expiringDevice": "A autorização expira em {{date}}.",
@@ -749,7 +748,6 @@
           "title": "Acesso web"
         }
       },
-      "save": "Salvar alterações",
       "discard": "Descartar alterações",
       "saved": "Salvo.",
       "idleCompaction": {
@@ -1112,7 +1110,6 @@
       "searchToolsPlaceholder": "Buscar ferramentas",
       "selectedCount": "{{count}} ativadas",
       "noMatchingTools": "Nenhuma ferramenta encontrada",
-      "applyChanges": "Salvar alterações",
       "requestTimeout": "O tempo da solicitação se esgotou",
       "connectionDetails": "Detalhes da conexão",
       "credentials": "Credenciais",
@@ -1190,7 +1187,6 @@
       "save": "Salvar",
       "apply": "Aplicar",
       "saving": "Salvando",
-      "savePreset": "Salvar",
       "delete": "Excluir",
       "deleting": "Excluindo",
       "edit": "Editar",
@@ -1200,6 +1196,7 @@
       "opening": "Abrindo",
       "exporting": "Exportando",
       "copyPath": "Copiar caminho",
+      "discard": "Descartar",
       "discardChanges": "Descartar alterações"
     },
     "byok": {
@@ -1374,7 +1371,6 @@
       "enterConfiguration": "Insira uma credencial ou configure uma opção do provedor.",
       "customProviderName": "Nome",
       "customProviderNamePlaceholder": "Meu provedor de modelos",
-      "saveProvider": "Salvar provedor",
       "advancedOptions": "Opções avançadas",
       "saveAdvancedBeforeSignIn": "Salve as alterações avançadas antes de entrar.",
       "supportedAPIs": "APIs compatíveis",
@@ -1493,7 +1489,6 @@
       "requiredSetup": "Configuração obrigatória",
       "savedSecretPlaceholder": "Segredo salvo",
       "savedSettings": "Configurações salvas.",
-      "saveSettings": "Salvar configurações",
       "selectChannel": "Ver configurações de {{name}}",
       "showSecret": "Mostrar segredo",
       "toggleChannel": "Ativar {{name}}",
@@ -2748,6 +2743,7 @@
     "confirmDeleteAutomationsMany": "Excluir {{count}} tópicos e automações vinculadas?"
   },
   "common": {
+    "saved": "Salvo",
     "copyCommand": "Copiar comando",
     "nameRequired": "Insira um nome.",
     "noChanges": "Não há alterações para salvar.",

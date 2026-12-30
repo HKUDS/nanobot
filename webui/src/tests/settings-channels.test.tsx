@@ -1313,7 +1313,7 @@ describe("Settings channels", () => {
       expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(productAdvanced);
       expect(product.getByLabelText("App ID")).toHaveValue("cli_updated");
-      fireEvent.click(product.getByRole("button", { name: "Save settings" }));
+      fireEvent.click(product.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.channel.configure",
         expect.objectContaining({
@@ -1690,6 +1690,12 @@ describe("Settings channels", () => {
       requestMutationMock.mockImplementation(async (method, args) => {
         if (method === "settings.channel.validate") return validation;
         if (method === "settings.channel.configure" && args.enable) return saved;
+        if (args.values?.["channels.discord.token"]) return {
+          ...saved, nanobot_features: { enabled_count: 0, features: [{
+            ...saved.nanobot_features.features[0], enabled: false, running: false, runtime_status: "stopped",
+            configured_fields: ["channels.discord.token"],
+          }] },
+        };
         return { name: "discord", saved: true };
       });
 
@@ -1706,6 +1712,8 @@ describe("Settings channels", () => {
       fireEvent.change(screen.getByPlaceholderText("Discord bot token"), {
         target: { value: "discord-token" },
       });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Enable channel" })).toBeEnabled());
       fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
       fireEvent.change(screen.getByLabelText("Allowed channels"), {
         target: { value: "123, 456" },
@@ -1718,7 +1726,7 @@ describe("Settings channels", () => {
 
       await waitFor(() =>
         expect(
-          requestMutationMock.mock.calls.some(([action]) => action === "settings.channel.configure"),
+          requestMutationMock.mock.calls.some(([action, args]) => action === "settings.channel.configure" && args.enable),
         ).toBe(true),
       );
       expect(requestMutationMock).toHaveBeenCalledWith(
@@ -1727,7 +1735,6 @@ describe("Settings channels", () => {
           name: "discord",
           enable: true,
           values: {
-            "channels.discord.token": "discord-token",
             "channels.discord.allowChannels": "123, 456",
             "channels.discord.groupPolicy": "open",
           },
@@ -1858,7 +1865,7 @@ describe("Settings channels", () => {
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
       }));
-      requestMutationMock.mockImplementation(async (action: string) => {
+      requestMutationMock.mockImplementation(async (action: string, args) => {
         if (action === "settings.channel.validate") {
           return {
             name: "email",
@@ -1873,15 +1880,10 @@ describe("Settings channels", () => {
           return {
             name: "email",
             saved: true,
-            saved_keys: [
-              "channels.email.consentGranted",
-              "channels.email.imapHost",
-              "channels.email.imapUsername",
-              "channels.email.imapPassword",
-              "channels.email.smtpHost",
-              "channels.email.smtpUsername",
-              "channels.email.smtpPassword",
-            ],
+            saved_keys: Object.keys(args.values),
+            ...(args.values["channels.email.smtpPassword"] && { nanobot_features: { enabled_count: 0, features: [
+              configuredEmailFeature({ enabled: false, config_values: undefined }),
+            ] } }),
           };
         }
         return settingsPayload();
@@ -1923,10 +1925,23 @@ describe("Settings channels", () => {
       fireEvent.change(screen.getByLabelText("SMTP username"), { target: { value: "bot@example.com" } });
       fireEvent.change(screen.getByLabelText("SMTP password"), { target: { value: "smtp-secret" } });
 
+      const enable = screen.getByRole("switch", { name: "Enable channel" });
+      expect(enable).toBeDisabled();
+      fireEvent.click(within(receiving).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.getByLabelText("IMAP password")).toHaveValue(""));
+      expect(enable).toBeDisabled();
+      expect(screen.getByLabelText("SMTP password")).toHaveValue("smtp-secret");
+      fireEvent.click(within(sending).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(enable).toBeEnabled());
       const consentGroup = screen.getByRole("group", { name: "Email access" });
       const notGranted = within(consentGroup).getByRole("radio", { name: "Not granted" });
       const granted = within(consentGroup).getByRole("radio", { name: "Granted" });
       expect(notGranted).toBeChecked();
+      expect(requestMutationMock.mock.calls.filter(([action, args]) =>
+        action === "settings.channel.configure" && Object.keys(args.values).some(key => key.endsWith("Password")),
+      ).map(([, args]) => args.values)).toEqual([
+        { "channels.email.imapPassword": "imap-secret" }, { "channels.email.smtpPassword": "smtp-secret" },
+      ]);
 
       fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
 
@@ -2385,10 +2400,17 @@ describe("Settings channels", () => {
 
       renderSettingsView({ initialSection: "channels" });
       fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+      const imap = screen.getByLabelText("IMAP password");
+      fireEvent.change(imap, { target: { value: "replacement" } });
+      fireEvent.blur(imap);
       vi.useFakeTimers();
       try {
         fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
         await act(async () => {});
+        expect(requestMutationMock).toHaveBeenCalledTimes(1);
+        expect(requestMutationMock).toHaveBeenCalledWith("settings.channel.validate", expect.objectContaining({
+          values: expect.objectContaining({ "channels.email.imapPassword": "replacement" }),
+        }), 20_000);
         act(() => vi.advanceTimersByTime(2600));
         expect(screen.getByText("SMTP reachability")).toBeVisible();
         expect(screen.getByText("SMTP account")).toBeVisible();
@@ -2396,6 +2418,36 @@ describe("Settings channels", () => {
       } finally {
         vi.useRealTimers();
       }
+      const host = screen.getByLabelText("IMAP host");
+      fireEvent.change(host, { target: { value: "imap.example.test" } });
+      fireEvent.blur(host);
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
+      const patch = requestMutationMock.mock.calls[1][1].values;
+      expect(patch["channels.email.imapHost"]).toBe("imap.example.test");
+      expect(patch).not.toHaveProperty(["channels.email.imapPassword"]);
+      expect(imap).toHaveValue("replacement");
+      requestMutationMock.mockRejectedValueOnce(new Error("Could not save password"));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Could not save password")).toBeVisible();
+      expect(imap).toHaveValue("replacement");
+      let finish!: () => void;
+      requestMutationMock.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ name: "email", saved: true });
+      }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(4));
+      fireEvent.change(imap, { target: { value: "newer" } });
+      await act(async () => finish());
+      expect(imap).toHaveValue("newer");
+      expect(screen.queryByText("Could not save password")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      expect(imap).toHaveAttribute("placeholder", "Saved secret");
+      fireEvent.change(imap, { target: { value: "unfinished" } });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      const leave = await screen.findByRole("alertdialog");
+      fireEvent.click(within(leave).getByRole("button", { name: "Discard changes" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(requestMutationMock).toHaveBeenCalledTimes(4);
       resetSubScenario();
     }
 
@@ -2422,6 +2474,7 @@ describe("Settings channels", () => {
 
       expect(requestMutationMock).not.toHaveBeenCalled();
       expect(screen.getByText("Will be removed")).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Enable channel" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Keep credentials" })).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Keep credentials" }));
       expect(screen.queryByText("Will be removed")).not.toBeInTheDocument();
@@ -2476,12 +2529,32 @@ describe("Settings channels", () => {
       const tokenInput = screen.getByPlaceholderText("Discord bot token");
       fireEvent.change(tokenInput, { target: { value: "discord-token" } });
       fireEvent.blur(tokenInput);
+      await act(async () => {});
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Show secret" }));
+      fireEvent.submit(tokenInput.closest("form")!);
+      expect(screen.getByRole("switch", { name: "Enable channel" })).toBeDisabled();
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.channel.configure",
-        expect.objectContaining({ name: "discord", values: { "channels.discord.token": "discord-token" } }),
+        { name: "discord", values: { "channels.discord.token": "discord-token" } },
         150_000,
       ));
+      const configured = { ...baseDiscord, configured: true, configured_fields: ["channels.discord.token"] };
+      await act(async () => resolveDraft({
+        name: "discord", saved: true, nanobot_features: { features: [configured], enabled_count: 0 },
+      }));
+      expect(tokenInput).toHaveValue("");
+      expect(tokenInput).toHaveAttribute("type", "password");
 
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      const allowed = screen.getByLabelText("Allowed channels");
+      fireEvent.change(allowed, { target: { value: "123" } });
+      fireEvent.blur(allowed);
+      await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+        "settings.channel.configure", { name: "discord", values: { "channels.discord.allowChannels": "123" } }, 150_000,
+      ));
       fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
       expect(requestMutationMock.mock.calls.some(([action]) => action === "settings.channel.validate")).toBe(false);
 
@@ -2489,7 +2562,7 @@ describe("Settings channels", () => {
         resolveDraft({
           name: "discord",
           saved: true,
-          nanobot_features: { features: [{ ...baseDiscord, enabled: false, configured: true }], enabled_count: 0 },
+          nanobot_features: { features: [{ ...configured, enabled: false }], enabled_count: 0 },
         });
       });
 
@@ -2586,7 +2659,7 @@ describe("Settings channels", () => {
       fireEvent.click(firstCard.getByRole("button", { name: "Show secret" }));
       fireEvent.focus(labelInput);
       fireEvent.change(labelInput, { target: { value: "one-discarded" } });
-      const discardButton = firstCard.getByRole("button", { name: "Discard changes" });
+      const discardButton = firstCard.getByRole("button", { name: "Discard" });
       expect(discardButton).toHaveAttribute("data-discard-edit");
       fireEvent.blur(labelInput, { relatedTarget: discardButton });
       fireEvent.click(discardButton);
@@ -2612,10 +2685,10 @@ describe("Settings channels", () => {
       requestMutationMock.mockImplementationOnce(() => new Promise(resolve => {
         finishSave = () => resolve({ name: "multiplugin", saved: true });
       }));
-      const saveButton = firstCard.getByRole("button", { name: "Save settings" });
+      const saveButton = firstCard.getByRole("button", { name: "Save" });
       fireEvent.click(saveButton);
       expect(saveButton).toBeDisabled();
-      expect(firstCard.getByRole("button", { name: "Discard changes" })).toBeDisabled();
+      expect(firstCard.getByRole("button", { name: "Discard" })).toBeDisabled();
       expect(tokenInput).toBeDisabled();
       fireEvent.click(saveButton);
       expect(requestMutationMock).toHaveBeenCalledTimes(1);
@@ -2636,7 +2709,7 @@ describe("Settings channels", () => {
       expect(tokenInput).toHaveValue("");
       expect(tokenInput).toHaveAttribute("type", "password");
       fireEvent.change(labelInput, { target: { value: "another-label" } });
-      fireEvent.click(firstCard.getByRole("button", { name: "Save settings" }));
+      fireEvent.click(firstCard.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
       expect(requestMutationMock.mock.calls[1][1].values).toEqual({ "channels.multiplugin.label": "another-label" });
       await waitFor(() => expect(saveButton).toBeEnabled());
