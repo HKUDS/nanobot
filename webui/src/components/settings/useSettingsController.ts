@@ -73,13 +73,15 @@ export function useSettingsController({
   onSettingsChange, onSectionChange, onRestart, onNativeEngineRestart,
 }: SettingsControllerOptions) {
   const { t } = useTranslation();
-  const { client, getToken, token } = useClient();
+  const { client, getToken, token, webuiCapabilities } = useClient();
+  const devicesSupported = webuiCapabilities.includes("webui.mobile-devices.v1");
   const remoteBrowserAccess = typeof window !== "undefined" && !isLoopbackHost(window.location.hostname);
   const [snapshot, publish] = useState(() => initialSettingsState(initialSettings));
   const { settings } = snapshot;
   const [error, setError] = useState<string | null>(null);
   const clearError = useCallback(() => setError(null), []);
-  const [activeSection, setActiveSection] = useState(initialSection);
+  const [requestedSection, setActiveSection] = useState(initialSection);
+  const activeSection = requestedSection === "devices" && !devicesSupported ? "overview" : requestedSection;
   const modelState = useModelSettingsState(initialSettings);
   const { form, modelPresetEditingName, providerOAuthFlowRef, patchModel } = modelState;
   const capabilities = useCapabilitySettingsState(initialSettings);
@@ -237,7 +239,7 @@ export function useSettingsController({
     modelState, modelActions, modelDirty, modelEdits, closeProviderOAuthFlow,
     safety, image, voice, web, featureErrors, onSaveImageRequest: actions.saveImageRequestSettings,
     systemState, systemActions, featureCatalog, runtimeConfigState, edits, registerChannelCompletion,
-    remoteBrowserAccess, restartViaSettingsSurface, retryLoadSettings,
+    remoteBrowserAccess, devicesSupported, restartViaSettingsSurface, retryLoadSettings,
   };
 }
 

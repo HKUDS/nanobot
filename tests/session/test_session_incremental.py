@@ -52,9 +52,13 @@ async def test_metadata_checkpoint_and_followups_do_not_read_history(tmp_path):
 
     await state._execute(draft.key, protect)
     await state.update_metadata(draft.key, {"title": "new"})
+    assert await state.open_with_metadata(
+        draft.key, {"webui": True}, expected_generation=draft.generation,
+    ) == (draft.generation, False)
     draft.provider_state = ProviderConversationState("openai_responses", "test", "test", 1)
     await state.checkpoint_view(draft, {"step": 1})
     before_followup = manager.read_session_snapshot(draft.key).updated_at
+    assert before_followup == draft.updated_at
     identifier = await state.queue_followup(draft.key, InboundMessage(
         channel="websocket", sender_id="u", chat_id="a", content="follow-up",
     ))
@@ -65,6 +69,7 @@ async def test_metadata_checkpoint_and_followups_do_not_read_history(tmp_path):
     stored = manager.read_session_snapshot(draft.key)
     assert len(stored.messages) == 100
     assert stored.metadata["title"] == "new"
+    assert stored.metadata["webui"] is True
     assert stored.provider_state == draft.provider_state
     assert stored.metadata["runtime_checkpoint"] == {"step": 1}
     assert not stored.metadata.get("pending_user_followups")

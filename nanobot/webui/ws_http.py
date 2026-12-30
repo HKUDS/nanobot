@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeGuard, T
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 from loguru import logger
+from websockets.asyncio.server import ServerConnection
 from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
@@ -50,7 +51,7 @@ from nanobot.webui.file_preview import (
     file_reference_payload,
 )
 from nanobot.webui.gateway_tokens import GatewayTokenStore, token_response_payload
-from nanobot.webui.http_utils import JSONResponseMetrics
+from nanobot.webui.http_utils import JSONResponseMetrics, mobile_transport_allowed
 from nanobot.webui.http_utils import accepts_gzip as _accepts_gzip
 from nanobot.webui.http_utils import (
     case_insensitive_header as _case_insensitive_header,
@@ -95,6 +96,14 @@ from nanobot.webui.http_utils import (
 )
 from nanobot.webui.ingress_policy import WebUIIngressPolicy
 from nanobot.webui.media_gateway import WebUIMediaGateway
+from nanobot.webui.mobile_pairing import (
+    DEVICE_ID_HEADER,
+    DEVICE_SECRET_HEADER,
+    MOBILE_DEVICES_PATH,
+    MobileDeviceStore,
+    MobilePairingError,
+    mobile_origin,
+)
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
 from nanobot.webui.session_automations import serialize_automation_jobs
@@ -390,6 +399,9 @@ class GatewayHTTPHandler:
         ) = None,
         discard_session: Callable[[str], Awaitable[None]] | None = None,
         subagent_service: SubagentService | None = None,
+        mobile_devices: MobileDeviceStore,
+        sign_out_devices: Callable[[set[str]], Awaitable[None]],
+        is_device: Callable[[ServerConnection], bool],
         log: Any = logger,
     ) -> None:
         self.config = config
@@ -409,6 +421,9 @@ class GatewayHTTPHandler:
         self.remote_instances = RemoteInstances(
             settings.config.path.parent / "webui", local_gateway_id=tokens.instance_id,
         )
+        self.mobile_devices = mobile_devices
+        self.sign_out_devices = sign_out_devices
+        self.is_device = is_device
         self.skills_workspace_path = skills_workspace_path
         self.disabled_skills: set[str] = (
             disabled_skills if disabled_skills is not None else set()
@@ -465,6 +480,7 @@ class GatewayHTTPHandler:
         got, _ = _parse_request_path(request.path)
         started = time.perf_counter()
         response: Any | None = None
+        setattr(request, "_nanobot_mobile_allowed", self._mobile_allowed(connection, request.headers))
         setattr(
             request,
             "_nanobot_trusted_proxy_authenticated",
@@ -504,6 +520,8 @@ class GatewayHTTPHandler:
                     return await self._import_profile(connection, operation, payload)
                 if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
                     return await self._mutate_remote_instances(connection, headers, operation, payload)
+                if kind == "mobile_devices":
+                    return await self._mutate_mobile_devices(connection, headers, operation, payload)
                 if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
                     return await self.automation_routes.mutate(params, operation.replace("_", "-"))
                 if kind == "recovery" and operation in _RECOVERY_MUTATION_ACTIONS:
@@ -580,6 +598,8 @@ class GatewayHTTPHandler:
             ])
         if got == "/api/remote-instances":
             return await self._read_remote_instances(connection, request)
+        if got == MOBILE_DEVICES_PATH:
+            return await self._read_mobile_devices(connection, request)
         if got == "/api/webui/local-document":
             if not self._allow_local_access(connection, request.headers):
                 return _http_error(403, "Local access required")
@@ -693,6 +713,60 @@ class GatewayHTTPHandler:
         except OSError:
             return MutationResult.failure(500, "local_io_error")
 
+    def _mobile_allowed(self, connection: Any, headers: Any) -> bool:
+        return mobile_transport_allowed(
+            getattr(connection, "remote_address", None), headers, tls=bool(self.config.ssl_certfile.strip()),
+        )
+
+    async def _read_mobile_devices(self, connection: Any, request: WsRequest) -> Response:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        try:
+            devices, pending = await asyncio.to_thread(self.mobile_devices.snapshot)
+        except OSError:
+            return _http_error(500, "local_io_error")
+        owner = (getattr(request, "_nanobot_trusted_proxy_authenticated", False)
+                 or self.tokens.check_api_token(request, allow_device=False))
+        can_manage = owner and (self._mobile_allowed(connection, request.headers)
+                                or _is_local_browser_request(connection, request.headers))
+        return _http_json_response({
+            "devices": devices,
+            "pending_pairs": pending if can_manage else [],
+            "can_manage": can_manage,
+            "pairing_origin": mobile_origin(self._bootstrap_ws_url(request.headers)) if can_manage else "",
+        }, extra_headers=_NO_STORE_HEADERS)
+
+    async def _mutate_mobile_devices(
+        self, connection: Any, headers: Any, action: str, payload: dict[str, Any],
+    ) -> MutationResult:
+        if self.is_device(connection) or not (
+            self._mobile_allowed(connection, headers) or _is_local_browser_request(connection, headers)
+        ):
+            return MutationResult.failure(403, "owner_required")
+        try:
+            if action == "pair_start":
+                invitation = await asyncio.to_thread(
+                    self.mobile_devices.start_pair,
+                    public_ws_url=self._bootstrap_ws_url(headers),
+                    gateway_id=self.tokens.instance_id,
+                )
+                return MutationResult.success(dict(invitation))
+            if action == "pair_approve":
+                await asyncio.to_thread(self.mobile_devices.approve_pair, str(payload.get("pair_id", "")))
+            elif action == "pair_cancel":
+                await asyncio.to_thread(self.mobile_devices.cancel_pair, str(payload.get("pair_id", "")))
+            elif action == "delete":
+                device_id = str(payload.get("device_id", "")).strip()
+                await asyncio.to_thread(self.mobile_devices.delete_device, device_id)
+                await self.sign_out_devices({device_id})
+            else:
+                return MutationResult.failure(404, "unknown_mobile_action")
+            return MutationResult.success({})
+        except MobilePairingError as exc:
+            return MutationResult.failure(exc.status, exc.code)
+        except OSError:
+            return MutationResult.failure(500, "local_io_error")
+
     def _log_slow_http(self, path: str, response: Any | None, started: float) -> None:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         if elapsed_ms < _SLOW_WEBUI_HTTP_LOG_MS:
@@ -747,8 +821,28 @@ class GatewayHTTPHandler:
             request.headers,
             self.config,
         )
+        authenticated_device_id: str | None = None
         if not is_proxy_authenticated:
-            if secret:
+            device_id = _case_insensitive_header(request.headers, DEVICE_ID_HEADER)
+            device_secret = _case_insensitive_header(request.headers, DEVICE_SECRET_HEADER)
+            if device_id or device_secret:
+                if not self._mobile_allowed(connection, request.headers) or not mobile_origin(
+                    self._bootstrap_ws_url(request.headers),
+                ):
+                    return _http_error(403, "Phone access requires HTTPS or a direct LAN connection")
+                verdict = await asyncio.to_thread(
+                    self.mobile_devices.verify_device, device_id, device_secret,
+                )
+                if verdict == "revoked":
+                    return _http_json_response(
+                        {"error": "device_revoked"},
+                        status=401,
+                        extra_headers=_NO_STORE_HEADERS,
+                    )
+                if verdict != "ok":
+                    return _http_error(401, "Unauthorized")
+                authenticated_device_id = device_id
+            elif secret:
                 if not _issue_route_secret_matches(request.headers, secret):
                     return _http_error(401, "Unauthorized")
             elif not is_local_browser:
@@ -777,20 +871,17 @@ class GatewayHTTPHandler:
             }
             return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
-        api_token_allowed = bool(secret) or is_local_browser
-        if not self.tokens.can_issue(include_api_token=api_token_allowed):
+        if not self.tokens.can_issue(include_api_token=True):
             return _http_response(
                 json.dumps({"error": "too many outstanding tokens"}).encode("utf-8"),
                 status=429,
                 content_type="application/json; charset=utf-8",
                 extra_headers=_NO_STORE_HEADERS,
             )
-        token = self.tokens.issue_token(self.config.token_ttl_s, audience="webui")
-        api_token = (
-            self.tokens.issue_api_token(self.config.token_ttl_s)
-            if api_token_allowed
-            else None
+        token = self.tokens.issue_token(
+            self.config.token_ttl_s, audience="webui", device_id=authenticated_device_id,
         )
+        api_token = self.tokens.issue_api_token(self.config.token_ttl_s, device_id=authenticated_device_id)
 
         ws_url = self._bootstrap_ws_url(request.headers)
         expected_path = _normalize_config_path(self.config.path)
@@ -801,6 +892,7 @@ class GatewayHTTPHandler:
         )
         payload = {
             "token": token,
+            "api_token": api_token,
             "terminal": terminal,
             "ws_path": expected_path,
             "ws_url": ws_url,
@@ -812,8 +904,6 @@ class GatewayHTTPHandler:
             "runtime_surface": self._runtime_surface,
             "runtime_capabilities": self._capabilities,
         }
-        if api_token is not None:
-            payload["api_token"] = api_token
         return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
     def _bootstrap_ws_url(self, headers: Any) -> str:

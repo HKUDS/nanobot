@@ -2,6 +2,11 @@
   .settings-section-title { text-wrap: balance; }
 }
 
+@keyframes mobile-device-added {
+  0%, 18% { background-color: color-mix(in srgb, #36b976 13%, transparent); }
+  100% { background-color: transparent; }
+}
+
 @keyframes settings-restart-breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }

@@ -1,6 +1,5 @@
 import base64
 import json
-import time
 from contextlib import asynccontextmanager
 
 import pytest
@@ -566,10 +565,7 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
             default_restrict_to_workspace=False, runtime_model_name=None,
             runtime_surface="browser", runtime_capabilities_overrides=None,
         )
-        gateway.tokens.api_tokens["test-token"] = time.monotonic() + 60
-        return gateway
-
-    headers = Headers([("Authorization", "Bearer test-token")])
+        return gateway, Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(60)}"})
 
     case_dir = tmp_path / "http_pages"
     async with _isolated_sessions(case_dir) as sessions:
@@ -586,7 +582,7 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                 from agent.session_helpers import append_transcript_object
 
                 append_transcript_object(key, record, sessions=sessions)
-            gateway = make_gateway(sessions, case_dir)
+            gateway, headers = make_gateway(sessions, case_dir)
             path = "/api/sessions/websocket%3Ahttp-pages/webui-thread"
 
             async def get(query, gw=gateway, base=path):
@@ -638,7 +634,7 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                     )
 
                 original = read_lines()
-                gateway = make_gateway(sessions, case_dir)
+                gateway, headers = make_gateway(sessions, case_dir)
                 path = "/api/sessions/" + key.replace(":", "%3A") + "/webui-thread"
 
                 async def get_page(query, gw=gateway, base=path):
