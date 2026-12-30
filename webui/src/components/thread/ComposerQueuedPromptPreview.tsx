@@ -48,7 +48,11 @@ export function QueuedPromptPreview({
   const editLabel = t("thread.composer.queued.edit");
   const deleteLabel = t("thread.composer.queued.delete");
   const guideLabel = t("thread.composer.queued.guide");
-  const pausedLabel = t("thread.sessionInfo.next.disabled");
+  const pausedLabel = (
+    <span data-testid="queued-prompt-paused-badge" className="text-[11.5px] font-medium text-amber-700 dark:text-amber-300">
+      {t("thread.sessionInfo.next.disabled")}
+    </span>
+  );
   const anyPaused = items.some(item => item.autoPaused === true);
   const allPaused = items.every(item => item.autoPaused === true);
   const button = { type: "button", variant: "ghost", size: "icon", disabled } as const;
@@ -124,7 +128,7 @@ export function QueuedPromptPreview({
   function renderItemActions(item: QueuedPrompt) {
     const itemSending = sendingId === item.id;
     return (
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="ms-auto flex shrink-0 items-center gap-0.5">
         <Button {...button} size="sm" disabled={disabled || editingId !== null} aria-busy={itemSending || undefined} onClick={() => onGuide(item.id)}
           className="h-7 shrink-0 rounded-full ps-2.5 pe-3 text-[11.5px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.07]">
           <CornerDownRight className="me-1 h-3 w-3" aria-hidden />
@@ -173,21 +177,13 @@ export function QueuedPromptPreview({
       style={{ "--composer-strip-max-height": "280px" } as CSSProperties}
       aria-label={label}
     >
-      <div className="flex min-w-0 items-center gap-1 px-1 pb-1">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="truncate text-[11.5px] font-semibold text-foreground/75">{label}</span>
+      <div className="flex flex-wrap items-center gap-1 px-1 pb-1">
+        <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-foreground/75">
+          <span>{label}</span>
           {items.length > 1 && (
-            <span data-testid="queued-prompt-count"
-              className="inline-flex h-4 min-w-[1.125rem] shrink-0 items-center justify-center rounded-full bg-foreground/[0.08] px-1 text-[10.5px] font-semibold tabular-nums leading-none text-foreground/75 dark:bg-white/10">
-              {items.length}
-            </span>
+            <span data-testid="queued-prompt-count" className="font-medium tabular-nums text-muted-foreground">{items.length}</span>
           )}
-          {allPaused && (
-            <span data-testid="queued-prompt-paused-badge"
-              className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
-              {pausedLabel}
-            </span>
-          )}
+          {allPaused && pausedLabel}
         </span>
         {single && editingId !== single.id ? renderItemActions(single) : null}
       </div>
@@ -199,31 +195,20 @@ export function QueuedPromptPreview({
       ) : (
         <div className="max-h-48 overflow-y-auto px-1 pb-1 text-[13px]">
           <Scrollbar compact />
-          <ul className="flex flex-col gap-1.5">
-            {items.map((item, index) => {
+          <ul className="divide-y divide-border/60">
+            {items.map(item => {
               const isEditing = editingId === item.id;
               return (
                 <li
                   key={item.id}
                   data-testid="queued-prompt-item"
                   data-auto-paused={item.autoPaused ? "true" : undefined}
-                  className={cn(
-                    "rounded-control border bg-background/60 px-2 py-1.5 dark:bg-white/[0.03]",
-                    item.autoPaused ? "border-dashed border-foreground/20 dark:border-white/20" : "border-black/[0.05] dark:border-white/[0.07]",
-                  )}
+                  className="py-1.5"
                 >
                   {isEditing ? renderInlineEditor(item) : (
-                    <div className="flex items-start gap-2">
-                      <span className="mt-0.5 inline-flex h-4 min-w-[1.125rem] shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] px-1 text-[10.5px] font-medium tabular-nums leading-none text-muted-foreground dark:bg-white/[0.08]">
-                        {index + 1}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        {item.autoPaused && !allPaused && (
-                          <span data-testid="queued-prompt-paused-badge"
-                            className="mb-1 inline-flex items-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
-                            {pausedLabel}
-                          </span>
-                        )}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <div className="min-w-0 flex-[1_1_7rem]">
+                        {item.autoPaused && !allPaused && pausedLabel}
                         {renderItemBody(item)}
                       </div>
                       {renderItemActions(item)}

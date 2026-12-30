@@ -392,6 +392,13 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
           await expect.poll(() => ring.evaluate((node) => node.getAnimations({ subtree: true }).length))
             .toBe(reducedMotion === "reduce" ? 0 : 1);
         }
+        // Typing must not move the spinning Stop glyph into the new Queue button, even for a frame.
+        const spin = await ring.evaluateHandle(node => node.getAnimations({ subtree: true })[0]);
+        await input.fill("Follow up");
+        expect(await spin.evaluate(animation => animation.playState)).toBe("running");
+        await input.fill("");
+        expect(await spin.evaluate(animation => animation.playState)).toBe("running");
+        await spin.dispose();
         await page.emulateMedia({ reducedMotion: "reduce" });
         await stopAction.hover();
         await page.mouse.down();

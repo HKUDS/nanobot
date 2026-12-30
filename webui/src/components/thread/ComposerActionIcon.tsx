@@ -16,7 +16,7 @@ export function ComposerActionIcon({ state }: { state: ComposerActionState }) {
         <ListOrdered className="h-4 w-4" />
       </span>
       <span className="composer-action-glyph" data-action-icon="stop" data-active={state === "stop" || undefined}>
-        <LoadingRing track={false} strokeDasharray="12 50.8" className="absolute h-6 w-6 text-current opacity-50" strokeWidth="1.5" />
+        <LoadingRing track={false} strokeDasharray="12 50.8" className="absolute h-6 w-6 text-foreground/50" strokeWidth="1.5" />
         <ComposerStopIcon className="h-6 w-6" />
       </span>
       <span className="composer-action-glyph" data-action-icon="recording" data-active={state === "recording" || undefined}>

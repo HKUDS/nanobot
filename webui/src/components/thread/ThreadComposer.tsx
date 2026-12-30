@@ -630,7 +630,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     : t(isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
   const stopLabel = t("thread.composer.stop");
   const steerLabel = t("thread.composer.sendNow");
-  const stopButtonClass = "border-destructive/30 bg-destructive/[0.12] text-destructive hover:border-destructive/50 hover:bg-destructive/20 hover:text-destructive disabled:border-transparent disabled:bg-foreground/[0.06] disabled:text-muted-foreground/50";
+  const primaryClass = cn("composer-primary-action rounded-full bg-clip-padding border", actionClass, actionSize);
+  const stopButtonClass = "border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50";
   const endPress = onTranscribeAudio && !blocked ? voiceRecorder.endPress : undefined;
   const primary = (
     <Button
@@ -655,7 +656,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       data-accent={!blocked && (actionState === "voice" || ((actionState === "send" || actionState === "queue") && !connectionOffline)) || undefined}
       data-offline-degraded={!blocked && connectionOffline && (actionState === "send" || actionState === "queue") ? "true" : undefined}
       className={cn(
-        "composer-primary-action rounded-full bg-clip-padding border", actionClass, actionSize,
+        primaryClass,
         blocked && "pointer-events-none",
         showPrimaryAsStop
           ? stopButtonClass
@@ -674,26 +675,18 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
 
   const steerButton = showSteerButton ? (
     <Button
-      type="button"
-      size="icon"
+      {...toolButton}
       disabled={!canSend}
       aria-label={steerLabel}
       onClick={submitImmediate}
-      className={cn(
-        "composer-secondary-action rounded-full bg-clip-padding border", actionClass, actionSize,
-        blocked && "pointer-events-none",
-        connectionOffline && !blocked
-          ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
-          : "border-border bg-background/80 text-foreground hover:border-foreground/30 hover:bg-foreground/[0.08] hover:text-foreground dark:border-white/15 dark:bg-white/[0.06] dark:hover:border-white/30 dark:hover:bg-white/[0.12]",
-        "disabled:border-transparent disabled:bg-foreground/[0.06] disabled:text-muted-foreground/50",
-      )}
+      className={cn(toolButton.className, blocked && "pointer-events-none")}
     >
-      <CornerDownRight className="h-3.5 w-3.5" aria-hidden />
+      <CornerDownRight className="h-4 w-4" aria-hidden />
     </Button>
   ) : null;
 
   const independentStopButton = showIndependentStop ? (
-    <ActionHint content={stopHint ?? stopLabel}>
+    <ActionHint key="stop" content={stopHint ?? stopLabel}>
       <Button
         type="button"
         size="icon"
@@ -702,10 +695,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         aria-label={stopLabel}
         aria-keyshortcuts={canStop ? shortcutAria("stop") : undefined}
         onClick={handleStop}
-        className={cn(
-          "composer-stop-action rounded-full bg-clip-padding border", actionClass, actionSize,
-          stopButtonClass,
-        )}
+        className={cn(primaryClass, stopButtonClass, "ms-1")}
       >
         <ComposerActionIcon state={stopPending ? "busy" : "stop"} />
       </Button>
@@ -1030,7 +1020,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 ) : steerButton}
               </ActionHint>
             ) : null}
-            <ActionHint content={primaryHint()}>
+            {/* Keep Stop spinning across draft changes. Reusing it for Submit can send the draft on the same click. */}
+            <ActionHint key={showPrimaryAsStop ? "stop" : "primary"} content={primaryHint()}>
               {blocked ? (
                 <span
                   data-testid={requiresModelSetup ? "composer-send-disabled-trigger" : "composer-send-offline-trigger"}

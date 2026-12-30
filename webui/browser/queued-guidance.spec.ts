@@ -112,6 +112,10 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await items.nth(1).getByRole("button", { name: "Delete message", exact: true }).click();
     await expect(items).toHaveCount(1);
     await expect(items.first()).toContainText("First queued task edited");
+    await page.getByRole("button", { name: "Stop response", exact: true }).click();
+    await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
+    await expect(input).toHaveValue("Active draft stays intact");
+    await expect(page.getByText("Paused")).toBeVisible();
   });
 
   await withFreshPage(async (page) => {
@@ -170,7 +174,11 @@ test.describe("touch queued guidance", () => {
     await input.press("Enter");
     await expect(input).toHaveValue("\n");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
-    await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
+    const waiting = page.getByRole("group", { name: "Waiting to send" });
+    await expect(waiting).toContainText("Confirm this instruction");
+    await expect(waiting.getByText("Paused")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await waiting.getByText("Waiting to send").evaluate(label => label.scrollWidth <= label.clientWidth)).toBe(true);
     await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
 
