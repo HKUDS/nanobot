@@ -13,6 +13,7 @@ from typing import NoReturn
 
 import typer
 
+from nanobot.cli.options import PORT_RANGE
 from nanobot.config.home import get_home_path
 
 app = typer.Typer(help="Pair this server with a local nanobot. No public WebUI or relay.")
@@ -149,7 +150,7 @@ def pair(
     request: str = typer.Argument(help="Public pairing request copied from your local WebUI"),
     host: str = typer.Option("", help="Public IP or hostname of this server, reachable from your computer"),
     ssh_user: str = typer.Option("", help="Existing non-root SSH login account"),
-    port: int = typer.Option(22, min=1, max=65535, help="Existing SSH port; not changed"),
+    port: int = typer.Option(22, help="Existing SSH port; not changed", **PORT_RANGE),
     config: Path | None = typer.Option(None, help="Existing nanobot config; discovered if omitted"),
 ) -> None:
     """Run in your server terminal, then open the returned link on your computer."""

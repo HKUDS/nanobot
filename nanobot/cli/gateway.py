@@ -9,6 +9,7 @@ import typer
 from loguru import logger
 from rich.console import Console
 
+from nanobot.cli.options import PORT_RANGE
 from nanobot.cli.runtime_config import resolve_launch_selectors
 from nanobot.cli.webui_support import (
     _gateway_health_bind_note,
@@ -216,7 +217,7 @@ def create_gateway_app(
         config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
         foreground: bool = typer.Option(False, "--foreground", help="Run in the foreground"),
         background: bool = typer.Option(False, "--background", help="Start as a background process"),
-        webui_port: int | None = typer.Option(None, "--webui-port", min=1, max=65535, hidden=True),
+        webui_port: int | None = typer.Option(None, "--webui-port", hidden=True, **PORT_RANGE),
     ) -> None:
         """Start the nanobot gateway."""
         if ctx.invoked_subcommand is not None:
