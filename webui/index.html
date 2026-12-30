@@ -67,7 +67,7 @@
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > * {
         margin-top: var(--window-controls-top, 0px);
       }
-      html.window-controls-win {
+      html.window-controls-win .startup-topbar {
         --window-controls-right: 7.5rem;
       }
       html.window-controls-win:not(:has([role="dialog"], [role="menu"])) :is(.startup-topbar, [data-workspace-topbar], [data-desktop-drag-strip]) {
@@ -77,6 +77,7 @@
       html.window-controls-win [data-workspace-topbar] .host-no-drag.pointer-events-none {
         -webkit-app-region: inherit;
       }
+      html.window-controls-win [data-desktop-window-controls],
       html.window-controls-win :is(.startup-topbar, [data-workspace-topbar], [data-desktop-window-controls]) :is(.liquid-glass-capsule, button, a, input, textarea, select, [role="button"], [contenteditable]) {
         -webkit-app-region: no-drag;
       }

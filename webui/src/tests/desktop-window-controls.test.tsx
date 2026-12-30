@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DesktopWindowChrome } from "@/components/shell/DesktopWindowControls";
+import { DesktopWindowChrome, DesktopWindowControls } from "@/components/shell/DesktopWindowControls";
 import { TooltipProvider } from "@/components/ui/tooltip-primitives";
 import { setAppLanguage } from "@/i18n";
 
@@ -41,7 +41,8 @@ describe("DesktopWindowChrome", () => {
       Object.defineProperty(window.navigator, "userAgent", { value: ua, configurable: true });
       const { container } = render(
         <TooltipProvider>
-          <DesktopWindowChrome fallbackDrag />
+          <DesktopWindowControls />
+          <DesktopWindowChrome showFallbackControls fallbackDrag />
         </TooltipProvider>,
       );
       expect(container.firstChild, ua).toBeNull();
@@ -49,7 +50,7 @@ describe("DesktopWindowChrome", () => {
     }
   });
 
-  it("renders animated icon-action capsule controls, forwards actions, and tracks maximized, theme, and locale", async () => {
+  it("renders inline capsule controls and syncs maximized, theme, and locale state", async () => {
     const postMessage = vi.fn();
     const listeners = new Set<MessageListener>();
     Object.defineProperty(window.navigator, "userAgent", {
@@ -66,7 +67,8 @@ describe("DesktopWindowChrome", () => {
 
     render(
       <TooltipProvider>
-        <DesktopWindowChrome fallbackDrag />
+        <DesktopWindowControls inChat />
+        <DesktopWindowChrome showFallbackControls={false} fallbackDrag={false} />
       </TooltipProvider>,
     );
 
@@ -82,7 +84,7 @@ describe("DesktopWindowChrome", () => {
     expect(minButton.querySelector('[data-icon="window-minimize"]')).not.toBeNull();
     expect(maxButton.querySelector('[data-icon="window-maximize"]')).not.toBeNull();
     expect(closeButton.querySelector('[data-icon="window-close"]')).not.toBeNull();
-    expect(document.querySelector("[data-desktop-drag-strip]")).not.toBeNull();
+    expect(document.querySelector("[data-desktop-drag-strip]")).toBeNull();
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowControl: "queryState" });
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowTheme: "light" });
     expect(postMessage).toHaveBeenCalledWith({ nanobotWindowLocale: "en" });
@@ -121,5 +123,23 @@ describe("DesktopWindowChrome", () => {
     await waitFor(() => {
       expect(postMessage).toHaveBeenCalledWith({ nanobotWindowTheme: "dark" });
     });
+  });
+
+  it("renders fallback controls and drag strip when WorkspaceTopBar is absent", () => {
+    const postMessage = vi.fn();
+    Object.defineProperty(window.navigator, "userAgent", {
+      value: "Mozilla/5.0 nanobot-window/overlay nanobot-window-controls/1",
+      configurable: true,
+    });
+    window.chrome = { webview: { postMessage } };
+
+    render(
+      <TooltipProvider>
+        <DesktopWindowChrome showFallbackControls fallbackDrag />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByTestId("topbar-window-controls")).toBeInTheDocument();
+    expect(document.querySelector("[data-desktop-drag-strip]")).not.toBeNull();
   });
 });
