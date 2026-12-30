@@ -358,7 +358,7 @@ describe("host switcher", () => {
       </HostNavigationContext.Provider>,
     );
     const localTrigger = await screen.findByRole("button", { name: "Switch host" });
-    expect(localTrigger).toHaveAttribute("data-host-scope", "local");
+    expect(localTrigger).toHaveAccessibleDescription("Local, My-Mac, Connected");
     expect(localTrigger).toHaveClass("hidden", "md:inline-flex");
     expect(localTrigger.querySelector("[data-sidebar-host-label]")).toBeNull();
 
@@ -376,12 +376,10 @@ describe("host switcher", () => {
         </HostNavigationContext.Provider>,
       );
       const trigger = await screen.findByRole("button", { name: "Switch host" });
-      expect(trigger, `${view}:${mobile}`).toHaveAttribute("data-host-scope", "remote");
-      expect(trigger, `${view}:${mobile}`).toHaveAttribute("data-host-state", "connected");
-      expect(trigger, `${view}:${mobile}`).toHaveClass("remote-host-identity-pill", "inline-flex");
-      expect(trigger.className, `${view}:${mobile}`).not.toMatch(/\bhidden\b/);
+      expect(trigger, `${view}:${mobile}`).toHaveAccessibleDescription("prod-server-01, prod-01.example.test, Connected");
+      expect(trigger, `${view}:${mobile}`).not.toHaveClass("hidden");
       expect(trigger.closest('[class*="opacity-75"]'), `${view}:${mobile}`).toBeNull();
-      expect(within(trigger).getByText("prod-server-01", { exact: true }), `${view}:${mobile}`).toBeVisible();
+      expect(trigger.querySelector("[data-sidebar-host-label]"), `${view}:${mobile}`).toHaveTextContent("prod-server-01");
     }
 
     const offlineRemote: HostPicker = {
@@ -397,9 +395,7 @@ describe("host switcher", () => {
       </HostNavigationContext.Provider>,
     );
     const offlineTrigger = await screen.findByRole("button", { name: "Switch host" });
-    expect(offlineTrigger).toHaveAttribute("data-host-scope", "remote");
-    expect(offlineTrigger).toHaveAttribute("data-host-state", "failed");
-    expect(offlineTrigger.querySelector("[data-host-connection-indicator]")).toHaveTextContent("Server connection lost");
+    expect(offlineTrigger).toHaveAccessibleDescription("prod-server-01, prod-01.example.test, Server connection lost");
     cleanup();
 
     render(
@@ -408,8 +404,6 @@ describe("host switcher", () => {
       </HostNavigationContext.Provider>,
     );
     const settingsTrigger = screen.getByRole("button", { name: "Switch host" });
-    expect(settingsTrigger).toHaveAttribute("data-host-scope", "remote");
-    expect(settingsTrigger).toHaveClass("remote-host-identity-pill");
     expect(within(settingsTrigger).getByText("prod-server-01", { exact: true })).toBeVisible();
   });
 });

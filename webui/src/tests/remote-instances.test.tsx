@@ -1445,7 +1445,7 @@ describe("remote instance UX", () => {
     expect(await screen.findByRole("region", { name: i18n.t("remote.title") })).toBeVisible();
   });
 
-  it("renders a remote frame boundary indicator and prompts to close the LRU host view on a 4th remote host", async () => {
+  it("prompts to close the least recently used view when opening a fourth remote host", async () => {
     const fourProfiles = Array.from({ length: 4 }, (_, index) => ({
       ...profile,
       id: `3b968d52-081d-4898-9970-ff0a1fc9382${index}`,
@@ -1476,7 +1476,6 @@ describe("remote instance UX", () => {
     });
 
     render(<RemoteInstances><ToastProvider><LocalShell /></ToastProvider></RemoteInstances>);
-    expect(document.querySelector('[data-host-view="local"]')).not.toHaveAttribute("data-remote-frame-boundary");
 
     const openServer = async (index: number) => {
       await chooseHost(`Server ${index + 1} ubuntu@server-${index + 1}.test`);
@@ -1488,10 +1487,7 @@ describe("remote instance UX", () => {
 
     await openServer(0);
     await openServer(1);
-    const server3Frame = await openServer(2);
-    expect(server3Frame.parentElement).toHaveAttribute("data-remote-frame-boundary", "");
-    expect(server3Frame.parentElement).toHaveAttribute("data-remote-frame-state", "connected");
-    expect(server3Frame.parentElement).toHaveClass("remote-host-frame-boundary");
+    await openServer(2);
 
     // Revisit Server 1 so Server 2 becomes the least-recently-used cached view.
     await chooseHost("Server 1 ubuntu@server-1.test");
@@ -1501,6 +1497,7 @@ describe("remote instance UX", () => {
     const cancelDialog = await screen.findByRole("alertdialog", { name: "3 remote host views are active" });
     expect(cancelDialog).toHaveTextContent("Server 2");
     expect(cancelDialog).toHaveTextContent("Server 4");
+    expect(cancelDialog).toHaveTextContent("Unsaved drafts in that view may be lost");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(within(cancelDialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
@@ -1520,7 +1517,6 @@ describe("remote instance UX", () => {
     expect(screen.getByTitle("nanobot on Server 1")).toBeInTheDocument();
     expect(screen.getByTitle("nanobot on Server 3")).toBeInTheDocument();
     expect(server4Frame).toBeVisible();
-    expect(server4Frame.parentElement).toHaveAttribute("data-remote-frame-boundary", "");
     expect(mocks.request.mock.calls.some(([action]) => action === "remote.disconnect")).toBe(false);
   });
 });

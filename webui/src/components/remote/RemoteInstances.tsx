@@ -235,11 +235,9 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             const active = (!managing || !!bridge.surface) && selected?.id === frame.connection.id;
             return <div key={`${frame.connection.id}:${frame.connection.gateway_id}:${frame.connection.view_id || ""}`}
               data-host-view={frame.connection.id}
-              data-remote-frame-boundary=""
-              data-remote-frame-state={frame.offline ? "offline" : "connected"}
               aria-hidden={!active || offline}
               {...(!active || offline ? { inert: "" } : {})} style={{ visibility: active ? "visible" : "hidden" }}
-              className={`remote-host-frame-boundary absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${active ? "visible opacity-100" : "invisible pointer-events-none opacity-0"}`}>
+              className={`absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${active ? "visible opacity-100" : "invisible pointer-events-none opacity-0"}`}>
               <iframe ref={(node) => { if (node) frameNodes.current.set(frame.connection.id, node); else frameNodes.current.delete(frame.connection.id); }}
                 src={frame.connection.url} title={t("remote.frameTitle", { name: frame.connection.name })}
                 className="h-full w-full border-0" referrerPolicy="no-referrer"

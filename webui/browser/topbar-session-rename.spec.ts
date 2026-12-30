@@ -538,22 +538,40 @@ test.describe("mobile overflow menu", () => {
 
         // The embedded app owns the only host switcher, including in Settings.
         await page.route("**/host-shell", route => route.fulfill({ contentType: "text/html",
-          body: '<iframe width="390" height="844" src="/#/settings?section=appearance"></iframe>' }));
+          body: '<iframe width="390" height="844" src="/#/new"></iframe>' }));
         await page.goto("/host-shell");
         const embedded = page.frameLocator("iframe");
         await expect(embedded.getByTestId("topbar-global-menu")).toBeVisible();
-        await page.evaluate(() => document.querySelector("iframe")!.contentWindow!.postMessage({
-          channel: "nanobot.host-navigation.v1", type: "init", nonce: crypto.randomUUID(), name: "prod-01", hostname: "prod-01.example",
-        }, location.origin));
+        const nonce = await page.evaluate(() => crypto.randomUUID());
+        const setHost = (name: string) => page.evaluate(({ nonce, name }) => document.querySelector("iframe")!.contentWindow!.postMessage({
+          channel: "nanobot.host-navigation.v1", type: "init", nonce, name, hostname: `${name}.example`,
+        }, location.origin), { nonce, name });
+        await setHost("prod-01");
         const host = embedded.locator("[data-workspace-topbar] [data-host-switcher]");
         await expect(host).toBeVisible();
         await host.evaluate(() => { location.hash = "#/settings?section=appearance"; });
         await expect(embedded.getByText("Reading text size", { exact: true })).toBeVisible();
         expect.soft(await embedded.locator("[data-host-switcher]:visible").count()).toBe(1);
+        const name = host.locator("span[data-sidebar-host-label]");
+        await expect(name).toHaveText("prod-01");
+        const connected = await name.boundingBox();
         await socket.close({ code: 1011 });
-        await expect(host.locator("[data-host-connection-indicator]")).toHaveText("Reconnecting");
-        const name = host.getByText("prod-01", { exact: true });
+        await expect(host.getByRole("status")).toHaveText("prod-01, prod-01.example, Reconnecting");
+        expect.soft(await name.boundingBox()).toEqual(connected);
         expect(await name.evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true);
+        const longName = "production-eu-west-database-primary-02";
+        await setHost(longName);
+        await expect(name).toHaveText(longName);
+        const settings = embedded.getByTestId("topbar-left-capsule").getByText("Settings", { exact: true });
+        expect(await settings.evaluate(el => el.clientWidth)).toBeGreaterThan(24);
+        // The distinguishing number must remain in the visible part of the label.
+        expect(await name.evaluate(el => {
+          const range = document.createRange();
+          const end = el.lastChild!;
+          range.selectNodeContents(end);
+          const suffix = range.getBoundingClientRect();
+          return suffix.width > 0 && suffix.right <= el.getBoundingClientRect().right + 1;
+        })).toBe(true);
       } finally {
         await page.close();
       }
