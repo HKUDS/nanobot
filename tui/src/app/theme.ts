@@ -65,17 +65,17 @@ export const DARK: Palette = {
 export const LIGHT: Palette = {
   referenceBackground: "#FAFAFA",
   text: "#18181B",
-  muted: "#62626B",
-  faint: "#62626B",
-  border: "#D4D4D8",
-  accent: "#B94D0B",
+  muted: "#52525B",
+  faint: "#52525B",
+  border: "#71717A",
+  accent: "#A34107",
   link: "#1D4ED8",
   success: "#166534",
-  warning: "#A16207",
+  warning: "#8A5004",
   error: "#B91C1C",
-  user: "#B94D0B",
-  userBackground: "#F0F0F0",
-  warm: "#C2410C",
+  user: "#A34107",
+  userBackground: "#ECECEF",
+  warm: "#AD3A08",
   cool: "#0F766E",
   selection: { background: RGBA.fromHex("#D4D4D8"), foreground: RGBA.fromHex("#18181B") },
 }
@@ -83,18 +83,18 @@ export const LIGHT: Palette = {
 export const TERMINAL: Palette = {
   ...DARK,
   text: RGBA.defaultForeground(),
-  muted: RGBA.defaultForeground(),
-  faint: RGBA.defaultForeground(),
-  border: RGBA.defaultForeground(),
-  accent: RGBA.defaultForeground(),
-  link: RGBA.defaultForeground(),
-  success: RGBA.defaultForeground(),
-  warning: RGBA.defaultForeground(),
-  error: RGBA.defaultForeground(),
-  user: RGBA.defaultForeground(),
+  muted: RGBA.fromIndex(8),
+  faint: RGBA.fromIndex(8),
+  border: RGBA.fromIndex(8),
+  accent: RGBA.fromIndex(5),
+  link: RGBA.fromIndex(4),
+  success: RGBA.fromIndex(2),
+  warning: RGBA.fromIndex(3),
+  error: RGBA.fromIndex(1),
+  user: RGBA.fromIndex(5),
   userBackground: RGBA.defaultBackground(),
-  warm: RGBA.defaultForeground(),
-  cool: RGBA.defaultForeground(),
+  warm: RGBA.fromIndex(3),
+  cool: RGBA.fromIndex(6),
   selection: { background: RGBA.fromHex("#93C5FD"), foreground: RGBA.fromHex("#18181B") },
 }
 
@@ -191,7 +191,7 @@ export function configEditorTheme(palette: Palette): ConfigEditorTheme {
 }
 
 export function usagePanelTheme(palette: Palette): UsagePanelTheme {
-  return { ...palette, cached: palette.cool }
+  return { ...palette, cached: palette.cool, selectedBackground: palette.userBackground }
 }
 
 export function diffViewerTheme(palette: Palette, backgroundKnown: boolean): DiffViewerTheme {
