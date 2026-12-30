@@ -1614,24 +1614,32 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
         [RuntimeContextBlock(source="goal", content="stable model-only context")],
     )
     source = bot._loop.sessions.get_or_create("sdk:source")
+    source.add_message("user", "archived question")
+    source.add_message("assistant", "archived reply")
+    source.commit_summary_checkpoint("Summary of the first turn.")
+    source.add_message("user", "another archived question")
+    source.commit_summary_checkpoint("Summary of both turns.")
     source.add_message("user", content, **{RUNTIME_CONTEXT_HISTORY_META: marker})
     bot._loop.sessions.save(source)
     bot._loop.sessions.state.forget_transient("sdk:source")
 
     public = await bot.sessions.get("sdk:source")
     assert public is not None
-    assert public.messages[0]["content"] == "visible user text"
-    assert RUNTIME_CONTEXT_HISTORY_META not in public.messages[0]
+    assert public.messages[-1]["content"] == "visible user text"
+    assert RUNTIME_CONTEXT_HISTORY_META not in public.messages[-1]
 
     exported_src = await bot.sessions.export("sdk:source")
     assert exported_src is not None
-    assert exported_src.messages[0]["content"] == content
-    assert exported_src.messages[0][RUNTIME_CONTEXT_HISTORY_META] == marker
+    assert exported_src.messages[0]["content"] == "archived question"
+    assert exported_src.messages[-1]["content"] == content
+    assert exported_src.messages[-1][RUNTIME_CONTEXT_HISTORY_META] == marker
 
-    restored_public = await bot.sessions.restore(exported_src, session_key="sdk:restored")
-    assert restored_public.messages[0]["content"] == "visible user text"
+    saved = SessionSnapshot(**json.loads(json.dumps(exported_src.to_dict())))
+    restored_public = await bot.sessions.restore(saved, session_key="sdk:restored")
+    assert restored_public.messages[-1]["content"] == "visible user text"
     restored = bot._loop.sessions.get_or_create("sdk:restored")
     assert restored.get_history() == source.get_history()
+    assert restored.metadata["_last_summary"] == source.metadata["_last_summary"]
 
     with pytest.raises(RuntimeError, match="not empty"):
         await bot.sessions.restore(exported_src, session_key="sdk:restored")
