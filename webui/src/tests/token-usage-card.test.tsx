@@ -556,17 +556,17 @@ describe("Token usage card", () => {
     }
   });
 
-  it("renders distinct multi-hue colors, Y-axis tokens unit, and Avg reference label on daily composition chart", () => {
+  it("matches distinct composition fills to the legend and labels the tokens axis and average", () => {
     const today = {
       ...day("2026-09-09", 400),
-      input_tokens: 300,
-      output_tokens: 100,
+      input_tokens: 310,
+      output_tokens: 80,
       cache_read_tokens: 100,
       cache_write_tokens: 100,
-      cache_read_observed_input_tokens: 200,
-      cache_write_observed_input_tokens: 200,
+      cache_read_observed_input_tokens: 300,
+      cache_write_observed_input_tokens: 300,
       cache_miss_tokens: 100,
-      cache_unknown_tokens: 0,
+      cache_unknown_tokens: 10,
     };
     const small = {
       ...day("2026-09-08", 4), input_tokens: 3, output_tokens: 1,
@@ -580,9 +580,12 @@ describe("Token usage card", () => {
     expect.soft(screen.getByText("Avg").parentElement).toBe(screen.getByText("13.5"));
     const bars = within(screen.getByRole("group", { name: "Daily tokens" })).getAllByRole("img");
     const segments = Array.from(bars[29].firstElementChild!.children);
-    expect(segments).toHaveLength(4);
-    const hues = new Set(segments.map((seg) => seg.className.match(/bg-\[#[0-9a-f]+\]/i)?.[0]));
-    expect(hues.size).toBe(4);
+    const fill = (node: Element) => Array.from(node.classList).find((name) => name.startsWith("bg-"));
+    const colors = segments.map(fill);
+    expect(colors).toHaveLength(6);
+    expect(colors).not.toContain(undefined);
+    expect(new Set(colors).size).toBe(6);
+    expect(screen.getAllByRole("button").map((button) => fill(button.firstElementChild!))).toEqual(colors);
     expect(bars[29].firstElementChild?.className).toContain("gap-[1px]");
     // Three 1px gaps would consume the entire 2px bar.
     expect(bars[28].firstElementChild?.className).not.toContain("gap-[1px]");

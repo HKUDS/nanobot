@@ -9,22 +9,27 @@ type Counters = Partial<Omit<UsageDay, "date" | "sources">>;
 const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
 export type KnownSourceKey = (typeof SOURCE_KEYS)[number] | "other";
 
+export const USAGE_PALETTE = {
+  orange: "bg-[var(--token-bar-primary)]",
+  indigo: "bg-[var(--usage-series-second)] dark:bg-[var(--mcp-badge-fg)]",
+  teal: "bg-[var(--content-link)]",
+  umber: "bg-[var(--code-property)]",
+  gray: "bg-[var(--token-bar-muted)]",
+  ink: "bg-foreground",
+} as const;
+
 export const USAGE_MODEL_COLORS = [
-  "bg-[#c2590c] dark:bg-[#fb923c]",
-  "bg-[#0284c7] dark:bg-[#38bdf8]",
-  "bg-[#0d9488] dark:bg-[#2dd4bf]",
-  "bg-[#7c3aed] dark:bg-[#a78bfa]",
-  "bg-[#be185d] dark:bg-[#f472b6]",
-  "bg-[#64748b] dark:bg-[#94a3b8]",
+  USAGE_PALETTE.orange, USAGE_PALETTE.indigo, USAGE_PALETTE.teal,
+  USAGE_PALETTE.umber, USAGE_PALETTE.gray, USAGE_PALETTE.ink,
 ] as const;
 
 export const USAGE_SOURCE_COLORS: Record<KnownSourceKey, string> = {
-  user: "bg-[#c2590c] dark:bg-[#fb923c]",
-  dream: "bg-[#0d9488] dark:bg-[#2dd4bf]",
-  cron: "bg-[#7c3aed] dark:bg-[#a78bfa]",
-  api: "bg-[#0284c7] dark:bg-[#38bdf8]",
-  system: "bg-[#be185d] dark:bg-[#f472b6]",
-  other: "bg-[#64748b] dark:bg-[#94a3b8]",
+  user: USAGE_PALETTE.orange,
+  api: USAGE_PALETTE.teal,
+  cron: USAGE_PALETTE.indigo,
+  dream: USAGE_PALETTE.umber,
+  system: USAGE_PALETTE.gray,
+  other: USAGE_PALETTE.ink,
 };
 
 export interface DailySlot {

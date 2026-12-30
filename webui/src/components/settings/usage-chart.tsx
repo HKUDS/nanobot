@@ -198,7 +198,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
     return (
       <div key={index} className="absolute inset-x-0 flex items-center" style={{ top: `${top}%` }}>
         {value > 0 && (
-          <span className="absolute top-0 w-8 -translate-y-1/2 whitespace-nowrap text-right text-[10.5px] tabular-nums text-muted-foreground/75">
+          <span className="absolute top-0 w-8 -translate-y-1/2 whitespace-nowrap text-right text-[10.5px] tabular-nums text-muted-foreground">
             {compact(value)}
             {tag && <span className="absolute right-0 top-full text-[10px] leading-none text-muted-foreground">{tag}</span>}
           </span>
@@ -267,7 +267,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
   );
   return (
     <Root className={models ? "mt-2 select-none" : "mt-2 min-w-0 select-none"}>
-      <div className="mb-3 flex items-center text-[10.5px] leading-none text-muted-foreground/80" aria-hidden>
+      <div className="mb-3 flex items-center text-[10.5px] leading-none text-muted-foreground" aria-hidden>
         <span className="w-8 text-right">{t("settings.usage.tokensUnit", { defaultValue: "tokens" })}</span>
       </div>
       <div className="relative pl-10">
@@ -341,7 +341,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
             </TooltipProvider>
           </div>
         </div>
-        <div className="relative mt-2.5 h-4 text-[11px] tabular-nums text-muted-foreground/80" aria-hidden>
+        <div className="relative mt-2.5 h-4 text-[11px] tabular-nums text-muted-foreground" aria-hidden>
           {peakCenter > 20 && <span className="absolute left-0 top-0">{date(columns[0].date)}</span>}
           {intermediateTicks.map((idx) => (
             <span
@@ -353,7 +353,7 @@ export function UsageStackedChart({ title, columns, series, models = false }: {
             </span>
           ))}
           {peakCenter < 80 && <span className="absolute right-0 top-0">{date(columns[columns.length - 1].date)}</span>}
-          <span className="absolute top-0 whitespace-nowrap font-medium text-[#ad450b] dark:text-[#fbcb89]" style={peakStyle}>
+          <span className="absolute top-0 whitespace-nowrap font-medium text-[color:var(--inline-reference-highlight)]" style={peakStyle}>
             {date(columns[peakIndex].date)}
           </span>
         </div>

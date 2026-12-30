@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { UsageStackedChart, useUsageFormat } from "@/components/settings/usage-chart";
-import { tokenSegments, type DailySlot, type WeeklyBucket } from "@/components/settings/usage-activity";
+import { USAGE_PALETTE, tokenSegments, type DailySlot, type WeeklyBucket } from "@/components/settings/usage-activity";
 
 export function ActivityTooltip({ period, format, children, composition = false }: {
   period: DailySlot | WeeklyBucket;
@@ -54,12 +54,12 @@ export function useTokenDays() {
   const format = useUsageFormat();
   const { t, exact, display } = format;
   const series = [
-    { label: t("settings.usage.cachedInput", { defaultValue: "Cached input" }), color: "bg-[#0d9488] dark:bg-[#2dd4bf]" },
-    { label: t("settings.usage.cacheWrite", { defaultValue: "Cache write" }), color: "bg-[#7c3aed] dark:bg-[#a78bfa]" },
-    { label: t("settings.usage.cacheMiss", { defaultValue: "Cache miss" }), color: "bg-[#c2590c] dark:bg-[#fb923c]" },
-    { label: t("settings.usage.cacheUnknown", { defaultValue: "Cache status unknown" }), color: "bg-[#64748b] dark:bg-[#94a3b8]" },
-    { label: t("settings.usage.outputTokens", { defaultValue: "Output" }), color: "bg-[#0284c7] dark:bg-[#38bdf8]" },
-    { label: t("settings.usage.otherTokens", { defaultValue: "Other tokens" }), color: "bg-[#be185d] dark:bg-[#f472b6]" },
+    { label: t("settings.usage.cachedInput", { defaultValue: "Cached input" }), color: USAGE_PALETTE.orange },
+    { label: t("settings.usage.cacheWrite", { defaultValue: "Cache write" }), color: USAGE_PALETTE.indigo },
+    { label: t("settings.usage.cacheMiss", { defaultValue: "Cache miss" }), color: USAGE_PALETTE.umber },
+    { label: t("settings.usage.cacheUnknown", { defaultValue: "Cache status unknown" }), color: USAGE_PALETTE.gray },
+    { label: t("settings.usage.outputTokens", { defaultValue: "Output" }), color: USAGE_PALETTE.teal },
+    { label: t("settings.usage.otherTokens", { defaultValue: "Other tokens" }), color: USAGE_PALETTE.ink },
   ];
   const title = t("settings.usage.dailyTrend", { defaultValue: "Daily token usage" });
 

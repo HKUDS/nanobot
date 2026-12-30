@@ -8,14 +8,15 @@
   --token-divider: hsl(var(--foreground) / 0.08);
 
   --token-cell-0: hsl(var(--foreground) / 0.055);
-  --token-cell-1: rgb(251 203 137 / 0.56);
-  --token-cell-2: rgb(244 169 73 / 0.74);
-  --token-cell-3: rgb(217 119 6 / 0.88);
-  --token-cell-4: #c2590c;
-  --token-cell-5: #9a3412;
+  --token-cell-1: rgb(251 203 137 / 0.52);
+  --token-cell-2: rgb(244 169 73 / 0.68);
+  --token-cell-3: rgb(239 142 48 / 0.86);
+  --token-cell-4: var(--token-bar-primary);
+  --token-cell-5: var(--inline-reference-highlight);
   --token-cell-hover-filter: brightness(0.95);
   --token-today-ring: hsl(var(--foreground) / 0.22);
-  --token-bar-primary: #c2590c;
+  --token-bar-primary: color-mix(in srgb, var(--usage-series-first) 55%, var(--inline-reference-highlight));
+  --token-bar-muted: color-mix(in srgb, hsl(var(--foreground)) 55%, hsl(var(--card)));
 }
 
 .dark {
@@ -27,14 +28,13 @@
   --token-divider: rgb(255 255 255 / 0.08);
 
   --token-cell-0: rgb(255 255 255 / 0.055);
-  --token-cell-1: rgb(198 104 27 / 0.34);
-  --token-cell-2: rgb(239 142 48 / 0.54);
-  --token-cell-3: rgb(251 146 60 / 0.80);
-  --token-cell-4: #fb923c;
-  --token-cell-5: #fdba74;
+  --token-cell-1: rgb(198 104 27 / 0.32);
+  --token-cell-2: rgb(239 142 48 / 0.50);
+  --token-cell-3: rgb(239 142 48 / 0.78);
+  --token-cell-5: #fbcb89;
   --token-cell-hover-filter: brightness(1.12);
   --token-today-ring: rgb(255 255 255 / 0.28);
-  --token-bar-primary: #fb923c;
+  --token-bar-primary: var(--inline-reference-highlight);
 }
 
 html:is([data-theme-style], [data-custom-background]) {
