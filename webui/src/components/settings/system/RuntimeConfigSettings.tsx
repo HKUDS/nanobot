@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
   compactAlert,
 } from "@/components/ui/alert-dialog";
-import { findBroadAllowPatterns, findInvalidAllowPattern } from "@/application/settings/editors/allow-patterns";
+import { findBroadAllowPatterns } from "@/application/settings/editors/allow-patterns";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice, RestartSettingsFooter } from "@/components/settings/shared/SettingsControls";
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
@@ -273,9 +273,21 @@ export function useRuntimeConfigSettings(
     return () => window.removeEventListener("beforeunload", warn);
   }, [manualDirty]);
   useEffect(() => () => { void latest.current.flushAuto(undefined, true); }, []);
-  const saveList = (field: RuntimeConfigField, next: string) => submit(field.group, {
-    [field.path]: listValues(next),
-  });
+  const saveList = async (field: RuntimeConfigField, next: string) => {
+    try {
+      await submit(field.group, { [field.path]: listValues(next) });
+    } catch (error) {
+      const invalid = error instanceof Error && error.message.match(
+        /^tools\.exec\.(?:allow|deny)_patterns: invalid regular expression at line (\d+)$/,
+      );
+      if (!invalid) throw error;
+      // The gateway counts nonempty patterns, the editor counts every line.
+      const row = next.split("\n").map((text, index) => ({ line: index + 1, pattern: text.trim() }))
+        .filter(item => item.pattern)[Number(invalid[1]) - 1];
+      if (!row) throw error;
+      throw new Error(t("settings.runtimeConfig.allowPatterns.invalidRegex", row), { cause: error });
+    }
+  };
   const toggle = (path: string, enabled: boolean) => {
     const field = RUNTIME_CONFIG_FIELDS.find(item => item.path === path);
     if (field) change(field, enabled);
@@ -436,14 +448,6 @@ export function RuntimeConfigSettings({
                         ) : field.kind === "list" ? (
                           <SettingsTextEditor id={id} title={text} description={help} note={inlineNote} value={value}
                             disabled={locked || state.saving !== null}
-                            validate={isAllowPatterns ? (raw, translate) => {
-                              const invalidPattern = findInvalidAllowPattern(raw);
-                              if (!invalidPattern) return undefined;
-                              return translate("settings.runtimeConfig.allowPatterns.invalidRegex", {
-                                line: invalidPattern.line,
-                                pattern: invalidPattern.pattern,
-                              });
-                            } : undefined}
                             confirmSave={isAllowPatterns ? (raw, translate) => {
                               const broadPatterns = findBroadAllowPatterns(raw);
                               if (!broadPatterns.length) return null;

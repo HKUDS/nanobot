@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { findBroadAllowPatterns, findInvalidAllowPattern } from "@/application/settings/editors/allow-patterns";
+import { findBroadAllowPatterns } from "@/application/settings/editors/allow-patterns";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
 import runtimeConfigKeys from "../../../tests/webui/fixtures/runtime-config-keys.json";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
@@ -803,14 +803,13 @@ describe("Runtime configuration settings", () => {
   });
 
   it("shows permanent allowlist override warning, blocks invalid regex, and confirms overly broad allow patterns", async () => {
-    expect(findInvalidAllowPattern("^git\\s+status$\n[unclosed")).toMatchObject({ line: 2, pattern: "[unclosed" });
-    expect(findInvalidAllowPattern("^git\\s+status$\n^ls(\\s+.*)?$")).toBeNull();
-    expect(findBroadAllowPatterns(".*\n.+\n^.*$\n^.*\n.*$\n[\\s\\S]*\n^[\\s\\S]*$\n^git status$")).toEqual([
+    const broad = [
       ".*", ".+", "^.*$", "^.*", ".*$", "[\\s\\S]*", "^[\\s\\S]*$",
-    ]);
+      ".*?", ".+?", "^(?:[\\W\\w]+)$", "[\\d\\D]*", "[\\D\\d]+", ".{0,}", "^(.{1,})$",
+    ];
+    expect(findBroadAllowPatterns([...broad, "^git status$"].join("\n"))).toEqual(broad);
     expect(findBroadAllowPatterns("^git\\s+status$\n^pytest\\b.*$")).toEqual([]);
-    expect(findInvalidAllowPattern("(?i)^git status$")).toBeNull();
-    expect(findBroadAllowPatterns("(?s).*")).toEqual(["(?s).*"]);
+    expect(findBroadAllowPatterns("(?s).*\n^\\S+.*$\n (?s).* ")).toEqual(["(?s).*", "^\\S+.*$"]);
 
     let payload = runtimeSettings();
     requestMutationMock.mockImplementation(async (_method, { values }) => {
@@ -827,12 +826,20 @@ describe("Runtime configuration settings", () => {
     expect(within(dialog).getByText("Allowlist patterns override all built-in and custom blocked-command rules.")).toBeVisible();
 
     let editor = within(dialog).getByRole("textbox");
-    fireEvent.change(editor, { target: { value: "^git status$\n[unclosed" } });
+    const invalid = "  ^git status$\n \n  [unclosed\n";
+    fireEvent.change(editor, { target: { value: invalid } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    requestMutationMock.mockRejectedValueOnce(new Error("tools.exec.allow_patterns: invalid regular expression at line 2"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("Line 2 is not a valid regular expression: [unclosed");
+    expect(alert).toHaveTextContent("Line 3 is not a valid regular expression: [unclosed");
     expect(editor).toHaveAttribute("aria-invalid", "true");
-    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(editor).toHaveValue(invalid);
+    expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.allow_patterns": ["^git status$", "[unclosed"] } }, 20_000,
+    );
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    requestMutationMock.mockClear();
 
     fireEvent.change(editor, { target: { value: "^git status$\n.*" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -841,6 +848,7 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(within(broadDialog).getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByRole("dialog", { name: "Allowed commands" })).toBeVisible();
+    expect(editor).toHaveValue("^git status$\n.*");
     expect(requestMutationMock).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -849,16 +857,18 @@ describe("Runtime configuration settings", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.allow_patterns": ["^git status$", ".*"] } }, 20_000,
     ));
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Allowed commands" })).not.toBeInTheDocument());
 
     fireEvent.click(trigger);
     dialog = screen.getByRole("dialog", { name: "Allowed commands" });
     editor = within(dialog).getByRole("textbox");
-    fireEvent.change(editor, { target: { value: "^git\\s+status$" } });
+    const scoped = ["^git\\s+status$", "^ls(\\s+.*)?$", "(?i)^git status$", "^git (?P<action>status|diff)$"];
+    fireEvent.change(editor, { target: { value: scoped.join("\n") } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
-      "settings.runtime_config.update", { values: { "tools.exec.allow_patterns": ["^git\\s+status$"] } }, 20_000,
+      "settings.runtime_config.update", { values: { "tools.exec.allow_patterns": scoped } }, 20_000,
     ));
   });
 });

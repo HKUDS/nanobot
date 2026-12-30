@@ -164,11 +164,11 @@ def update_runtime_config(
     for path in ("tools.exec.allow_patterns", "tools.exec.deny_patterns"):
         if path in values:
             patterns = cast(list[str], values[path])
-            for pattern in patterns:
+            for line, pattern in enumerate(patterns, start=1):
                 try:
                     re.compile(pattern)
-                except re.error:
-                    raise WebUISettingsError(f"{path}: invalid regular expression") from None
+                except (re.error, OverflowError, RecursionError):
+                    raise WebUISettingsError(f"{path}: invalid regular expression at line {line}") from None
     if values.get("tools.web.use_proxy") is True:
         try:
             validated.network.resolve_proxy(True)

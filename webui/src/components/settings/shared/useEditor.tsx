@@ -30,7 +30,6 @@ export type EditorOptions = {
   onSave: (value: string) => void | Promise<void>;
   saveLabel?: string;
   saveUnchanged?: boolean;
-  validate?: (value: string, t: TFunction) => string | undefined;
   confirmSave?: (value: string, t: TFunction) => EditorSaveConfirmation | null;
 };
 
@@ -66,7 +65,7 @@ export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
   }
   async function save() {
     if (saving || options.disabled) return;
-    const problem = (validate ?? options.validate)?.(draft, t);
+    const problem = validate?.(draft, t);
     if (problem !== undefined) return setError(problem);
     if (!options.saveUnchanged && draft === options.value) return close();
     const confirmationPrompt = options.confirmSave?.(draft, t);
