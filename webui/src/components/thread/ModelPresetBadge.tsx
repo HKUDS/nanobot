@@ -64,7 +64,6 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
-  const [thinkingPresetName, setThinkingPresetName] = useState<string | null>(null);
   const thinkingId = useId();
   const escapeFocus = useOverlayEscapeFocus();
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -81,25 +80,18 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   const currentIndex = Math.max(0, listedIndex);
   const presets = activeName && onPresetChange ? modelPresets.slice() : [active];
   if (activeName && onPresetChange) presets.splice(currentIndex, listed ? 1 : 0, active);
-  const options = modelOptionsControl?.data;
+  const { data: options, thinkingPreset, setThinkingPreset, getPresetData } = modelOptionsControl ?? {};
   const effort = thinkingOptions(options ?? null);
-  const onInspectPresetChange = modelOptionsControl?.onInspectPresetChange;
-  useEffect(() => {
-    onInspectPresetChange?.(thinkingPresetName && thinkingPresetName !== activeName ? thinkingPresetName : null);
-  }, [activeName, onInspectPresetChange, thinkingPresetName]);
-  const thinkingTargetData = thinkingPresetName === null
-    ? null
-    : thinkingPresetName === activeName
-      ? options ?? null
-      : modelOptionsControl?.getPresetData?.(thinkingPresetName) ?? null;
-  const thinkingTargetEffort = thinkingOptions(thinkingTargetData);
-  const showThinking = Boolean(thinkingPresetName !== null && thinkingTargetEffort?.editable);
+  const otherEffort = (name: string) => thinkingOptions(getPresetData?.(name) ?? null);
+  const switchToPreset = thinkingPreset && thinkingPreset !== activeName ? thinkingPreset : undefined;
+  const targetEffort = switchToPreset ? otherEffort(switchToPreset) : effort;
+  const showThinking = thinkingPreset != null && targetEffort?.editable;
   const speed = options?.capability.codex_fast_mode;
   const canSwitch = !onClick && presets.length > 1;
   const canOpen = !onClick && (canSwitch || !!onManageModels || !!options);
   function openPicker(thinking: boolean) {
     escapeFocus.rememberOpener();
-    setThinkingPresetName(thinking ? activeName : null);
+    setThinkingPreset?.(thinking ? activeName : null);
     setOpen(true);
   }
   useWorkspaceCommand("model", !disabled && canOpen ? () => openPicker(false) : undefined);
@@ -121,7 +113,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   }
 
   function chooseActive() {
-    if (effort?.editable) return setThinkingPresetName(activeName);
+    if (effort?.editable) return setThinkingPreset?.(activeName);
     if (effort?.pending) return;
     if (effort?.failed && effort.retry) return effort.retry();
     selectPreset(activeName);
@@ -148,7 +140,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   ) : (
     <Popover open={open} onOpenChange={next => {
       if (next) focusAfterClose.current = null;
-      setThinkingPresetName(null);
+      setThinkingPreset?.(null);
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
@@ -170,7 +162,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
         onEscapeKeyDown={event => {
           if (!showThinking) return escapeFocus.contentProps.onEscapeKeyDown();
           event.preventDefault();
-          setThinkingPresetName(null);
+          setThinkingPreset?.(null);
         }}
         onCloseAutoFocus={event => {
           // The previous Radix focus scope can restore focus after a new picker mounts.
@@ -188,18 +180,14 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
           "flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}>
         <LayoutGroup id={thinkingId}>
-          {showThinking && thinkingTargetEffort && modelOptionsControl ? (
+          {showThinking && modelOptionsControl ? (
             <ThinkingPicker
-              options={thinkingTargetEffort}
-              presetLabel={thinkingPresetName && thinkingPresetName !== activeName ? thinkingPresetName : undefined}
-              commitAlways={Boolean(thinkingPresetName && thinkingPresetName !== activeName)}
-              onBack={() => setThinkingPresetName(null)}
+              options={targetEffort}
+              switchToPreset={switchToPreset}
+              onBack={() => modelOptionsControl.setThinkingPreset(null)}
               onSelect={reasoning_effort => {
-                if (thinkingPresetName === null || thinkingPresetName === activeName) {
-                  if (options) modelOptionsControl.onChange({ ...options.value, reasoning_effort });
-                  return;
-                }
-                onPresetChange?.(thinkingPresetName, { reasoning_effort, codex_fast_mode: null });
+                if (switchToPreset) onPresetChange?.(switchToPreset, { reasoning_effort, codex_fast_mode: null });
+                else if (options) modelOptionsControl.onChange({ ...options.value, reasoning_effort });
               }}
             />
           ) : (
@@ -207,20 +195,15 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
               className={cn(fadingPanelListClassName, "min-h-11 max-h-[17.5rem] scroll-pb-4 space-y-0 pt-1")}>
               {presets.map(preset => {
                 const selected = preset.name === activeName;
-                const presetEffort = selected
-                  ? effort
-                  : (!preset.providerMissing ? thinkingOptions(modelOptionsControl?.getPresetData?.(preset.name) ?? null) : null);
                 return (
                   <PresetOption
                     key={preset.name}
                     preset={preset}
                     label={preset.name || label}
                     selected={selected}
-                    effort={presetEffort}
+                    effort={selected ? effort : preset.providerMissing ? null : otherEffort(preset.name)}
                     onSelect={selected ? chooseActive : () => selectPreset(preset.name)}
-                    onConfigureThinking={presetEffort?.editable
-                      ? () => setThinkingPresetName(preset.name)
-                      : undefined}
+                    onConfigureThinking={setThinkingPreset}
                   />
                 );
               })}
@@ -281,7 +264,7 @@ function PresetOption({ preset, label, selected, effort, onSelect, onConfigureTh
   label: string;
   selected: boolean;
   onSelect: () => void;
-  onConfigureThinking?: () => void;
+  onConfigureThinking?: (name: string) => void;
 }) {
   const { t } = useTranslation();
   const warning = preset.providerMissing ? t("settings.models.providerSetupRequired") : undefined;
@@ -298,17 +281,17 @@ function PresetOption({ preset, label, selected, effort, onSelect, onConfigureTh
       if (document.activeElement === button) button.scrollIntoView?.({ block: "center" });
     });
   }, [selected]);
-  const showNonActiveThinking = !selected && Boolean(effort?.editable && onConfigureThinking);
+  const showNonActiveThinking = !selected && effort?.editable && !!onConfigureThinking;
   const optionButton = (
     <button ref={row} type="button" role="option" aria-label={label} aria-selected={selected} aria-description={warning}
       aria-busy={effort?.pending || undefined} aria-haspopup={effort?.editable ? "menu" : undefined}
-      aria-describedby={selected ? (effort ? summaryId : undefined) : (showNonActiveThinking ? summaryId : undefined)} onClick={onSelect}
+      aria-describedby={(selected && effort) || showNonActiveThinking ? summaryId : undefined} onClick={onSelect}
       onKeyDown={event => {
         if (!effort?.editable) return;
         const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
         if (event.key !== (rtl ? "ArrowLeft" : "ArrowRight")) return;
         event.preventDefault();
-        (onConfigureThinking ?? onSelect)();
+        onConfigureThinking?.(preset.name);
       }}
       className={cn(menuItem,
         "group flex min-h-9 min-w-0 flex-1 cursor-pointer gap-2.5 px-2.5 py-1.5 text-left max-sm:min-h-11",
@@ -325,7 +308,7 @@ function PresetOption({ preset, label, selected, effort, onSelect, onConfigureTh
         : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}
     </button>
   );
-  if (!showNonActiveThinking || !effort || !onConfigureThinking) return optionButton;
+  if (!showNonActiveThinking) return optionButton;
   return (
     <div className="group/preset flex items-center rounded-lg transition-colors hover:bg-muted/55">
       {optionButton}
@@ -340,7 +323,7 @@ function PresetOption({ preset, label, selected, effort, onSelect, onConfigureTh
         aria-haspopup="menu"
         onClick={event => {
           event.stopPropagation();
-          onConfigureThinking();
+          onConfigureThinking(preset.name);
         }}
         className={cn(
           menuItem,

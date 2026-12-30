@@ -92,13 +92,9 @@ export function useThreadModel({
     });
   }, [activeModelPreset, chatId, client]);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [inspectedModelPreset, setInspectedModelPreset] = useState<string | null>(null);
-  const handleModelMenuOpenChange = useCallback((open: boolean) => {
-    setModelMenuOpen(open);
-    if (!open) setInspectedModelPreset(null);
-  }, []);
+  const [thinkingPreset, setThinkingPreset] = useState<string | null>(null);
   const { data, getPresetData, select: onChange, reset, sendValue, moveToSession } = useSessionModelOptions({
-    sessionKey: session?.key ?? null, preset: activeModelPreset, inspectedPreset: inspectedModelPreset, settings,
+    sessionKey: session?.key ?? null, preset: activeModelPreset, inspectedPreset: thinkingPreset, settings,
     open: modelMenuOpen, disabled: temporary, storedValue: session?.modelOptions,
   });
   const modelScope = useRef(0);
@@ -118,8 +114,8 @@ export function useThreadModel({
   }, [chatId, client, reset]);
   const modelPresets = useMemo(() => modelPresetOptionsFromSettings(settings), [settings]);
   const modelOptionsControl = useMemo(
-    () => ({ data, onChange, getPresetData, onInspectPresetChange: setInspectedModelPreset }),
-    [data, getPresetData, onChange],
+    () => ({ data, onChange, getPresetData, thinkingPreset, setThinkingPreset }),
+    [data, getPresetData, onChange, thinkingPreset],
   );
   const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
   const controls = useMemo(() => composerModel(activeModelPreset, displayedModelPreset),
@@ -158,7 +154,7 @@ export function useThreadModel({
     modelControls: {
       ...controls, modelPresets, modelOptionsControl,
       onInspectImagePreset: inspectImagePreset,
-      onModelMenuOpenChange: handleModelMenuOpenChange,
+      onModelMenuOpenChange: setModelMenuOpen,
       onModelPresetChange: handleModelPresetChange,
       onManageModels: onOpenModelSettings,
     },

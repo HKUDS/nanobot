@@ -7,7 +7,7 @@ import {
   isCatalogAvailable,
   reasoningEffortValues,
 } from "@/lib/provider-model-catalog";
-import type { SessionModelOptions, SettingsPayload } from "@/lib/types";
+import type { ModelOptionsCapability, ProviderModelsPayload, SessionModelOptions, SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 const NO_PROVIDER = {};
@@ -32,6 +32,44 @@ function storePreference(key: string, value: Preference | null) {
     if (value) localStorage.setItem(key, JSON.stringify(value));
     else localStorage.removeItem(key);
   } catch { /* Browser preferences must not block sending. */ }
+}
+
+interface PresetOptions {
+  model: string;
+  provider?: SettingsPayload["providers"][number];
+  capability: ModelOptionsCapability;
+  allowsEffort: boolean;
+}
+
+function presetData(entry: PresetOptions, payload: ProviderModelsPayload | null, sessionValue?: SessionModelOptions) {
+  const { model, capability, allowsEffort } = entry;
+  const speed = sessionValue && capability.codex_fast_mode;
+  return {
+    value: sessionValue ?? INHERIT,
+    capability: speed && payload?.provider === "openai_codex"
+      ? { ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) } }
+      : capability,
+    efforts: allowsEffort ? reasoningEffortValues(payload, model, capability.reasoning_effort.values) : [],
+    effortsPending: false,
+  };
+}
+
+function usePresetData(entry: PresetOptions | undefined, token: string, open: boolean, sessionValue?: SessionModelOptions) {
+  const provider = entry?.provider;
+  const canLoad = !!entry?.model && !!provider?.configured && provider.model_catalog !== "unsupported";
+  const loadEfforts = canLoad && entry.allowsEffort;
+  const loadSpeed = canLoad && !!sessionValue && !!entry.capability.codex_fast_mode;
+  const { payload, loading, failed, retry } = useProviderModelCatalog({
+    revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
+    enabled: open && (loadEfforts || loadSpeed),
+  });
+  const effortsPending = loadEfforts && (loading || (!payload && !failed));
+  const effortsFailed = loadEfforts && failed && !loading && !isCatalogAvailable(payload);
+  return useMemo(() => entry ? {
+    ...presetData(entry, payload, sessionValue),
+    effortsPending,
+    ...(effortsFailed ? { effortsFailed, onRetryEfforts: sessionValue && retry } : {}),
+  } : null, [entry, payload, sessionValue, effortsPending, effortsFailed, retry]);
 }
 
 export function useSessionModelOptions({ sessionKey, preset, inspectedPreset = null, settings, open, disabled, storedValue }: {
@@ -78,57 +116,32 @@ export function useSessionModelOptions({ sessionKey, preset, inspectedPreset = n
     return () => { window.removeEventListener("pagehide", flush); flush(); };
   }, [flush]);
 
-  const configuration = settings?.model_presets.find((entry) => entry.name === preset);
-  const capability = configuration?.model_options;
-  const providerName = configuration?.resolved_provider ?? configuration?.provider;
-  const provider = settings?.providers.find((entry) => entry.name === providerName);
-  const model = configuration?.model ?? "";
-  const savedEfforts = capability?.reasoning_effort.values;
-  const speed = capability?.codex_fast_mode;
-  const allowsEffortOverride = savedEfforts?.length !== 0;
-  const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured
-    && (allowsEffortOverride || Boolean(speed)) && provider.model_catalog !== "unsupported";
-  const { payload, loading, failed, retry } = useProviderModelCatalog({
-    revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
-    enabled: canLoadCatalog && open,
-  });
-  const retryRef = useRef(retry);
-  retryRef.current = retry;
-  const onRetryEfforts = useCallback(() => { void retryRef.current(); }, []);
-  const currentCapability = useMemo(
-    () => speed && payload?.provider === "openai_codex"
-      ? { ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) } }
-      : capability,
-    [capability, model, payload, speed],
-  );
-  const efforts = useMemo(
-    () => allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [],
-    [allowsEffortOverride, model, payload, savedEfforts],
-  );
-  const canLoadEfforts = canLoadCatalog && allowsEffortOverride;
-  const effortsPending = canLoadEfforts && (loading || (!payload && !failed));
-  const effortsFailed = canLoadEfforts && failed && !loading && !isCatalogAvailable(payload);
-
-  const inspectedEntry = inspectedPreset && inspectedPreset !== preset
-    ? settings?.model_presets.find((entry) => entry.name === inspectedPreset)
-    : undefined;
-  const inspectedCapability = inspectedEntry?.model_options;
-  const inspectedProviderName = inspectedEntry?.resolved_provider ?? inspectedEntry?.provider;
-  const inspectedProvider = settings?.providers.find((entry) => entry.name === inspectedProviderName);
-  const inspectedModel = inspectedEntry?.model ?? "";
-  const inspectedSavedEfforts = inspectedCapability?.reasoning_effort.values;
-  const inspectedAllowsEffort = inspectedSavedEfforts?.length !== 0;
-  const canLoadInspectedCatalog = enabled && open && !!inspectedCapability && !!inspectedModel
-    && !!inspectedProvider?.configured && inspectedAllowsEffort && inspectedProvider.model_catalog !== "unsupported";
-  const inspectedCatalog = useProviderModelCatalog({
-    revision: inspectedProvider ?? NO_PROVIDER,
-    token,
-    provider: inspectedProvider?.name ?? "",
-    enabled: canLoadInspectedCatalog,
-  });
-  const retryInspectedRef = useRef(inspectedCatalog.retry);
-  retryInspectedRef.current = inspectedCatalog.retry;
-  const onRetryInspectedEfforts = useCallback(() => { void retryInspectedRef.current(); }, []);
+  const presets = useMemo(() => {
+    const options = new Map<string, PresetOptions>();
+    if (!enabled) return options;
+    const providers = new Map(settings.providers.map(provider => [provider.name, provider]));
+    for (const { name, model, provider, resolved_provider, model_options } of settings.model_presets) {
+      if (!model_options) continue;
+      options.set(name, {
+        model, provider: providers.get(resolved_provider ?? provider), capability: model_options,
+        allowsEffort: model_options.reasoning_effort.values?.length !== 0,
+      });
+    }
+    return options;
+  }, [enabled, settings]);
+  const data = usePresetData(presets.get(preset), token, open, value);
+  const inspected = open && inspectedPreset && inspectedPreset !== preset ? presets.get(inspectedPreset) : undefined;
+  const inspectedData = usePresetData(inspected, token, open);
+  const getPresetData = useCallback((name: string) => {
+    if (name === preset) return data;
+    const entry = presets.get(name);
+    if (!entry) return null;
+    if (entry === inspected) return inspectedData;
+    // List rows read the shared cache without starting a request.
+    const { provider } = entry;
+    const payload = provider ? getProviderModelCatalog(provider, token, provider.name).getSnapshot().payload : null;
+    return presetData(entry, payload);
+  }, [data, inspected, inspectedData, preset, presets, token]);
 
   const select = useCallback((options: SessionModelOptions) => {
     if (enabled) remember(key, { preset, options });
@@ -146,58 +159,5 @@ export function useSessionModelOptions({ sessionKey, preset, inspectedPreset = n
   }, [enabled, flush, host, key, preset, remember, sessionKey]);
 
   const sendValue = useCallback(() => enabled ? localOptions : undefined, [enabled, localOptions]);
-  const data = useMemo(
-    () => enabled && currentCapability
-      ? {
-        value,
-        capability: currentCapability,
-        efforts,
-        effortsPending,
-        ...(effortsFailed ? { effortsFailed: true, onRetryEfforts } : {}),
-      }
-      : null,
-    [currentCapability, efforts, effortsFailed, effortsPending, enabled, onRetryEfforts, value],
-  );
-  const getPresetData = useCallback((name: string) => {
-    if (!enabled) return null;
-    if (name === preset) return data;
-    const entry = settings?.model_presets.find((item) => item.name === name);
-    const entryCapability = entry?.model_options;
-    if (!entry || !entryCapability) return null;
-    const entrySavedEfforts = entryCapability.reasoning_effort.values;
-    const entryAllowsEffort = entrySavedEfforts?.length !== 0;
-    if (name === inspectedPreset) {
-      const entryEfforts = entryAllowsEffort
-        ? reasoningEffortValues(inspectedCatalog.payload, entry.model, entrySavedEfforts)
-        : [];
-      const pending = canLoadInspectedCatalog && (inspectedCatalog.loading || (!inspectedCatalog.payload && !inspectedCatalog.failed));
-      const entryFailed = canLoadInspectedCatalog && inspectedCatalog.failed && !inspectedCatalog.loading
-        && !isCatalogAvailable(inspectedCatalog.payload);
-      return {
-        value: INHERIT,
-        capability: entryCapability,
-        efforts: entryEfforts,
-        effortsPending: pending,
-        ...(entryFailed ? { effortsFailed: true, onRetryEfforts: onRetryInspectedEfforts } : {}),
-      };
-    }
-    const entryProviderName = entry.resolved_provider ?? entry.provider;
-    const entryProvider = settings?.providers.find((item) => item.name === entryProviderName);
-    const cachedPayload = entryProvider
-      ? getProviderModelCatalog(entryProvider, token, entryProvider.name).getSnapshot().payload
-      : null;
-    const entryEfforts = entryAllowsEffort
-      ? reasoningEffortValues(cachedPayload, entry.model, entrySavedEfforts)
-      : [];
-    return {
-      value: INHERIT,
-      capability: entryCapability,
-      efforts: entryEfforts,
-      effortsPending: false,
-    };
-  }, [
-    canLoadInspectedCatalog, data, enabled, inspectedCatalog.failed, inspectedCatalog.loading,
-    inspectedCatalog.payload, inspectedPreset, onRetryInspectedEfforts, preset, settings, token,
-  ]);
   return { data, getPresetData, select, reset, moveToSession, sendValue };
 }

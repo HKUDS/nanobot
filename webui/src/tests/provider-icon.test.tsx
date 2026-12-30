@@ -10,7 +10,7 @@ import { settingsPayload } from "@/tests/settings-test-utils";
 import { ProviderParameterFields } from "@/components/settings/models/ProviderParameterFields";
 import i18n from "@/i18n";
 import { ApiError } from "@/lib/api";
-import { type ReactElement, useState } from "react";
+import { type ComponentProps, type ReactElement, useState } from "react";
 import { ModelFallbackNotice } from "@/components/thread/ModelFallbackNotice";
 import { ThreadToastViewport } from "@/components/ui/toast";
 import type { SessionModelOptions } from "@/lib/types";
@@ -422,6 +422,14 @@ describe("model-fallback-notice", () => {
 });
 
 describe("model-options-control", () => {
+  type BadgeProps = ComponentProps<typeof ModelPresetBadge>;
+  function OptionsBadge({ modelOptionsControl, ...props }: Omit<BadgeProps, "modelOptionsControl"> & {
+    modelOptionsControl: Omit<NonNullable<BadgeProps["modelOptionsControl"]>, "thinkingPreset" | "setThinkingPreset">;
+  }) {
+    const [thinkingPreset, setThinkingPreset] = useState<string | null>(null);
+    return <ModelPresetBadge {...props} modelOptionsControl={{ ...modelOptionsControl, thinkingPreset, setThinkingPreset }} />;
+  }
+
   function Control({ fast = true, defaultEffort = "medium", efforts = ["low", "medium", "high", "ultra", "persistent"], onChange }: {
     fast?: boolean;
     efforts?: string[];
@@ -429,7 +437,7 @@ describe("model-options-control", () => {
     onChange?: (value: SessionModelOptions) => void;
   }) {
     const [value, setValue] = useState<SessionModelOptions>({ reasoning_effort: null, codex_fast_mode: null });
-    return <ModelPresetBadge label="Model" modelPreset="Model" isHero modelOptionsControl={{
+    return <OptionsBadge label="Model" modelPreset="Model" isHero modelOptionsControl={{
       data: { value, efforts, effortsPending: false, capability: {
         reasoning_effort: { default: defaultEffort, values: efforts },
         ...(fast ? { codex_fast_mode: { default: true } } : {}),
@@ -518,7 +526,7 @@ describe("model-options-control", () => {
     const onRetryEfforts = vi.fn();
     const baseValue: SessionModelOptions = { reasoning_effort: null, codex_fast_mode: null };
     const { rerender } = render(
-      <ModelPresetBadge
+      <OptionsBadge
         label="Model"
         modelPreset="Model"
         isHero
@@ -542,7 +550,7 @@ describe("model-options-control", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     rerender(
-      <ModelPresetBadge
+      <OptionsBadge
         label="Model"
         modelPreset="Model"
         isHero
@@ -571,7 +579,7 @@ describe("model-options-control", () => {
     const onChange = vi.fn();
     const baseValue: SessionModelOptions = { reasoning_effort: null, codex_fast_mode: null };
     render(
-      <ModelPresetBadge
+      <OptionsBadge
         label="primary"
         modelPreset="primary"
         modelPresets={[

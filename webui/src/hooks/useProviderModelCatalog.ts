@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { getProviderModelCatalog, isCatalogAvailable } from "@/lib/provider-model-catalog";
 
@@ -13,6 +13,7 @@ export function useProviderModelCatalog({ revision, token, provider, enabled }: 
     [revision, token, provider],
   );
   const snapshot = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
+  const retry = useCallback(() => catalog.load(true), [catalog]);
 
   useEffect(() => {
     if (enabled) void catalog.load();
@@ -27,6 +28,6 @@ export function useProviderModelCatalog({ revision, token, provider, enabled }: 
     refreshing: snapshot.pending,
     loading: enabled && !available && !needsSignIn
       && (snapshot.pending || (!snapshot.payload && !snapshot.failed)),
-    retry: () => catalog.load(true),
+    retry,
   };
 }
