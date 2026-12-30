@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { channelUiContribution } from "@/channel-plugins/registry";
 import type { ChannelPluginPanelProps, ChannelUiContribution } from "@/channel-plugins/types";
 import type { ChannelConfigField, ChannelProviderPreset, ChannelSetupPresentation } from "@/channel-plugins/catalog";
+import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { configureChannel, disableNanobotFeature, validateChannel } from "@/lib/api";
@@ -155,8 +156,15 @@ function ChannelSetupSurface({
   const fields = setup.fields ?? [];
   const manualFields = setup.manualFields ?? [];
   const editable = mode === "credentials" ? fields : mode === "connect" ? manualFields : [];
-  const draft = useChannelDraft(feature.name, editable, feature.config_values, onBeforeCloseChange, saveDraft);
-  const { values, touched, edits } = draft;
+  const draft = useChannelDraft(feature.name, editable, feature.config_values);
+  const { values, touched, dirty } = draft;
+  const edits = useEditCompletion({ values, touched: [...touched] }, dirty, saveDraft, true, feature.name);
+  const commit = useRef(edits.commit);
+  commit.current = edits.commit;
+  useEffect(() => {
+    onBeforeCloseChange?.(dirty ? () => commit.current() : null);
+    return () => onBeforeCloseChange?.(null);
+  }, [dirty, onBeforeCloseChange]);
   const configuredFields = new Set(feature.configured_fields);
   const required = requiredFields(setup);
   const primaryFields = fields.filter((field) => required(field) || field.primaryWhen?.(values));
@@ -208,7 +216,7 @@ function ChannelSetupSurface({
 
   async function saveDraft(): Promise<boolean> {
     if (writing.current || action) return false;
-    if (!draft.dirty) return true;
+    if (!dirty) return true;
     // Removing a saved credential always requires an explicit action.
     const patch = channelValuesForSubmit(editable, values, touched);
     if (!Object.keys(patch).length) return true;
@@ -301,7 +309,8 @@ function ChannelSetupSurface({
     return ok;
   }
 
-  return <div {...draft.capture}><ChannelSetupSurfaceView
+  return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture}
+    onBlurCapture={edits.onBlurCapture}><ChannelSetupSurfaceView
     header={header} feature={feature} setup={setup}
     primaryFields={primaryFields} advancedFields={advancedFields}
     savedSecretFields={editable.filter((field) => field.secret && configuredFields.has(field.key))}

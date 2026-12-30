@@ -60,10 +60,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
     const available = new Map(all.map(field => [field.key, field]));
     return feature.setup?.fields.flatMap(({ key }) => available.get(key) ?? []) ?? [...available.values()];
   }, [feature, setup]);
-  const draft = useChannelDraft(
-    `${feature.name}:${selected?.id ?? ""}`, fields, selected?.config_values,
-    undefined, saveSelected, Boolean(selected && !pendingToggle), false,
-  );
+  const draft = useChannelDraft(`${feature.name}:${selected?.id ?? ""}`, fields, selected?.config_values);
   const unsavedGuard = useUnsavedDialogGuard({
     dirty: draft.dirty,
     busy: pending === "save",
@@ -94,7 +91,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
   }
 
   async function apply(instance: Instance, checked?: boolean) {
-    if (pending) return false;
+    if (pending) return;
     const saving = checked === undefined;
     setPending(saving ? "save" : { id: instance.id, checked });
     setFallbackToast(null);
@@ -102,20 +99,14 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
       const result = saving
         ? await props.onSaveInstance(instance, channelValuesForSave(fields, draft.values))
         : await props.onToggleInstance(instance, checked);
-      if (saving) draft.acknowledge();
+      if (saving) draft.acknowledge({ clearSecrets: true });
       if (result?.applyIssue) reportToast("error", result.applyIssue);
       else if (saving) reportToast("success", t("settings.channels.savedSettings"));
-      return true;
     } catch (err) {
       reportToast("error", (err as Error).message);
-      return false;
     } finally {
       setPending(null);
     }
-  }
-
-  function saveSelected(): Promise<boolean> {
-    return selected ? apply(selected) : Promise.resolve(false);
   }
 
   function toggleAdvanced(id: string) {
@@ -142,7 +133,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
             {t("settings.actions.discardChanges")}
           </Button>
         )}
-        <Button type="button" size="sm" variant="secondary" disabled={!!pending} onClick={() => void saveSelected()}
+        <Button type="button" size="sm" variant="secondary" disabled={!!pending} onClick={() => void apply(selected)}
           className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
           {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
           {t("settings.channels.saveSettings")}

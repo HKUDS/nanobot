@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
-import type { ChannelPluginPanelProps } from "@/channel-plugins/types";
-import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { defaultChannelFieldValues } from "./CredentialForm";
 
 type Values = Record<string, string>;
@@ -11,10 +9,6 @@ export function useChannelDraft(
   identity: string,
   fields: ChannelConfigField[],
   config: Values | undefined,
-  onBeforeCloseChange: ChannelPluginPanelProps["onBeforeCloseChange"],
-  save: () => Promise<boolean>,
-  enabled = true,
-  autoSave = true,
 ) {
   const saved = defaultChannelFieldValues(fields, config);
   const signature = JSON.stringify(saved);
@@ -38,38 +32,24 @@ export function useChannelDraft(
       touched: new Set([...current.touched, ...Object.keys(patch)]),
     }));
   }
-  function acknowledge() {
+  function acknowledge({ clearSecrets = false } = {}) {
     setDraft((current) => {
       if (current.touched !== touched) return current;
       const values = { ...current.values };
-      if (!autoSave) {
+      if (clearSecrets) {
         for (const field of fields) if (field.secret) values[field.key] = "";
       }
       return { ...current, values, touched: new Set() };
     });
-    if (!autoSave) setVisibleSecrets({});
+    if (clearSecrets) setVisibleSecrets({});
   }
   function toggleSecret(key: string) {
     setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }));
   }
-
-  const dirty = touched.size > 0;
-  const edits = useEditCompletion({ values, touched: [...touched] }, dirty, save, autoSave && enabled, identity);
   function reset() {
     setDraft({ identity, signature, values: defaultChannelFieldValues(fields, config), touched: new Set() });
     setVisibleSecrets({});
-    edits.reset();
   }
-  const commit = useRef(edits.commit);
-  commit.current = edits.commit;
-  useEffect(() => {
-    onBeforeCloseChange?.(autoSave && dirty ? () => commit.current() : null);
-    return () => onBeforeCloseChange?.(null);
-  }, [autoSave, dirty, onBeforeCloseChange]);
 
-  const { onChangeCapture, onFocusCapture, onBlurCapture } = edits;
-  return {
-    values, touched, dirty, change, acknowledge, reset, visibleSecrets, toggleSecret, edits,
-    capture: autoSave ? { onChangeCapture, onFocusCapture, onBlurCapture } : {},
-  };
+  return { values, touched, dirty: touched.size > 0, change, acknowledge, reset, visibleSecrets, toggleSecret };
 }
