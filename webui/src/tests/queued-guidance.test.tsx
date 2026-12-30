@@ -312,10 +312,15 @@ describe("discrete waiting messages", () => {
     fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
     acceptView.unmount();
     render(<ThreadComposer {...acceptProps} />);
-    expect(screen.getAllByRole("button", { name: "Send now" })[0]).toBeDisabled();
+    const [sending, waiting] = screen.getAllByRole("button", { name: "Send now" });
+    expect(sending).toBeDisabled();
+    expect(sending).toHaveAttribute("aria-busy", "true");
+    expect(waiting).toBeDisabled();
+    expect(waiting).not.toHaveAttribute("aria-busy");
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
     expect(onAcceptSend).toHaveBeenCalledTimes(1);
     await act(async () => { accept(true); });
+    expect(screen.getByRole("button", { name: "Send now" })).toBeEnabled();
     expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("2");
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toHaveLength(1);
     expect(onAcceptSend).toHaveBeenCalledTimes(1);

@@ -1,5 +1,5 @@
 import { isLocalAttachment, type LocalAttachment } from "../../../../packages/client-events/attachments";
-import { restorePrompt, pausePrompt, type WaitingPromptQueue, type WaitingPrompt, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
+import { restorePrompt, pausePrompt, type WaitingPromptQueue, type WaitingPromptQueueItem, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
 import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { SendAttachment, SendMessage, SendOptions } from "./message";
 import { isDraftQuotes, quoteText, type DraftQuotes } from "@/lib/composer-draft";
@@ -23,9 +23,7 @@ export interface QueuedPromptContent extends Pick<SendOptions, "sessionMentions"
   quotedContext?: DraftQuotes;
 }
 
-export interface QueuedPrompt extends QueuedPromptContent, WaitingPrompt {
-  id: string;
-}
+export type QueuedPrompt = QueuedPromptContent & WaitingPromptQueueItem;
 
 function records(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter(item => item && typeof item === "object") : [];
@@ -183,7 +181,8 @@ export function queueActions(
   { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
   identity: () => { id: string; autoSendPageId: string },
 ) {
-  const current = () => store.getSnapshot() === snapshot && !snapshot.sending;
+  const sending = snapshot.sendingId !== null;
+  const current = () => store.getSnapshot() === snapshot && !sending;
   const collect = (content: QueuedPromptContent): QueuedPrompt => ({
     ...content,
     ...identity(),
@@ -246,7 +245,7 @@ export function queueActions(
     return attempted;
   };
   const observe = (switched: boolean) => {
-    const ready = store.observe(run, disabled || snapshot.sending || switched);
+    const ready = store.observe(run, disabled || sending || switched);
     if (ready && ready === snapshot.items[0]) send(ready);
   };
   return {

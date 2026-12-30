@@ -146,6 +146,7 @@ describe("ThreadComposer", () => {
     const onEmptyEnterSend = vi.fn();
     render(<ThreadComposer onSend={onEmptyEnterSend} onStop={vi.fn()} isStreaming placeholder="Type your message..." />);
     const emptyInput = screen.getByLabelText("Message input");
+    emptyInput.focus();
     fireEvent.change(emptyInput, { target: { value: "stay queued on empty enter" } });
     fireEvent.keyDown(emptyInput, { key: "Enter" });
     expect(onEmptyEnterSend).not.toHaveBeenCalled();
@@ -155,7 +156,11 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(emptyInput, { key: "Enter" });
     expect(onEmptyEnterSend).not.toHaveBeenCalled();
     expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("stay queued on empty enter");
-    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    const sendNow = screen.getByRole("button", { name: "Send now" });
+    sendNow.focus();
+    await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+    expect(sendNow).toHaveFocus();
+    fireEvent.click(sendNow);
     expect(onEmptyEnterSend).toHaveBeenCalledWith("stay queued on empty enter", undefined, { continueActiveTurn: true });
     expect(onEmptyEnterSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("stay queued on empty enter")).not.toBeInTheDocument();

@@ -238,7 +238,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     validate: validatePrompt,
     onSendAttempt: focusTextarea,
   }, temporaryQueueChatId);
-  const { items: queuedItems, sendingId: sendingQueuedId, sending, error: queueError } = queue.snapshot;
+  const { items: queuedItems, sendingId: sendingQueuedId, error: queueError } = queue.snapshot;
+  const sending = sendingQueuedId !== null;
   const hasQueuedItems = queuedItems.length > 0;
   const activeEditingQueuedId = editingQueuedId && queuedItems.some(item => item.id === editingQueuedId)
     ? editingQueuedId
@@ -547,7 +548,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     cancelPathInspection();
     if (queue.enqueue(queue.collect(prompt))) {
       if (hasTouchPrimaryPointer) textareaRef.current?.blur();
-      resetEditor(!hasTouchPrimaryPointer);
+      resetEditor(!hasTouchPrimaryPointer && document.activeElement !== textareaRef.current);
     }
   };
 
