@@ -21,22 +21,21 @@
         }
       },
       "groupPolicy": {
-        "label": "群组行为",
+        "label": "群聊规则",
         "choices": {
-          "mention": "仅提及时",
-          "open": "所有消息",
-          "allowlist": "白名单"
+          "mention": "提及回复",
+          "open": "全部消息"
         }
       },
       "allowFrom": {
-        "label": "允许的用户",
+        "label": "允许用户",
         "placeholder": "用户 ID，用逗号分隔"
       },
       "topicIsolation": {
-        "label": "话题隔离",
+        "label": "独立话题",
         "choices": {
-          "true": "每个话题使用独立会话",
-          "false": "群聊共用一个会话"
+          "true": "独立会话",
+          "false": "共享会话"
         }
       },
       "name": {
@@ -55,7 +54,7 @@
         "label": "完成表情"
       },
       "toolHintPrefix": {
-        "label": "工具提示前缀"
+        "label": "提示前缀"
       },
       "replyToMessage": {
         "label": "引用回复",
@@ -74,6 +73,7 @@
     }
   },
   "custom": {
+    "addAssistant": "添加新助手",
     "toggleAssistant": "{{name}} 助手",
     "configured": "已连接",
     "needsSetup": "需要授权",
@@ -83,6 +83,15 @@
     "waiting": "正在等待授权...",
     "connected": "飞书已连接。",
     "stopped": "连接已停止。",
-    "connecting": "正在连接..."
+    "expired": "此次飞书连接已过期，请重新开始。",
+    "failed": "无法连接飞书，请重试。",
+    "connecting": "正在连接...",
+    "reauthorize": "重新授权",
+    "removeAssistant": "移除",
+    "removeAssistantLabel": "移除 {{name}}",
+    "removeAssistantTitle": "移除 {{name}}？",
+    "removeAssistantDescription": "将停用并移除此助手及其已配对用户，不影响其他飞书助手。",
+    "removeLastAssistantDescription": "将停用此助手并清除其飞书凭据与已配对用户。之后可随时重新扫码授权。",
+    "removeAssistantConfirm": "移除助手"
   }
 }

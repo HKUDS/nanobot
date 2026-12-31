@@ -20,22 +20,21 @@
         }
       },
       "groupPolicy": {
-        "label": "Perilaku grup",
+        "label": "Aturan grup",
         "choices": {
-          "mention": "Hanya saat disebut",
-          "open": "Semua pesan",
-          "allowlist": "Daftar izin"
+          "mention": "Hanya mention",
+          "open": "Semua pesan"
         }
       },
       "allowFrom": {
-        "label": "Pengguna yang diizinkan",
+        "label": "Pengguna diizinkan",
         "placeholder": "ID pengguna, dipisahkan koma"
       },
       "topicIsolation": {
-        "label": "Isolasi topik",
+        "label": "Sesi topik",
         "choices": {
-          "true": "Sesi terpisah untuk setiap topik",
-          "false": "Satu sesi bersama untuk grup"
+          "true": "Sesi terpisah",
+          "false": "Sesi bersama"
         }
       },
       "name": {
@@ -54,7 +53,7 @@
         "label": "Selesai emoji"
       },
       "toolHintPrefix": {
-        "label": "Awalan petunjuk alat"
+        "label": "Awalan petunjuk"
       },
       "replyToMessage": {
         "label": "Membalas pesan",
@@ -73,6 +72,7 @@
     }
   },
   "custom": {
+    "addAssistant": "Tambahkan asisten lain",
     "toggleAssistant": "Aktifkan asisten {{name}}",
     "configured": "Terhubung",
     "needsSetup": "Perlu otorisasi",
@@ -82,6 +82,15 @@
     "waiting": "Menunggu otorisasi...",
     "connected": "Feishu sudah terhubung.",
     "stopped": "Koneksi dihentikan.",
-    "connecting": "Menghubungkan..."
+    "expired": "Koneksi Feishu ini telah kedaluwarsa. Mulai lagi.",
+    "failed": "Tidak dapat menghubungkan Feishu. Coba lagi.",
+    "connecting": "Menghubungkan...",
+    "reauthorize": "Otorisasi ulang",
+    "removeAssistant": "Hapus",
+    "removeAssistantLabel": "Hapus {{name}}",
+    "removeAssistantTitle": "Hapus {{name}}?",
+    "removeAssistantDescription": "Tindakan ini akan menghentikan dan menghapus asisten ini beserta pengguna yang dipasangkan. Asisten Feishu lainnya tidak akan terpengaruh.",
+    "removeLastAssistantDescription": "Tindakan ini akan menghentikan asisten serta menghapus kredensial Feishu dan pengguna yang dipasangkan. Anda dapat mengotorisasi ulang nanti.",
+    "removeAssistantConfirm": "Hapus asisten"
   }
 }

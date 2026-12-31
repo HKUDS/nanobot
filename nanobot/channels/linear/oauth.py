@@ -1,5 +1,3 @@
-"""PKCE OAuth flow state for Linear app installations."""
-
 from __future__ import annotations
 
 import base64
@@ -29,8 +27,6 @@ class LinearOAuthFlow:
 
 
 class LinearOAuthFlows:
-    """Process-local, short-lived OAuth state shared with the callback server."""
-
     def __init__(self) -> None:
         self._guard = threading.RLock()
         self._by_state: dict[str, LinearOAuthFlow] = {}

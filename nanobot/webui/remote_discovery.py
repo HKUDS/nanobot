@@ -1,9 +1,3 @@
-"""Locate remote nanobot configurations without reading credentials or using sudo.
-
-Only the selected account's config and named nanobot systemd units are inspected.
-An alternate service account is returned as a choice, never silently impersonated.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -124,8 +118,6 @@ class RemoteInspection(BaseModel):
 
 
 async def inspect(profile: RemoteProfile, known_hosts: Path | None = None) -> dict[str, Any]:
-    # Inspection is always performed as the SSH login, even when an old profile
-    # has a service account. Discovery must not implicitly escalate privileges.
     result = await run_check(profile.model_copy(update={"runtime_user": ""}), _LOCATE, known_hosts)
     try:
         return RemoteInspection.model_validate(result).model_dump()

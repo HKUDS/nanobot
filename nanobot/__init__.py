@@ -1,12 +1,6 @@
-"""
-nanobot - A lightweight AI agent framework
-"""
-
-import tomllib
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+_FALLBACK_VERSION = "0.5.1"
 
 if TYPE_CHECKING:
     from .agent.tools.context import RequestContext
@@ -34,30 +28,40 @@ if TYPE_CHECKING:
     )
     from .runtime_context import RuntimeContextBlock, RuntimeContextProvider
 
+    __version__: str
+
 
 def _read_pyproject_version() -> str | None:
-    """Read the source-tree version when package metadata is unavailable."""
+    import tomllib
+    from pathlib import Path
+
     pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
     if not pyproject.exists():
         return None
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    return data.get("project", {}).get("version")
+    project = data.get("project", {})
+    if project.get("name") != "nanobot-ai":
+        return None
+    return project.get("version")
 
 
 def _resolve_version() -> str:
+    if version := _read_pyproject_version():
+        return version
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _pkg_version
+
     try:
         return _pkg_version("nanobot-ai")
     except PackageNotFoundError:
-        # Source checkouts often import nanobot without installed dist-info.
-        return _read_pyproject_version() or "0.3.5"
+        return _FALLBACK_VERSION
 
 
-__version__ = _resolve_version()
 __logo__ = "🐈"
 
 _LAZY_EXPORTS = {
     "Nanobot": ".nanobot",
-    "LLMUsage": ".nanobot",
+    "LLMUsage": ".llm_usage.types",
     "RunStream": ".nanobot",
     "RunResult": ".nanobot",
     "RequestContext": ".agent.tools.context",
@@ -83,6 +87,10 @@ _LAZY_EXPORTS = {
 
 
 def __getattr__(name: str) -> Any:
+    if name == "__version__":
+        val = _resolve_version()
+        globals()[name] = val
+        return val
     module_path = _LAZY_EXPORTS.get(name)
     if module_path is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

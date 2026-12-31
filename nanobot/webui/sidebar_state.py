@@ -1,23 +1,22 @@
-"""Persisted WebUI sidebar workspace state.
-
-This state is UI-only metadata, scoped to the active nanobot instance data
-directory (the directory containing the current config.json). It deliberately
-does not modify agent sessions.
-"""
-
 from __future__ import annotations
 
+import asyncio
+import copy
 import json
 import math
 import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
 from nanobot.config.paths import get_webui_dir
+from nanobot.utils.cancellation import shield_and_drain
+
+if TYPE_CHECKING:
+    from nanobot.session.state import SessionState
 
 WEBUI_SIDEBAR_STATE_SCHEMA_VERSION = 1
 _MAX_STATE_FILE_BYTES = 256 * 1024
@@ -41,7 +40,6 @@ def default_webui_sidebar_state() -> dict[str, Any]:
     return {
         "schema_version": WEBUI_SIDEBAR_STATE_SCHEMA_VERSION,
         "pinned_keys": [],
-        "archived_keys": [],
         "session_order": [],
         "title_overrides": {},
         "project_name_overrides": {},
@@ -50,8 +48,6 @@ def default_webui_sidebar_state() -> dict[str, Any]:
         "workbench": {"version": 1, "tabs": {}},
         "view": {
             "density": "comfortable",
-            "show_previews": False,
-            "show_timestamps": False,
             "show_archived": False,
             "sort": "updated_desc",
         },
@@ -144,8 +140,6 @@ def _clean_view(value: Any) -> dict[str, Any]:
     sort = view.get("sort")
     return {
         "density": density if density in _ALLOWED_DENSITIES else default["density"],
-        "show_previews": bool(view.get("show_previews", default["show_previews"])),
-        "show_timestamps": bool(view.get("show_timestamps", default["show_timestamps"])),
         "show_archived": bool(view.get("show_archived", default["show_archived"])),
         "sort": sort if sort in _ALLOWED_SORTS else default["sort"],
     }
@@ -200,13 +194,11 @@ def _clean_workbench(value: Any) -> dict[str, Any]:
 
 
 def normalize_webui_sidebar_state(raw: Any) -> dict[str, Any]:
-    """Return a validated canonical sidebar state."""
     if not isinstance(raw, dict):
         raw = {}
     raw = cast(dict[str, Any], raw)
     state = default_webui_sidebar_state()
     state["pinned_keys"] = _clean_string_list(raw.get("pinned_keys"))
-    state["archived_keys"] = _clean_string_list(raw.get("archived_keys"))
     state["session_order"] = _clean_string_list(raw.get("session_order"))
     state["title_overrides"] = _clean_title_overrides(raw.get("title_overrides"))
     state["project_name_overrides"] = _clean_title_overrides(
@@ -221,29 +213,86 @@ def normalize_webui_sidebar_state(raw: Any) -> dict[str, Any]:
     return state
 
 
+_SIDEBAR_STATE_CACHE_LOCK = threading.Lock()
+_sidebar_state_cache: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
+
+
 def read_webui_sidebar_state() -> dict[str, Any]:
+    global _sidebar_state_cache
     path = webui_sidebar_state_path()
-    if not path.is_file():
-        return default_webui_sidebar_state()
     try:
-        if path.stat().st_size > _MAX_STATE_FILE_BYTES:
-            logger.warning("webui sidebar state too large, ignoring: {}", path)
-            return default_webui_sidebar_state()
+        stat = path.stat()
+    except OSError:
+        return default_webui_sidebar_state()
+    if stat.st_size > _MAX_STATE_FILE_BYTES:
+        logger.warning("webui sidebar state too large, ignoring: {}", path)
+        return default_webui_sidebar_state()
+    cache_key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    with _SIDEBAR_STATE_CACHE_LOCK:
+        if _sidebar_state_cache is not None and _sidebar_state_cache[0] == cache_key:
+            return copy.deepcopy(_sidebar_state_cache[1])
+    try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         logger.warning("read webui sidebar state failed {}: {}", path, e)
         return default_webui_sidebar_state()
-    return normalize_webui_sidebar_state(raw)
+    normalized = normalize_webui_sidebar_state(raw)
+    with _SIDEBAR_STATE_CACHE_LOCK:
+        _sidebar_state_cache = (cache_key, copy.deepcopy(normalized))
+    return normalized
 
 
-def write_webui_sidebar_state(raw: dict[str, Any]) -> dict[str, Any]:
+def has_webui_title_override(session_key: str) -> bool:
+    overrides: object = read_webui_sidebar_state().get("title_overrides")
+    return isinstance(overrides, dict) and bool(cast(dict[str, Any], overrides).get(session_key))
+
+
+def read_legacy_archived_keys() -> list[str]:
+    path = webui_sidebar_state_path()
+    try:
+        with path.open(encoding="utf-8") as source:
+            raw = json.load(source)
+    except FileNotFoundError:
+        return []
+    if not isinstance(raw, dict):
+        raise ValueError("sidebar state must be an object")
+    return _clean_string_list(cast(dict[str, Any], raw).get("archived_keys"))
+
+
+def remove_legacy_archived_keys() -> None:
     with _SIDEBAR_STATE_WRITE_LOCK:
-        return _write_webui_sidebar_state(raw)
+        path = webui_sidebar_state_path()
+        try:
+            with path.open(encoding="utf-8") as source:
+                raw = json.load(source)
+        except FileNotFoundError:
+            return
+        if isinstance(raw, dict) and "archived_keys" in raw:
+            _persist_webui_sidebar_state(normalize_webui_sidebar_state(raw))
 
 
-def _write_webui_sidebar_state(raw: dict[str, Any]) -> dict[str, Any]:
-    state = normalize_webui_sidebar_state(raw)
+def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
+    with _SIDEBAR_STATE_WRITE_LOCK:
+        target = normalize_webui_sidebar_state(raw)
+        current: object = None
+        try:
+            with webui_sidebar_state_path().open("rb") as source:
+                encoded = source.read(_MAX_STATE_FILE_BYTES + 1)
+            if len(encoded) <= _MAX_STATE_FILE_BYTES:
+                current = json.loads(encoded)
+        except (OSError, ValueError):
+            pass
+        if isinstance(current, dict) and "archived_keys" not in current:
+            previous_timestamp = cast(dict[str, Any], current).get("updated_at")
+            if previous_timestamp is None or isinstance(previous_timestamp, str):
+                target["updated_at"] = previous_timestamp
+                if target == current:
+                    return target
+        return _persist_webui_sidebar_state(target)
+
+
+def _persist_webui_sidebar_state(state: dict[str, Any]) -> dict[str, Any]:
     state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     encoded = json.dumps(
         state,
@@ -272,3 +321,25 @@ def _write_webui_sidebar_state(raw: dict[str, Any]) -> dict[str, Any]:
     finally:
         os.close(dir_fd)
     return state
+
+
+async def ensure_webui_archives_imported(sessions: SessionState) -> None:
+    if not await sessions.archives_imported():
+        legacy = await asyncio.to_thread(read_legacy_archived_keys)
+        await sessions.import_archives(legacy)
+        await asyncio.to_thread(remove_legacy_archived_keys)
+
+
+class WebUISidebarState:
+    def __init__(self, sessions: SessionState | None) -> None:
+        self._sessions = sessions
+
+    async def read(self) -> dict[str, Any]:
+        if self._sessions is not None:
+            await ensure_webui_archives_imported(self._sessions)
+        return await asyncio.to_thread(read_webui_sidebar_state)
+
+    async def write(self, raw: dict[str, Any]) -> dict[str, Any]:
+        if self._sessions is not None:
+            await ensure_webui_archives_imported(self._sessions)
+        return await shield_and_drain(asyncio.to_thread(write_webui_sidebar_preferences, raw))

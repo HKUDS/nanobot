@@ -1,0 +1,79 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för agent",
+    "officialLabel": "Öppna hjälpen för WhatsApp-agenter",
+    "privacyNotice": "Agentchattar är inte totalsträckskrypterade. Meddelanden bearbetas av nanobot och din konfigurerade modelleverantör.",
+    "fields": {
+      "token": {
+        "label": "API-token",
+        "placeholder": "Klistra in agentens API-nyckel",
+        "description": "Öppna Inställningar → Agenter i WhatsApp, skapa agenten och kopiera sedan nyckeln från agentchatten → Chattinfo → API-nyckel."
+      },
+      "allowFrom": {
+        "label": "Tillåtna avsändare",
+        "placeholder": "user:1234567890"
+      },
+      "stateDir": {
+        "label": "Tillståndskatalog",
+        "placeholder": "~/.nanobot/whatsapp-agent"
+      },
+      "pollTimeout": {
+        "label": "Tidsgräns för pollning (sekunder)",
+        "placeholder": "25"
+      },
+      "maxMediaMb": {
+        "label": "Maxstorlek för media (MB)",
+        "placeholder": "16"
+      },
+      "markRead": {
+        "label": "Skicka läskvitton",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "typingIndicator": {
+        "label": "Visa skrivindikator",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "downloadMedia": {
+        "label": "Ladda ner inkommande media",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "deleteMediaAfterDownload": {
+        "label": "Ta bort media efter nedladdning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "retryAmbiguousSends": {
+        "label": "Försök igen vid okänt sändningsresultat",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "sendProgress": {
+        "label": "Skicka förloppsmeddelanden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "sendToolHints": {
+        "label": "Skicka verktygsnotiser",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  }
+}

@@ -1,17 +1,10 @@
-"""Provider-specific voice transcription adapters.
-
-This module only knows how to call external transcription APIs such as Groq,
-OpenAI Whisper, OpenRouter, Xiaomi MiMo ASR, and AssemblyAI. Product-level config fallback,
-WebUI upload validation, and channel integration live in
-``nanobot.audio.transcription``.
-"""
-
 import asyncio
 import base64
 import json
 import mimetypes
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -42,42 +35,21 @@ _FORMAT_ALIASES = {
 }
 
 
-def _resolve_transcription_url(api_base: str | None, default_url: str) -> str:
-    """Resolve the full transcription endpoint URL.
-
-    Accepts either a chat-style base (e.g. ``https://api.groq.com/openai/v1``)
-    or a complete URL already ending in ``/audio/transcriptions``. A chat-style
-    base — the form users naturally copy from their LLM provider config — gets
-    the path appended instead of being POSTed verbatim and 404ing (#3637).
-    """
+def _resolve_endpoint(path: str, api_base: str | None, default_url: str) -> str:
     if not api_base:
         return default_url
     base = api_base.rstrip("/")
-    if base.endswith(_TRANSCRIPTIONS_PATH):
-        return base
-    return f"{base}/{_TRANSCRIPTIONS_PATH}"
+    # A full transcription endpoint in api_base would otherwise get the path twice (#3637).
+    return base if base.endswith(path) else f"{base}/{path}"
 
 
-def _resolve_chat_completions_url(api_base: str | None, default_url: str) -> str:
-    """Resolve a chat-completions endpoint for ASR providers using chat payloads."""
-    if not api_base:
-        return default_url
-    base = api_base.rstrip("/")
-    if base.endswith(_CHAT_COMPLETIONS_PATH):
-        return base
-    return f"{base}/{_CHAT_COMPLETIONS_PATH}"
+_resolve_transcription_url = partial(_resolve_endpoint, _TRANSCRIPTIONS_PATH)
+_resolve_chat_completions_url = partial(_resolve_endpoint, _CHAT_COMPLETIONS_PATH)
 
 
 def _resolve_api_path(api_base: str | None, default_base: str, path: str) -> str:
     base = (api_base or default_base).rstrip("/")
     return f"{base}/{path.lstrip('/')}"
-
-
-def _resolve_stepfun_asr_url(api_base: str | None) -> str:
-    base = (api_base or "https://api.stepfun.com/v1").rstrip("/")
-    if base.endswith(_STEPFUN_ASR_PATH):
-        return base
-    return f"{base}/{_STEPFUN_ASR_PATH}"
 
 
 def _audio_mime_type(path: Path) -> str:
@@ -89,17 +61,13 @@ def _audio_mime_type(path: Path) -> str:
 
 
 def _audio_format(path: Path) -> str:
-    """Map an audio file's extension to an OpenRouter ``format`` value."""
     ext = path.suffix.lstrip(".").lower()
     return _FORMAT_ALIASES.get(ext, ext)
 
 
-# Up to 3 retries (4 attempts total) with exponential backoff on transient
-# failures. Whisper endpoints occasionally return 502/503 under load, and
-# mobile-network transcription callers hit sporadic connect/read errors.
-# Without this, a voice message silently becomes the empty string.
 _MAX_RETRIES = 3
 _BACKOFF_S = (1.0, 2.0, 4.0)
+# Whisper can return transient 502/503 under load, losing the voice transcript on a single try.
 _RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 _RETRYABLE_EXCEPTIONS = (
     httpx.TimeoutException,
@@ -111,20 +79,13 @@ _RETRYABLE_EXCEPTIONS = (
 
 
 async def _request_json_with_retry(
-    client: httpx.AsyncClient,
-    method: str,
-    url: str,
+    request: Callable[[], Awaitable[httpx.Response]],
     *,
     provider_label: str,
-    **kwargs: Any,
 ) -> dict[str, Any] | None:
     for attempt in range(_MAX_RETRIES + 1):
         try:
-            request = getattr(client, method.lower(), None)
-            if request is None:
-                response = await client.request(method, url, **kwargs)
-            else:
-                response = await request(url, **kwargs)
+            response = await request()
         except _RETRYABLE_EXCEPTIONS as e:
             if attempt < _MAX_RETRIES:
                 logger.warning(
@@ -191,7 +152,6 @@ async def _request_json_with_retry(
             )
             return None
         return cast(dict[str, Any], payload)
-    return None
 
 
 async def _post_transcription_with_retry(
@@ -199,25 +159,11 @@ async def _post_transcription_with_retry(
     *,
     api_key: str | None,
     path: Path,
+    data: bytes,
     model: str,
     provider_label: str,
     language: str | None = None,
 ) -> str:
-    """POST an audio file for transcription, retrying on transient errors.
-
-    Retries on connect/read/timeout failures and on 408/429/5xx responses.
-    Other errors (including 4xx such as 401/403) return "" immediately — the
-    caller's config is wrong and retrying only wastes quota.
-
-    When ``language`` is provided, it is forwarded as the ``language``
-    multipart field on every attempt (the dict is rebuilt per attempt so the
-    same field is present on retries).
-    """
-    try:
-        data = path.read_bytes()
-    except OSError as e:
-        logger.exception("{} transcription error: cannot read audio file: {}", provider_label, e)
-        return ""
     headers = {"Authorization": f"Bearer {api_key}"}
 
     def build_request() -> dict[str, Any]:
@@ -226,7 +172,8 @@ async def _post_transcription_with_retry(
             "model": (None, model),
         }
         if language:
-            files["language"] = (None, language)
+            field = "languages[]" if provider_label == "OpenAI" and model == "gpt-transcribe" else "language"
+            files[field] = (None, language)
         return {"url": url, "headers": headers, "files": files, "timeout": 60.0}
 
     return await _post_with_retry(build_request, provider_label, _text_from_transcription_payload)
@@ -237,16 +184,11 @@ async def _post_json_transcription_with_retry(
     *,
     api_key: str | None,
     path: Path,
+    data: bytes,
     model: str,
     provider_label: str,
     language: str | None = None,
 ) -> str:
-    """POST base64 JSON audio for providers that do not accept multipart uploads."""
-    try:
-        data = path.read_bytes()
-    except OSError as e:
-        logger.exception("{} transcription error: cannot read audio file: {}", provider_label, e)
-        return ""
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -272,17 +214,11 @@ async def _post_xiaomi_mimo_asr_with_retry(
     *,
     api_key: str | None,
     path: Path,
+    data: bytes,
     model: str,
     provider_label: str,
     language: str | None = None,
 ) -> str:
-    """POST audio to Xiaomi MiMo ASR's chat-completions transcription API."""
-    try:
-        data = path.read_bytes()
-    except OSError as e:
-        logger.exception("{} transcription error: cannot read audio file: {}", provider_label, e)
-        return ""
-
     body: dict[str, Any] = {
         "model": model,
         "messages": [
@@ -320,17 +256,11 @@ async def _post_stepfun_asr_with_retry(
     *,
     api_key: str | None,
     path: Path,
+    data: bytes,
     model: str,
     provider_label: str,
     language: str | None = None,
 ) -> str:
-    """POST audio to StepFun ASR SSE endpoint and collect final text."""
-    try:
-        data = path.read_bytes()
-    except OSError as e:
-        logger.exception("{} transcription error: cannot read audio file: {}", provider_label, e)
-        return ""
-
     suffix = path.suffix.lstrip(".").lower()
     audio_type = suffix if suffix in ("ogg", "mp3", "wav", "pcm") else "wav"
 
@@ -356,77 +286,70 @@ async def _post_stepfun_asr_with_retry(
     }
 
     async with httpx.AsyncClient() as client:
+        async def request_once() -> str | None:
+            async with client.stream(
+                "POST", url, headers=headers, json=body, timeout=60.0
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload_str = line[len("data:") :].strip()
+                    if not payload_str:
+                        continue
+                    try:
+                        payload = json.loads(payload_str)
+                    except (json.JSONDecodeError, ValueError):
+                        continue
+                    payload = cast(dict[str, Any], payload)
+                    event_type = payload.get("type", "")
+                    if event_type == "error":
+                        msg = payload.get("message", "unknown error")
+                        logger.error("{} ASR error: {}", provider_label, msg)
+                        return ""
+                    if event_type == "transcript.text.done":
+                        return payload.get("text", "")
+                return None
+
         for attempt in range(_MAX_RETRIES + 1):
             try:
-                async with client.stream(
-                    "POST", url, headers=headers, json=body, timeout=60.0
-                ) as resp:
-                    if resp.status_code in _RETRYABLE_STATUS and attempt < _MAX_RETRIES:
-                        logger.warning(
-                            "{} transcription transient HTTP {} (attempt {}/{})",
-                            provider_label,
-                            resp.status_code,
-                            attempt + 1,
-                            _MAX_RETRIES + 1,
-                        )
-                        await asyncio.sleep(_BACKOFF_S[attempt])
-                        continue
-                    resp.raise_for_status()
-                    final_text = None
-                    async for line in resp.aiter_lines():
-                        if not line.startswith("data:"):
-                            continue
-                        payload_str = line[len("data:") :].strip()
-                        if not payload_str:
-                            continue
-                        try:
-                            payload = json.loads(payload_str)
-                        except (json.JSONDecodeError, ValueError):
-                            continue
-                        payload = cast(dict[str, Any], payload)
-                        event_type = payload.get("type", "")
-                        if event_type == "error":
-                            msg = payload.get("message", "unknown error")
-                            logger.error("{} ASR error: {}", provider_label, msg)
-                            return ""
-                        if event_type == "transcript.text.done":
-                            final_text = payload.get("text", "")
-                            break
-                    if final_text is not None:
-                        return final_text
-                    # Stream ended without a final event — retry if attempts remain
-                    if attempt < _MAX_RETRIES:
-                        logger.warning(
-                            "{} transcription: no final event (attempt {}/{})",
-                            provider_label,
-                            attempt + 1,
-                            _MAX_RETRIES + 1,
-                        )
-                        await asyncio.sleep(_BACKOFF_S[attempt])
-                        continue
+                final_text = await request_once()
+                if final_text is not None:
+                    return final_text
+                if attempt == _MAX_RETRIES:
                     logger.error(
                         "{} transcription: stream ended without final text after {} attempts",
                         provider_label,
                         _MAX_RETRIES + 1,
                     )
                     return ""
+                logger.warning(
+                    "{} transcription: no final event (attempt {}/{})",
+                    provider_label,
+                    attempt + 1,
+                    _MAX_RETRIES + 1,
+                )
             except httpx.HTTPStatusError as e:
-                if e.response.status_code in _RETRYABLE_STATUS and attempt < _MAX_RETRIES:
-                    await asyncio.sleep(_BACKOFF_S[attempt])
-                    continue
-                logger.error(
-                    "{} transcription HTTP {}{}",
+                if e.response.status_code not in _RETRYABLE_STATUS or attempt == _MAX_RETRIES:
+                    logger.error(
+                        "{} transcription HTTP {}{}",
+                        provider_label,
+                        e.response.status_code,
+                        f" {e.response.reason_phrase}" if e.response.reason_phrase else "",
+                    )
+                    return ""
+                logger.warning(
+                    "{} transcription transient HTTP {} (attempt {}/{})",
                     provider_label,
                     e.response.status_code,
-                    f" {e.response.reason_phrase}" if e.response.reason_phrase else "",
+                    attempt + 1,
+                    _MAX_RETRIES + 1,
                 )
-                return ""
-            except (httpx.RequestError, Exception):
-                if attempt < _MAX_RETRIES:
-                    await asyncio.sleep(_BACKOFF_S[attempt])
-                    continue
-                logger.exception("{} transcription request error", provider_label)
-                return ""
+            except Exception:
+                if attempt == _MAX_RETRIES:
+                    logger.exception("{} transcription request error", provider_label)
+                    return ""
+            await asyncio.sleep(_BACKOFF_S[attempt])
     return ""
 
 
@@ -436,76 +359,11 @@ async def _post_with_retry(
     extract_text: Callable[[dict[str, Any]], str],
 ) -> str:
     async with httpx.AsyncClient() as client:
-        for attempt in range(_MAX_RETRIES + 1):
-            try:
-                response = await client.post(**build_request())
-            except _RETRYABLE_EXCEPTIONS as e:
-                if attempt < _MAX_RETRIES:
-                    logger.warning(
-                        "{} transcription transient error (attempt {}/{}): {}",
-                        provider_label,
-                        attempt + 1,
-                        _MAX_RETRIES + 1,
-                        e,
-                    )
-                    await asyncio.sleep(_BACKOFF_S[attempt])
-                    continue
-                logger.exception(
-                    "{} transcription error after {} attempts: {}",
-                    provider_label,
-                    _MAX_RETRIES + 1,
-                    e,
-                )
-                return ""
-            except Exception as e:
-                logger.exception("{} transcription error: {}", provider_label, e)
-                return ""
-
-            if response.status_code in _RETRYABLE_STATUS and attempt < _MAX_RETRIES:
-                logger.warning(
-                    "{} transcription transient HTTP {} (attempt {}/{})",
-                    provider_label,
-                    response.status_code,
-                    attempt + 1,
-                    _MAX_RETRIES + 1,
-                )
-                await asyncio.sleep(_BACKOFF_S[attempt])
-                continue
-
-            try:
-                response.raise_for_status()
-            except httpx.HTTPStatusError:
-                body = response.text.strip().replace("\n", " ")[:500]
-                logger.error(
-                    "{} transcription HTTP {}{}{}",
-                    provider_label,
-                    response.status_code,
-                    f" {response.reason_phrase}" if response.reason_phrase else "",
-                    f": {body}" if body else "",
-                )
-                return ""
-            except Exception as e:
-                logger.exception("{} transcription error: {}", provider_label, e)
-                return ""
-
-            try:
-                payload = response.json()
-            except Exception as e:
-                logger.exception(
-                    "{} transcription error: malformed response body: {}",
-                    provider_label,
-                    e,
-                )
-                return ""
-            if not isinstance(payload, dict):
-                logger.error(
-                    "{} transcription error: unexpected response shape: {!r}",
-                    provider_label,
-                    type(payload).__name__,
-                )
-                return ""
-            return extract_text(cast(dict[str, Any], payload))
-    return ""
+        payload = await _request_json_with_retry(
+            lambda: client.post(**build_request()),
+            provider_label=provider_label,
+        )
+        return extract_text(payload) if payload is not None else ""
 
 
 def _text_from_transcription_payload(payload: dict[str, Any]) -> str:
@@ -526,8 +384,6 @@ def _assemblyai_speech_models(model: str | None) -> list[str]:
 
 
 class AssemblyAITranscriptionProvider:
-    """Voice transcription provider using AssemblyAI's asynchronous REST API."""
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -560,13 +416,14 @@ class AssemblyAITranscriptionProvider:
         headers = {"Authorization": self.api_key}
         async with httpx.AsyncClient() as client:
             upload = await _request_json_with_retry(
-                client,
-                "POST",
-                self.upload_url,
+                partial(
+                    client.post,
+                    self.upload_url,
+                    headers={**headers, "Content-Type": "application/octet-stream"},
+                    content=data,
+                    timeout=60.0,
+                ),
                 provider_label="AssemblyAI",
-                headers={**headers, "Content-Type": "application/octet-stream"},
-                content=data,
-                timeout=60.0,
             )
             upload_url = upload.get("upload_url") if upload else None
             if not isinstance(upload_url, str) or not upload_url:
@@ -581,13 +438,14 @@ class AssemblyAITranscriptionProvider:
                 body["language_code"] = self.language
 
             transcript = await _request_json_with_retry(
-                client,
-                "POST",
-                self.transcript_url,
+                partial(
+                    client.post,
+                    self.transcript_url,
+                    headers=headers,
+                    json=body,
+                    timeout=30.0,
+                ),
                 provider_label="AssemblyAI",
-                headers=headers,
-                json=body,
-                timeout=30.0,
             )
             transcript_id = transcript.get("id") if transcript else None
             if not isinstance(transcript_id, str) or not transcript_id:
@@ -597,12 +455,8 @@ class AssemblyAITranscriptionProvider:
             poll_url = f"{self.transcript_url.rstrip('/')}/{transcript_id}"
             for attempt in range(_ASSEMBLYAI_POLL_ATTEMPTS):
                 payload = await _request_json_with_retry(
-                    client,
-                    "GET",
-                    poll_url,
+                    partial(client.get, poll_url, headers=headers, timeout=30.0),
                     provider_label="AssemblyAI",
-                    headers=headers,
-                    timeout=30.0,
                 )
                 if not payload:
                     return ""
@@ -622,8 +476,14 @@ class AssemblyAITranscriptionProvider:
             return ""
 
 
-class OpenAITranscriptionProvider:
-    """Voice transcription provider using OpenAI's Whisper API."""
+class _SingleRequestTranscriptionProvider:
+    _label: str
+    _key_env: str
+    _base_env: str | None = None
+    _default_url: str
+    _resolve_url = staticmethod(_resolve_transcription_url)
+    _default_model: str
+    _post = staticmethod(_post_transcription_with_retry)
 
     def __init__(
         self,
@@ -632,197 +492,84 @@ class OpenAITranscriptionProvider:
         language: str | None = None,
         model: str | None = None,
     ):
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
-        self.api_url = _resolve_transcription_url(
-            api_base or os.environ.get("OPENAI_TRANSCRIPTION_BASE_URL"),
-            "https://api.openai.com/v1/audio/transcriptions",
-        )
+        self.api_key = api_key or os.environ.get(self._key_env)
+        self.api_url = self._endpoint(api_base)
         self.language = language or None
-        self.model = model or "whisper-1"
-        logger.debug("OpenAI transcription endpoint: {}", self.api_url)
+        self.model = model or self._default_model
+        logger.debug("{} transcription endpoint: {}", self._label, self.api_url)
+
+    @classmethod
+    def _endpoint(cls, api_base: str | None) -> str:
+        base = api_base or (os.environ.get(cls._base_env) if cls._base_env else None)
+        return cls._resolve_url(base, cls._default_url)
 
     async def transcribe(self, file_path: str | Path) -> str:
         if not self.api_key:
-            logger.warning("OpenAI API key not configured for transcription")
+            logger.warning("{} API key not configured for transcription", self._label)
             return ""
         path = Path(file_path)
         if not path.exists():
             logger.error("Audio file not found: {}", file_path)
             return ""
-        return await _post_transcription_with_retry(
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            logger.exception("{} transcription error: cannot read audio file: {}", self._label, e)
+            return ""
+        return await self._post(
             self.api_url,
             api_key=self.api_key,
             path=path,
+            data=data,
             model=self.model,
-            provider_label="OpenAI",
+            provider_label=self._label,
             language=self.language,
         )
 
 
-class GroqTranscriptionProvider:
-    """
-    Voice transcription provider using Groq's Whisper API.
+class OpenAITranscriptionProvider(_SingleRequestTranscriptionProvider):
+    _label = "OpenAI"
+    _key_env = "OPENAI_API_KEY"
+    _default_model = "gpt-transcribe"
 
-    Groq offers extremely fast transcription with a generous free tier.
-    """
-
-    def __init__(
-        self,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        language: str | None = None,
-        model: str | None = None,
-    ):
-        self.api_key = api_key or os.environ.get("GROQ_API_KEY")
-        self.api_url = _resolve_transcription_url(
-            api_base or os.environ.get("GROQ_BASE_URL"),
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-        )
-        self.language = language or None
-        self.model = model or "whisper-large-v3"
-        logger.debug("Groq transcription endpoint: {}", self.api_url)
-
-    async def transcribe(self, file_path: str | Path) -> str:
-        """
-        Transcribe an audio file using Groq.
-
-        Args:
-            file_path: Path to the audio file.
-
-        Returns:
-            Transcribed text.
-        """
-        if not self.api_key:
-            logger.warning("Groq API key not configured for transcription")
-            return ""
-
-        path = Path(file_path)
-        if not path.exists():
-            logger.error("Audio file not found: {}", file_path)
-            return ""
-
-        return await _post_transcription_with_retry(
-            self.api_url,
-            api_key=self.api_key,
-            path=path,
-            model=self.model,
-            provider_label="Groq",
-            language=self.language,
-        )
+    _base_env = "OPENAI_TRANSCRIPTION_BASE_URL"
+    _default_url = "https://api.openai.com/v1/audio/transcriptions"
 
 
-class OpenRouterTranscriptionProvider:
-    """Voice transcription provider using OpenRouter's speech-to-text endpoint."""
+class GroqTranscriptionProvider(_SingleRequestTranscriptionProvider):
+    _label = "Groq"
+    _key_env = "GROQ_API_KEY"
+    _default_model = "whisper-large-v3"
 
-    def __init__(
-        self,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        language: str | None = None,
-        model: str | None = None,
-    ):
-        self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
-        self.api_url = _resolve_transcription_url(
-            api_base or os.environ.get("OPENROUTER_BASE_URL"),
-            "https://openrouter.ai/api/v1/audio/transcriptions",
-        )
-        self.language = language or None
-        self.model = model or "openai/whisper-1"
-        logger.debug("OpenRouter transcription endpoint: {}", self.api_url)
-
-    async def transcribe(self, file_path: str | Path) -> str:
-        if not self.api_key:
-            logger.warning("OpenRouter API key not configured for transcription")
-            return ""
-
-        path = Path(file_path)
-        if not path.exists():
-            logger.error("Audio file not found: {}", file_path)
-            return ""
-
-        return await _post_json_transcription_with_retry(
-            self.api_url,
-            api_key=self.api_key,
-            path=path,
-            model=self.model,
-            provider_label="OpenRouter",
-            language=self.language,
-        )
+    _base_env = "GROQ_BASE_URL"
+    _default_url = "https://api.groq.com/openai/v1/audio/transcriptions"
 
 
-class XiaomiMiMoTranscriptionProvider:
-    """Voice transcription provider using Xiaomi MiMo ASR."""
+class OpenRouterTranscriptionProvider(_SingleRequestTranscriptionProvider):
+    _label = "OpenRouter"
+    _key_env = "OPENROUTER_API_KEY"
+    _default_model = "openai/whisper-1"
+    _post = staticmethod(_post_json_transcription_with_retry)
 
-    def __init__(
-        self,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        language: str | None = None,
-        model: str | None = None,
-    ):
-        self.api_key = api_key or os.environ.get("MIMO_API_KEY")
-        self.api_url = _resolve_chat_completions_url(
-            api_base or os.environ.get("MIMO_API_BASE"),
-            "https://api.xiaomimimo.com/v1/chat/completions",
-        )
-        self.language = language or None
-        self.model = model or "mimo-v2.5-asr"
-        logger.debug("Xiaomi MiMo transcription endpoint: {}", self.api_url)
-
-    async def transcribe(self, file_path: str | Path) -> str:
-        if not self.api_key:
-            logger.warning("Xiaomi MiMo API key not configured for transcription")
-            return ""
-
-        path = Path(file_path)
-        if not path.exists():
-            logger.error("Audio file not found: {}", file_path)
-            return ""
-
-        return await _post_xiaomi_mimo_asr_with_retry(
-            self.api_url,
-            api_key=self.api_key,
-            path=path,
-            model=self.model,
-            provider_label="Xiaomi MiMo",
-            language=self.language,
-        )
+    _base_env = "OPENROUTER_BASE_URL"
+    _default_url = "https://openrouter.ai/api/v1/audio/transcriptions"
 
 
-class StepFunTranscriptionProvider:
-    """Voice transcription provider using StepFun ASR SSE endpoint."""
+class XiaomiMiMoTranscriptionProvider(_SingleRequestTranscriptionProvider):
+    _label = "Xiaomi MiMo"
+    _key_env = "MIMO_API_KEY"
+    _default_model = "mimo-v2.5-asr"
+    _post = staticmethod(_post_xiaomi_mimo_asr_with_retry)
 
-    _DEFAULT_URL = "https://api.stepfun.com/v1/audio/asr/sse"
+    _base_env = "MIMO_API_BASE"
+    _default_url = "https://api.xiaomimimo.com/v1/chat/completions"
+    _resolve_url = staticmethod(_resolve_chat_completions_url)
 
-    def __init__(
-        self,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        language: str | None = None,
-        model: str | None = None,
-    ):
-        self.api_key = api_key or os.environ.get("STEPFUN_API_KEY")
-        # api_base accepts either a StepFun base URL or the full SSE endpoint.
-        self.api_url = _resolve_stepfun_asr_url(api_base)
-        self.language = language or None
-        self.model = model or "stepaudio-2.5-asr"
-        logger.debug("StepFun transcription endpoint: {}", self.api_url)
 
-    async def transcribe(self, file_path: str | Path) -> str:
-        if not self.api_key:
-            logger.warning("StepFun API key not configured for transcription")
-            return ""
-
-        path = Path(file_path)
-        if not path.exists():
-            logger.error("Audio file not found: {}", file_path)
-            return ""
-
-        return await _post_stepfun_asr_with_retry(
-            self.api_url,
-            api_key=self.api_key,
-            path=path,
-            model=self.model,
-            provider_label="StepFun",
-            language=self.language,
-        )
+class StepFunTranscriptionProvider(_SingleRequestTranscriptionProvider):
+    _label = "StepFun"
+    _key_env = "STEPFUN_API_KEY"
+    _default_model = "stepaudio-2.5-asr"
+    _post = staticmethod(_post_stepfun_asr_with_retry)
+    _default_url = "https://api.stepfun.com/v1/audio/asr/sse"
+    _resolve_url = staticmethod(partial(_resolve_endpoint, _STEPFUN_ASR_PATH))

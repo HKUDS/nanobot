@@ -7,20 +7,22 @@
         "label": "Jeton du bot",
         "placeholder": "123456:ABC..."
       },
-      "proxy": {
-        "label": "Proxy réseau",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "Utiliser le proxy"
       },
       "allowFrom": {
         "label": "Utilisateurs autorisés",
         "placeholder": "* ou ID utilisateur Telegram"
       },
+      "language": {
+        "label": "Langue des commandes",
+        "placeholder": "Selon Telegram"
+      },
       "groupPolicy": {
-        "label": "Comportement en groupe",
+        "label": "Règles des groupes",
         "choices": {
           "mention": "Mentions uniquement",
-          "open": "Tous les messages",
-          "allowlist": "Liste d’autorisation"
+          "open": "Tous les messages"
         }
       },
       "mode": {
@@ -33,7 +35,7 @@
       "replyToMessage": {
         "label": "Répondre au message",
         "choices": {
-          "true": "Sur",
+          "true": "Activé",
           "false": "Désactivé"
         }
       },
@@ -49,26 +51,43 @@
       "streaming": {
         "label": "Diffusion en continu",
         "choices": {
-          "true": "Sur",
+          "true": "Activé",
           "false": "Désactivé"
         }
       },
       "inlineKeyboards": {
-        "label": "Claviers en ligne",
+        "label": "Boutons de message",
         "choices": {
-          "true": "Sur",
+          "true": "Activé",
           "false": "Désactivé"
         }
       },
       "richMessages": {
         "label": "Messages riches",
         "choices": {
-          "true": "Sur",
+          "true": "Activé",
           "false": "Désactivé"
         }
       },
+      "coalesceToolHints": {
+        "label": "Regrouper les indications successives des outils",
+        "choices": {
+          "true": "Activé",
+          "false": "Désactivé"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Titres par IA pour les sujets privés",
+        "choices": {
+          "true": "Activé",
+          "false": "Désactivé"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Longueur maximale du titre (1 à 128 caractères)"
+      },
       "streamEditInterval": {
-        "label": "Intervalle de mise à jour du flux"
+        "label": "Intervalle d’actualisation (secondes)"
       },
       "webhookUrl": {
         "label": "URL du webhook"
@@ -86,7 +105,7 @@
         "label": "Jeton secret Webhook"
       },
       "webhookMaxConnections": {
-        "label": "Nombre maximal de connexions webhook"
+        "label": "Limite de connexions Webhook"
       }
     }
   }

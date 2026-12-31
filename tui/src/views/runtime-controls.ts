@@ -12,6 +12,7 @@ import {
   type WorkspaceScopePayload,
 } from "../client"
 import { PickerMenu, type PickerMenuTheme } from "../menus/picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 
 interface RuntimeControlsTheme extends PickerMenuTheme {
   accent: ColorInput
@@ -41,7 +42,6 @@ interface RuntimeControlsOptions {
   onVisibilityChange: (visible: boolean) => void
 }
 
-/** Model and workspace policy controls expose one small, mouse-optional interface. */
 export class RuntimeControls {
   readonly modelText: TextRenderable
   readonly accessText: TextRenderable
@@ -57,12 +57,15 @@ export class RuntimeControls {
   private controlsLoadedAt = 0
   private controlsPromise: Promise<void> | null = null
   private scope: WorkspaceScopePayload
+  private terminalWidth: number
+  private openId = 0
 
   constructor(
     private readonly renderer: CliRenderer,
     private theme: RuntimeControlsTheme,
     private readonly options: RuntimeControlsOptions,
   ) {
+    this.terminalWidth = renderer.width
     this.model = options.model
     this.modelPreset = options.modelPreset
     this.modelPresets = [{ name: options.modelPreset, model: options.model }]
@@ -71,9 +74,12 @@ export class RuntimeControls {
       access_mode: options.access.toLocaleLowerCase().includes("full") ? "full" : "restricted",
     }
     this.canUseFullAccess = this.scope.access_mode === "full"
+    const copy = menuCopy(terminalLocale())
     this.menu = new PickerMenu<Choice>(renderer, theme, {
       id: "nanobot-tui-runtime-menu",
       maxWidth: 64,
+      emptyText: copy.noMatches,
+      pageText: copy.page,
       searchText: (choice) => `${choice.label} ${choice.detail}`,
       render: (choice) => `${choice.label}${choice.detail ? `  ${choice.detail}` : ""}`,
       onSelect: (choice) => this.apply(choice),
@@ -110,7 +116,6 @@ export class RuntimeControls {
     this.contextText.content = text
   }
 
-  /** Warm the small settings payload while the user is reading the first frame. */
   preload(): void {
     void this.load().catch(() => {})
   }
@@ -129,8 +134,8 @@ export class RuntimeControls {
   }
 
   resize(width: number): void {
-    this.accessText.visible = width >= 58
-    this.contextText.visible = width >= 96
+    this.terminalWidth = Math.max(1, width)
+    this.render()
   }
 
   choose(): boolean {
@@ -142,8 +147,13 @@ export class RuntimeControls {
 
   handleKey(key: KeyEvent): boolean {
     if (!this.visible) return false
-    if (!key.ctrl && !key.meta && (key.name === "up" || key.name === "down")) {
+    if (!key.ctrl && !key.meta && !key.shift && (key.name === "up" || key.name === "down")) {
       this.menu.move(key.name === "up" ? -1 : 1)
+    } else if (!key.ctrl && !key.meta && !key.shift && (key.name === "left" || key.name === "right")) {
+      void (this.kind === "model" ? this.openAccess() : this.openModel())
+    } else if (!key.ctrl && !key.meta && key.shift && key.name === "tab") {
+      if (this.kind === "access") this.menu.move(1)
+      else void this.openAccess()
     } else if (key.name === "escape") {
       this.hide()
     } else {
@@ -154,6 +164,7 @@ export class RuntimeControls {
   }
 
   hide(): void {
+    this.openId += 1
     if (!this.visible) return
     this.kind = null
     this.menu.hide()
@@ -228,14 +239,17 @@ export class RuntimeControls {
     return this.controlsPromise
   }
 
-  private async openModel(): Promise<void> {
+  async openModel(): Promise<void> {
     if (!this.canOpen()) return
+    const openId = ++this.openId
     try {
       await this.load(true)
     } catch (error) {
+      if (openId !== this.openId) return
       this.options.onStatus(error instanceof Error ? error.message : String(error))
       return
     }
+    if (openId !== this.openId) return
     this.options.beforeOpen()
     this.kind = "model"
     const choices: Choice[] = this.modelPresets
@@ -251,14 +265,17 @@ export class RuntimeControls {
     this.opened()
   }
 
-  private async openAccess(): Promise<void> {
+  async openAccess(): Promise<void> {
     if (!this.canOpen()) return
+    const openId = ++this.openId
     try {
       await Promise.all([this.load(true), this.options.refreshScope()])
     } catch (error) {
+      if (openId !== this.openId) return
       this.options.onStatus(error instanceof Error ? error.message : String(error))
       return
     }
+    if (openId !== this.openId) return
     this.options.beforeOpen()
     this.kind = "access"
     const choices: Choice[] = [{
@@ -310,9 +327,43 @@ export class RuntimeControls {
   }
 
   private render(): void {
-    this.modelText.content = `${this.modelPreset} ▾`
-    const access = this.scope.access_mode === "full" ? "full access" : "workspace access"
-    this.accessText.content = `     ${access} ▾`
+    const isFullAccess = this.scope.access_mode === "full"
+    const narrow = this.terminalWidth < 58
+    const available = Math.max(1, this.terminalWidth - 5)
+    this.contextText.visible = this.terminalWidth >= 96
+    this.accessText.visible = !narrow || isFullAccess
+
+    if (isFullAccess && narrow) {
+      const accessLabel = available >= 15 ? "full access ▾" : "full access"
+      const gap = available >= 20 ? "  " : available >= 15 ? " " : ""
+      const accessWithGap = `${gap}${accessLabel}`
+      const modelBudget = available - Bun.stringWidth(accessWithGap)
+      if (modelBudget >= 5) {
+        this.modelText.visible = true
+        this.modelText.content = formatModelLabel(this.modelPreset, modelBudget)
+        this.accessText.content = accessWithGap
+      } else {
+        this.modelText.visible = false
+        this.modelText.content = ""
+        this.accessText.content = accessLabel
+      }
+      this.renderColors()
+      return
+    }
+
+    this.modelText.visible = true
+    const access = isFullAccess ? "full access" : "workspace access"
+    const shortcut = this.terminalWidth >= 82 ? " (Shift+Tab)" : ""
+    const accessContent = `     ${access} ▾${shortcut}`
+    this.accessText.content = accessContent
+    if (this.accessText.visible) {
+      const modelBudget = available - Bun.stringWidth(accessContent)
+      this.modelText.content = modelBudget >= 5
+        ? formatModelLabel(this.modelPreset, modelBudget)
+        : `${this.modelPreset} ▾`
+    } else {
+      this.modelText.content = formatModelLabel(this.modelPreset, available)
+    }
     this.renderColors()
   }
 
@@ -328,4 +379,20 @@ export class RuntimeControls {
 
 function rendererLimit(height: number): number {
   return height >= 20 ? 8 : 4
+}
+
+function formatModelLabel(preset: string, maxWidth: number): string {
+  const full = `${preset} ▾`
+  if (Bun.stringWidth(full) <= maxWidth) return full
+  const suffix = "… ▾"
+  const budget = Math.max(1, maxWidth - Bun.stringWidth(suffix))
+  let out = ""
+  let used = 0
+  for (const ch of preset) {
+    const w = Bun.stringWidth(ch)
+    if (used + w > budget) break
+    out += ch
+    used += w
+  }
+  return `${out || preset.slice(0, 1)}${suffix}`
 }

@@ -1,5 +1,3 @@
-"""Terminal input and rendering helpers for the interactive CLI."""
-
 from __future__ import annotations
 
 import os
@@ -9,7 +7,6 @@ from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from typing import Any, Literal, cast
 
-from loguru import logger
 from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.formatted_text import ANSI, HTML
@@ -28,12 +25,12 @@ from nanobot.bus.outbound_events import (
     ProgressEvent,
     RetryWaitEvent,
 )
-from nanobot.cli.stream import StreamRenderer, ThinkingSpinner
+from nanobot.cli.stream import StreamRenderer
 from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates
+from nanobot.utils.tool_hints import format_tool_event_hints
 
 __all__ = [
     "_ReasoningBuffer",
-    "_ensure_interactive_tty_mode",
     "_flush_cli_reasoning",
     "_flush_pending_tty_input",
     "_init_prompt_session",
@@ -42,6 +39,7 @@ __all__ = [
     "_print_agent_response",
     "_print_cli_progress_line",
     "_print_cli_reasoning",
+    "_print_interactive_line",
     "_print_interactive_response",
     "_read_interactive_input_async",
     "_restore_terminal",
@@ -55,48 +53,12 @@ _prompt_session: PromptSession[str] | None = None
 _saved_term_attrs: list[Any] | None = None
 
 
-def _ensure_interactive_tty_mode() -> None:
-    """Restore interactive line input after a raw-mode TTY leak."""
-    try:
-        fd = sys.stdin.fileno()
-        if not os.isatty(fd):
-            return
-    except Exception:
-        return
-
-    with suppress(Exception):
-        import termios
-
-        attrs = termios.tcgetattr(fd)
-        required_lflag = termios.ISIG | termios.ICANON | termios.ECHO
-        blocked_input_flags = getattr(termios, "IGNCR", 0) | getattr(termios, "INLCR", 0)
-        if (
-            (attrs[3] & required_lflag) == required_lflag
-            and attrs[0] & termios.ICRNL
-            and not attrs[0] & blocked_input_flags
-        ):
-            return
-        attrs[0] = (attrs[0] | termios.ICRNL) & ~blocked_input_flags
-        attrs[3] |= required_lflag
-        termios.tcsetattr(fd, termios.TCSANOW, attrs)
-        termios.tcflush(fd, termios.TCIFLUSH)
-        logger.debug("Restored foreground gateway TTY mode")
-
-
 class SafeFileHistory(FileHistory):
-    """FileHistory subclass that sanitizes surrogate characters on write.
-
-    On Windows, special Unicode input (emoji, mixed-script) can produce
-    surrogate characters that crash prompt_toolkit's file write.
-    See issue #2846.
-    """
-
     def store_string(self, string: str) -> None:
         super().store_string(_sanitize_surrogates(string))
 
 
 def _flush_pending_tty_input() -> None:
-    """Drop unread keypresses typed while the model was generating output."""
     try:
         fd = sys.stdin.fileno()
         if not os.isatty(fd):
@@ -120,7 +82,6 @@ def _flush_pending_tty_input() -> None:
 
 
 def _restore_terminal() -> None:
-    """Restore terminal to its original state (echo, line buffering, etc.)."""
     if _saved_term_attrs is None:
         return
     with suppress(Exception):
@@ -130,18 +91,6 @@ def _restore_terminal() -> None:
 
 
 def _build_cli_key_bindings() -> KeyBindings:
-    """Key bindings for the interactive prompt.
-
-    Behaviour:
-      * Enter       -> submit the current input (keeps the familiar
-                       single-line Enter-to-send feel even though the buffer
-                       is multiline-capable).
-      * Alt+Enter   -> insert a newline for multi-line input.
-      * Shift+Enter -> insert a newline on terminals that emit the CSI-u
-                       (kitty / fixterms) keyboard-protocol encoding for it.
-    """
-    # prompt_toolkit does not recognize CSI-u, so register its Shift+Enter
-    # sequence as a best-effort addition without overriding existing mappings.
     with suppress(Exception):
         from prompt_toolkit.input import ansi_escape_sequences as _aes
 
@@ -153,16 +102,15 @@ def _build_cli_key_bindings() -> KeyBindings:
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.validate_and_handle()
 
-    @kb.add("escape", "enter")  # Alt+Enter / Meta+Enter (ESC + CR, "\x1b\r")
+    @kb.add("escape", "enter")
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.insert_text("\n")
 
-    # LF-as-Enter terminals send Alt+Enter as ESC + LF rather than ESC + CR.
-    @kb.add("escape", Keys.ControlJ)  # Alt+Enter on LF-as-Enter terminals
+    @kb.add("escape", Keys.ControlJ)
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.insert_text("\n")
 
-    @kb.add(Keys.ControlF3)  # Shift+Enter on CSI-u capable terminals
+    @kb.add(Keys.ControlF3)
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.insert_text("\n")
 
@@ -170,10 +118,8 @@ def _build_cli_key_bindings() -> KeyBindings:
 
 
 def _init_prompt_session() -> None:
-    """Create the prompt_toolkit session with persistent file history."""
     global _prompt_session, _saved_term_attrs
 
-    # Save terminal state so we can restore it on exit
     with suppress(Exception):
         import termios
 
@@ -187,8 +133,6 @@ def _init_prompt_session() -> None:
     _prompt_session = PromptSession(
         history=SafeFileHistory(str(history_file)),
         enable_open_in_editor=False,
-        # Multiline-capable buffer; Enter still submits via the custom key
-        # bindings, while Alt+Enter adds a newline.
         multiline=True,
         key_bindings=_build_cli_key_bindings(),
     )
@@ -199,7 +143,6 @@ def _make_console() -> Console:
 
 
 def _render_interactive_ansi(render_fn: Callable[[Console], None]) -> str:
-    """Render Rich output to ANSI so prompt_toolkit can print it safely."""
     ansi_console = Console(
         force_terminal=sys.stdout.isatty(),
         color_system=cast(
@@ -219,7 +162,6 @@ def _print_agent_response(
     metadata: dict[str, Any] | None = None,
     show_header: bool = True,
 ) -> None:
-    """Render assistant response with consistent terminal styling."""
     console = _make_console()
     content = response or ""
     body = _response_renderable(content, render_markdown, metadata)
@@ -233,7 +175,6 @@ def _print_agent_response(
 def _response_renderable(
     content: str, render_markdown: bool, metadata: dict[str, Any] | None = None
 ) -> Text | Markdown:
-    """Render plain-text command output without markdown collapsing newlines."""
     if not render_markdown:
         return Text(content)
     if (metadata or {}).get("render_as") == "text":
@@ -242,10 +183,9 @@ def _response_renderable(
 
 
 async def _print_interactive_line(text: str) -> None:
-    """Print async interactive updates with prompt_toolkit-safe Rich styling."""
 
     def _write() -> None:
-        ansi = _render_interactive_ansi(lambda c: c.print(f"  [dim]↳ {text}[/dim]"))
+        ansi = _render_interactive_ansi(lambda c: c.print(Text(f"  ↳ {text}", style="dim")))
         print_formatted_text(ANSI(ansi), end="")
 
     await run_in_terminal(_write)
@@ -256,7 +196,6 @@ async def _print_interactive_response(
     render_markdown: bool,
     metadata: dict[str, Any] | None = None,
 ) -> None:
-    """Print async interactive replies with prompt_toolkit-safe Rich styling."""
 
     def _write() -> None:
         content = response or ""
@@ -275,18 +214,16 @@ async def _print_interactive_response(
 
 def _print_cli_progress_line(
     text: str,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
-    """Print a CLI progress line, pausing the spinner if needed."""
     if not text.strip():
         return
     target = renderer.console if renderer else console
-    pause = renderer.pause_spinner() if renderer else (thinking.pause() if thinking else nullcontext())
+    pause = renderer.pause_spinner() if renderer else nullcontext()
     with pause:
         if renderer:
             renderer.ensure_header()
-        target.print(f"  [dim]↳ {text}[/dim]")
+        target.print(Text(f"  ↳ {text}", style="dim"))
 
 
 class _ReasoningBuffer:
@@ -320,60 +257,55 @@ class _ReasoningBuffer:
 
 def _print_cli_reasoning(
     text: str,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
-    """Print reasoning/thinking content in a distinct style."""
     if not text.strip():
         return
     target = renderer.console if renderer else console
-    pause = renderer.pause_spinner() if renderer else (thinking.pause() if thinking else nullcontext())
+    pause = renderer.pause_spinner() if renderer else nullcontext()
     with pause:
         if renderer:
             renderer.ensure_header()
-        target.print(f"[dim italic]✻ {text}[/dim italic]")
+        target.print(Text(f"✻ {text}", style="dim italic"))
 
 
 def _flush_cli_reasoning(
     reasoning_buffer: _ReasoningBuffer,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
     text = reasoning_buffer.flush()
     if text:
-        _print_cli_reasoning(text, thinking, renderer)
+        _print_cli_reasoning(text, renderer)
 
 
 async def _print_interactive_progress_line(
     text: str,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
-    """Print an interactive progress line, pausing the spinner if needed."""
     if not text.strip():
         return
     if renderer:
         with renderer.pause_spinner():
             renderer.ensure_header()
-            renderer.console.print(f"  [dim]↳ {text}[/dim]")
+            renderer.console.print(Text(f"  ↳ {text}", style="dim"))
     else:
-        with thinking.pause() if thinking else nullcontext():
-            await _print_interactive_line(text)
+        await _print_interactive_line(text)
 
 
 async def _maybe_print_interactive_progress(
     msg: Any,
-    thinking: ThinkingSpinner | None,
     channels_config: Any,
     renderer: StreamRenderer | None = None,
     reasoning_buffer: _ReasoningBuffer | None = None,
+    *,
+    tool_hint_max_length: int = 40,
 ) -> bool:
     event = msg.event
     if isinstance(event, ContextCompactionEvent):
-        await _print_interactive_progress_line(msg.content, thinking, renderer)
+        await _print_interactive_progress_line(msg.content, renderer)
         return True
     if isinstance(event, RetryWaitEvent):
-        await _print_interactive_progress_line(msg.content, thinking, renderer)
+        await _print_interactive_progress_line(msg.content, renderer)
         return True
 
     if not isinstance(event, ProgressEvent):
@@ -385,7 +317,7 @@ async def _maybe_print_interactive_progress(
         if channels_config and not channels_config.show_reasoning:
             reasoning_buffer.clear()
         else:
-            _flush_cli_reasoning(reasoning_buffer, thinking, renderer)
+            _flush_cli_reasoning(reasoning_buffer, renderer)
         return True
 
     is_tool_hint = event.tool_hint
@@ -396,30 +328,25 @@ async def _maybe_print_interactive_progress(
             return True
         text = reasoning_buffer.add(msg.content)
         if text:
-            _print_cli_reasoning(text, thinking, renderer)
+            _print_cli_reasoning(text, renderer)
         return True
     if channels_config and is_tool_hint and not channels_config.send_tool_hints:
         return True
     if channels_config and not is_tool_hint and not channels_config.send_progress:
         return True
 
-    await _print_interactive_progress_line(msg.content, thinking, renderer)
+    content = msg.content
+    if is_tool_hint and event.tool_events:
+        content = format_tool_event_hints(event.tool_events, max_length=tool_hint_max_length)
+    await _print_interactive_progress_line(content, renderer)
     return True
 
 
 def _is_exit_command(command: str) -> bool:
-    """Return True when input should end interactive chat."""
     return command.lower() in EXIT_COMMANDS
 
 
 async def _read_interactive_input_async() -> str:
-    """Read user input using prompt_toolkit (handles paste, history, display).
-
-    prompt_toolkit natively handles:
-    - Multiline paste (bracketed paste mode)
-    - History navigation (up/down arrows)
-    - Clean display (no ghost characters or artifacts)
-    """
     if _prompt_session is None:
         raise RuntimeError("Call _init_prompt_session() first")
     try:

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { watchLayout } from "./dom-effects";
 
-/** Animate a line-limited preview without swapping or duplicating its text. */
 export function ExpandableText({
   children, expanded, lines, className, id,
 }: {
@@ -24,13 +24,7 @@ export function ExpandableText({
         ? current : { full, preview });
     };
     measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(node);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
+    return watchLayout(measure, [node]);
   }, [children, lines, className]);
 
   return (

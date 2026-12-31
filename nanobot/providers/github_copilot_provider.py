@@ -1,11 +1,8 @@
-"""GitHub Copilot OAuth-backed provider."""
-
 # pyright: reportMissingTypeStubs=false
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import os
 import threading
 import time
@@ -18,11 +15,14 @@ import httpx
 from oauth_cli_kit.models import OAuthToken
 from oauth_cli_kit.storage import FileTokenStorage
 
+from nanobot.providers import oauth_catalog_parsing as catalog
 from nanobot.providers.base import LLMResponse, ProviderCallContext
-from nanobot.providers.oauth_model_catalog import (
+from nanobot.providers.model_api import ModelAPICapabilities, RequestAPI
+from nanobot.providers.oauth_catalog_cache import (
     OAuthCatalogAuthRequiredError,
     OAuthModelCatalog,
     OAuthModelCatalogSnapshot,
+    catalog_account_key,
 )
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ProviderModelSpec, find_by_name
@@ -44,7 +44,6 @@ _LONG_LIVED_TOKEN_SECONDS = 315360000
 
 
 def _resolve(env_var: str, default: str) -> str:
-    """Allow GitHub Enterprise / Copilot for Business deployments to override defaults via env."""
     value = os.environ.get(env_var)
     return value.strip() if value and value.strip() else default
 
@@ -75,21 +74,17 @@ def _load_github_token() -> OAuthToken | None:
 
 
 def get_github_copilot_login_status() -> OAuthToken | None:
-    """Return the persisted GitHub OAuth token if available."""
     return _load_github_token()
 
 
 def login_github_copilot(
     print_fn: Callable[[str], None] | None = None,
-    prompt_fn: Callable[[str], str] | None = None,
     *,
     on_authorization: Callable[[str, str, int], None] | None = None,
     cancelled: threading.Event | None = None,
     open_browser: bool = True,
     persist: bool = True,
 ) -> OAuthToken:
-    """Run GitHub device flow and persist the GitHub OAuth token used for Copilot."""
-    del prompt_fn
     printer = print_fn or print
 
     def check_cancelled() -> None:
@@ -205,13 +200,12 @@ def login_github_copilot(
 
 
 class GitHubCopilotProvider(OpenAICompatProvider):
-    """Provider that exchanges a stored GitHub OAuth token for Copilot access tokens."""
-
     def __init__(
         self,
         default_model: str = "github-copilot/gpt-4.1",
         *,
         provider_name: str = "github_copilot",
+        model_api: ModelAPICapabilities | None = None,
     ):
         self._copilot_access_token: str | None = None
         self._copilot_expires_at: float = 0.0
@@ -227,7 +221,18 @@ class GitHubCopilotProvider(OpenAICompatProvider):
             },
             spec=find_by_name("github_copilot"),
             provider_name=provider_name,
+            model_api=model_api,
         )
+
+    def _model_api_capabilities(
+        self, model: str | None = None, reasoning_effort: str | None = None,
+    ) -> ModelAPICapabilities:
+        if self._preset_model_api is not None:
+            return self._preset_model_api
+        api = cached_github_copilot_model_api(model or self.default_model, self._proxy)
+        if api is not None:
+            return api
+        return super()._model_api_capabilities(model, reasoning_effort)
 
     async def _get_copilot_access_token(self) -> str:
         now = time.time()
@@ -235,8 +240,6 @@ class GitHubCopilotProvider(OpenAICompatProvider):
             return self._copilot_access_token
 
         async with self._copilot_token_lock:
-            # Re-check after acquiring the lock: another task may have refreshed
-            # the token while we were waiting.
             now = time.time()
             if self._copilot_access_token and now < self._copilot_expires_at - _EXPIRY_SKEW_SECONDS:
                 return self._copilot_access_token
@@ -271,12 +274,11 @@ class GitHubCopilotProvider(OpenAICompatProvider):
             self._copilot_access_token = str(token)
             return self._copilot_access_token
 
-    async def _refresh_client_api_key(self) -> str:
+    async def _refresh_client_api_key(self) -> None:
         token = await self._get_copilot_access_token()
         client = await self._ensure_client()
         self.api_key = token
         cast(Any, client).api_key = token
-        return token
 
     async def chat(
         self,
@@ -331,17 +333,32 @@ class GitHubCopilotProvider(OpenAICompatProvider):
         )
 
 
+def cached_github_copilot_model_api(
+    model: str, proxy: str | None = None,
+) -> ModelAPICapabilities | None:
+    catalog = _GITHUB_COPILOT_MODEL_CATALOG.peek(cache_key=_copilot_catalog_cache_key(proxy))
+    row = catalog.find(model) if catalog is not None else None
+    return row.api if row is not None else None
+
+
 def get_github_copilot_model_catalog(
     proxy: str | None = None,
+    *,
+    refresh: bool = False,
 ) -> OAuthModelCatalogSnapshot:
+    return _GITHUB_COPILOT_MODEL_CATALOG.get(
+        cache_key=_copilot_catalog_cache_key(proxy), proxy=proxy, refresh=refresh,
+    )
+
+
+def _copilot_catalog_cache_key(proxy: str | None = None) -> str:
     storage = get_storage()
     token = storage.load()
-    account_key = _catalog_account_key(getattr(token, "account_id", None))
-    cache_key = (
+    account_key = catalog_account_key(getattr(token, "account_id", None))
+    return (
         f"{storage.get_token_path()}\0{account_key}\0"
         f"{_resolve('NANOBOT_COPILOT_BASE_URL', DEFAULT_COPILOT_BASE_URL)}\0{proxy or ''}"
     )
-    return _GITHUB_COPILOT_MODEL_CATALOG.get(cache_key=cache_key, proxy=proxy)
 
 
 def invalidate_github_copilot_model_catalog() -> None:
@@ -368,12 +385,12 @@ def _fetch_github_copilot_models(proxy: str | None) -> tuple[ProviderModelSpec, 
             headers={**common_headers, "Authorization": f"token {github_token.access}"},
         )
         exchange.raise_for_status()
-        exchange_mapping = _catalog_mapping(exchange.json())
+        exchange_mapping = catalog.mapping(exchange.json())
         copilot_token = exchange_mapping.get("token")
         if not isinstance(copilot_token, str) or not copilot_token:
             raise RuntimeError("GitHub Copilot token exchange returned no token")
-        endpoint_base = _catalog_first_text(
-            _catalog_mapping(exchange_mapping.get("endpoints")),
+        endpoint_base = catalog.first_text(
+            catalog.mapping(exchange_mapping.get("endpoints")),
             "api",
         )
         base_url = endpoint_base or _resolve(
@@ -394,109 +411,67 @@ def _fetch_github_copilot_models(proxy: str | None) -> tuple[ProviderModelSpec, 
 
 
 def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
-    rows = cast(dict[str, Any], payload).get("data") if isinstance(payload, dict) else None
-    if not isinstance(rows, list):
-        return ()
-
-    fallback_models = _oauth_fallback_models("github_copilot")
-    fallback_by_id = {model.id.split("/", 1)[-1]: model for model in fallback_models}
+    rows = catalog.mapping(payload).get("data")
+    fallback_by_id = catalog.fallback_by_wire_id("github_copilot")
     models: list[ProviderModelSpec] = []
     seen: set[str] = set()
-    for value in cast(list[object], rows):
-        if not isinstance(value, dict):
-            continue
-        row = cast(dict[str, Any], value)
-        wire_id = _catalog_first_text(row, "id")
-        policy = _catalog_mapping(row.get("policy"))
+    for row in catalog.model_rows(rows):
+        wire_id = catalog.first_text(row, "id")
+        policy = catalog.mapping(row.get("policy"))
         endpoints = row.get("supported_endpoints")
+        api = _copilot_model_api(wire_id, endpoints)
         if (
             not wire_id
             or wire_id in seen
             or row.get("model_picker_enabled") is not True
             or policy.get("state") == "disabled"
-            or not _copilot_transport_supported(wire_id, endpoints)
+            or (isinstance(endpoints, list) and api is None)
         ):
             continue
         seen.add(wire_id)
-        capabilities = _catalog_mapping(row.get("capabilities"))
-        supports = _catalog_mapping(capabilities.get("supports"))
-        limits = _catalog_mapping(capabilities.get("limits"))
+        capabilities = catalog.mapping(row.get("capabilities"))
+        supports = catalog.mapping(capabilities.get("supports"))
+        limits = catalog.mapping(capabilities.get("limits"))
         fallback = fallback_by_id.get(wire_id)
         models.append(
             ProviderModelSpec(
                 id=f"github-copilot/{wire_id}",
                 label=(
-                    _catalog_first_text(row, "name")
+                    catalog.first_text(row, "name")
                     or (fallback.label if fallback is not None else wire_id)
                 ),
                 description=(fallback.description if fallback is not None else ""),
                 owned_by="GitHub Copilot",
                 context_window=(
-                    _catalog_positive_int(limits, "max_context_window_tokens")
+                    catalog.positive_int(limits, "max_context_window_tokens")
                     or (fallback.context_window if fallback is not None else None)
                 ),
-                reasoning_efforts=_catalog_reasoning_efforts(supports.get("reasoning_effort")),
+                reasoning_efforts=catalog.text_values(supports.get("reasoning_effort")),
+                api=api,
             )
         )
     return tuple(models)
 
 
-def _copilot_transport_supported(wire_id: str, endpoints: object) -> bool:
+def _copilot_model_api(wire_id: str, endpoints: object) -> ModelAPICapabilities | None:
     if not isinstance(endpoints, list):
-        return True
-    supported = cast(list[object], endpoints)
-    if "/chat/completions" in supported:
-        return True
-    model = wire_id.lower()
-    return "/responses" in supported and any(
-        token in model for token in ("gpt-5", "o1", "o3", "o4")
-    )
-
-
-def _oauth_fallback_models(provider_name: str) -> tuple[ProviderModelSpec, ...]:
-    spec = find_by_name(provider_name)
-    assert spec is not None
-    return spec.builtin_models
-
-
-def _catalog_account_key(account_id: object) -> str:
-    value = account_id if isinstance(account_id, str) else ""
-    return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
-
-
-def _catalog_mapping(value: Any) -> dict[str, Any]:
-    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
-
-
-def _catalog_first_text(row: dict[str, Any], *keys: str) -> str:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _catalog_positive_int(row: dict[str, Any], *keys: str) -> int | None:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(value)
-    return None
-
-
-def _catalog_reasoning_efforts(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    return tuple(
-        dict.fromkeys(
-            item.strip()
-            for item in cast(list[object], value)
-            if isinstance(item, str) and item.strip()
-        )
+        return None
+    supported: list[RequestAPI] = []
+    if "/responses" in endpoints:
+        supported.append("responses")
+    if "/chat/completions" in endpoints:
+        supported.append("chat_completions")
+    if not supported:
+        return None
+    spec = find_by_name("github_copilot")
+    assert spec is not None and spec.responses is not None
+    preferred = spec.responses.model_api(wire_id).preferred_api
+    return ModelAPICapabilities(
+        tuple(supported), preferred if preferred in supported else supported[0],
     )
 
 
 _GITHUB_COPILOT_MODEL_CATALOG = OAuthModelCatalog(
-    fallback_models=_oauth_fallback_models("github_copilot"),
+    fallback_models=catalog.fallback_models("github_copilot"),
     fetch=_fetch_github_copilot_models,
 )

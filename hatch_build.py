@@ -1,26 +1,7 @@
-"""Hatch build hook that bundles the webui (Vite) into nanobot/web/dist.
-
-Triggered automatically by `python -m build` (and any other hatch-driven build)
-so published wheels and sdists ship a fresh webui without requiring developers
-to remember `cd webui && bun run build` beforehand.
-
-Behavior:
-
-- Skips for editable installs (`pip install -e .`). Editable mode is for Python
-  development; webui contributors use `cd webui && bun run dev` (Vite HMR) and
-  do not need a packaged `dist/`.
-- No-op when `webui/package.json` is absent (e.g. installing from an sdist that
-  already contains a prebuilt `nanobot/web/dist/`).
-- Skips when `NANOBOT_SKIP_WEBUI_BUILD=1` is set.
-- Reuses `nanobot/web/dist/` only when it is already fresh, unless
-  `NANOBOT_FORCE_WEBUI_BUILD=1` is set.
-- Uses `bun` when available, otherwise falls back to `npm`. The chosen tool
-  performs `install` followed by `run build`.
-"""
-
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -41,16 +22,32 @@ def _load_webui_build_module() -> ModuleType:
 class WebUIBuildHook(BuildHookInterface):
     PLUGIN_NAME = "webui-build"
 
-    def initialize(self, version: str, build_data: dict) -> None:  # noqa: D401
+    def initialize(self, version: str, build_data: dict) -> None:
         root = Path(self.root)
+        docs_dir = root / "docs"
+        references_dir = root / "nanobot" / "skills" / "nanobot-document" / "references"
+        if not (docs_dir / "README.md").is_file():
+            raise RuntimeError("[nanobot-document] docs/README.md is required to bundle documentation")
+        current_docs: set[Path] = set()
+        for source in docs_dir.rglob("*.md"):
+            relative = source.relative_to(docs_dir)
+            if relative.parts[0] in {"plans", "superpowers"}:
+                continue
+            current_docs.add(relative)
+            destination = references_dir / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+        for generated in references_dir.rglob("*.md"):
+            if generated.relative_to(references_dir) not in current_docs:
+                generated.unlink()
+        build_data.setdefault("artifacts", []).append(
+            "nanobot/skills/nanobot-document/references/**/*.md"
+        )
         webui_dir = root / "webui"
         package_json = webui_dir / "package.json"
         dist_dir = root / "nanobot" / "web" / "dist"
         index_html = dist_dir / "index.html"
 
-        # `pip install -e .` builds an editable wheel; skip the (slow) webui
-        # bundle since editable installs target Python development and webui
-        # work uses `bun run dev` instead.
         if self.target_name == "wheel" and version == "editable":
             self.app.display_info(
                 "[webui-build] skipped for editable install "

@@ -1,19 +1,33 @@
-import { NanobotTui, sessionExitMessage, type AppOptions } from "./app"
+import type { NanobotTui as App, AppOptions } from "./app"
 import { desktopConnectionSource } from "./platform/desktop"
 
+if (process.argv.slice(2).join(" ") === "--render-mermaid") {
+  const { runDiagramWorker } = await import("./rendering/mermaid/worker")
+  await runDiagramWorker()
+  process.exit(0)
+}
 if (process.argv.slice(2).join(" ") === "--desktop-protocol") {
   process.stdout.write("1\n")
   process.exit(0)
 }
+// In Bun's compiled async import cycle, loading the app first can expose an uninitialized CliRenderer.
+await import("@opentui/core")
+const { NanobotTui, sessionExitMessage } = await import("./app")
 const desktop = desktopConnectionSource()
 
-// Keep in sync with _TUI_DETACH_EXIT_CODE in nanobot/cli/tui_launcher.py.
 const TUI_DETACH_EXIT_CODE = 90
 
 function themePreference(): AppOptions["theme"] {
   const value = process.env.NANOBOT_TUI_THEME?.trim() || "auto"
   if (value === "auto" || value === "dark" || value === "light") return value
   throw new Error("NANOBOT_TUI_THEME must be auto, dark, or light")
+}
+
+function initialViewPreference(): AppOptions["initialView"] {
+  const value = process.env.NANOBOT_TUI_OPEN?.trim().toLowerCase() || ""
+  if (!value) return undefined
+  if (value === "config") return "config"
+  throw new Error("NANOBOT_TUI_OPEN must be config")
 }
 
 const workspace = process.env.NANOBOT_TUI_WORKSPACE?.trim() || ""
@@ -42,6 +56,7 @@ const options: AppOptions = {
   version: process.env.NANOBOT_TUI_VERSION?.trim() || "dev",
   access: process.env.NANOBOT_TUI_ACCESS?.trim() || "workspace access",
   theme: themePreference(),
+  initialView: initialViewPreference(),
   onDetach: (chatId) => {
     process.exitCode = TUI_DETACH_EXIT_CODE
     process.stdout.write("Detached; the agent continues in the background.\n")
@@ -53,7 +68,7 @@ const options: AppOptions = {
   },
 }
 
-let app: NanobotTui | undefined
+let app: App | undefined
 let shuttingDown = false
 
 const shutdown = (code = 0) => {

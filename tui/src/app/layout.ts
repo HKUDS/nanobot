@@ -1,7 +1,6 @@
 import {
   BoxRenderable,
   RGBA,
-  TextareaRenderable,
   TextRenderable,
   type CliRenderer,
   type PasteEvent,
@@ -9,6 +8,7 @@ import {
 } from "@opentui/core"
 
 import type { QueuePreview } from "../composer/queue-preview"
+import { ComposerTextarea } from "../composer/textarea"
 import type { BranchMenu } from "../menus/branch-menu"
 import type { CommandMenu } from "../menus/command-menu"
 import type { MentionMenu } from "../menus/mention-menu"
@@ -16,6 +16,7 @@ import type { SessionMenu } from "../menus/session-menu"
 import type { SkillMenu } from "../menus/skill-menu"
 import type { Transcript } from "../rendering/transcript"
 import type { ContextPanel } from "../views/context-panel"
+import type { ConfigEditor } from "../views/config"
 import type { DiffViewer } from "../views/diff-viewer"
 import type { RecoveryNotice } from "../views/recovery-notice"
 import type { RuntimeControls } from "../views/runtime-controls"
@@ -42,6 +43,7 @@ interface LayoutComponents {
   queuePreview: QueuePreview
   recoveryNotice: RecoveryNotice
   diffViewer: DiffViewer
+  configEditor: ConfigEditor
 }
 
 interface LayoutHandlers {
@@ -53,11 +55,11 @@ interface LayoutHandlers {
   onPaste(event: PasteEvent): void
 }
 
-export interface AppLayout {
+interface AppLayout {
   shell: BoxRenderable
   title: BoxRenderable
   composerFrame: BoxRenderable
-  composer: TextareaRenderable
+  composer: ComposerTextarea
   status: TextRenderable
   meta: TextRenderable
 }
@@ -70,9 +72,7 @@ export function createAppLayout(
   components: LayoutComponents,
   handlers: LayoutHandlers,
 ): AppLayout {
-  // The terminal owns its canvas. Keeping the default-background intent is
-  // essential in embedded terminals, where painting our own near-black RGB
-  // only colors occupied cells and turns long output into dark strips.
+  // Some embedded terminals paint an RGB background only under occupied cells, leaving stripes.
   renderer.setBackgroundColor(RGBA.defaultBackground())
   const shell = new BoxRenderable(renderer, {
     id: "nanobot-tui-footer",
@@ -85,9 +85,7 @@ export function createAppLayout(
     onMouseDown: (event) => {
       if (event.button !== 0) return
       if (handlers.onPrimaryMouseDown()) event.preventDefault()
-      // Selection belongs to transcript/input content, never to empty chrome.
-      // Clearing it here prevents default-background cells from lingering as
-      // opaque blocks in terminals with differential repainting.
+      // Differential repaints can leave selected blank cells opaque on a default background.
       if (event.target && !event.target.selectable) renderer.clearSelection()
     },
   })
@@ -116,7 +114,7 @@ export function createAppLayout(
     paddingRight: 1,
     backgroundColor: composerSurface,
   })
-  const composer = new TextareaRenderable(renderer, {
+  const composer = new ComposerTextarea(renderer, {
     id: "nanobot-tui-composer",
     width: "100%",
     minHeight: 1,
@@ -128,19 +126,23 @@ export function createAppLayout(
     focusedTextColor: palette.text,
     backgroundColor: composerSurface,
     focusedBackgroundColor: composerSurface,
+    selectionBg: palette.selection.background,
+    selectionFg: palette.selection.foreground,
     cursorColor: palette.accent,
     syntaxStyle: composerSyntax,
-    // A steady line cursor avoids the block-cell trails produced by some
-    // terminals when a retained full-screen UI redraws around the composer.
     cursorStyle: { style: "line", blinking: false },
     showCursor: true,
     keyBindings: [
       { name: "return", shift: true, action: "newline" },
       { name: "return", meta: true, action: "newline" },
       { name: "return", ctrl: true, action: "newline" },
+      { name: "kpenter", shift: true, action: "newline" },
+      { name: "kpenter", meta: true, action: "newline" },
+      { name: "kpenter", ctrl: true, action: "newline" },
       { name: "j", ctrl: true, action: "newline" },
       { name: "linefeed", action: "newline" },
       { name: "return", action: "submit" },
+      { name: "kpenter", action: "submit" },
     ],
     onCursorChange: handlers.onComposerCursorChange,
     onContentChange: handlers.onComposerContentChange,
@@ -148,8 +150,6 @@ export function createAppLayout(
     onMouseUp: () => queueMicrotask(handlers.onComposerPointer),
     onMouseDrag: () => queueMicrotask(handlers.onComposerPointer),
     onMouseDragEnd: () => queueMicrotask(handlers.onComposerPointer),
-    // IMEs may commit their final composed glyph after Enter. Matching the
-    // OpenCode/OpenTUI integration, defer twice before reading plainText.
     onSubmit: handlers.onSubmit,
     onPaste: handlers.onPaste,
   })
@@ -202,6 +202,7 @@ export function createAppLayout(
   shell.add(composerFrame)
   shell.add(statusRow)
   shell.add(components.diffViewer.root)
+  shell.add(components.configEditor.root)
 
   return { shell, title, composerFrame, composer, status, meta }
 }

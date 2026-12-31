@@ -1,5 +1,3 @@
-"""WeChat-owned interactive connection flow."""
-
 from __future__ import annotations
 
 import secrets
@@ -25,17 +23,21 @@ class WeixinConnectSession:
     force: bool
     created_wall: float
     deadline: float
-    last_error: str | None = None
 
 
 class WeixinConnectStore:
-    """In-memory WeChat QR login sessions for the WebUI."""
-
     def __init__(self) -> None:
         self._sessions: dict[str, WeixinConnectSession] = {}
 
+    @property
+    def has_pending_work(self) -> bool:
+        return any(session.deadline > time.monotonic() for session in self._sessions.values())
+
+    async def close(self) -> None:
+        for session_id in tuple(self._sessions):
+            await self.cancel(session_id)
+
     async def handle(self, action: str, query: QueryParams) -> dict[str, Any]:
-        """Handle one generic settings connection action."""
         if action == "start":
             force = (query_first(query, "force") or "").strip().lower() in {
                 "1",
@@ -61,7 +63,6 @@ class WeixinConnectStore:
 
         channel = self._build_channel()
         if force:
-            # Preserve the working account until a replacement scan succeeds.
             channel.connect_reset_pending_credentials()
         elif channel.connect_load_state():
             return {
@@ -114,7 +115,6 @@ class WeixinConnectStore:
             )
         except Exception as exc:
             if session.channel.connect_poll_error_is_retryable(exc):
-                session.last_error = str(exc)
                 return self._pending_payload(session)
             self._sessions.pop(session_id, None)
             await self._close_channel(session.channel)

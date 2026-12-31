@@ -1,35 +1,38 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { MoreHorizontal } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/components/MessageBubble";
-import { MessageLinksMenu, useMessageWebLinks } from "@/components/MessageLinksMenu";
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
-import {
-  AgentActivityCluster,
-  completedActivityDurationMs,
-  formatActivityDuration,
-} from "@/components/thread/AgentActivityCluster";
-import { AssistantSelectionAction } from "@/components/thread/AssistantSelectionAction";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
+import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
+import { TextHighlights } from "./quote-ranges";
+import { ThreadDivider } from "@/components/thread/ThreadDivider";
+import { sameAnswerLayout, shallowMessageEqual, StreamingAnswer, streamingAnswer, useDisplayUnit, useStreamingAnswer } from "./streaming-answer";
+import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
+import { editSourceId, messageEditorSlots, useMessageEditing } from "@/components/thread/MessageEditing";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { useLocalPreferences } from "@/hooks/useLocalPreferences";
-import { fmtDateTime, formatMessageHoverTime } from "@/lib/format";
-import { projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
+import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
+import { isAnswerClosed, leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
+import { formatMessageHoverTime } from "@/lib/format-time";
+import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
 interface ThreadMessagesProps {
+  editScope?: string | null;
+  historyComplete?: boolean;
+  historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
+  searchHit?: PromptHistoryNavigation["target"];
   messages: UIMessage[];
-  beforeMessages?: ReactNode;
-  afterUserMessage?: (message: UIMessage) => ReactNode;
-  afterMessages?: ReactNode;
+  beforeUnit?: { key: string; content: ReactNode };
+  topInset?: boolean;
   temporary?: boolean;
-  /** When true, agent turn still in flight — keeps activity timeline expanded. */
   isStreaming?: boolean;
   activeTurnId?: string | null;
-  /** Optimistic or canonical active-turn start, in unix seconds. */
   runStartedAt?: number | null;
   retryStatus?: RetryStatus | null;
   hiddenUserMessageCount?: number;
@@ -41,248 +44,334 @@ interface ThreadMessagesProps {
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
   onForkFromMessage?: (beforeUserIndex: number) => void;
-  onQuoteSelection?: (text: string) => void;
-  onActivityToggle?: () => void;
+  quotedUnits?: ReadonlySet<string>;
+  onQuoteSelection?: QuoteSelection;
 }
 
-export type DisplayUnit = TurnUnit;
+type DisplayUnit = TurnUnit;
 
-export function buildDisplayUnits(messages: UIMessage[]): DisplayUnit[] {
-  return projectActivityTimeline(messages);
-}
+export const buildDisplayUnits = projectActivityTimeline;
 
 export function assistantForkFlags(units: DisplayUnit[]): boolean[] {
   const flags = new Array<boolean>(units.length).fill(true);
-  let hasLaterUnitBeforeUser = false;
-  for (let i = units.length - 1; i >= 0; i -= 1) {
+  let last = true;
+  for (let i = units.length - 1; i >= 0; i--) {
     const unit = units[i];
-    if (unit.type === "message" && unit.message.role === "user") {
-      hasLaterUnitBeforeUser = false;
-      continue;
+    const message = unit.type === "message" ? unit.message : undefined;
+    if (message?.role === "user") last = true;
+    else if (message?.kind === "compaction" || message?.kind === "turn_stopped") flags[i] = false;
+    else {
+      if (message?.role === "assistant") flags[i] = last;
+      last = false;
     }
-    if (
-      unit.type === "message"
-      && unit.message.role === "assistant"
-      && unit.message.kind === "compaction"
-    ) {
-      // Compaction notices are session lifecycle markers, not assistant answers.
-      // They must neither expose nor displace the answer-level fork action.
-      flags[i] = false;
-      continue;
-    }
-    if (unit.type === "message" && unit.message.role === "assistant") {
-      flags[i] = !hasLaterUnitBeforeUser;
-    }
-    hasLaterUnitBeforeUser = true;
   }
   return flags;
 }
 
-export function ThreadMessages({
-  messages,
-  beforeMessages,
-  afterUserMessage,
-  afterMessages,
-  temporary = false,
-  isStreaming = false,
-  activeTurnId = null,
-  runStartedAt = null,
-  retryStatus = null,
-  hiddenUserMessageCount = 0,
-  cliApps = [],
-  mcpPresets = [],
-  slashCommands = [],
-  forkBoundaryMessageCount = null,
-  traceDetailScope = null,
-  onLoadTraceDetails,
-  onOpenFilePreview,
-  onForkFromMessage,
-  onQuoteSelection,
-  onActivityToggle,
-}: ThreadMessagesProps) {
+function ThreadPromptInset() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const column = ref.current!;
+    const viewport = column.closest<HTMLElement>(".thread-message-viewport");
+    const frame = viewport?.closest(".thread-viewport-frame");
+    const shell = column.closest(":has(> [data-workspace-topbar][data-topbar-overlay])");
+    const bar = shell?.querySelector<HTMLElement>(":scope > [data-workspace-topbar]");
+    if (!viewport || !frame || !bar) return;
+
+    const capsules = () => Array.from(bar.querySelectorAll(".liquid-glass-capsule"));
+    const update = () => {
+      const { left, right } = column.getBoundingClientRect();
+      const { top } = frame.getBoundingClientRect();
+      const overlaps = (control: Element) => {
+        const bounds = control.getBoundingClientRect();
+        return bounds.bottom > top && bounds.width > 0 && bounds.left < right && left < bounds.right;
+      };
+      const controls = capsules();
+      const overlay = bar.getBoundingClientRect().bottom > top;
+      const obstructed = overlay && (
+        getComputedStyle(bar).pointerEvents !== "none" || controls.some(overlaps)
+      );
+      viewport.toggleAttribute("data-topbar-overlap", obstructed);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    for (const element of [bar, frame, column]) observer.observe(element);
+    for (const capsule of capsules()) {
+      observer.observe(capsule);
+      observer.observe(capsule.parentElement!);
+    }
+    return () => {
+      observer.disconnect();
+      viewport.removeAttribute("data-topbar-overlap");
+    };
+  }, []);
+  return <div ref={ref} aria-hidden className="thread-prompt-inset mx-auto w-full max-w-[var(--content-column-width)]" />;
+}
+
+const OFFSCREEN_RESIZE_SETTLE_MS = 120;
+const EMPTY_CLI_APPS: CliAppInfo[] = [];
+const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
+const EMPTY_SLASH_COMMANDS: SlashCommand[] = [];
+
+interface OffscreenLayoutMetrics {
+  width: number;
+  fontSize: number;
+}
+
+function readReadingFontSize(element: HTMLElement): number {
+  const style = getComputedStyle(element);
+  const rootStyle = getComputedStyle(document.documentElement);
+  const css = (name: string) => style.getPropertyValue(name).trim() || rootStyle.getPropertyValue(name).trim();
+  const raw = css("--text-reading-size");
+  const parsed = Number.parseFloat(raw);
+  if (Number.isFinite(parsed) && parsed > 0) return raw.endsWith("rem") ? parsed * (Number.parseFloat(rootStyle.fontSize) || 16) : parsed;
+  const custom = Number.parseFloat(css("--custom-reading-size"));
+  if (Number.isFinite(custom) && custom > 0) return custom;
+  const fallback = Number.parseFloat(style.fontSize) || Number.parseFloat(rootStyle.fontSize);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 16;
+}
+
+function estimatePlaceholderHeight(
+  measured: { height: number; width: number; fontSize: number },
+  current: OffscreenLayoutMetrics,
+): number {
+  const widthRatio = measured.width > 0 && current.width > 0 ? measured.width / current.width : 1;
+  const fontRatio = measured.fontSize > 0 && current.fontSize > 0 ? current.fontSize / measured.fontSize : 1;
+  if (Math.abs(widthRatio - 1) < 0.005 && Math.abs(fontRatio - 1) < 0.005) return measured.height;
+  return Math.max(24, Math.round(measured.height * widthRatio * fontRatio));
+}
+
+// One intersection observer per list. Measure fonts lazily, and resize only
+// placeholders, once at each edge of a burst rather than on every pixel.
+function createRowLayout() {
+  const placeholders = new Set<(size: OffscreenLayoutMetrics) => void>();
+  const rows = new Map<Element, (entry: IntersectionObserverEntry) => void>();
+  let intersection: IntersectionObserver | undefined;
+  let width = 0;
+  let fontSize: number | undefined;
+  function metrics(list: HTMLElement) {
+    return { width, fontSize: fontSize ??= readReadingFontSize(list) };
+  }
+  return {
+    placeholders,
+    metrics,
+    observe(element: HTMLElement, receive: (entry: IntersectionObserverEntry) => void) {
+      if (typeof IntersectionObserver === "undefined") return;
+      intersection ??= new IntersectionObserver(entries => {
+        const latest = new Map<Element, IntersectionObserverEntry>();
+        for (const entry of entries) if (entry?.target) latest.set(entry.target, entry);
+        for (const [target, entry] of latest) rows.get(target)?.(entry);
+        const last = entries.at(-1);
+        if (!latest.size && last) for (const listener of rows.values()) listener(last);
+      }, { rootMargin: "1000px 0px" });
+      rows.set(element, receive);
+      intersection.observe(element);
+      return () => {
+        rows.delete(element);
+        intersection?.unobserve?.(element);
+        if (!rows.size) {
+          intersection?.disconnect();
+          intersection = undefined;
+        }
+      };
+    },
+    attach(list: HTMLElement, narrow?: (value: boolean) => void) {
+      let timer: number | undefined;
+      let notified = width;
+      function notify() {
+        notified = width;
+        const size = metrics(list);
+        for (const resize of placeholders) resize(size);
+      }
+      function measure(next: number) {
+        narrow?.(next > 0 && next < 768);
+        const previous = width;
+        fontSize ??= readReadingFontSize(list);
+        if (next > 0) width = next;
+        if (Math.abs(previous - width) < 2 || !placeholders.size) return;
+        if (timer === undefined) notify();
+        else window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          if (Math.abs(width - notified) >= 2) notify();
+        }, OFFSCREEN_RESIZE_SETTLE_MS);
+      }
+      const resize = typeof ResizeObserver === "undefined" ? null
+        : new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+      if (resize) resize.observe(list);
+      else measure(list.getBoundingClientRect().width);
+      const font = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => {
+        const previous = fontSize ?? 16;
+        fontSize = readReadingFontSize(list);
+        if (Math.abs(fontSize - previous) < 0.25) return;
+        window.clearTimeout(timer);
+        timer = undefined;
+        notify();
+      });
+      font?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-reading-text-size", "style", "lang"] });
+      return () => {
+        window.clearTimeout(timer);
+        resize?.disconnect();
+        font?.disconnect();
+      };
+    },
+  };
+}
+
+export function ThreadMessages(props: ThreadMessagesProps) {
+  const { messages, isStreaming } = props;
+  const units = useMemo(() => buildDisplayUnits(messages), [messages]);
+  const answer = useStreamingAnswer(messages, units, !!isStreaming);
+  return (
+    <StreamingAnswer.Provider value={answer}>
+      <ThreadList {...props} units={units} />
+    </StreamingAnswer.Provider>
+  );
+}
+
+type ThreadListProps = ThreadMessagesProps & { units: DisplayUnit[] };
+
+const ThreadList = memo(function ThreadList({
+  units, messages, editScope, historyComplete = false, searchHit,
+  beforeUnit, topInset, quotedUnits, onQuoteSelection, hiddenUserMessageCount = 0,
+  isStreaming = false, activeTurnId = null, runStartedAt, retryStatus = null, forkBoundaryMessageCount,
+  ...rowOptions
+}: ThreadListProps) {
   const { t } = useTranslation();
-  const { activityMode } = useLocalPreferences();
   const messageListRef = useRef<HTMLDivElement>(null);
-  const mobileActions = useMediaQuery("(max-width: 767px)");
-  const units = useMemo(
-    () => buildDisplayUnits(messages),
-    [messages],
-  );
-  const forkBoundaryAfterUnitIndex = useMemo(
-    () => unitIndexAfterMessageCount(units, forkBoundaryMessageCount),
-    [forkBoundaryMessageCount, units],
-  );
+  const noHover = useMediaQuery("(hover: none)");
+  const [narrowList, setNarrowList] = useState(false);
+  const [layout] = useState(createRowLayout);
+  useLayoutEffect(() => {
+    const list = messageListRef.current;
+    if (list) return layout.attach(list, noHover ? undefined : setNarrowList);
+  }, [layout, noHover]);
+  const mobileActions = noHover || narrowList;
+  const forkBoundaryAfterUnitIndex = useMemo(() => {
+    if (forkBoundaryMessageCount != null && forkBoundaryMessageCount > 0
+      && forkBoundaryMessageCount <= leadingDisplayNoopCount(messages)) return -1;
+    return unitIndexAfterMessageCount(units, forkBoundaryMessageCount);
+  }, [forkBoundaryMessageCount, messages, units]);
   const forkFlags = useMemo(() => assistantForkFlags(units), [units]);
-  const liveActivityClusterIndices = useMemo(
-    () => isStreaming
-      ? currentActivityClusterIndices(units, activeTurnId)
-      : new Set<number>(),
-    [activeTurnId, isStreaming, units],
-  );
-  const pendingTurn = useMemo(
-    () => pendingTurnProjection(messages, activeTurnId),
-    [activeTurnId, messages],
-  );
-  const pendingActivity = (
-    isStreaming
-    && liveActivityClusterIndices.size === 0
-    && pendingTurn !== null
-    && (retryStatus !== null || !pendingTurn.hasVisibleOutput)
-  ) ? pendingTurn : null;
-  const currentTurnStartIndex = isStreaming
-    ? activeTurnStartIndex(units, activeTurnId)
-    : units.length;
+  const liveActivity = isStreaming ? currentActivity(units, activeTurnId) : -1;
+  const pendingActivity = useMemo(() => {
+    if (!isStreaming || liveActivity !== -1) return null;
+    const turn = pendingTurnProjection(messages, activeTurnId);
+    return retryStatus || !turn?.hasVisibleOutput ? turn : null;
+  }, [isStreaming, liveActivity, messages, activeTurnId, retryStatus]);
   const unitKeys = useMemo(() => unitKeysForDisplay(units), [units]);
-  const messageBlocks = useMemo(
-    () => completedMessageBlocks(
-      units,
-      unitKeys,
-      isStreaming,
-      activeTurnId,
-      currentTurnStartIndex,
-    ),
-    [activeTurnId, currentTurnStartIndex, isStreaming, unitKeys, units],
-  );
-  const [activityOverrides, setActivityOverrides] = useState<Map<string, boolean>>(() => new Map());
-  useEffect(() => {
-    setActivityOverrides(new Map());
-  }, [activityMode]);
-  const [activeContextBlockKey, setActiveContextBlockKey] = useState<string | null>(null);
+  const scrollAnchors = useMemo(() => scrollAnchorsForUnits(units), [units]);
+  const messageBlocks = useMemo(() => classifyMessageBlocks(units, isStreaming, activeTurnId),
+    [units, isStreaming, activeTurnId]);
+
   const [openContextBlockKey, setOpenContextBlockKey] = useState<string | null>(null);
-  const pointedContextBlockRef = useRef<string | null>(null);
-  const setActivityExpanded = useCallback((key: string, expanded: boolean) => {
-    onActivityToggle?.();
-    setActivityOverrides((current) => {
-      if (current.get(key) === expanded) return current;
-      const next = new Map(current);
-      next.set(key, expanded);
-      return next;
-    });
-  }, [onActivityToggle]);
-  const setContextBlockActive = useCallback((key: string | null) => {
-    setActiveContextBlockKey((current) => current === key ? current : key);
-    setOpenContextBlockKey((current) => current !== null && current !== key ? null : current);
-  }, []);
-  const setContextBlockPointed = useCallback((key: string | null) => {
-    pointedContextBlockRef.current = key;
-    setContextBlockActive(key);
-  }, [setContextBlockActive]);
-  const setContextBlockFocused = useCallback((key: string | null) => {
-    setContextBlockActive(key ?? pointedContextBlockRef.current);
-  }, [setContextBlockActive]);
-  const setContextBlockMenuOpen = useCallback((key: string, open: boolean) => {
-    setOpenContextBlockKey((current) => open ? key : current === key ? null : current);
-  }, []);
+  if (!mobileActions && openContextBlockKey !== null) setOpenContextBlockKey(null);
+  const [actions] = useState(() => rowActions(setOpenContextBlockKey));
+  useLayoutEffect(() => actions.sync(openContextBlockKey), [actions, openContextBlockKey]);
+  const editing = useMessageEditing(editScope);
+  const selected = editing?.message;
+  const { lastUser, lastReply } = messageBlocks;
+  const beginCopy = useToastAttempt(lastReply?.id);
+  useWorkspaceCommand("copy", !isStreaming && lastReply?.content.trim() ? async () => {
+    const attempt = beginCopy();
+    const ok = await copyTextToClipboard(lastReply.content);
+    attempt.show?.({ message: t(ok ? "message.copiedReply" : "fileActions.failed"), tone: ok ? "success" : "error" });
+  } : undefined);
+  useWorkspaceCommand("edit", lastUser && editing?.begin && !editing.reason?.(lastUser) ? () => editing.begin?.(lastUser) : undefined);
+  const focusReturn = useRef<{ row: HTMLElement; scope: string } | null>(null);
+  useLayoutEffect(() => {
+    const list = messageListRef.current;
+    if (selected && list && editScope) {
+      const row = list.querySelector<HTMLElement>("[data-thread-editing]");
+      focusReturn.current = row ? { row, scope: editScope } : null;
+      return;
+    }
+    const target = focusReturn.current;
+    focusReturn.current = null;
+    if (!target || target.scope !== editScope || !list?.contains(target.row)) return;
+    const trigger = target.row.querySelector<HTMLButtonElement>(
+      mobileActions ? "[data-message-block-menu-trigger]" : "[data-message-block-edit-action]",
+    );
+    (trigger?.disabled ? trigger.parentElement : trigger)?.focus({ preventScroll: true });
+  }, [selected, editScope, mobileActions]);
+  let editSourceVisible = false;
   let nextUserIndex = hiddenUserMessageCount;
+  let previousVisible: DisplayUnit | undefined;
+  const preludeIndex = Math.max(0, beforeUnit ? unitKeys.indexOf(beforeUnit.key) : 0);
+  const inset = topInset ? <ThreadPromptInset /> : null;
+  const preludeInset = preludeIndex === 0 ? inset : null;
+  const renderPrelude = (prefix: ReactNode, marginTop?: string) => prefix || preludeInset
+    ? <div key="thread-prelude" data-thread-prelude={preludeInset ? "top" : undefined} className={cn("flow-root", marginTop)}>{prefix}{preludeInset}</div> : null;
 
   return (
-    <div ref={messageListRef} className="flex w-full flex-col">
+    <div ref={messageListRef} data-compact-message-actions={mobileActions || undefined} className="flex w-full flex-col">
       <AssistantSelectionAction
         containerRef={messageListRef}
         onQuoteSelection={onQuoteSelection}
       />
-      {beforeMessages}
-      {units.map((unit, index) => {
+      {[
+        preludeIndex > 0 ? <Fragment key="top-inset">{inset}</Fragment> : null,
+        units.length === 0 ? renderPrelude(null) : null,
+        ...units.flatMap((unit, index) => {
         const next = units[index + 1];
-        const hasBodyBelow =
-          unit.type === "activity"
-          && next?.type === "message"
-          && next.message.role === "assistant";
-        const contextBlockKey = messageBlocks.blockKeys[index]
-          ?? (unit.type === "message" && unit.message.role === "user"
-            ? `message-block-${unitKeys[index]}`
-            : undefined);
-        const showBlockContext = messageBlocks.blockIndices.has(index);
-        const blockActivity = messageBlocks.activityByBlock.get(index);
-        const suppressActivity = messageBlocks.suppressedActivityIndices.has(index);
-        const previousVisibleIndex = previousVisibleUnitIndex(
-          index,
-          messageBlocks.suppressedActivityIndices,
-        );
-        const marginTop = suppressActivity || previousVisibleIndex < 0
-          ? ""
-          : marginAfterPrevUnit(units[previousVisibleIndex]);
-        const blockActivityExpanded = showBlockContext
-          && contextBlockKey !== undefined
-          && (activityOverrides.get(contextBlockKey) ?? activityMode === "expanded");
-        const deferOffscreenRender =
-          index < units.length - 1
-          && (
-            unit.type === "activity"
-              ? !liveActivityClusterIndices.has(index)
-              : unit.message.role === "assistant" && !unit.message.isStreaming
-          );
-        const userPromptId =
-          unit.type === "message" && unit.message.role === "user"
-            ? unit.message.id
-            : undefined;
-        const forkIndex =
-          unit.type === "message" && unit.message.role === "assistant" && forkFlags[index]
-            ? nextUserIndex
-            : undefined;
-        const unitTurnStreaming = unit.type === "activity"
-          ? liveActivityClusterIndices.has(index)
-          : isStreaming && (
-              unit.message.turnId && activeTurnId !== null
-                ? unit.message.turnId === activeTurnId
-                : index > currentTurnStartIndex
-            );
-        if (
-          unit.type === "message"
-          && unit.message.role === "user"
-          && unit.message.deliveryStatus !== "failed"
-        ) nextUserIndex += 1;
+        const following = unit.type === "activity" && next?.type === "message" ? next.message : undefined;
+        const message = unit.type === "message" ? unit.message : undefined;
+        const user = message?.role === "user" ? message : undefined;
+        const assistant = message?.role === "assistant";
+        const contextBlockKey = message && message.kind !== "compaction" ? `message-block-${unitKeys[index]}` : undefined;
+        const suppressUnit = messageBlocks.suppressedUnitIndices.has(index);
+        const marginTop = previousVisible && !suppressUnit ? marginAfterPrevUnit(previousVisible, unit) : "";
+        if (!suppressUnit) previousVisible = unit;
+        const deferOffscreenRender = index < units.length - 1 && !quotedUnits?.has(unitKeys[index])
+          && (message ? assistant && !message.isStreaming : index !== liveActivity);
+        const hit = searchHit && !suppressUnit && unit.type === "message"
+          && (unit.message.id === searchHit.id || unit.answerIds?.includes(searchHit.id));
+        const isEditing = !!selected && !!user?.id && editSourceId(user) === editSourceId(selected);
+        if (isEditing) editSourceVisible = true;
+        const forkIndex = assistant && forkFlags[index] ? nextUserIndex : undefined;
+        if (user && user.deliveryStatus !== "failed") nextUserIndex += 1;
 
-        return (
-          <Fragment key={unitKeys[index]}>
+        const prefix = beforeUnit?.key === unitKeys[index] ? beforeUnit.content : null;
+        const prelude = index === preludeIndex ? renderPrelude(prefix, marginTop) : null;
+        return [
+          prelude,
+          index === 0 && forkBoundaryAfterUnitIndex === -1
+            ? <ForkBoundaryDivider key="leading-fork-boundary" label={t("thread.forkedFromHistory")} />
+            : null,
           <ThreadDisplayUnit
-            key={unitKeys[index]}
+            {...rowOptions}
+            key={`unit:${unitKeys[index]}`}
             unitKey={unitKeys[index]}
+            tail={index === units.length - 1}
+            scrollAnchor={scrollAnchors[index]}
             unit={unit}
             mobileActions={mobileActions}
-            marginTop={marginTop}
-            userPromptId={userPromptId}
-            hasBodyBelow={hasBodyBelow}
-            suppressActivity={suppressActivity}
-            showBlockContext={showBlockContext}
-            blockActivity={blockActivity}
-            blockActivityExpanded={blockActivityExpanded}
+            marginTop={prelude ? "" : marginTop}
+            userPromptId={user?.id}
+            searchHit={hit ? searchHit : undefined}
+            editing={editing}
+            isEditing={isEditing}
+            hasBodyBelow={following?.role === "assistant"}
+            activityOutcome={following?.kind === "turn_stopped" ? "stopped" : undefined}
+            suppressUnit={suppressUnit}
             contextBlockKey={contextBlockKey}
-            contextBlockActive={
-              contextBlockKey !== undefined
-              && contextBlockKey === (openContextBlockKey ?? activeContextBlockKey)
-            }
             contextBlockMenuOpen={contextBlockKey === openContextBlockKey}
+            actions={actions}
             deferOffscreenRender={deferOffscreenRender}
-            isTurnStreaming={unitTurnStreaming}
-            retryStatus={
-              unit.type === "activity" && liveActivityClusterIndices.has(index)
-                ? retryStatus
-                : null
-            }
+            layout={layout}
+            isTurnStreaming={index === liveActivity || messageBlocks.activeAnswers.has(index)}
+            runStartedAtMs={index === liveActivity && runStartedAt != null ? runStartedAt * 1000 : undefined}
+            retryStatus={index === liveActivity ? retryStatus : null}
             forkIndex={forkIndex}
-            showForkBoundary={index === forkBoundaryAfterUnitIndex}
-            forkBoundaryLabel={t("thread.forkedFromHistory")}
-            temporary={temporary}
-            cliApps={cliApps}
-            mcpPresets={mcpPresets}
-            slashCommands={slashCommands}
-            traceDetailScope={traceDetailScope}
-            onLoadTraceDetails={onLoadTraceDetails}
-            onOpenFilePreview={onOpenFilePreview}
-            onForkFromMessage={onForkFromMessage}
-            onActivityExpandedChange={setActivityExpanded}
-            onContextBlockActiveChange={setContextBlockPointed}
-            onContextBlockFocusChange={setContextBlockFocused}
-            onContextBlockMenuOpenChange={setContextBlockMenuOpen}
-          />
-          {unit.type === "message" && unit.message.role === "user" ? (
-            afterUserMessage?.(unit.message)
-          ) : null}
-          </Fragment>
-        );
-      })}
-      {afterMessages}
+          />,
+          index === forkBoundaryAfterUnitIndex
+            ? <ForkBoundaryDivider key="fork-boundary" label={t("thread.forkedFromHistory")} />
+            : null,
+        ];
+      })]}
+      {selected && !editSourceVisible ? <div className={cn("thread-message-row", units.length > 0 && "mt-5")}>
+        <MessageBubble message={selected} editor={messageEditorSlots(historyComplete)} />
+      </div> : null}
       {pendingActivity ? (
         <div className={cn("thread-message-row", units.length > 0 && "mt-5")}>
           <AgentActivityCluster
@@ -291,7 +380,6 @@ export function ThreadMessages({
             hasBodyBelow={false}
             retryStatus={retryStatus}
             startedAtMs={
-              // Match the activity timeline's prompt-based clock across the first output.
               pendingActivity.startedAtMs ?? (runStartedAt != null ? runStartedAt * 1000 : undefined)
             }
           />
@@ -299,372 +387,260 @@ export function ThreadMessages({
       ) : null}
     </div>
   );
+}, function sameList(previous, next) {
+  if (!next.isStreaming || !streamingAnswer(previous.messages, previous.units)
+    || !streamingAnswer(next.messages, next.units)) return false;
+  const keys = Object.keys(previous) as (keyof ThreadListProps)[];
+  return keys.length === Object.keys(next).length
+    && keys.every((key) => key === "messages" || key === "units"
+      || (Object.hasOwn(next, key) && Object.is(previous[key], next[key])))
+    && sameAnswerLayout(previous.messages, next.messages);
+});
+
+function acceptedPrompt(row: UIMessage) {
+  return row.role === "user" && row.deliveryStatus !== "failed";
 }
 
-interface PendingTurnProjection {
-  startedAtMs?: number;
-  hasVisibleOutput: boolean;
+function pendingTurnProjection(messages: UIMessage[], active: string | null) {
+  let hasVisibleOutput = false;
+  let unscopedOutput = false;
+  // Walk only the current turn. Untagged output needs a matching prompt
+  // before we can attribute it to a run restored from the server.
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const row = messages[i];
+    if (active && row.turnId && row.turnId !== active) continue;
+    if (row.role === "user") {
+      if (!acceptedPrompt(row) || (active !== null && row.turnId !== active)) continue;
+      return { startedAtMs: Number.isFinite(row.createdAt) ? row.createdAt : undefined,
+        hasVisibleOutput: hasVisibleOutput || unscopedOutput };
+    }
+    if (!row.content.trim() && !row.reasoning?.trim() && !row.reasoningStreaming
+      && row.kind !== "trace" && !row.media?.length) continue;
+    if (active && !row.turnId) unscopedOutput = true;
+    else hasVisibleOutput = true;
+  }
+  return active === null ? null : { startedAtMs: undefined, hasVisibleOutput };
 }
 
-function pendingTurnProjection(
-  messages: UIMessage[],
-  activeTurnId: string | null,
-): PendingTurnProjection | null {
-  let promptIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (
-      message.role === "user"
-      && message.deliveryStatus !== "failed"
-      && (activeTurnId === null || message.turnId === activeTurnId)
-    ) {
-      promptIndex = index;
-      break;
+// Hover and keyboard focus affect only the old and new row. React owns the
+// mobile menu; a change of target also dismisses that menu.
+function rowActions(setOpen: (update: (key: string | null) => string | null) => void) {
+  const elements = new Map<string, HTMLElement>();
+  let open: string | null = null;
+  let active: string | null = null;
+  let pointed: string | null = null;
+  let applied: HTMLElement | undefined;
+  function sync(menu = open) {
+    open = menu;
+    const key = open ?? active;
+    const next = key ? elements.get(key) : undefined;
+    if (next === applied) return;
+    applied?.removeAttribute("data-context-block-active");
+    applied = next;
+    if (!next) return;
+    next.setAttribute("data-context-block-active", "true");
+    for (const time of next.querySelectorAll<HTMLTimeElement>("time[data-message-hover-time]")) {
+      const parsed = Date.parse(time.dateTime);
+      if (!Number.isFinite(parsed)) continue;
+      const label = formatMessageHoverTime(parsed);
+      if (time.textContent !== label) time.textContent = label;
     }
   }
-  if (promptIndex < 0) return null;
-
-  const prompt = messages[promptIndex];
-  const hasVisibleOutput = messages.slice(promptIndex + 1).some((message) => {
-    if (message.role === "user") return false;
-    if (activeTurnId && message.turnId && message.turnId !== activeTurnId) return false;
-    return (
-      message.content.trim().length > 0
-      || !!message.reasoning?.trim()
-      || !!message.reasoningStreaming
-      || message.kind === "trace"
-      || !!message.media?.length
-    );
-  });
-
+  function activate(key: string | null) {
+    active = key;
+    if (open !== null && open !== key) {
+      open = null;
+      setOpen(() => null);
+    }
+    sync();
+  }
   return {
-    ...(typeof prompt.createdAt === "number" && Number.isFinite(prompt.createdAt)
-      ? { startedAtMs: prompt.createdAt }
-      : {}),
-    hasVisibleOutput,
+    sync,
+    point(key: string | null) { activate(pointed = key); },
+    focus(key: string | null) { activate(key ?? pointed); },
+    menu(key: string, show: boolean) { setOpen(current => show ? key : current === key ? null : current); },
+    register(key: string, element: HTMLElement) {
+      elements.set(key, element);
+      sync();
+      return () => {
+        elements.delete(key);
+        sync();
+      };
+    },
   };
 }
 
-interface ThreadDisplayUnitProps {
+interface ThreadDisplayUnitProps extends Pick<ThreadMessagesProps,
+  "cliApps" | "mcpPresets" | "slashCommands" | "temporary" | "historyRows" | "traceDetailScope"
+  | "onLoadTraceDetails" | "onOpenFilePreview" | "onForkFromMessage" | "searchHit"> {
+  tail: boolean;
   mobileActions: boolean;
   unitKey: string;
+  scrollAnchor: HistoryRowIdentity;
   unit: DisplayUnit;
   marginTop: string;
   userPromptId?: string;
+  editing: ReturnType<typeof useMessageEditing>;
+  isEditing: boolean;
   hasBodyBelow: boolean;
-  suppressActivity: boolean;
-  showBlockContext: boolean;
-  blockActivity?: Extract<DisplayUnit, { type: "activity" }>;
-  blockActivityExpanded: boolean;
+  activityOutcome?: "stopped";
+  suppressUnit: boolean;
   contextBlockKey?: string;
-  contextBlockActive: boolean;
   contextBlockMenuOpen: boolean;
+  actions: ReturnType<typeof rowActions>;
   deferOffscreenRender: boolean;
+  layout: ReturnType<typeof createRowLayout>;
   isTurnStreaming: boolean;
+  runStartedAtMs?: number;
   retryStatus: RetryStatus | null;
   forkIndex?: number;
-  showForkBoundary: boolean;
-  forkBoundaryLabel: string;
-  temporary: boolean;
-  cliApps: CliAppInfo[];
-  mcpPresets: McpPresetInfo[];
-  slashCommands: SlashCommand[];
-  traceDetailScope: string | null;
-  onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
-  onOpenFilePreview?: (path: string) => void;
-  onForkFromMessage?: (beforeUserIndex: number) => void;
-  onActivityExpandedChange: (key: string, expanded: boolean) => void;
-  onContextBlockActiveChange: (key: string | null) => void;
-  onContextBlockFocusChange: (key: string | null) => void;
-  onContextBlockMenuOpenChange: (key: string, open: boolean) => void;
 }
 
 interface MessageBlockMenuProps {
   mobileActions: boolean;
-  messageRoot: RefObject<HTMLElement>;
   message: UIMessage;
   isTurnStreaming: boolean;
   contextBlockKey: string;
-  contextActive: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onContextActiveChange: (key: string | null) => void;
   onForkFromHere?: () => void;
-  activity?: {
-    label: string;
-    expanded: boolean;
-    controls: string;
-    onToggle: () => void;
-  };
+  onEdit?: () => boolean;
+  editDisabledReason?: string | null;
 }
 
 function MessageBlockMenu({
   mobileActions,
-  messageRoot,
   message,
   isTurnStreaming,
   contextBlockKey,
-  contextActive,
   open,
   onOpenChange,
-  onContextActiveChange,
   onForkFromHere,
-  activity,
+  onEdit,
+  editDisabledReason,
 }: MessageBlockMenuProps) {
   const { t } = useTranslation();
-  const contentRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const links = useMessageWebLinks(messageRoot, open);
-  const [linksShown, setLinksShown] = useState(false);
-  useEffect(() => { if (!open) setLinksShown(false); }, [open]);
-  const [triggerHeight, setTriggerHeight] = useState(28);
-  useLayoutEffect(() => {
-    const trigger = triggerRef.current;
-    if (!open || !trigger) return;
-    const measure = () => setTriggerHeight(trigger.getBoundingClientRect().height || 28);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(trigger);
-    return () => observer.disconnect();
-  }, [open]);
-  const contextActiveRef = useRef(contextActive);
-  contextActiveRef.current = contextActive;
+  const portal = useFloatingPortal();
   const label = t("message.actions");
-  const timestamp = message.role === "assistant" && Number.isFinite(message.completedAt)
-    ? message.completedAt
-    : message.createdAt;
-  // Re-evaluated when this message becomes active, including after an overnight idle.
-  const shortTime = mobileActions ? "" : formatMessageHoverTime(timestamp);
-  const fullTime = shortTime ? fmtDateTime(timestamp) : "";
-  const actions = linksShown && links.length > 0 ? <MessageLinksMenu links={links}
-    expanded={mobileActions}
-    onBack={() => { setLinksShown(false); contentRef.current?.focus({ preventScroll: true }); }}
-    onClose={() => onOpenChange(false)} /> : <MessageBlockMenuActions
+  const editingRef = useRef(false);
+  if (isTurnStreaming && (!message.content.trim() || !isAnswerClosed(message))) return null;
+  const actions = <MessageBlockMenuActions
     message={message}
     isTurnStreaming={isTurnStreaming}
     onForkFromHere={onForkFromHere ? () => { if (mobileActions) onOpenChange(false); onForkFromHere(); } : undefined}
-    activity={activity}
+    onEdit={onEdit && mobileActions ? () => {
+      editingRef.current = onEdit();
+      onOpenChange(false);
+    } : onEdit}
+    editDisabledReason={editDisabledReason}
     sheet={mobileActions}
-    onViewLinks={links.length > 0 ? () => setLinksShown(true) : undefined}
   />;
   if (mobileActions) {
     return <div data-message-mobile-actions className={cn("mt-1 flex items-center", message.role === "user" ? "me-2 justify-end" : "-ms-2")}>
       <MessageCopyButton message={message} className="h-11 w-8 [&_svg]:h-4 [&_svg]:w-4" />
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      {!isTurnStreaming && <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
-          <button ref={triggerRef} type="button" data-message-block-menu-trigger aria-label={label}
+          <button type="button" data-message-block-menu-trigger aria-label={label}
             className="inline-flex h-11 w-8 items-center justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
           </button>
         </DialogTrigger>
-        <DialogContent ref={contentRef} placement="bottom" aria-describedby={undefined}
-          data-message-block-menu data-message-mobile-sheet data-message-context-menu-block={contextBlockKey}
+        <DialogContent placement="bottom" portalContainer={portal} aria-describedby={undefined}
+          overlayClassName={portal ? "pointer-events-auto bg-black/25 backdrop-blur-[8px]" : undefined}
+          data-message-mobile-sheet data-message-context-menu-block={contextBlockKey}
           className="gap-2 p-4 pt-5 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none"
-          onCloseAutoFocus={(event) => { if (activity?.expanded) event.preventDefault(); }}>
-          <DialogTitle className="px-2 pb-2 pe-10 text-sm font-medium text-muted-foreground">{label}</DialogTitle>
+          onCloseAutoFocus={(event) => {
+            const startedEdit = editingRef.current;
+            editingRef.current = false;
+            if (startedEdit) event.preventDefault();
+          }}>
+          <DialogTitle className="px-2 pb-2 text-sm font-medium text-muted-foreground">{label}</DialogTitle>
           {actions}
         </DialogContent>
-      </Dialog>
+      </Dialog>}
     </div>;
   }
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <button
-          ref={triggerRef}
-          type="button"
-          data-message-block-menu-trigger
-          aria-label={label}
-          className={cn(
-            "message-block-menu-trigger group touch-target absolute -start-[var(--message-block-trigger-offset)] top-0 z-20",
-            "inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-control-size)] items-center justify-center text-muted-foreground/70",
-            "transition-[color,opacity] hover:text-foreground focus-visible:outline-none",
-            "motion-reduce:transform-none motion-reduce:transition-none",
-          )}
-        >
-          <span
-            data-message-block-menu-highlight
-            className={cn(
-              "inline-flex h-4 w-7 items-center justify-center rounded-full",
-              "transition-colors",
-              "group-focus-visible:ring-2 group-focus-visible:ring-ring",
-              "motion-reduce:transform-none motion-reduce:transition-none",
-            )}
-          >
-            <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden />
-          </span>
-        </button>
-      </PopoverTrigger>
-      {shortTime && fullTime && typeof timestamp === "number" ? (
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <time data-message-hover-time dateTime={new Date(timestamp).toISOString()}
-                tabIndex={0} aria-label={fullTime}
-                className="message-block-hover-time absolute start-[calc(-1*var(--message-block-trigger-offset)-2px)] top-[var(--message-block-control-size)] z-10 w-[calc(var(--message-block-control-size)+4px)] truncate rounded-mark text-center text-[10px] leading-4 tabular-nums text-muted-foreground outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">
-                {shortTime}
-              </time>
-            </TooltipTrigger>
-            <TooltipContent side="right" align="start" collisionPadding={12}
-              data-message-context-menu-block={contextBlockKey}>{fullTime}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : null}
-      <PopoverContent
-        ref={contentRef}
-        data-message-block-menu
-        data-message-context-menu-block={contextBlockKey}
-        side="bottom"
-        align="end"
-        sideOffset={-triggerHeight}
-        collisionPadding={12}
-        tabIndex={-1}
-        aria-label={label}
-        onKeyDownCapture={(event) => {
-          if (event.key !== "Escape"
-            || !(event.target instanceof Node)
-            || !event.currentTarget.contains(event.target)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenChange(false);
-        }}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          contentRef.current?.focus({ preventScroll: true });
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!contextActiveRef.current || activity?.expanded) event.preventDefault();
-        }}
-        onPointerEnter={(event) => {
-          if (event.pointerType === "touch") return;
-          onContextActiveChange(contextBlockKey);
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType === "touch") return;
-          onContextActiveChange(contextBlockKeyForTarget(event.relatedTarget) ?? null);
-        }}
-        className={cn(
-          "w-max max-w-64 overflow-y-auto outline-none",
-          "shadow-[0_2px_10px_rgba(0,0,0,0.08)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.24)]",
-        )}
-      >
-        {actions}
-      </PopoverContent>
-    </Popover>
-  );
+  return <div data-message-side-actions className="message-side-actions" data-side={message.role === "user" && !message.sessionMessage ? "right" : "left"}>
+    {actions}
+  </div>;
 }
 
 const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
-  mobileActions,
-  unitKey,
-  unit,
-  marginTop,
-  userPromptId,
-  hasBodyBelow,
-  suppressActivity,
-  showBlockContext,
-  blockActivity,
-  blockActivityExpanded,
-  contextBlockKey,
-  contextBlockActive,
-  contextBlockMenuOpen,
-  deferOffscreenRender,
-  isTurnStreaming,
-  retryStatus,
-  forkIndex,
-  showForkBoundary,
-  forkBoundaryLabel,
-  temporary,
-  cliApps,
-  mcpPresets,
-  slashCommands,
-  traceDetailScope,
-  onLoadTraceDetails,
-  onOpenFilePreview,
-  onForkFromMessage,
-  onActivityExpandedChange,
-  onContextBlockActiveChange,
-  onContextBlockFocusChange,
-  onContextBlockMenuOpenChange,
+  unit: row, unitKey, tail, scrollAnchor, historyRows, marginTop, userPromptId,
+  searchHit, editing, isEditing, suppressUnit, deferOffscreenRender, layout,
+  mobileActions, contextBlockKey, contextBlockMenuOpen, actions, forkIndex, onForkFromMessage,
+  hasBodyBelow, activityOutcome, isTurnStreaming, runStartedAtMs, retryStatus,
+  temporary = false, traceDetailScope = null, onLoadTraceDetails, onOpenFilePreview,
+  cliApps = EMPTY_CLI_APPS, mcpPresets = EMPTY_MCP_PRESETS, slashCommands = EMPTY_SLASH_COMMANDS,
 }: ThreadDisplayUnitProps) {
-  const { t } = useTranslation();
+  const unit = useDisplayUnit(row, tail);
   const elementRef = useRef<HTMLDivElement>(null);
-  const activityDetailsId = useId();
-  const heightRef = useRef(0);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (!element || !historyRows) return;
+    historyRows.set(element, scrollAnchor);
+    return () => { historyRows.delete(element); };
+  }, [historyRows, scrollAnchor]);
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (!element || !contextBlockKey) return;
+    return actions.register(contextBlockKey, element);
+  }, [contextBlockKey, actions]);
+  const measuredLayoutRef = useRef<{ height: number; width: number; fontSize: number } | null>(null);
+  const placeholderHeightRef = useRef(0);
   const [nearViewport, setNearViewport] = useState(true);
   const [interacted, setInteracted] = useState(false);
-  const retainContent = !deferOffscreenRender || interacted || nearViewport;
+  const retainContent = !deferOffscreenRender || interacted || nearViewport || !!searchHit;
   useEffect(() => {
     const element = elementRef.current;
-    if (!element || !deferOffscreenRender || interacted || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry) return;
+    if (!element || !deferOffscreenRender || interacted) return;
+    return layout.observe(element, (entry) => {
       if (!entry.isIntersecting) {
-        const height = element.getBoundingClientRect().height;
+        // Compact actions can change the row height between intersection sampling and delivery.
+        const { height, width } = element.getBoundingClientRect();
         if (height <= 0) return;
-        heightRef.current = height;
+        const currentLayout = layout.metrics(element.parentElement ?? element);
+        measuredLayoutRef.current = {
+          height,
+          width: currentLayout.width || width,
+          fontSize: currentLayout.fontSize,
+        };
+        placeholderHeightRef.current = height;
       }
       setNearViewport(entry.isIntersecting);
-    }, { rootMargin: "1000px 0px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [deferOffscreenRender, interacted]);
-  const onForkFromHere = useCallback(() => {
-    if (forkIndex !== undefined) onForkFromMessage?.(forkIndex);
-  }, [forkIndex, onForkFromMessage]);
-  const onBlockActivityExpandedChange = useCallback((expanded: boolean) => {
-    if (contextBlockKey !== undefined) {
-      onActivityExpandedChange(contextBlockKey, expanded);
-      window.setTimeout(() => {
-        const focusTarget = elementRef.current?.querySelector<HTMLElement>(
-          expanded
-            ? "[data-contextual-activity-collapse]"
-            : "[data-message-block-menu-trigger]",
-        );
-        focusTarget?.focus({ preventScroll: true });
-      }, 0);
+    });
+  }, [deferOffscreenRender, interacted, layout]);
+  useLayoutEffect(() => {
+    if (retainContent || suppressUnit) {
+      elementRef.current?.style.removeProperty("height");
     }
-  }, [contextBlockKey, onActivityExpandedChange]);
-  const activityDurationMs = blockActivity
-    ? completedActivityDurationMs(blockActivity.messages, blockActivity.turnLatencyMs)
-    : 0;
-  const activityLabel = blockActivity
-    ? activityDurationMs <= 0
-      ? t("message.activityWorked")
-      : t("message.activityWorkedFor", {
-          duration: formatActivityDuration(activityDurationMs),
-        })
-    : undefined;
-  const onActivityMenuToggle = useCallback(() => {
-    onBlockActivityExpandedChange(!blockActivityExpanded);
-    if (contextBlockKey !== undefined) {
-      onContextBlockMenuOpenChange(contextBlockKey, false);
-    }
-  }, [
-    blockActivityExpanded,
-    contextBlockKey,
-    onBlockActivityExpandedChange,
-    onContextBlockMenuOpenChange,
-  ]);
-  const blockMenu = unit.type === "message" && contextBlockKey !== undefined ? (
+  }, [retainContent, suppressUnit]);
+  useEffect(() => {
+    if (retainContent || suppressUnit) return;
+    const resize = (next: OffscreenLayoutMetrics) => {
+      const measured = measuredLayoutRef.current;
+      if (!measured) return;
+      const estimated = estimatePlaceholderHeight(measured, next);
+      if (placeholderHeightRef.current === estimated) return;
+      placeholderHeightRef.current = estimated;
+      if (elementRef.current) elementRef.current.style.height = `${estimated}px`;
+    };
+    layout.placeholders.add(resize);
+    return () => { layout.placeholders.delete(resize); };
+  }, [retainContent, layout, suppressUnit]);
+  const beginEdit = unit.type === "message" && unit.message.role === "user" ? editing?.begin : undefined;
+  const blockMenu = unit.type === "message" && contextBlockKey !== undefined && !isEditing ? (
     <MessageBlockMenu
       mobileActions={mobileActions}
-      messageRoot={elementRef}
       message={unit.message}
       isTurnStreaming={isTurnStreaming}
       contextBlockKey={contextBlockKey}
-      contextActive={contextBlockActive}
       open={contextBlockMenuOpen}
-      onOpenChange={(open) => onContextBlockMenuOpenChange(contextBlockKey, open)}
-      onContextActiveChange={onContextBlockActiveChange}
-      onForkFromHere={forkIndex !== undefined ? onForkFromHere : undefined}
-      activity={activityLabel ? {
-        label: activityLabel,
-        expanded: blockActivityExpanded,
-        controls: activityDetailsId,
-        onToggle: onActivityMenuToggle,
-      } : undefined}
+      onOpenChange={(open) => actions.menu(contextBlockKey, open)}
+      onForkFromHere={onForkFromMessage && forkIndex !== undefined ? () => onForkFromMessage(forkIndex) : undefined}
+      onEdit={beginEdit ? () => beginEdit(unit.message) : undefined}
+      editDisabledReason={beginEdit && editing?.reason?.(unit.message)}
     />
   ) : null;
   return (
@@ -676,85 +652,64 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
           marginTop,
           contextBlockKey !== undefined && "message-context-hit-area relative",
         )}
-        style={retainContent ? undefined : { height: heightRef.current }}
+        style={retainContent || suppressUnit ? undefined : { height: placeholderHeightRef.current }}
         onPointerDownCapture={() => {
           setInteracted(true);
-          onContextBlockActiveChange(contextBlockKey ?? null);
+          actions.point(contextBlockKey ?? null);
         }}
         data-thread-display-unit={unitKey}
+        data-thread-editing={isEditing || undefined}
         data-user-prompt-id={userPromptId}
+        data-search-hit-id={searchHit?.id}
         data-message-context-block={contextBlockKey}
-        data-context-block-active={contextBlockActive || undefined}
-        data-message-context-menu-open={contextBlockMenuOpen || undefined}
         onPointerEnter={(event) => {
           if (event.pointerType === "touch") return;
-          onContextBlockActiveChange(contextBlockKey ?? null);
+          actions.point(contextBlockKey ?? null);
         }}
         onPointerLeave={(event) => {
           if (event.pointerType === "touch") return;
-          onContextBlockActiveChange(contextBlockKeyForTarget(event.relatedTarget) ?? null);
+          actions.point(contextBlockKeyForTarget(event.relatedTarget) ?? null);
         }}
         onFocusCapture={() => {
           setInteracted(true);
-          onContextBlockFocusChange(contextBlockKey ?? null);
+          actions.focus(contextBlockKey ?? null);
         }}
         onBlurCapture={(event) => {
-          onContextBlockFocusChange(contextBlockKeyForTarget(event.relatedTarget) ?? null);
+          actions.focus(contextBlockKeyForTarget(event.relatedTarget) ?? null);
         }}
       >
-        {retainContent ? unit.type === "activity" ? (
-          suppressActivity ? null : (
-            <AgentActivityCluster
-              messages={unit.messages}
-              isTurnStreaming={isTurnStreaming}
-              retryStatus={retryStatus}
-              hasBodyBelow={hasBodyBelow}
-              turnLatencyMs={unit.turnLatencyMs}
-              startedAtMs={unit.startedAtMs}
-              cliApps={cliApps}
-              mcpPresets={mcpPresets}
-              traceDetailScope={traceDetailScope}
-              onLoadTraceDetails={onLoadTraceDetails}
-              onOpenFilePreview={onOpenFilePreview}
-            />
-          )
+        {retainContent && !suppressUnit ? unit.type === "activity" ? (
+          <AgentActivityCluster
+            messages={unit.messages}
+            isTurnStreaming={isTurnStreaming}
+            outcome={isTurnStreaming ? undefined : activityOutcome}
+            retryStatus={retryStatus}
+            hasBodyBelow={hasBodyBelow}
+            turnLatencyMs={unit.turnLatencyMs}
+            startedAtMs={unit.startedAtMs ?? (isTurnStreaming ? runStartedAtMs : undefined)}
+            cliApps={cliApps}
+            mcpPresets={mcpPresets}
+            traceDetailScope={traceDetailScope}
+            onLoadTraceDetails={onLoadTraceDetails}
+            onOpenFilePreview={onOpenFilePreview}
+          />
         ) : (
-          <div className={unit.message.role === "assistant" ? "relative" : undefined}>
-            {unit.message.role === "assistant" && !mobileActions ? blockMenu : null}
-            {showBlockContext && blockActivity ? (
-              <div className={blockActivityExpanded ? "mb-2" : undefined}>
-                <AgentActivityCluster
-                  messages={blockActivity.messages}
-                  isTurnStreaming={false}
-                  retryStatus={null}
-                  hasBodyBelow={false}
-                  expanded={blockActivityExpanded}
-                  onExpandedChange={onBlockActivityExpandedChange}
-                  hideHeader
-                  detailsId={activityDetailsId}
-                  turnLatencyMs={blockActivity.turnLatencyMs}
-                  startedAtMs={blockActivity.startedAtMs}
-                  cliApps={cliApps}
-                  mcpPresets={mcpPresets}
-                  traceDetailScope={traceDetailScope}
-                  onLoadTraceDetails={onLoadTraceDetails}
-                  onOpenFilePreview={onOpenFilePreview}
-                />
-              </div>
-            ) : null}
+          <div ref={contentRef} tabIndex={searchHit ? -1 : undefined} className={searchHit ? "relative isolate rounded-control" : undefined}>
             <MessageBubble
               message={unit.message}
+              searchHitSequence={searchHit?.sequence}
+              editor={isEditing ? messageEditorSlots() : undefined}
               temporary={temporary}
               cliApps={cliApps}
               mcpPresets={mcpPresets}
               slashCommands={slashCommands}
               onOpenFilePreview={onOpenFilePreview}
-              contextMenu={unit.message.role === "user" && !mobileActions ? blockMenu : undefined}
+              contextMenu={!mobileActions ? blockMenu : undefined}
             />
             {mobileActions ? blockMenu : null}
             {unit.message.role === "assistant"
             && unit.message.kind !== "compaction"
-            && contextBlockKey === undefined ? (
+            && isTurnStreaming ? (
               <FallbackResponseSources
                 sources={unit.message.responseSources}
                 className="relative mt-0.5 text-muted-foreground"
@@ -762,8 +717,8 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             ) : null}
           </div>
         ) : null}
+        {searchHit?.query && <TextHighlights key={searchHit.sequence} root={contentRef} marks={searchHit.query} />}
       </div>
-      {showForkBoundary ? <ForkBoundaryDivider label={forkBoundaryLabel} /> : null}
     </>
   );
 }, threadDisplayUnitPropsEqual);
@@ -772,38 +727,11 @@ function threadDisplayUnitPropsEqual(
   previous: ThreadDisplayUnitProps,
   next: ThreadDisplayUnitProps,
 ): boolean {
-  return (
-    displayUnitsEqual(previous.unit, next.unit)
-    && previous.mobileActions === next.mobileActions
-    && previous.marginTop === next.marginTop
-    && previous.userPromptId === next.userPromptId
-    && previous.hasBodyBelow === next.hasBodyBelow
-    && previous.suppressActivity === next.suppressActivity
-    && previous.showBlockContext === next.showBlockContext
-    && previous.blockActivity === next.blockActivity
-    && previous.blockActivityExpanded === next.blockActivityExpanded
-    && previous.contextBlockKey === next.contextBlockKey
-    && previous.contextBlockActive === next.contextBlockActive
-    && previous.contextBlockMenuOpen === next.contextBlockMenuOpen
-    && previous.deferOffscreenRender === next.deferOffscreenRender
-    && previous.isTurnStreaming === next.isTurnStreaming
-    && previous.retryStatus === next.retryStatus
-    && previous.forkIndex === next.forkIndex
-    && previous.showForkBoundary === next.showForkBoundary
-    && previous.forkBoundaryLabel === next.forkBoundaryLabel
-    && previous.temporary === next.temporary
-    && previous.cliApps === next.cliApps
-    && previous.mcpPresets === next.mcpPresets
-    && previous.slashCommands === next.slashCommands
-    && previous.traceDetailScope === next.traceDetailScope
-    && previous.onLoadTraceDetails === next.onLoadTraceDetails
-    && previous.onOpenFilePreview === next.onOpenFilePreview
-    && previous.onForkFromMessage === next.onForkFromMessage
-    && previous.onActivityExpandedChange === next.onActivityExpandedChange
-    && previous.onContextBlockActiveChange === next.onContextBlockActiveChange
-    && previous.onContextBlockFocusChange === next.onContextBlockFocusChange
-    && previous.onContextBlockMenuOpenChange === next.onContextBlockMenuOpenChange
-  );
+  const keys = Object.keys(previous) as (keyof ThreadDisplayUnitProps)[];
+  return displayUnitsEqual(previous.unit, next.unit)
+    && sameHistoryRowIdentity(previous.scrollAnchor, next.scrollAnchor)
+    && keys.length === Object.keys(next).length
+    && keys.every(key => key === "unit" || key === "scrollAnchor" || Object.is(previous[key], next[key]));
 }
 
 function contextBlockKeyForTarget(target: EventTarget | null): string | undefined {
@@ -814,28 +742,8 @@ function contextBlockKeyForTarget(target: EventTarget | null): string | undefine
   return owner?.dataset.messageContextBlock ?? owner?.dataset.messageContextMenuBlock;
 }
 
-function activeTurnStartIndex(units: DisplayUnit[], activeTurnId: string | null): number {
-  if (activeTurnId) {
-    const index = units.findIndex((unit) => (
-      unit.type === "message"
-      && unit.message.role === "user"
-      && unit.message.deliveryStatus !== "failed"
-      && unit.message.turnId === activeTurnId
-    ));
-    if (index >= 0) return index;
-  }
-  for (let i = units.length - 1; i >= 0; i -= 1) {
-    const unit = units[i];
-    if (
-      unit.type === "message"
-      && unit.message.role === "user"
-      && unit.message.deliveryStatus !== "failed"
-    ) return i;
-  }
-  return -1;
-}
-
 function displayUnitsEqual(previous: DisplayUnit, next: DisplayUnit): boolean {
+  if (previous === next) return true;
   if (previous.type !== next.type) return false;
   if (previous.type === "message" && next.type === "message") {
     return (
@@ -854,14 +762,6 @@ function displayUnitsEqual(previous: DisplayUnit, next: DisplayUnit): boolean {
   );
 }
 
-function shallowMessageEqual(previous: UIMessage, next: UIMessage): boolean {
-  if (previous === next) return true;
-  const previousKeys = Object.keys(previous) as Array<keyof UIMessage>;
-  const nextKeys = Object.keys(next) as Array<keyof UIMessage>;
-  return previousKeys.length === nextKeys.length
-    && previousKeys.every((key) => previous[key] === next[key]);
-}
-
 function unitIndexAfterMessageCount(
   units: DisplayUnit[],
   messageCount: number | null | undefined,
@@ -878,46 +778,27 @@ function unitIndexAfterMessageCount(
 
 function ForkBoundaryDivider({ label }: { label: string }) {
   return (
-    <div className="thread-message-row my-5 flex items-center gap-3 text-[11px] text-muted-foreground/80">
-      <span aria-hidden className="h-px flex-1 bg-border/70" />
-      <span className="shrink-0">{label}</span>
-      <span aria-hidden className="h-px flex-1 bg-border/70" />
+    <div className="thread-message-row my-5">
+      <ThreadDivider>{label}</ThreadDivider>
     </div>
   );
 }
 
-function currentActivityClusterIndices(
-  units: DisplayUnit[],
-  activeTurnId: string | null,
-): Set<number> {
-  const indices = new Set<number>();
+function currentActivity(units: DisplayUnit[], activeTurnId: string | null) {
   if (activeTurnId) {
-    for (let i = units.length - 1; i >= 0; i -= 1) {
+    for (let i = units.length - 1; i >= 0; i--) {
       const unit = units[i];
-      if (
-        unit.type === "activity"
-        && unit.messages.some((message) => message.turnId === activeTurnId)
-      ) {
-        indices.add(i);
-        return indices;
-      }
+      if (unit.type === "activity" && unit.messages.some(message => message.turnId === activeTurnId)) return i;
     }
   }
-
-  let markedCurrentActivity = false;
-  for (let i = units.length - 1; i >= 0; i -= 1) {
+  for (let i = units.length - 1; i >= 0; i--) {
     const unit = units[i];
-    if (unit.type === "activity") {
-      if (!markedCurrentActivity) {
-        indices.add(i);
-        markedCurrentActivity = true;
-      }
-      continue;
-    }
-    if (unit.message.role === "assistant" && unit.message.isStreaming) continue;
-    if (unit.message.role === "user") break;
+    const turnId = displayUnitTurnId(unit);
+    if (activeTurnId && turnId && turnId !== activeTurnId) break;
+    if (unit.type === "message" && unit.message.role === "user") break;
+    if (unit.type === "activity" && unit.messages.length) return i;
   }
-  return indices;
+  return -1;
 }
 
 export function unitKeysForDisplay(units: DisplayUnit[]): string[] {
@@ -929,6 +810,38 @@ export function unitKeysForDisplay(units: DisplayUnit[]): string[] {
     occurrences.set(base, next);
     return base.endsWith("-user") && next === 1 ? base : `${base}-${next}`;
   });
+}
+
+function scrollAnchorsForUnits(units: DisplayUnit[]): HistoryRowIdentity[] {
+  const sourceKeys = units.map((unit) => {
+    const messages = unit.type === "message" ? [unit.message] : unit.messages;
+    const edges = messages.length > 1 ? [messages[0], messages[messages.length - 1]] : messages;
+    const streams: HistoryRowSource[] = [];
+    const sequences: HistoryRowSource[] = [];
+    const ids: HistoryRowSource[] = [];
+    for (const message of edges) {
+      const stream = unit.type === "message" ? message.streamId : message.reasoningStreamId;
+      if (message.turnId && stream) streams.push({ kind: "stream", key: `${unit.type}\0s\0${message.turnId}\0${stream}` });
+      const sequence = message.projectionStartSeq ?? message.turnSeq;
+      if (message.turnId && Number.isFinite(sequence)) {
+        sequences.push({ kind: "sequence", key: `${unit.type}\0q\0${message.turnId}\0${sequence}` });
+      }
+      ids.push({ kind: "id", key: `${unit.type}\0i\0${message.id}` });
+    }
+    return Array.from(new Map([...streams, ...sequences, ...ids].map((source) => [source.key, source])).values());
+  });
+  const sourceCounts = new Map<string, number>();
+  const bases = units.map(unitKeyBase);
+  const baseCounts = new Map<string, number>();
+  for (const sources of sourceKeys) for (const source of sources) {
+    sourceCounts.set(source.key, (sourceCounts.get(source.key) ?? 0) + 1);
+  }
+  for (const base of bases) baseCounts.set(base, (baseCounts.get(base) ?? 0) + 1);
+  return sourceKeys.map((sources, index) => ({
+    sources: sources.filter((source) => sourceCounts.get(source.key) === 1),
+    ...(bases[index].startsWith("turn-") && baseCounts.get(bases[index]) === 1
+      ? { fallback: bases[index] } : {}),
+  }));
 }
 
 function unitKeyBase(unit: DisplayUnit, index: number): string {
@@ -954,92 +867,57 @@ function stableTurnMessageKey(message: UIMessage | undefined, fallbackPhase?: st
   return `turn-${message.turnId}-${phase}`;
 }
 
-function marginAfterPrevUnit(
-  prev: DisplayUnit,
-): string {
+function marginAfterPrevUnit(prev: DisplayUnit, current: DisplayUnit) {
   if (prev.type === "activity") {
-    return "mt-4";
+    if (current.type === "activity") return "mt-3.5";
+    if (current.message.kind === "turn_stopped") return "mt-1.5";
+    return current.message.role === "assistant" ? "mt-2" : "mt-3.5";
   }
-  const p = prev.message;
-  const denseP =
-    p.kind === "trace"
-    || (
-      p.role === "assistant"
-      && p.content.trim().length === 0
-      && (!!p.reasoning || !!p.reasoningStreaming)
-    );
-  if (denseP) {
-    return "mt-2";
-  }
-  if (p.role === "assistant" && !p.isStreaming && p.content.trim().length > 0) {
-    return "mt-5";
-  }
-  return "mt-5";
+  const { role, kind, content, reasoning, reasoningStreaming } = prev.message;
+  if (role === "assistant" && current.type === "activity") return "mt-3.5";
+  const reasoningOnly = role === "assistant" && !content.trim() && (reasoning || reasoningStreaming);
+  return kind === "trace" || reasoningOnly ? "mt-2" : "mt-5";
 }
 
-interface CompletedMessageBlocks {
-  blockKeys: Array<string | undefined>;
-  blockIndices: Set<number>;
-  suppressedActivityIndices: Set<number>;
-  activityByBlock: Map<number, Extract<DisplayUnit, { type: "activity" }>>;
-}
-
-function completedMessageBlocks(
-  units: DisplayUnit[],
-  unitKeys: string[],
-  isStreaming: boolean,
-  activeTurnId: string | null,
-  currentTurnStartIndex: number,
-): CompletedMessageBlocks {
-  const result: CompletedMessageBlocks = {
-    blockKeys: new Array<string | undefined>(units.length),
-    blockIndices: new Set<number>(),
-    suppressedActivityIndices: new Set<number>(),
-    activityByBlock: new Map(),
-  };
+function classifyMessageBlocks(units: DisplayUnit[], isStreaming: boolean, activeTurnId: string | null) {
+  const result = { activeAnswers: new Set<number>(), suppressedUnitIndices: new Set<number>() };
+  let latest = -1;
+  let firstMatching = -1;
+  units.forEach((unit, i) => {
+    if (unit.type === "activity") {
+      if (!unit.messages.length) result.suppressedUnitIndices.add(i);
+    } else if (isStreaming && acceptedPrompt(unit.message)) {
+      latest = i;
+      if (firstMatching < 0 && activeTurnId && unit.message.turnId === activeTurnId) firstMatching = i;
+    }
+  });
+  const currentTurnStartIndex = firstMatching < 0 ? latest : firstMatching;
+  let lastCompactionIndex: number | undefined;
+  let lastUser: UIMessage | undefined;
+  let lastReply: UIMessage | undefined;
   let groupStart = 0;
+  let groupActive = false;
   let groupTurnId: string | undefined;
 
   const flushGroup = (end: number) => {
-    if (groupStart >= end) return;
-    const indices = Array.from({ length: end - groupStart }, (_, offset) => groupStart + offset);
-    const groupIsStreaming = isStreaming && indices.some((index) => {
-      const unit = units[index];
-      const turnId = displayUnitTurnId(unit);
-      if (activeTurnId && turnId) return turnId === activeTurnId;
-      return index > currentTurnStartIndex;
-    });
-    if (groupIsStreaming) return;
-
-    const blockIndices = indices.filter((index) => {
-      const unit = units[index];
-      return unit.type === "message"
-        && unit.message.role === "assistant"
-        && unit.message.kind !== "compaction";
-    });
-    for (const index of blockIndices) {
-      result.blockIndices.add(index);
-      result.blockKeys[index] = `message-block-${unitKeys[index]}`;
+    if (!groupActive) return;
+    for (let i = groupStart; i < end; i++) {
+      const unit = units[i];
+      if (unit.type === "message" && unit.message.role === "assistant") result.activeAnswers.add(i);
     }
-
-    const activityByBlock = new Map<number, Array<Extract<DisplayUnit, { type: "activity" }>>>();
-    for (const index of indices) {
-      const unit = units[index];
-      if (unit.type !== "activity") continue;
-      const blockIndex = blockIndices.find((candidate) => candidate > index) ?? blockIndices.at(-1);
-      if (blockIndex === undefined) continue;
-      result.suppressedActivityIndices.add(index);
-      const activityUnits = activityByBlock.get(blockIndex) ?? [];
-      activityUnits.push(unit);
-      activityByBlock.set(blockIndex, activityUnits);
-    }
-    for (const [blockIndex, activityUnits] of activityByBlock) {
-      result.activityByBlock.set(blockIndex, mergeActivityUnits(activityUnits));
-    }
+    groupActive = false;
   };
 
   for (let index = 0; index < units.length; index += 1) {
     const unit = units[index];
+    if (unit.type === "message" && unit.message.kind === "compaction") {
+      if (lastCompactionIndex !== undefined) result.suppressedUnitIndices.add(lastCompactionIndex);
+      lastCompactionIndex = index;
+    } else if (unit.type === "message") {
+      if (unit.message.role === "user") lastUser = unit.message;
+      if (unit.message.role === "assistant") lastReply = unit.message;
+    }
+    if (!isStreaming) continue;
     if (unit.type === "message" && unit.message.role === "user") {
       flushGroup(index);
       groupStart = index + 1;
@@ -1054,36 +932,14 @@ function completedMessageBlocks(
     } else if (turnId && !groupTurnId) {
       groupTurnId = turnId;
     }
+    groupActive ||= activeTurnId && turnId ? turnId === activeTurnId : index > currentTurnStartIndex;
   }
   flushGroup(units.length);
-  return result;
-}
-
-function mergeActivityUnits(
-  units: Array<Extract<DisplayUnit, { type: "activity" }>>,
-): Extract<DisplayUnit, { type: "activity" }> {
-  return {
-    type: "activity",
-    messages: units.flatMap((unit) => unit.messages),
-    sourceMessageCount: units.reduce((count, unit) => count + unit.sourceMessageCount, 0),
-    turnLatencyMs: [...units].reverse().find((unit) => unit.turnLatencyMs !== undefined)
-      ?.turnLatencyMs,
-    startedAtMs: units.find((unit) => unit.startedAtMs !== undefined)?.startedAtMs,
-  };
+  return { ...result, lastUser, lastReply };
 }
 
 function displayUnitTurnId(unit: DisplayUnit): string | undefined {
   return unit.type === "activity"
     ? unit.messages.find((message) => message.turnId)?.turnId
     : unit.message.turnId;
-}
-
-function previousVisibleUnitIndex(
-  index: number,
-  suppressedActivityIndices: ReadonlySet<number>,
-): number {
-  for (let previous = index - 1; previous >= 0; previous -= 1) {
-    if (!suppressedActivityIndices.has(previous)) return previous;
-  }
-  return -1;
 }

@@ -7,20 +7,22 @@
         "label": "봇 토큰",
         "placeholder": "123456:ABC..."
       },
-      "proxy": {
-        "label": "네트워크 프록시",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "프록시 사용"
       },
       "allowFrom": {
-        "label": "허용된 사용자",
+        "label": "허용 사용자",
         "placeholder": "* 또는 Telegram 사용자 ID"
       },
+      "language": {
+        "label": "명령어 언어",
+        "placeholder": "Telegram 설정 따르기"
+      },
       "groupPolicy": {
-        "label": "그룹 동작",
+        "label": "그룹 규칙",
         "choices": {
           "mention": "멘션만",
-          "open": "모든 메시지",
-          "allowlist": "허용 목록"
+          "open": "모든 메시지"
         }
       },
       "mode": {
@@ -54,7 +56,7 @@
         }
       },
       "inlineKeyboards": {
-        "label": "인라인 키보드",
+        "label": "메시지 버튼",
         "choices": {
           "true": "켜기",
           "false": "끄기"
@@ -67,8 +69,25 @@
           "false": "끄기"
         }
       },
+      "coalesceToolHints": {
+        "label": "연속된 도구 실행 알림 합치기",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "AI로 개인 채팅 주제 제목 생성",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "주제 제목 최대 길이(1~128자)"
+      },
       "streamEditInterval": {
-        "label": "스트림 업데이트 간격"
+        "label": "갱신 간격(초)"
       },
       "webhookUrl": {
         "label": "웹훅 URL"
@@ -86,7 +105,7 @@
         "label": "웹훅 비밀 토큰"
       },
       "webhookMaxConnections": {
-        "label": "최대 웹훅 연결"
+        "label": "Webhook 연결 상한"
       }
     }
   }

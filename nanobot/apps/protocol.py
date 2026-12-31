@@ -1,10 +1,3 @@
-"""Neutral manifest shape for settings-managed agent apps.
-
-The manifest is intentionally descriptive. Installers still live in their
-own adapters, while this protocol gives the WebUI and future registries one
-small vocabulary for capabilities, trust, and verified install/remove plans.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -13,7 +6,6 @@ APP_PROTOCOL_SCHEMA = "agent-app.v1"
 
 
 def compact_dict(values: dict[str, Any]) -> dict[str, Any]:
-    """Drop empty optional values while preserving explicit booleans and zeros."""
     return {
         key: value
         for key, value in values.items()
@@ -37,7 +29,6 @@ def app_manifest(
     brand_color: str | None = None,
     docs_url: str | None = None,
 ) -> dict[str, Any]:
-    """Build a stable app manifest dictionary."""
     return compact_dict({
         "schema": APP_PROTOCOL_SCHEMA,
         "id": app_id,

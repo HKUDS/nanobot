@@ -28,7 +28,10 @@ export function redactActivityText(value: string): string {
 }
 
 export function redactShellCommand(command: string): string {
-  return redactActivityText(command).replaceAll("<redacted>", "••••");
+  return redactActivityText(command)
+    .replace(/(^|[\s;])(-u(?:=|\s+)|--(?:proxy-)?user(?:=|\s+))(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;]+)/gim, "$1$2<redacted>")
+    .replace(/(^|[\s;])(-u)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;]*:[^\s;]+)/gim, "$1$2<redacted>")
+    .replaceAll("<redacted>", "••••");
 }
 
 export function compactActivityPath(value: string): string {
@@ -56,20 +59,34 @@ export function formatActivityTarget(t: TFunction, action: string, target: strin
     : action;
 }
 
-export function summarizeShellCommand(command: string, t: TFunction): { detail: string; aside?: string } {
+const LEADING_ENV_ASSIGNMENT_RE = /^(?:(?:\$env:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S+)\s*;\s*)+|(?:(?:export|set)\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S+)\s*(?:&&|;|\s)\s*)+)/;
+
+function stripLeadingEnvAssignments(command: string): string {
+  const trimmed = command.trim();
+  const stripped = trimmed.replace(LEADING_ENV_ASSIGNMENT_RE, "").trim();
+  return stripped.length > 0 ? stripped : trimmed;
+}
+
+export function summarizeShellCommand(
+  command: string,
+  t: TFunction,
+): { detail: string; fullCommand?: string; aside?: string } {
   const lines = redactShellCommand(command.replace(/\r\n/g, "\n"))
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const firstLine = compactActivityPath(lines[0] || t("message.agentActivity.command"));
-  const firstPreview = truncateMiddle(firstLine, 92);
+  const rawFirstLine = compactActivityPath(lines[0] || t("message.agentActivity.command"));
+  const focusedFirstLine = stripLeadingEnvAssignments(rawFirstLine);
+  const firstPreview = truncateMiddle(focusedFirstLine, 92);
+  const fullCommand = lines.length > 1 ? lines.join("\n") : rawFirstLine;
   return {
     detail: firstPreview,
+    ...(fullCommand !== firstPreview ? { fullCommand } : {}),
     ...(lines.length > 1 ? { aside: t("message.agentActivity.scriptLines", { count: lines.length }) } : {}),
   };
 }
 
-function truncateMiddle(value: string, maxLength: number): string {
+export function truncateMiddle(value: string, maxLength: number): string {
   if (value.length <= maxLength) return value;
   const head = Math.ceil((maxLength - 1) * 0.62);
   const tail = Math.floor((maxLength - 1) * 0.38);

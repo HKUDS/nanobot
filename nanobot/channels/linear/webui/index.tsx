@@ -1,7 +1,7 @@
 import { lazy } from "react";
 
 import type { ChannelUiContribution } from "@/channel-plugins/types";
-import { chatAppGuideUrl } from "@/components/settings/channels/catalog";
+import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 import { LinearHelpContent } from "./LinearHelpContent";
 
@@ -18,8 +18,7 @@ export default {
     displayName: "Linear",
     initials: "LI",
     color: "#5E6AD2",
-    logoUrl: "https://linear.app/favicon.ico",
-    logoLayout: "tile",
+    logoUrl: "/brand/channels/linear.svg",
     setup: {
       mode: "connect",
       docsUrl: chatAppGuideUrl("linear"),

@@ -1,12 +1,9 @@
 import type { UIMessage } from "@/lib/types";
 
-/** A turn is projected into ordered answer messages and collapsible activity
- * runs. Folding changes presentation only; it never changes semantic order. */
 export type TurnUnit =
   | {
       type: "activity";
       messages: UIMessage[];
-      /** Number of raw UI messages represented by this display unit. */
       sourceMessageCount: number;
       turnLatencyMs?: number;
       startedAtMs?: number;
@@ -14,285 +11,265 @@ export type TurnUnit =
   | {
       type: "message";
       message: UIMessage;
-      /** Number of raw UI messages represented by this display unit. */
+      answerIds?: string[];
       sourceMessageCount: number;
     };
 
-export function isReasoningOnlyAssistant(message: UIMessage): boolean {
-  if (message.role !== "assistant" || message.kind === "trace") return false;
-  if (
-    message.activityKind === "model"
-    || message.content.trim().length > 0
-    || !!message.media?.length
-    || !!message.images?.length
-  ) return false;
-  return !!(message.reasoning?.length || message.reasoningStreaming || message.isStreaming);
+function isAssistantBody(row: UIMessage): boolean {
+  return row.role === "assistant" && row.kind !== "trace" && row.activityKind !== "model";
 }
 
-export function isAgentActivityMember(message: UIMessage): boolean {
-  return isReasoningOnlyAssistant(message) || message.kind === "trace" || message.activityKind === "model";
+function hasBody(row: UIMessage): boolean {
+  return !!(row.content.trim() || row.media?.length || row.images?.length);
+}
+
+function hasReasoning(row: UIMessage): boolean {
+  return !!(row.reasoningStreaming || row.reasoning?.trim());
+}
+
+export function isReasoningOnlyAssistant(row: UIMessage): boolean {
+  return isAssistantBody(row) && !hasBody(row) && hasReasoning(row);
+}
+
+function isDisplayNoop(row: UIMessage): boolean {
+  return isAssistantBody(row) && row.kind !== "compaction" && row.renderAs !== "text"
+    && !hasReasoning(row) && !hasBody(row) && !row.traces?.some((line) => line.trim())
+    && !row.toolEvents?.length && !row.fileEdits?.length && !row.sessionMessage;
+}
+
+function isAgentActivityMember(row: UIMessage): boolean {
+  return row.kind === "trace" || row.activityKind === "model" || isReasoningOnlyAssistant(row);
+}
+
+export function isActivityWindowMember(row: UIMessage): boolean {
+  return isAgentActivityMember(row) || isDisplayNoop(row);
+}
+
+export function leadingDisplayNoopCount(messages: UIMessage[]): number {
+  const first = messages.findIndex((row) => !isDisplayNoop(row));
+  return first < 0 ? messages.length : first;
+}
+
+function isPendingActivityMember(row: UIMessage): boolean {
+  return isAgentActivityMember(row) || (!!row.isStreaming && isDisplayNoop(row));
 }
 
 export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
   const last = messages.at(-1);
-  if (!last || !isAgentActivityMember(last)) return false;
-  if (last.isStreaming || last.reasoningStreaming) return true;
-
-  const lastTurnId = last.turnId;
+  if (!last || !isPendingActivityMember(last)) return false;
   const previous = messages.at(-2);
-  // A trace without a visible answer is an unfinished turn on replay. Once a
-  // final assistant answer exists after it, the activity is simply history.
-  return !previous
-    || previous.role !== "assistant"
-    || isAgentActivityMember(previous)
-    || previous.turnId !== lastTurnId;
+  return !!(last.isStreaming || last.reasoningStreaming) || previous?.role !== "assistant"
+    || isPendingActivityMember(previous) || previous.turnId !== last.turnId;
 }
 
-/** Project gateway rows without changing their causal order.
- *
- * Messages use ``turnSeq`` when every row in the turn provides it and fall
- * back to stable arrival order otherwise. Only contiguous rows of the same
- * display class are combined: activity rows share a collapsible surface, and
- * adjacent answer slices share an answer bubble. A visible answer is always a
- * hard boundary between activity surfaces; completed empty transport frames
- * have no display semantics and therefore create no boundary.
- */
-export function normalizeActivityTimeline(
-  messages: UIMessage[],
-): TurnUnit[] {
-  const units: TurnUnit[] = [];
-  let turnMessages: UIMessage[] = [];
-  let activeTurnId: string | undefined;
-  let activeTurnStartedAtMs: number | undefined;
+interface TimelineCacheEntry {
+  messages: UIMessage[];
+  units: TurnUnit[];
+  userBoundaries: Array<{ msgIndex: number; unitIndex: number }>;
+}
 
-  const flushTurn = () => {
-    if (!turnMessages.length) {
-      activeTurnId = undefined;
-      activeTurnStartedAtMs = undefined;
-      return;
+const TIMELINE_CACHE_LIMIT = 4;
+const timelineCache: TimelineCacheEntry[] = [];
+const singleAnswerCache = new WeakMap<UIMessage, UIMessage>();
+
+export function normalizeActivityTimeline(messages: UIMessage[]): TurnUnit[] {
+  let best: TimelineCacheEntry | undefined;
+  let prefix = 0;
+  for (let i = timelineCache.length - 1; i >= 0; i--) {
+    const entry = timelineCache[i];
+    if (entry.messages === messages) return entry.units;
+    const limit = Math.min(entry.messages.length, messages.length);
+    if (!limit) continue;
+    let matched = 0;
+    while (matched < limit && entry.messages[matched] === messages[matched]) matched++;
+    if (matched === messages.length && matched === entry.messages.length) return entry.units;
+    if (matched > prefix) {
+      prefix = matched;
+      best = entry;
     }
-
-    const projected = projectOrderedTurn(
-      orderMessagesByTurnSeq(turnMessages),
-      activeTurnStartedAtMs,
-    );
-    if (projected.length) {
-      units.push(...projected);
-    } else if (units.length) {
-      // A turn containing only completed transport placeholders has no
-      // display surface. Keep its source count on the preceding prompt so
-      // persisted fork-boundary offsets still map to a visible unit.
-      const lastIndex = units.length - 1;
-      const last = units[lastIndex];
-      units[lastIndex] = {
-        ...last,
-        sourceMessageCount: last.sourceMessageCount + turnMessages.length,
-      };
-    }
-
-    turnMessages = [];
-    activeTurnId = undefined;
-    activeTurnStartedAtMs = undefined;
-  };
-
-  for (const message of messages) {
-    if (message.role === "user") {
-      flushTurn();
-      units.push({ type: "message", message, sourceMessageCount: 1 });
-      activeTurnId = message.turnId;
-      activeTurnStartedAtMs = validCreatedAtMs(message.createdAt);
-      continue;
-    }
-    if (message.turnId && activeTurnId && message.turnId !== activeTurnId) flushTurn();
-    if (message.turnId) activeTurnId = message.turnId;
-    turnMessages.push(message);
   }
 
+  // Only a user boundary is independent of how the next turn groups its rows.
+  const boundaries = best?.userBoundaries ?? [];
+  let resume = boundaries.length - 1;
+  while (resume >= 0 && boundaries[resume].msgIndex > prefix) resume--;
+  const boundary = boundaries[resume];
+  const units = boundary && best ? best.units.slice(0, boundary.unitIndex) : [];
+  const userBoundaries = boundaries.slice(0, Math.max(0, resume));
+  let turn: UIMessage[] = [];
+  let turnId: string | undefined;
+  let startedAtMs: number | undefined;
+  let leading = 0;
+
+  const flushTurn = () => {
+    if (turn.length) leading = appendTurn(units, turn, leading, startedAtMs);
+    turn = [];
+    turnId = undefined;
+    startedAtMs = undefined;
+  };
+  for (let index = boundary?.msgIndex ?? 0; index < messages.length; index++) {
+    const message = messages[index];
+    if (message.role === "user" || (message.turnId && turnId && message.turnId !== turnId)) flushTurn();
+    if (message.role === "user") {
+      if (!leading) userBoundaries.push({ msgIndex: index, unitIndex: units.length });
+      units.push({ type: "message", message, sourceMessageCount: 1 + leading });
+      leading = 0;
+      startedAtMs = Number.isFinite(message.createdAt) ? message.createdAt : undefined;
+      turnId = message.turnId;
+    } else {
+      if (message.turnId) turnId = message.turnId;
+      turn.push(message);
+    }
+  }
   flushTurn();
+  if (best) timelineCache.splice(timelineCache.indexOf(best), 1);
+  else if (timelineCache.length >= TIMELINE_CACHE_LIMIT) timelineCache.shift();
+  timelineCache.push({ messages: messages.slice(), units, userBoundaries });
   return units;
 }
 
-export function projectActivityTimeline(
-  messages: UIMessage[],
-): TurnUnit[] {
+export function projectActivityTimeline(messages: UIMessage[]): TurnUnit[] {
   return normalizeActivityTimeline(messages);
 }
 
-function projectOrderedTurn(
-  messages: UIMessage[],
-  startedAtMs?: number,
-): TurnUnit[] {
-  const units: TurnUnit[] = [];
-  let activity: UIMessage[] = [];
-  let activitySourceMessageCount = 0;
-  let answers: UIMessage[] = [];
-  let answerSourceMessageCount = 0;
-  let leadingNoopSourceMessageCount = 0;
+function position(row: UIMessage): number | undefined {
+  return row.projectionStartSeq ?? row.turnSeq;
+}
 
-  const flushActivity = () => {
-    if (!activity.length) return;
-    units.push({
-      type: "activity",
-      messages: activity,
-      sourceMessageCount: activitySourceMessageCount,
-      startedAtMs,
-    });
-    activity = [];
-    activitySourceMessageCount = 0;
-  };
-
-  const flushAnswers = () => {
-    if (!answers.length) return;
-    units.push({
-      type: "message",
-      message: mergeAssistantAnswers(answers),
-      sourceMessageCount: answerSourceMessageCount,
-    });
-    answers = [];
-    answerSourceMessageCount = 0;
-  };
-
-  const claimLeadingNoops = () => {
-    const count = leadingNoopSourceMessageCount;
-    leadingNoopSourceMessageCount = 0;
-    return count;
-  };
-
-  const appendActivity = (message: UIMessage, sourceMessageCount: number) => {
-    flushAnswers();
-    activity.push(message);
-    activitySourceMessageCount += sourceMessageCount + claimLeadingNoops();
-  };
-
-  const absorbDisplayNoop = () => {
-    if (activity.length) {
-      activitySourceMessageCount += 1;
-    } else if (answers.length) {
-      answerSourceMessageCount += 1;
+function appendTurn(units: TurnUnit[], turn: UIMessage[], leading: number, startedAtMs?: number): number {
+  // The turn buffer is private and sort is stable, including equal positions.
+  if (turn.length > 1 && turn.every((row) => Number.isFinite(position(row)))) {
+    turn.sort((a, b) => position(a)! - position(b)!);
+  }
+  const start = units.length;
+  let lastActivity = -1;
+  let kind: "activity" | "answer" | undefined;
+  let group: UIMessage[] = [];
+  let count = leading;
+  const flush = () => {
+    if (!kind) return;
+    if (kind === "activity") {
+      const previous = units.at(-1);
+      if (previous?.type === "activity") {
+        // A turn change without an intervening user can join two activities.
+        units[units.length - 1] = {
+          type: "activity", messages: [...previous.messages, ...group],
+          sourceMessageCount: previous.sourceMessageCount + count,
+          startedAtMs: previous.startedAtMs ?? startedAtMs, turnLatencyMs: previous.turnLatencyMs,
+        };
+      } else units.push({ type: "activity", messages: group, sourceMessageCount: count, startedAtMs });
+      lastActivity = units.length - 1;
     } else {
-      leadingNoopSourceMessageCount += 1;
+      units.push({ type: "message", message: mergeAssistantAnswers(group), sourceMessageCount: count,
+        ...(group.length > 1 && { answerIds: group.map((row) => row.id) }) });
     }
+    kind = undefined;
+    group = [];
+    count = 0;
+  };
+  const append = (next: "activity" | "answer", row: UIMessage, weight = 1) => {
+    if (kind !== next) flush();
+    kind = next;
+    group.push(row);
+    count += weight;
   };
 
-  for (const message of messages) {
-    if (message.kind === "compaction") {
-      flushActivity();
-      flushAnswers();
-      units.push({
-        type: "message",
-        message,
-        sourceMessageCount: 1 + claimLeadingNoops(),
-      });
-      continue;
-    }
-    if (isCompletedDisplayNoop(message)) {
-      absorbDisplayNoop();
-      continue;
-    }
-    if (isRawActivity(message)) {
-      appendActivity(message, 1);
-      continue;
-    }
-    if (isAssistantAnswer(message)) {
-      if (message.reasoning?.trim() || message.reasoningStreaming) {
-        // This raw message contributes one answer source plus a synthetic
-        // reasoning row, so count it only on the answer unit.
-        appendActivity(reasoningOnlyMessageFromAnswer(message), 0);
-      }
-      flushActivity();
-      answerSourceMessageCount += claimLeadingNoops();
-      answers.push(stripInlineReasoning(message));
-      answerSourceMessageCount += 1;
-      continue;
-    }
-    appendActivity(message, 1);
+  for (const row of anchorTurnFileEdits(turn)) {
+    if (row && (row.kind === "compaction" || row.kind === "turn_stopped" || row.renderAs === "text" || row.sideChannel)) {
+      flush();
+      units.push({ type: "message", message: row, sourceMessageCount: count + 1 });
+      count = 0;
+    } else if (!row || isDisplayNoop(row)) {
+      if (!kind && units.length > start) units[units.length - 1].sourceMessageCount++;
+      else count++;
+    } else if (isAssistantBody(row) && row.turnPhase !== "reasoning" && row.turnPhase !== "activity"
+      && (hasBody(row) || (row.turnPhase === "answer" && !hasReasoning(row)))) {
+      if (hasReasoning(row)) append("activity", reasoningOnlyMessageFromAnswer(row), 0);
+      append("answer", stripInlineReasoning(row));
+    } else append("activity", row);
   }
-
-  flushActivity();
-  flushAnswers();
-
-  let lastActivityIndex = -1;
-  for (let index = units.length - 1; index >= 0; index -= 1) {
-    if (units[index].type !== "activity") continue;
-    lastActivityIndex = index;
-    break;
-  }
-  if (lastActivityIndex >= 0) {
-    const lastActivity = units[lastActivityIndex];
-    if (lastActivity.type === "activity") {
-      const turnLatencyMs = activityTurnLatencyMs(lastActivity.messages, messages);
-      if (turnLatencyMs !== undefined) {
-        units[lastActivityIndex] = { ...lastActivity, turnLatencyMs };
+  flush();
+  const activity = units[lastActivity];
+  if (activity?.type === "activity") {
+    // Synthetic reasoning rows inherit their source latency. Include hidden edits too.
+    for (let i = turn.length - 1; i >= 0; i--) {
+      const latency = turn[i].latencyMs;
+      if (latency !== undefined && Number.isFinite(latency) && latency >= 0) {
+        activity.turnLatencyMs = latency;
+        break;
       }
     }
   }
-  return units;
-}
-
-function isRawActivity(message: UIMessage): boolean {
-  return isAgentActivityMember(message);
-}
-
-/** A completed transport placeholder carries ordering/accounting metadata but
- * no user-visible semantics, so it cannot define a display boundary. */
-function isCompletedDisplayNoop(message: UIMessage): boolean {
-  return (
-    message.role === "assistant"
-    && message.kind !== "trace"
-    && message.activityKind !== "model"
-    && !message.isStreaming
-    && !message.reasoningStreaming
-    && message.content.trim().length === 0
-    && !message.reasoning?.trim()
-    && !message.media?.length
-    && !message.images?.length
-    && !message.traces?.some((line) => line.trim().length > 0)
-    && !message.toolEvents?.length
-    && !message.fileEdits?.length
-    && !message.sessionMessage
-  );
-}
-
-function isAssistantAnswer(message: UIMessage): boolean {
-  if (message.role !== "assistant" || message.kind === "trace" || message.activityKind === "model") {
-    return false;
+  if (count && units.length) {
+    const last = units[units.length - 1];
+    units[units.length - 1] = { ...last, sourceMessageCount: last.sourceMessageCount + count };
+    return 0;
   }
-  if (message.turnPhase === "reasoning" || message.turnPhase === "activity") return false;
-  return (
-    message.turnPhase === "answer"
-    || message.content.trim().length > 0
-    || !!message.media?.length
-    || !!message.images?.length
-  );
+  return count;
 }
 
-function orderMessagesByTurnSeq(messages: UIMessage[]): UIMessage[] {
-  if (messages.length < 2 || !messages.every((message) => Number.isFinite(message.turnSeq))) {
-    return messages;
+function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
+  const anchors = new Map<string, number>();
+  const editsByIndex = new Map<number, NonNullable<UIMessage["fileEdits"]>>();
+  const changed = new Set<number>();
+  for (const [index, message] of messages.entries()) {
+    if (message.kind !== "trace" || !message.fileEdits?.length) continue;
+    editsByIndex.set(index, []);
+    for (const edit of message.fileEdits) {
+      const path = edit.absolute_path || edit.path;
+      const anchor = anchors.get(path) ?? index;
+      if (path) anchors.set(path, anchor);
+      editsByIndex.get(anchor)!.push(edit);
+      if (anchor !== index) { changed.add(anchor); changed.add(index); }
+    }
   }
-  return messages
-    .map((message, index) => ({ message, index }))
-    .sort((left, right) => (left.message.turnSeq! - right.message.turnSeq!) || (left.index - right.index))
-    .map(({ message }) => message);
+  if (!changed.size) return messages;
+  return messages.map((message, index) => {
+    if (!changed.has(index)) return message;
+    const fileEdits = editsByIndex.get(index)!;
+    if (fileEdits.length || message.content || message.traces?.length || message.toolEvents?.length || message.media?.length) {
+      return { ...message, fileEdits };
+    }
+    return null;
+  });
+}
+
+export function isAnswerClosed(message: UIMessage): boolean {
+  return !message.isStreaming || message.answerClosed === true;
+}
+
+export function singleAnswer(row: UIMessage): UIMessage {
+  const cached = singleAnswerCache.get(row);
+  if (cached) return cached;
+  const content = row.content.trim();
+  const isStreaming = !!row.isStreaming;
+  let answer = row;
+  if (content !== row.content || isStreaming !== row.isStreaming || row.media?.length === 0 || row.images?.length === 0) {
+    answer = { ...row, content, isStreaming };
+    if (row.media?.length === 0) delete answer.media;
+    if (row.images?.length === 0) delete answer.images;
+  }
+  answer = stripInlineReasoning(answer);
+  singleAnswerCache.set(row, answer);
+  return answer;
 }
 
 function mergeAssistantAnswers(answers: UIMessage[]): UIMessage {
   const first = answers[0];
-  const last = answers.at(-1)!;
-  const media = answers.flatMap((message) => message.media ?? []);
-  const images = answers.flatMap((message) => message.images ?? []);
+  if (answers.length === 1) return singleAnswer(first);
   const merged: UIMessage = {
     ...first,
-    ...last,
+    ...answers.at(-1),
     id: first.id,
-    content: answers.map((message) => message.content.trim()).filter(Boolean).join("\n\n"),
+    content: answers.map((row) => row.content.trim()).filter(Boolean).join("\n\n"),
     createdAt: first.createdAt,
-    isStreaming: answers.some((message) => message.isStreaming),
+    isStreaming: answers.some((row) => row.isStreaming),
+    answerClosed: answers.every(isAnswerClosed),
+    media: answers.flatMap((row) => row.media ?? []),
+    images: answers.flatMap((row) => row.images ?? []),
   };
-  if (media.length) merged.media = media;
-  else delete merged.media;
-  if (images.length) merged.images = images;
-  else delete merged.images;
+  if (!merged.media?.length) delete merged.media;
+  if (!merged.images?.length) delete merged.images;
   return merged;
 }
 
@@ -310,32 +287,14 @@ function reasoningOnlyMessageFromAnswer(message: UIMessage): UIMessage {
     turnId: message.turnId,
     turnPhase: "reasoning",
     turnSeq: message.turnSeq,
+    projectionStartSeq: message.projectionStartSeq,
   };
 }
 
 function stripInlineReasoning(message: UIMessage): UIMessage {
+  if (message.reasoning === undefined && message.reasoningStreaming === undefined) return message;
   const next = { ...message };
   delete next.reasoning;
   delete next.reasoningStreaming;
   return next;
-}
-
-function validCreatedAtMs(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function activityTurnLatencyMs(activityMessages: UIMessage[], allMessages: UIMessage[]): number | undefined {
-  for (let index = allMessages.length - 1; index >= 0; index -= 1) {
-    const latency = allMessages[index].latencyMs;
-    if (isValidLatency(latency)) return latency;
-  }
-  for (let index = activityMessages.length - 1; index >= 0; index -= 1) {
-    const latency = activityMessages[index].latencyMs;
-    if (isValidLatency(latency)) return latency;
-  }
-  return undefined;
-}
-
-function isValidLatency(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }

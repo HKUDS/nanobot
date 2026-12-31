@@ -1,3 +1,5 @@
+import type { TFunction } from "i18next";
+import { channelTranslator } from "@/channel-plugins/i18n";
 import type {
   ChannelUiContribution,
   RegisteredChannelUiContribution,
@@ -76,6 +78,13 @@ export function channelUiPresentation(
 ): ChannelUiContribution["presentation"] | undefined {
   if (arguments.length > 1) return channelUiContribution(channel, webui)?.presentation;
   return presentationsByChannel.get(channel);
+}
+
+export function channelPlatformLabel(t: TFunction, platform: string): string {
+  const owner = channelUiOwner(platform);
+  const fallback = channelUiPresentation(platform)?.displayName ?? platform;
+  if (owner !== platform && fallback !== channelUiPresentation(owner)?.displayName) return fallback;
+  return channelTranslator(t, owner)("displayName", fallback);
 }
 
 function registrationKey(channel: string, webui: string): string {

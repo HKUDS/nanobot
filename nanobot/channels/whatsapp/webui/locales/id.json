@@ -5,20 +5,18 @@
     "officialLabel": "Buka bantuan WhatsApp",
     "fields": {
       "allowFrom": {
-        "label": "Kontak yang diizinkan",
+        "label": "Kontak diizinkan",
         "placeholder": "Nomor telepon atau ID WhatsApp"
       },
       "groupPolicy": {
-        "label": "Perilaku grup",
+        "label": "Aturan grup",
         "choices": {
-          "mention": "Hanya saat disebut",
-          "open": "Semua pesan",
-          "allowlist": "Daftar izin"
+          "mention": "Hanya mention",
+          "open": "Semua pesan"
         }
       },
-      "proxy": {
-        "label": "Proxy jaringan",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "Gunakan proxy"
       }
     }
   },
@@ -29,6 +27,8 @@
     "waiting": "Menunggu WhatsApp…",
     "connected": "WhatsApp terhubung.",
     "stopped": "Upaya koneksi berhenti. Mulai lagi untuk mendapatkan kode baru.",
+    "expired": "Sesi masuk WhatsApp ini telah kedaluwarsa. Mulai lagi.",
+    "failed": "Tidak dapat menghubungkan WhatsApp. Coba lagi.",
     "connecting": "Menghubungkan…",
     "scanAgain": "Tautkan akun lain",
     "connect": "Tautkan WhatsApp"

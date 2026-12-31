@@ -1,4 +1,3 @@
-"""Feishu/Lark channel implementation using lark-oapi SDK with WebSocket long connection."""
 # pyright: reportMissingModuleSource=false, reportMissingTypeStubs=false
 
 from __future__ import annotations
@@ -25,8 +24,9 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
+from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent
+from nanobot.bus.outbound_events import CommandResultEvent, ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.contracts import ChannelInstanceSpec
@@ -43,12 +43,13 @@ from nanobot.channels.feishu.websocket import get_feishu_ws_runner
 from nanobot.command.router import normalize_command_text
 from nanobot.config.paths import get_media_dir
 from nanobot.events import ContextCompactionEvent
-from nanobot.pairing import clear_channel
+from nanobot.pairing import PAIRING_CODE_META_KEY, clear_channel
+from nanobot.utils.file_io import write_bytes_unique
 from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
 if TYPE_CHECKING:
-    from lark_oapi.api.im.v1.model import (  # pyright: ignore[reportMissingTypeStubs]
+    from lark_oapi.api.im.v1.model import (
         MentionEvent,
         P2ImMessageReceiveV1,
     )
@@ -63,36 +64,26 @@ def _identity_timestamp() -> str:
 
 
 def _as_json_object(value: Any) -> dict[str, Any] | None:
-    """Narrow untyped SDK/JSON objects at the channel boundary."""
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
 
 
 def _as_json_list(value: Any) -> list[Any] | None:
-    """Narrow untyped SDK/JSON arrays at the channel boundary."""
     return cast(list[Any], value) if isinstance(value, list) else None
 
 
 def _ignore_event(_: Any) -> None:
-    """Consume SDK events that intentionally have no channel action."""
+    pass
 
 
 def _load_lark_runtime() -> tuple[Any, str, str]:
-    """Import the heavy Feishu SDK lazily.
-
-    lark_oapi imports a large generated API surface at module import time, so
-    keep it out of channel discovery and constructor paths.
-    """
     import sys
 
-    # The SDK creates a module-global event loop while importing its WebSocket
-    # client. Multiple Feishu instances start concurrently, so serialize this
-    # one-time import and cleanup rather than allowing two worker threads to
-    # close the same loop.
+    # lark_oapi creates a loop at import. Concurrent startups could close that same loop twice.
     with _LARK_RUNTIME_LOCK:
         ws_client_already_imported = "lark_oapi.ws.client" in sys.modules
-        import lark_oapi as lark  # pyright: ignore[reportMissingTypeStubs]
-        import lark_oapi.ws.client as lark_ws_client  # pyright: ignore[reportMissingTypeStubs]
-        from lark_oapi.core.const import (  # pyright: ignore[reportMissingTypeStubs]
+        import lark_oapi as lark
+        import lark_oapi.ws.client as lark_ws_client
+        from lark_oapi.core.const import (
             FEISHU_DOMAIN,
             LARK_DOMAIN,
         )
@@ -120,17 +111,12 @@ def fetch_feishu_app_identity(
     app_secret: str,
     domain: str = "feishu",
 ) -> dict[str, str]:
-    """Fetch the user-facing Feishu/Lark app identity for display.
-
-    This is best-effort metadata for WebUI presentation.  Callers should treat
-    an empty result as a normal fallback path.
-    """
     if not FEISHU_AVAILABLE or not app_id or not app_secret:
         return {}
 
     try:
         lark, feishu_domain, lark_domain = _load_lark_runtime()
-        from lark_oapi.api.application.v6.model.get_application_request import (  # pyright: ignore[reportMissingTypeStubs]
+        from lark_oapi.api.application.v6.model.get_application_request import (
             GetApplicationRequest,
         )
 
@@ -166,7 +152,6 @@ def fetch_feishu_app_identity(
         return {}
 
 
-# Message type display mapping
 MSG_TYPE_MAP = {
     "image": "[image]",
     "audio": "[audio]",
@@ -176,7 +161,6 @@ MSG_TYPE_MAP = {
 
 
 def _extract_share_card_content(content_json: dict[str, Any], msg_type: str) -> str:
-    """Extract text representation from share cards and interactive messages."""
     parts: list[str] = []
 
     if msg_type == "share_chat":
@@ -196,7 +180,6 @@ def _extract_share_card_content(content_json: dict[str, Any], msg_type: str) -> 
 
 
 def _extract_interactive_content(content: str | dict[str, Any]) -> list[str]:
-    """Recursively extract text and links from interactive card content."""
     parts: list[str] = []
 
     if isinstance(content, str):
@@ -208,7 +191,6 @@ def _extract_interactive_content(content: str | dict[str, Any]) -> list[str]:
     if not isinstance(content, dict):
         return parts
 
-    # user_dsl: original card definition (richest source for rendered cards)
     user_dsl = content.get("user_dsl")
     if isinstance(user_dsl, str) and user_dsl.strip():
         try:
@@ -231,23 +213,19 @@ def _extract_interactive_content(content: str | dict[str, Any]) -> list[str]:
         elif isinstance(title, str):
             parts.append(f"title: {title}")
 
-    # Top-level elements: flat list or nested list format
     elements = content.get("elements")
     elements_list = _as_json_list(elements)
     if elements_list is not None:
         if elements_list and isinstance(elements_list[0], list):
-            # Nested list: [[{tag:"text",text:"..."}], ...]
             for row in elements_list:
                 row_list = _as_json_list(row)
                 if row_list is not None:
                     for element in row_list:
                         parts.extend(_extract_element_content(element))
         else:
-            # Flat list: [{tag:"markdown",content:"..."}, ...]
             for element in elements_list:
                 parts.extend(_extract_element_content(element))
 
-    # Body elements (schema 2.0)
     body = content.get("body", {})
     body_object = _as_json_object(body)
     if body_object is not None:
@@ -274,7 +252,6 @@ def _extract_interactive_content(content: str | dict[str, Any]) -> list[str]:
 
 
 def _extract_element_content(element: Any) -> list[str]:
-    """Extract content from a single card element."""
     parts: list[str] = []
 
     element_object = _as_json_object(element)
@@ -396,13 +373,6 @@ def _extract_element_content(element: Any) -> list[str]:
 
 
 def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str]]:
-    """Extract text and image keys from Feishu post (rich text) message.
-
-    Handles three payload shapes:
-    - Direct:    {"title": "...", "content": [[...]]}
-    - Localized: {"zh_cn": {"title": "...", "content": [...]}}
-    - Wrapped:   {"post": {"zh_cn": {"title": "...", "content": [...]}}}
-    """
 
     def _parse_block(block: dict[str, Any]) -> tuple[str | None, list[str]]:
         content = _as_json_list(block.get("content"))
@@ -441,19 +411,16 @@ def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str]]
                     images.append(key)
         return (" ".join(texts).strip() or None), images
 
-    # Unwrap optional {"post": ...} envelope
     root = content_json
     post = _as_json_object(root.get("post"))
     if post is not None:
         root = post
 
-    # Direct format
     if "content" in root:
         text, imgs = _parse_block(root)
         if text or imgs:
             return text or "", imgs
 
-    # Localized: prefer known locales, then fall back to any dict child
     for key in ("zh_cn", "en_us", "ja_jp"):
         if key in root:
             block = _as_json_object(root[key])
@@ -472,12 +439,47 @@ def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str]]
     return "", []
 
 
-# =============================================================================
-# QR scan-to-create onboarding
-#
-# Device-code flow: user scans a QR code with the Feishu/Lark mobile app and
-# the platform creates a fully configured bot application automatically.
-# =============================================================================
+def _extract_post_attachments(
+    content_json: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    def _files_in(block: Any) -> tuple[list[dict[str, Any]], list[str]] | None:
+        obj = _as_json_object(block)
+        if obj is None or "files" not in obj:
+            return None
+        files: list[dict[str, Any]] = []
+        folders: list[str] = []
+        # Feishu posts can put only the caption in content and all attachments in files.
+        for item in _as_json_list(obj.get("files")) or []:
+            entry = _as_json_object(item)
+            if entry is None:
+                continue
+            if entry.get("is_folder") is True:
+                name = entry.get("file_name")
+                folders.append(name if isinstance(name, str) and name else "folder")
+            elif isinstance(entry.get("file_key"), str) and entry["file_key"]:
+                files.append(entry)
+        return files, folders
+
+    root = content_json
+    post = _as_json_object(root.get("post"))
+    if post is not None:
+        root = post
+
+    found = _files_in(root)
+    if found is not None:
+        return found
+
+    for key in ("zh_cn", "en_us", "ja_jp"):
+        found = _files_in(root.get(key))
+        if found is not None:
+            return found
+    for val in root.values():
+        found = _files_in(val)
+        if found is not None:
+            return found
+
+    return [], []
+
 
 _ONBOARD_ACCOUNTS_URLS = {
     "feishu": "https://accounts.feishu.cn",
@@ -499,11 +501,6 @@ def _accounts_base_url(domain: str) -> str:
 
 
 def _post_registration(base_url: str, body: dict[str, str]) -> dict[str, Any]:
-    """POST form-encoded data to the registration endpoint, return parsed JSON.
-
-    The registration endpoint returns JSON even on HTTP errors (e.g. poll
-    returns authorization_pending as a 400). We always parse the body.
-    """
     import httpx
 
     url = f"{base_url}{_REGISTRATION_PATH}"
@@ -514,6 +511,7 @@ def _post_registration(base_url: str, body: dict[str, str]) -> dict[str, Any]:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     try:
+        # Registration polling returns authorization_pending in an HTTP 400 JSON body.
         parsed = resp.json()
         return _as_json_object(parsed) or {}
     except json.JSONDecodeError:
@@ -522,7 +520,6 @@ def _post_registration(base_url: str, body: dict[str, str]) -> dict[str, Any]:
 
 
 def _init_registration(domain: str = "feishu") -> None:
-    """Verify the environment supports client_secret auth. Raises RuntimeError if not."""
     base_url = _accounts_base_url(domain)
     res = _post_registration(base_url, {"action": "init"})
     methods = _as_json_list(res.get("supported_auth_methods")) or []
@@ -534,7 +531,6 @@ def _init_registration(domain: str = "feishu") -> None:
 
 
 def _begin_registration(domain: str = "feishu") -> _RegistrationStart:
-    """Start the device-code flow. Returns device_code, qr_url, interval, expire_in."""
     base_url = _accounts_base_url(domain)
     res = _post_registration(base_url, {
         "action": "begin",
@@ -548,8 +544,6 @@ def _begin_registration(domain: str = "feishu") -> _RegistrationStart:
     qr_url = res.get("verification_uri_complete", "")
     if not isinstance(qr_url, str) or not qr_url:
         raise RuntimeError("Feishu / Lark registration did not return a login URL")
-    # PersonalAgent codes use /page/cli. Rewrite only the known landing page,
-    # preserving opaque query values (including user_code) and the fragment.
     parsed = urlsplit(qr_url)
     if (
         parsed.scheme == "https"
@@ -574,10 +568,6 @@ def _poll_registration(
     expire_in: int,
     domain: str = "feishu",
 ) -> dict[str, Any] | None:
-    """Poll until the user scans the QR code, or timeout/denial.
-
-    Returns dict with app_id, app_secret, domain on success, None on failure.
-    """
     deadline = time.monotonic() + expire_in
     current_domain = domain
 
@@ -601,7 +591,6 @@ def _poll_registration(
             _LOGIN_CONSOLE.print("[yellow]Authorization was cancelled or expired.[/yellow]")
             return None
 
-        # authorization_pending or unknown — keep polling
         time.sleep(interval)
 
     _LOGIN_CONSOLE.print("[yellow]Authorization timed out.[/yellow]")
@@ -613,11 +602,6 @@ def poll_registration_once(
     device_code: str,
     domain: str = "feishu",
 ) -> dict[str, Any]:
-    """Poll the Feishu/Lark device-code flow once.
-
-    This non-blocking shape is used by WebUI. The CLI keeps using
-    ``_poll_registration`` to wait in the terminal.
-    """
     current_domain = domain
     base_url = _accounts_base_url(current_domain)
     res = _post_registration(base_url, {
@@ -692,12 +676,6 @@ def sync_saved_feishu_identity_boundary(
     app_id: str,
     domain: str,
 ) -> bool:
-    """Persist the Feishu app identity marker and clear access if it changed.
-
-    WebUI connect normally handles this at save time. This startup check catches
-    manual config edits so approved users do not accidentally carry over to a
-    different Feishu/Lark app in the same local instance slot.
-    """
     current_identity_key = feishu_app_identity_key(app_id, domain)
     if not current_identity_key:
         return False
@@ -742,7 +720,6 @@ def save_registration_result(
     instance_id: str = DEFAULT_INSTANCE_ID,
     name: str | None = None,
 ) -> str:
-    """Persist a successful Feishu/Lark registration result to config.json."""
     from nanobot.config.loader import load_config, save_config
 
     full_config = load_config()
@@ -808,13 +785,6 @@ def refresh_saved_feishu_identities(
     config_path: Path | None = None,
     instance_id: str | None = None,
 ) -> bool:
-    """Backfill missing Feishu assistant display identity in saved config.
-
-    Existing users may already have working App ID/Secret credentials from
-    older builds. Fetch identity only when an instance has credentials but no
-    identity metadata at all, then persist the attempt so Settings does not hit
-    Feishu on every render.
-    """
     if not FEISHU_AVAILABLE:
         return False
 
@@ -870,18 +840,6 @@ def qr_register(
     *,
     initial_domain: str = "feishu",
 ) -> dict[str, Any] | None:
-    """Run the Feishu / Lark scan-to-create QR registration flow.
-
-    Returns on success:
-        {
-            "app_id": str,
-            "app_secret": str,
-            "domain": "feishu" | "lark",
-        }
-
-    Returns None on expected failures (network, auth denied, timeout).
-    Unexpected errors (bugs, protocol regressions) propagate to the caller.
-    """
     import httpx
 
     try:
@@ -894,7 +852,6 @@ def qr_register(
 
 
 def _print_qr_code(url: str) -> None:
-    """Print QR code as ASCII art if qrcode package is available, otherwise print URL."""
     try:
         import qrcode as qr_lib
 
@@ -914,7 +871,6 @@ def _qr_register_inner(
     *,
     initial_domain: str,
 ) -> dict[str, Any] | None:
-    """Run init → begin → poll. Raises on network/protocol errors."""
     _LOGIN_CONSOLE.print("[cyan]Preparing Feishu/Lark login...[/cyan]")
     _init_registration(initial_domain)
     begin = _begin_registration(initial_domain)
@@ -939,30 +895,18 @@ _NEW_SESSION_DIVIDER_CONTENT = json.dumps({
 
 @dataclass
 class _FeishuStreamBuf:
-    """Per-chat streaming accumulator using CardKit streaming API."""
-
     text: str = ""
     card_id: str | None = None
+    # CardKit requires strictly increasing sequence numbers across both text and settings updates.
     sequence: int = 0
     last_edit: float = 0.0
 
 
 class FeishuChannel(BaseChannel):
-    """
-    Feishu/Lark channel using WebSocket long connection.
-
-    Uses WebSocket to receive events - no public IP or webhook required.
-
-    Requires:
-    - App ID and App Secret from Feishu Open Platform
-    - Bot capability enabled
-    - Event subscription enabled (im.message.receive_v1)
-    """
-
     name = "feishu"
     display_name = "Feishu"
 
-    _STREAM_EDIT_INTERVAL = 0.5  # throttle between CardKit streaming updates
+    _STREAM_EDIT_INTERVAL = 0.5
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:
@@ -991,32 +935,15 @@ class FeishuChannel(BaseChannel):
         self._client: Any = None
         self._ws_client: Any = None
         self._ws_runner = get_feishu_ws_runner()
-        self._processed_message_ids: OrderedDict[str, None] = OrderedDict()  # Ordered dedup cache
+        self._processed_message_ids: OrderedDict[str, None] = OrderedDict()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stream_bufs: dict[str, _FeishuStreamBuf] = {}
         self._bot_open_id: str | None = None
         self._background_tasks: set[asyncio.Task[Any]] = set()
-        self._reaction_ids: dict[str, str] = {}  # message_id → reaction_id
+        self._reaction_ids: dict[str, str] = {}
 
-    # ------------------------------------------------------------------
-    # QR login — writes credentials directly to config.json
-    # ------------------------------------------------------------------
 
     async def login(self, force: bool = False) -> bool:
-        """Perform QR code scan-to-create login for Feishu/Lark.
-
-        Uses the Feishu device-code registration flow to create a new bot
-        application automatically.  Opens a URL for the user to authorize
-        with the Feishu or Lark mobile app.
-
-        On success, writes ``appId``, ``appSecret``, and ``domain`` to
-        ``channels.feishu`` in ``config.json`` and sets ``enabled: true``.
-
-        Args:
-            force: If True, clear existing credentials and force re-authentication.
-
-        Returns True on success.
-        """
         if force:
             self.config.app_id = ""
             self.config.app_secret = ""
@@ -1053,12 +980,10 @@ class FeishuChannel(BaseChannel):
 
     @staticmethod
     def _register_optional_event(builder: Any, method_name: str, handler: Any) -> Any:
-        """Register an event handler only when the SDK supports it."""
         method = getattr(builder, method_name, None)
         return method(handler) if callable(method) else builder
 
     async def start(self) -> None:
-        """Start the Feishu bot with WebSocket long connection."""
         if not FEISHU_AVAILABLE:
             self.logger.error("SDK not installed. Run: nanobot plugins enable feishu")
             return
@@ -1089,7 +1014,6 @@ class FeishuChannel(BaseChannel):
         self._running = True
         self._loop = asyncio.get_running_loop()
 
-        # Create Lark client for sending messages
         domain = lark_domain if self.config.domain == "lark" else feishu_domain
         self._client = (
             lark.Client.builder()
@@ -1117,8 +1041,6 @@ class FeishuChannel(BaseChannel):
             "register_p2_im_chat_access_event_bot_p2p_chat_entered_v1",
             self._on_bot_p2p_chat_entered,
         )
-        # Silence "processor not found" errors when bots are added/removed from groups.
-        # These events carry no actionable data for the agent.
         builder = self._register_optional_event(
             builder,
             "register_p2_im_chat_member_bot_added_v1",
@@ -1131,7 +1053,6 @@ class FeishuChannel(BaseChannel):
         )
         event_handler = builder.build()
 
-        # Create WebSocket client for long connection
         self._ws_client = lark.ws.Client(
             self.config.app_id,
             self.config.app_secret,
@@ -1142,7 +1063,6 @@ class FeishuChannel(BaseChannel):
 
         await self._ws_runner.start_client(self.name, self._ws_client)
 
-        # Fetch bot's own open_id for accurate @mention matching
         self._bot_open_id = await asyncio.get_running_loop().run_in_executor(
             None, self._fetch_bot_open_id
         )
@@ -1154,24 +1074,15 @@ class FeishuChannel(BaseChannel):
         self.logger.info("bot started with WebSocket long connection")
         self.logger.info("No public IP required - using WebSocket to receive events")
 
-        # Keep running until stopped
         while self._running:
             await asyncio.sleep(1)
 
     async def stop(self) -> None:
-        """
-        Stop the Feishu bot.
-
-        Notice: lark.ws.Client does not expose stop method， simply exiting the program will close the client.
-
-        Reference: https://github.com/larksuite/oapi-sdk-python/blob/v2_main/lark_oapi/ws/client.py#L86
-        """
         self._running = False
         await self._ws_runner.stop_client(self.name)
         self.logger.info("bot stopped")
 
     def _fetch_bot_open_id(self) -> str | None:
-        """Fetch the bot's own open_id via GET /open-apis/bot/v3/info."""
         try:
             import lark_oapi as lark
 
@@ -1199,15 +1110,6 @@ class FeishuChannel(BaseChannel):
 
     @staticmethod
     def _resolve_mentions(text: str, mentions: list[MentionEvent] | None) -> str:
-        """Replace @_user_n placeholders with actual user info from mentions.
-
-        Args:
-            text: The message text containing @_user_n placeholders
-            mentions: List of mention objects from Feishu message
-
-        Returns:
-            Text with placeholders replaced by @姓名 (open_id)
-        """
         if not mentions or not text:
             return text
 
@@ -1215,8 +1117,6 @@ class FeishuChannel(BaseChannel):
             key = mention.key or None
             if not key:
                 continue
-            # Feishu placeholders are numbered keys like @_user_1. Keep
-            # punctuation-adjacent mentions valid without matching @_user_10.
             pattern = rf"{re.escape(key)}(?![A-Za-z0-9_])"
             if not re.search(pattern, text):
                 continue
@@ -1229,7 +1129,6 @@ class FeishuChannel(BaseChannel):
             user_id = user_id_obj.user_id
             name = mention.name or key
 
-            # Format: @姓名 (open_id, user_id: xxx)
             if open_id and user_id:
                 replacement = f"@{name} ({open_id}, user id: {user_id})"
             elif open_id:
@@ -1251,13 +1150,11 @@ class FeishuChannel(BaseChannel):
         if bot_open_id:
             return mention_open_id == bot_open_id
 
-        # Fallback heuristic when bot open_id is unavailable.
         return not getattr(mid, "user_id", None) and mention_open_id.startswith("ou_")
 
     def _strip_leading_bot_mention(
         self, text: str, mentions: list[MentionEvent] | None
     ) -> str:
-        """Remove a required leading bot mention before slash command routing."""
         if not mentions or not text:
             return text
 
@@ -1275,7 +1172,6 @@ class FeishuChannel(BaseChannel):
         return text
 
     def _is_bot_mentioned(self, message: Any) -> bool:
-        """Check if the bot is @mentioned in the message."""
         raw_content = message.content or ""
         if "@_all" in raw_content:
             return True
@@ -1286,13 +1182,11 @@ class FeishuChannel(BaseChannel):
         return False
 
     def _is_group_message_for_bot(self, message: Any) -> bool:
-        """Allow group messages when policy is open or bot is @mentioned."""
         if self.config.group_policy == "open":
             return True
         return self._is_bot_mentioned(message)
 
     def _add_reaction_sync(self, message_id: str, emoji_type: str) -> str | None:
-        """Sync helper for adding reaction (runs in thread pool)."""
         from lark_oapi.api.im.v1 import (
             CreateMessageReactionRequest,
             CreateMessageReactionRequestBody,
@@ -1326,14 +1220,6 @@ class FeishuChannel(BaseChannel):
             return None
 
     async def _add_reaction(self, message_id: str, emoji_type: str = "THUMBSUP") -> str | None:
-        """Add a reaction emoji to a message.
-
-        Returns the reaction_id on success, None on failure.
-        When called via a tracked background task, the returned reaction_id
-        is stored in ``_reaction_ids`` for later cleanup by ``send_delta``.
-
-        Common emoji types: THUMBSUP, OK, EYES, DONE, OnIt, HEART
-        """
         if not self._client:
             return None
 
@@ -1341,7 +1227,6 @@ class FeishuChannel(BaseChannel):
         return await loop.run_in_executor(None, self._add_reaction_sync, message_id, emoji_type)
 
     def _remove_reaction_sync(self, message_id: str, reaction_id: str) -> None:
-        """Sync helper for removing reaction (runs in thread pool)."""
         from lark_oapi.api.im.v1 import DeleteMessageReactionRequest
 
         try:
@@ -1363,11 +1248,6 @@ class FeishuChannel(BaseChannel):
             self.logger.debug("Error removing reaction: {}", e)
 
     async def _remove_reaction(self, message_id: str, reaction_id: str) -> None:
-        """
-        Remove a reaction emoji from a message (non-blocking).
-
-        Used to clear the "processing" indicator after bot replies.
-        """
         if not self._client or not reaction_id:
             return
 
@@ -1375,7 +1255,6 @@ class FeishuChannel(BaseChannel):
         await loop.run_in_executor(None, self._remove_reaction_sync, message_id, reaction_id)
 
     def _on_background_task_done(self, task: asyncio.Task[Any]) -> None:
-        """Callback: remove from tracking set and log unhandled exceptions."""
         self._background_tasks.discard(task)
         if task.cancelled():
             return
@@ -1385,25 +1264,20 @@ class FeishuChannel(BaseChannel):
             self.logger.warning("Background task failed: {}", exc)
 
     def _on_reaction_added(self, message_id: str, task: asyncio.Task[Any]) -> None:
-        """Callback: store reaction_id after background add-reaction completes."""
         if task.cancelled():
             return
-        # Failures already logged by _on_background_task_done.
         with suppress(Exception):
             reaction_id = task.result()
             if reaction_id:
                 self._reaction_ids[message_id] = reaction_id
-        # Trim cache to prevent unbounded growth
         if len(self._reaction_ids) > 500:
             self._reaction_ids.pop(next(iter(self._reaction_ids)))
 
     @staticmethod
     def _stream_key(chat_id: str, metadata: dict[str, Any] | None = None) -> str:
-        """Scope streaming buffers to the inbound message when available."""
         meta = metadata or {}
         return meta.get("message_id") or chat_id
 
-    # Regex to match markdown tables (header + separator + data rows)
     _TABLE_RE = re.compile(
         r"((?:^[ \t]*\|.+\|[ \t]*\n)(?:^[ \t]*\|[-:\s|]+\|[ \t]*\n)(?:^[ \t]*\|.+\|[ \t]*\n?)+)",
         re.MULTILINE,
@@ -1413,8 +1287,6 @@ class FeishuChannel(BaseChannel):
 
     _CODE_BLOCK_RE = re.compile(r"(```[\s\S]*?```)", re.MULTILINE)
 
-    # Markdown formatting patterns that should be stripped from plain-text
-    # surfaces like table cells and heading text.
     _MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
     _MD_BOLD_UNDERSCORE_RE = re.compile(r"__(.+?)__")
     _MD_ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)")
@@ -1422,23 +1294,15 @@ class FeishuChannel(BaseChannel):
 
     @classmethod
     def _strip_md_formatting(cls, text: str) -> str:
-        """Strip markdown formatting markers from text for plain display.
-
-        Feishu table cells do not support markdown rendering, so we remove
-        the formatting markers to keep the text readable.
-        """
-        # Remove bold markers
+        # Feishu table cells display Markdown markers literally.
         text = cls._MD_BOLD_RE.sub(r"\1", text)
         text = cls._MD_BOLD_UNDERSCORE_RE.sub(r"\1", text)
-        # Remove italic markers
         text = cls._MD_ITALIC_RE.sub(r"\1", text)
-        # Remove strikethrough markers
         text = cls._MD_STRIKE_RE.sub(r"\1", text)
         return text
 
     @classmethod
     def _parse_md_table(cls, table_text: str) -> dict[str, Any] | None:
-        """Parse a markdown table into a Feishu table element."""
         lines = [_line.strip() for _line in table_text.strip().split("\n") if _line.strip()]
         if len(lines) < 3:
             return None
@@ -1462,7 +1326,6 @@ class FeishuChannel(BaseChannel):
         }
 
     def _build_card_elements(self, content: str) -> list[dict[str, Any]]:
-        """Split content into div/markdown + table elements for Feishu card."""
         protected = content
         code_blocks: list[str] = []
         for m in self._CODE_BLOCK_RE.finditer(content):
@@ -1492,14 +1355,8 @@ class FeishuChannel(BaseChannel):
 
     @staticmethod
     def _split_elements_by_table_limit(
-        elements: list[dict[str, Any]], max_tables: int = 1
+        elements: list[dict[str, Any]],
     ) -> list[list[dict[str, Any]]]:
-        """Split card elements into groups with at most *max_tables* table elements each.
-
-        Feishu cards have a hard limit of one table per card (API error 11310).
-        When the rendered content contains multiple markdown tables each table is
-        placed in a separate card message so every table reaches the user.
-        """
         if not elements:
             return [[]]
         groups: list[list[dict[str, Any]]] = []
@@ -1507,7 +1364,8 @@ class FeishuChannel(BaseChannel):
         table_count = 0
         for el in elements:
             if el.get("tag") == "table":
-                if table_count >= max_tables:
+                # Feishu rejects the entire card if it contains a second table (error 11310).
+                if table_count >= 1:
                     if current:
                         groups.append(current)
                     current = []
@@ -1521,7 +1379,6 @@ class FeishuChannel(BaseChannel):
         return groups or [[]]
 
     def _split_headings(self, content: str) -> list[dict[str, Any]]:
-        """Split content by headings, converting headings to div elements."""
         protected = content
         code_blocks: list[str] = []
         for m in self._CODE_BLOCK_RE.finditer(content):
@@ -1557,84 +1414,57 @@ class FeishuChannel(BaseChannel):
 
         return elements or [{"tag": "markdown", "content": content}]
 
-    # ── Smart format detection ──────────────────────────────────────────
-    # Patterns that indicate "complex" markdown needing card rendering
     _COMPLEX_MD_RE = re.compile(
-        r"```"  # fenced code block
-        r"|^\|.+\|.*\n\s*\|[-:\s|]+\|"  # markdown table (header + separator)
-        r"|^#{1,6}\s+",  # headings
+        r"```"
+        r"|^\|.+\|.*\n\s*\|[-:\s|]+\|"
+        r"|^#{1,6}\s+",
         re.MULTILINE,
     )
 
-    # Simple markdown patterns (bold, italic, strikethrough)
     _SIMPLE_MD_RE = re.compile(
-        r"\*\*.+?\*\*"  # **bold**
-        r"|__.+?__"  # __bold__
-        r"|(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)"  # *italic* (single *)
-        r"|~~.+?~~",  # ~~strikethrough~~
+        r"\*\*.+?\*\*"
+        r"|__.+?__"
+        r"|(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)"
+        r"|~~.+?~~",
         re.DOTALL,
     )
 
-    # Markdown link: [text](url)
     _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\)]+)\)")
 
-    # Unordered list items
     _LIST_RE = re.compile(r"^[\s]*[-*+]\s+", re.MULTILINE)
 
-    # Ordered list items
     _OLIST_RE = re.compile(r"^[\s]*\d+\.\s+", re.MULTILINE)
 
-    # Max length for plain text format
     _TEXT_MAX_LEN = 200
 
-    # Max length for post (rich text) format; beyond this, use card
     _POST_MAX_LEN = 2000
 
     @classmethod
     def _detect_msg_format(cls, content: str) -> str:
-        """Determine the optimal Feishu message format for *content*.
-
-        Returns one of:
-        - ``"text"``        – plain text, short and no markdown
-        - ``"post"``        – rich text (links only, moderate length)
-        - ``"interactive"`` – card with full markdown rendering
-        """
         stripped = content.strip()
 
-        # Complex markdown (code blocks, tables, headings) → always card
         if cls._COMPLEX_MD_RE.search(stripped):
             return "interactive"
 
-        # Long content → card (better readability with card layout)
         if len(stripped) > cls._POST_MAX_LEN:
             return "interactive"
 
-        # Has bold/italic/strikethrough → card (post format can't render these)
         if cls._SIMPLE_MD_RE.search(stripped):
             return "interactive"
 
-        # Has list items → card (post format can't render list bullets well)
         if cls._LIST_RE.search(stripped) or cls._OLIST_RE.search(stripped):
             return "interactive"
 
-        # Has links → post format (supports <a> tags)
         if cls._MD_LINK_RE.search(stripped):
             return "post"
 
-        # Short plain text → text format
         if len(stripped) <= cls._TEXT_MAX_LEN:
             return "text"
 
-        # Medium plain text without any formatting → post format
         return "post"
 
     @classmethod
     def _markdown_to_post(cls, content: str) -> str:
-        """Convert markdown content to Feishu post message JSON.
-
-        Handles links ``[text](url)`` as ``a`` tags; everything else as ``text`` tags.
-        Each line becomes a paragraph (row) in the post body.
-        """
         lines = content.strip().split("\n")
         paragraphs: list[list[dict[str, Any]]] = []
 
@@ -1643,7 +1473,6 @@ class FeishuChannel(BaseChannel):
             last_end = 0
 
             for m in cls._MD_LINK_RE.finditer(line):
-                # Text before this link
                 before = line[last_end : m.start()]
                 if before:
                     elements.append({"tag": "text", "text": before})
@@ -1656,12 +1485,10 @@ class FeishuChannel(BaseChannel):
                 )
                 last_end = m.end()
 
-            # Remaining text after last link
             remaining = line[last_end:]
             if remaining:
                 elements.append({"tag": "text", "text": remaining})
 
-            # Empty line → empty paragraph for spacing
             if not elements:
                 elements.append({"tag": "text", "text": ""})
 
@@ -1690,7 +1517,6 @@ class FeishuChannel(BaseChannel):
     }
 
     def _upload_image_sync(self, file_path: str) -> str | None:
-        """Upload an image to Feishu and return the image_key."""
         from lark_oapi.api.im.v1 import CreateImageRequest, CreateImageRequestBody
 
         try:
@@ -1717,7 +1543,6 @@ class FeishuChannel(BaseChannel):
             return None
 
     def _upload_file_sync(self, file_path: str) -> str | None:
-        """Upload a file to Feishu and return the file_key."""
         from lark_oapi.api.im.v1 import CreateFileRequest, CreateFileRequestBody
 
         ext = os.path.splitext(file_path)[1].lower()
@@ -1753,7 +1578,6 @@ class FeishuChannel(BaseChannel):
     def _download_image_sync(
         self, message_id: str, image_key: str
     ) -> tuple[bytes | None, str | None]:
-        """Download an image from Feishu message by message_id and image_key."""
         from lark_oapi.api.im.v1 import GetMessageResourceRequest
 
         try:
@@ -1767,7 +1591,6 @@ class FeishuChannel(BaseChannel):
             response = self._client.im.v1.message_resource.get(request)
             if response.success():
                 file_data = response.file
-                # GetMessageResourceRequest returns BytesIO, need to read bytes
                 if hasattr(file_data, "read"):
                     file_data = file_data.read()
                 return file_data, response.file_name
@@ -1783,11 +1606,9 @@ class FeishuChannel(BaseChannel):
     def _download_file_sync(
         self, message_id: str, file_key: str, resource_type: str = "file"
     ) -> tuple[bytes | None, str | None]:
-        """Download a file/audio/media from a Feishu message by message_id and file_key."""
         from lark_oapi.api.im.v1 import GetMessageResourceRequest
 
-        # Feishu resource download API only accepts 'image' or 'file' as type.
-        # Both 'audio' and 'media' (video) messages use type='file' for download.
+        # The download API accepts only image or file, even for voice and video messages.
         if resource_type in ("audio", "media"):
             resource_type = "file"
 
@@ -1819,11 +1640,7 @@ class FeishuChannel(BaseChannel):
 
     @staticmethod
     def _safe_media_filename(filename: str | None, fallback: str) -> str:
-        """Return a local-only filename for downloaded Feishu media."""
         candidate = filename or fallback
-        # Feishu/Lark filenames come from message metadata. Treat both POSIX
-        # and Windows separators as path boundaries before applying the shared
-        # filename sanitizer so downloads cannot escape the channel media dir.
         candidate = os.path.basename(candidate.replace("\\", "/"))
         candidate = safe_filename(candidate)
         if candidate in ("", ".", ".."):
@@ -1833,12 +1650,6 @@ class FeishuChannel(BaseChannel):
     async def _download_and_save_media(
         self, msg_type: str, content_json: dict[str, Any], message_id: str | None = None
     ) -> tuple[str | None, str]:
-        """
-        Download media from Feishu and save to local disk.
-
-        Returns:
-            (file_path, content_text) - file_path is None if download failed
-        """
         loop = asyncio.get_running_loop()
         media_dir = get_media_dir("feishu")
 
@@ -1874,18 +1685,17 @@ class FeishuChannel(BaseChannel):
                 return None, f"[{msg_type}: download failed]"
 
             if not filename:
-                filename = fallback_filename
+                supplied_name = content_json.get("file_name")
+                filename = supplied_name if isinstance(supplied_name, str) and supplied_name else fallback_filename
 
-            # Feishu voice messages are opus in OGG container.
-            # Use .ogg extension for better Whisper compatibility.
             if msg_type == "audio":
+                # Feishu voice messages contain Ogg-wrapped Opus, not raw Opus packets.
                 if not any(filename.endswith(ext) for ext in (".opus", ".ogg", ".oga")):
                     filename = f"{filename}.ogg"
 
         if data and filename:
             filename = self._safe_media_filename(filename, fallback_filename)
-            file_path = media_dir / filename
-            file_path.write_bytes(data)
+            file_path = await asyncio.to_thread(write_bytes_unique, media_dir, filename, data)
             path_str = str(file_path)
             self.logger.debug("Downloaded {} to {}", msg_type, path_str)
             return path_str, f"[{msg_type}: {path_str}]"
@@ -1895,10 +1705,6 @@ class FeishuChannel(BaseChannel):
     _REPLY_CONTEXT_MAX_LEN = 200
 
     def _get_message_content_sync(self, message_id: str) -> str | None:
-        """Fetch the text content of a Feishu message by ID (synchronous).
-
-        Returns a "[Reply to: ...]" context string, or None on failure.
-        """
         from lark_oapi.api.im.v1 import GetMessageRequest
 
         try:
@@ -1942,12 +1748,6 @@ class FeishuChannel(BaseChannel):
             return None
 
     def _reply_message_sync(self, parent_message_id: str, msg_type: str, content: str, *, reply_in_thread: bool = False) -> bool:
-        """Reply to an existing Feishu message using the Reply API (synchronous).
-
-        Args:
-            reply_in_thread: If True, reply as a thread/topic message
-                in the Feishu client.
-        """
         from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
 
         try:
@@ -1999,7 +1799,8 @@ class FeishuChannel(BaseChannel):
         return text or None
 
     @staticmethod
-    def _fallback_text_chunks(text: str, limit: int = 3500) -> list[str]:
+    def _fallback_text_chunks(text: str) -> list[str]:
+        limit = 3500
         text = text.strip()
         if not text:
             return []
@@ -2059,11 +1860,10 @@ class FeishuChannel(BaseChannel):
         return last_message_id
 
     def _should_use_reply_in_thread(self, metadata: dict[str, Any]) -> bool:
-        """Return whether a group reply should create a Feishu thread/topic."""
+        # Feishu already keeps replies in the target's topic. This flag can create a new one.
         return metadata.get("chat_type", "group") == "group" and self.config.reply_to_message
 
     def _thread_reply_target(self, metadata: dict[str, Any]) -> str | None:
-        """Return the message_id that should receive a Reply API response."""
         if metadata.get("chat_type", "group") != "group":
             return None
         message_id = metadata.get("message_id")
@@ -2076,7 +1876,6 @@ class FeishuChannel(BaseChannel):
     def _send_message_sync(
         self, receive_id_type: str, receive_id: str, msg_type: str, content: str
     ) -> str | None:
-        """Send a single message and return the message_id on success."""
         from lark_oapi.api.im.v1 import CreateMessageRequest, CreateMessageRequestBody
 
         try:
@@ -2123,13 +1922,6 @@ class FeishuChannel(BaseChannel):
         *,
         reply_in_thread: bool = False,
     ) -> str | None:
-        """Create a CardKit streaming card, send it to chat, return card_id.
-
-        When *reply_message_id* is provided the card is delivered via the
-        reply API. *reply_in_thread* controls whether Feishu creates a
-        thread/topic for that reply. Otherwise the plain create-message API is
-        used.
-        """
         from lark_oapi.api.cardkit.v1 import CreateCardRequest, CreateCardRequestBody
 
         card_json = {
@@ -2181,7 +1973,6 @@ class FeishuChannel(BaseChannel):
             return None
 
     def _stream_update_text_sync(self, card_id: str, content: str, sequence: int) -> bool:
-        """Stream-update the markdown element on a CardKit card (typewriter effect)."""
         from lark_oapi.api.cardkit.v1 import (
             ContentCardElementRequest,
             ContentCardElementRequestBody,
@@ -2215,7 +2006,6 @@ class FeishuChannel(BaseChannel):
             return False
 
     def _set_streaming_mode_sync(self, card_id: str, enabled: bool, sequence: int) -> bool:
-        """Set CardKit streaming_mode using a strictly increasing sequence."""
         from lark_oapi.api.cardkit.v1 import SettingsCardRequest, SettingsCardRequestBody
 
         settings_payload = json.dumps({"config": {"streaming_mode": enabled}}, ensure_ascii=False)
@@ -2248,12 +2038,7 @@ class FeishuChannel(BaseChannel):
             return False
 
     def _close_streaming_mode_sync(self, card_id: str, sequence: int) -> bool:
-        """Turn off CardKit streaming_mode so the chat list preview exits the streaming placeholder.
-
-        Per Feishu docs, streaming cards keep a generating-style summary in the session list until
-        streaming_mode is set to false via card settings (after final content update).
-        Sequence must strictly exceed the previous card OpenAPI operation on this entity.
-        """
+        # A final text update alone leaves the chat list preview stuck on generating.
         return self._set_streaming_mode_sync(card_id, False, sequence)
 
     def _stream_update_text_with_reopen_sync(
@@ -2281,12 +2066,6 @@ class FeishuChannel(BaseChannel):
         resuming: bool = False,
         merge_next: bool = False,
     ) -> None:
-        """Progressive streaming via CardKit: create card on first delta, stream-update on subsequent.
-
-        Supported metadata keys:
-            message_id:  Original message id (used with stream end for reaction cleanup).
-            chat_type:   "group" or "p2p" — controls reply-in-thread for streaming cards.
-        """
         if not self._client:
             return
         meta = metadata or {}
@@ -2294,32 +2073,22 @@ class FeishuChannel(BaseChannel):
         loop = asyncio.get_running_loop()
         rid_type = "chat_id" if chat_id.startswith("oc_") else "open_id"
 
-        # --- stream end: final update or fallback ---
         if stream_end and merge_next:
             if not delta:
                 return
             stream_end = False
         if stream_end:
             message_id = meta.get("message_id")
-            # Only finalize the OnIt -> DONE reaction transition on the truly
-            # final stream end. resuming=True means the agent will keep
-            # working (more tool-call rounds), so leave the reaction state
-            # in place — otherwise the OnIt indicator disappears prematurely
-            # and the DONE reaction fires after every tool call.
             if message_id and not resuming:
                 reaction_id = self._reaction_ids.pop(message_id, None)
                 if reaction_id:
                     await self._remove_reaction(message_id, reaction_id)
-                # Add completion emoji if configured
                 if self.config.done_emoji:
                     await self._add_reaction(message_id, self.config.done_emoji)
 
             buf = self._stream_bufs.pop(stream_key, None)
             if not buf or not buf.text:
                 return
-            # Try to finalize via streaming card; if that fails (e.g.
-            # streaming mode was closed by Feishu due to timeout), fall
-            # back to sending a regular interactive card.
             if buf.card_id:
                 buf.sequence += 1
                 ok, buf.sequence = await loop.run_in_executor(
@@ -2364,8 +2133,6 @@ class FeishuChannel(BaseChannel):
                     {"config": {"wide_screen_mode": True}, "elements": chunk},
                     ensure_ascii=False,
                 )
-                # Fallback replies stay in existing topics, but only create a
-                # new topic when reply-to-message is enabled.
                 fallback_msg_id = self._thread_reply_target(meta)
                 if fallback_msg_id:
                     await loop.run_in_executor(
@@ -2383,7 +2150,6 @@ class FeishuChannel(BaseChannel):
                     )
             return
 
-        # --- accumulate delta ---
         buf = self._stream_bufs.get(stream_key)
         if buf is None:
             buf = _FeishuStreamBuf()
@@ -2394,8 +2160,6 @@ class FeishuChannel(BaseChannel):
 
         now = time.monotonic()
         if buf.card_id is None:
-            # Use the Reply API for existing topics, and only create new topics
-            # when reply-to-message is enabled.
             use_reply_in_thread = self._should_use_reply_in_thread(meta)
             reply_msg_id = self._thread_reply_target(meta)
             card_id = await loop.run_in_executor(
@@ -2440,22 +2204,17 @@ class FeishuChannel(BaseChannel):
                 buf.card_id = None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a message through Feishu, including media (images/files) if present."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
             return
         if not self._client:
-            self.logger.warning("client not initialized")
-            return
+            raise ChannelNotReadyError("Feishu client is not ready to send the reply")
 
         try:
             receive_id_type = "chat_id" if msg.chat_id.startswith("oc_") else "open_id"
             loop = asyncio.get_running_loop()
 
-            # Handle tool hint messages.  When a streaming card is active for
-            # this chat, inline the hint into the card instead of sending a
-            # separate message so the user experience stays cohesive.
             progress_event = msg.event if isinstance(msg.event, ProgressEvent) else None
 
             if progress_event and progress_event.tool_hint:
@@ -2464,17 +2223,12 @@ class FeishuChannel(BaseChannel):
                     return
                 buf = self._stream_bufs.get(self._stream_key(msg.chat_id, msg.metadata))
                 if buf and buf.card_id:
-                    # Delegate to send_delta so tool hints get the same
-                    # throttling (and card creation) as regular text deltas.
                     await self.send_delta(
                         msg.chat_id,
                         "\n\n" + self._format_tool_hint_delta(hint) + "\n\n",
                         metadata=msg.metadata,
                     )
                     return
-                # No active streaming card — send as a regular interactive card
-                # with the same 🔧 prefix style. Existing topics stay threaded;
-                # new topics are created only when reply-to-message is enabled.
                 card = json.dumps(
                     {"config": {"wide_screen_mode": True}, "elements": [
                         {"tag": "markdown", "content": self._format_tool_hint_delta(hint)},
@@ -2496,39 +2250,27 @@ class FeishuChannel(BaseChannel):
                 return
 
             if (
-                msg.content.strip() == "New session started."
+                isinstance(msg.event, CommandResultEvent)
+                and msg.event.outcome == "session_reset"
                 and msg.metadata.get("chat_type") == "p2p"
                 and not msg.media
                 and not msg.buttons
             ):
                 return
 
-            # Determine whether the first message should quote the user's message.
-            # Only the very first send (media or text) in this call uses reply; subsequent
-            # chunks/media fall back to plain create to avoid redundant quote bubbles.
-            # Always target message_id — the Feishu Reply API keeps replies in the
-            # same topic automatically when the target message is inside a topic.
             reply_message_id: str | None = None
             _msg_id = msg.metadata.get("message_id")
             has_thread_id = msg.metadata.get("thread_id")
             if self.config.reply_to_message and progress_event is None:
                 reply_message_id = _msg_id
-            # For topic group messages, always reply to keep context in thread
             elif has_thread_id:
                 reply_message_id = _msg_id
 
-            first_send = True  # tracks whether the reply has already been used
+            first_send = True
 
             def _do_send(m_type: str, content: str) -> None:
-                """Send via reply (first message) or create (subsequent).
-
-                Group chats only set reply_in_thread=True when
-                reply_to_message is enabled; otherwise a Reply API call for an
-                existing topic must not create a new topic.
-                """
                 nonlocal first_send
                 if reply_message_id:
-                    # If we're in a topic, always use reply to stay in the topic
                     if has_thread_id:
                         ok = self._reply_message_sync(
                             reply_message_id, m_type, content,
@@ -2537,7 +2279,6 @@ class FeishuChannel(BaseChannel):
                         if ok:
                             return
                     elif first_send:
-                        # If we're not in a topic but replying to message, only first uses reply
                         first_send = False
                         ok = self._reply_message_sync(
                             reply_message_id, m_type, content,
@@ -2545,7 +2286,6 @@ class FeishuChannel(BaseChannel):
                         )
                         if ok:
                             return
-                    # Fall back to regular send if reply fails
                 message_id = self._send_message_sync(
                     receive_id_type,
                     msg.chat_id,
@@ -2555,6 +2295,7 @@ class FeishuChannel(BaseChannel):
                 if not message_id:
                     raise RuntimeError(f"Feishu {m_type} message was not delivered")
 
+            media_sent = False
             for file_path in msg.media:
                 if not os.path.isfile(file_path):
                     self.logger.warning("Media file not found: {}", file_path)
@@ -2569,15 +2310,14 @@ class FeishuChannel(BaseChannel):
                             "image",
                             json.dumps({"image_key": key}, ensure_ascii=False),
                         )
+                        media_sent = True
                 else:
                     key = await loop.run_in_executor(None, self._upload_file_sync, file_path)
                     if key:
-                        # Feishu's OpenAPI names video messages "media".
-                        # Use "audio" for audio, "media" for video, "file" for documents.
-                        # Feishu requires these specific msg_types for inline playback.
                         if ext in self._AUDIO_EXTS:
                             media_type = "audio"
                         elif ext in self._VIDEO_EXTS:
+                            # Feishu requires the message type "media" for inline video playback.
                             media_type = "media"
                         else:
                             media_type = "file"
@@ -2587,22 +2327,20 @@ class FeishuChannel(BaseChannel):
                             media_type,
                             json.dumps({"file_key": key}, ensure_ascii=False),
                         )
+                        media_sent = True
 
             if msg.content and msg.content.strip():
-                fmt = self._detect_msg_format(msg.content)
+                fmt = "text" if msg.metadata.get(PAIRING_CODE_META_KEY) else self._detect_msg_format(msg.content)
 
                 if fmt == "text":
-                    # Short plain text – send as simple text message
                     text_body = json.dumps({"text": msg.content.strip()}, ensure_ascii=False)
                     await loop.run_in_executor(None, _do_send, "text", text_body)
 
                 elif fmt == "post":
-                    # Medium content with links – send as rich-text post
                     post_body = self._markdown_to_post(msg.content)
                     await loop.run_in_executor(None, _do_send, "post", post_body)
 
                 else:
-                    # Complex / long content – send as interactive card
                     elements = self._build_card_elements(msg.content)
                     for chunk in self._split_elements_by_table_limit(elements):
                         card = {"config": {"wide_screen_mode": True}, "elements": chunk}
@@ -2612,23 +2350,20 @@ class FeishuChannel(BaseChannel):
                             "interactive",
                             json.dumps(card, ensure_ascii=False),
                         )
+            elif msg.media and not media_sent:
+                raise DeliveryRejectedError("Feishu attachment upload failed; nothing was sent")
 
         except Exception:
             self.logger.exception("Error sending message")
             raise
 
     def _on_message_sync(self, data: Any) -> None:
-        """
-        Sync handler for incoming messages (called from WebSocket thread).
-        Schedules async handling in the main event loop.
-        """
         if not self._running:
             return
         if self._loop and self._loop.is_running():
             asyncio.run_coroutine_threadsafe(self._on_message(data), self._loop)
 
     async def _on_message(self, data: P2ImMessageReceiveV1) -> None:
-        """Handle incoming message from Feishu."""
         if not self._running:
             return
         try:
@@ -2644,7 +2379,6 @@ class FeishuChannel(BaseChannel):
 
             message_id = message.message_id
 
-            # Skip bot messages
             if sender.sender_type == "bot":
                 return
 
@@ -2671,21 +2405,15 @@ class FeishuChannel(BaseChannel):
                 self.logger.debug("skipping group message (not mentioned)")
                 return
 
-            # Deduplication check
             if message_id in self._processed_message_ids:
                 return
             self._processed_message_ids[message_id] = None
 
-            # Trim cache
             while len(self._processed_message_ids) > 1000:
                 self._processed_message_ids.popitem(last=False)
 
-            # Early permission check — avoid side effects for unauthorized users.
-            # Group chats are silently ignored; DMs get a pairing code.
             if not self.is_allowed(sender_id):
                 if chat_type == "p2p":
-                    # content="" because the pairing reply is generated by
-                    # BaseChannel._handle_message, not from the original message.
                     await self._handle_message(
                         sender_id=sender_id,
                         chat_id=sender_id,
@@ -2694,7 +2422,6 @@ class FeishuChannel(BaseChannel):
                     )
                 return
 
-            # Add reaction (non-blocking — tracked background task)
             task = asyncio.create_task(
                 self._add_reaction(message_id, self.config.react_emoji)
             )
@@ -2702,7 +2429,6 @@ class FeishuChannel(BaseChannel):
             task.add_done_callback(self._on_background_task_done)
             task.add_done_callback(lambda t: self._on_reaction_added(message_id, t))
 
-            # Parse content
             content_parts: list[str] = []
             media_paths: list[str] = []
 
@@ -2725,10 +2451,22 @@ class FeishuChannel(BaseChannel):
                 text, image_keys = _extract_post_content(content_json)
                 if text:
                     content_parts.append(text)
-                # Download images embedded in post
                 for img_key in image_keys:
                     file_path, content_text = await self._download_and_save_media(
                         "image", {"image_key": img_key}, message_id
+                    )
+                    if file_path:
+                        media_paths.append(file_path)
+                    content_parts.append(content_text)
+                post_files, post_folders = _extract_post_attachments(content_json)
+                for folder_name in post_folders:
+                    content_parts.append(
+                        f"[folder: {folder_name} — folder attachments cannot be downloaded; "
+                        "ask the user to send a zip archive]"
+                    )
+                for entry in post_files:
+                    file_path, content_text = await self._download_and_save_media(
+                        "file", entry, message_id
                     )
                     if file_path:
                         media_paths.append(file_path)
@@ -2756,7 +2494,6 @@ class FeishuChannel(BaseChannel):
                 "system",
                 "merge_forward",
             ):
-                # Handle share cards and interactive messages
                 text = _extract_share_card_content(content_json, msg_type)
                 if text:
                     content_parts.append(text)
@@ -2764,7 +2501,6 @@ class FeishuChannel(BaseChannel):
             else:
                 content_parts.append(MSG_TYPE_MAP.get(msg_type, f"[{msg_type}]"))
 
-            # Extract reply context (parent/root message IDs)
             parent_id = getattr(message, "parent_id", None)
             root_id = getattr(message, "root_id", None)
             thread_id = getattr(message, "thread_id", None)
@@ -2772,7 +2508,6 @@ class FeishuChannel(BaseChannel):
             root_id = root_id if isinstance(root_id, str) else None
             thread_id = thread_id if isinstance(thread_id, str) else None
 
-            # Prepend quoted message text when the user replied to another message
             if parent_id and self._client:
                 loop = asyncio.get_running_loop()
                 reply_ctx = await loop.run_in_executor(
@@ -2797,10 +2532,6 @@ class FeishuChannel(BaseChannel):
                     _NEW_SESSION_DIVIDER_CONTENT,
                 )
 
-            # Build session key for conversation isolation.
-            # If topic_isolation is True: each topic gets its own session via root_id/message_id.
-            # If topic_isolation is False: all messages in group share the same session.
-            # Private chat: no override — same behavior as Telegram/Slack.
             if chat_type == "group":
                 if self.config.topic_isolation:
                     session_key = f"{self.name}:{chat_id}:{root_id or message_id}"
@@ -2809,7 +2540,6 @@ class FeishuChannel(BaseChannel):
             else:
                 session_key = None
 
-            # Forward to message bus
             reply_to = chat_id if chat_type == "group" else sender_id
             await self._handle_message(
                 sender_id=sender_id,
@@ -2832,25 +2562,19 @@ class FeishuChannel(BaseChannel):
             self.logger.exception("Error processing message")
 
     def _on_reaction_created(self, data: Any) -> None:
-        """Ignore reaction events so they do not generate SDK noise."""
         pass
 
     def _on_reaction_deleted(self, data: Any) -> None:
-        """Ignore reaction deleted events so they do not generate SDK noise."""
         pass
 
     def _on_message_read(self, data: Any) -> None:
-        """Ignore read events so they do not generate SDK noise."""
         pass
 
     def _on_bot_p2p_chat_entered(self, data: Any) -> None:
-        """Ignore p2p-enter events when a user opens a bot chat."""
         self.logger.debug("Bot entered p2p chat (user opened chat window)")
-        pass
 
     @staticmethod
     def _format_tool_hint_lines(tool_hint: str) -> str:
-        """Split tool hints across lines on top-level call separators only."""
         parts: list[str] = []
         buf: list[str] = []
         depth = 0
@@ -2895,7 +2619,6 @@ class FeishuChannel(BaseChannel):
         return "\n".join(part for part in parts if part)
 
     def _format_tool_hint_delta(self, tool_hint: str) -> str:
-        """Format a tool hint string with the 🔧 prefix for each line."""
         lines = self.__class__._format_tool_hint_lines(tool_hint).split("\n")
         return "\n".join(
             f"{self.config.tool_hint_prefix} {ln}" for ln in lines if ln.strip()

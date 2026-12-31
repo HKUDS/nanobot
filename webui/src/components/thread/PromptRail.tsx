@@ -1,377 +1,237 @@
-import {
-  Fragment,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
-
 import { MarkdownText } from "@/components/MarkdownText";
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
-import type { UIMessage } from "@/lib/types";
-import {
-  type PromptAnchor,
-  promptTop,
-  userPromptAnchors,
-} from "@/components/thread/promptNavigation";
+import type { PromptAnchor } from "./promptNavigation";
 
 interface PromptRailProps {
-  bottomOffset: number;
-  messages: UIMessage[];
+  prompts: readonly PromptAnchor[];
+  userIds: string;
   onJumpToPrompt: (promptId: string) => void;
   scrollRef: RefObject<HTMLDivElement>;
+  navigationFrame?: HTMLElement | null;
 }
 
-interface MeasuredPrompt extends PromptAnchor {
-  top: number;
-  topPercent: number;
-}
+const GAP = 16;
+const EDGE = 20;
+const WIDTHS = [28, 22, 16, 11];
 
-interface PromptMarker {
-  answerPreview: string;
-  count: number;
-  ids: string[];
-  label: string;
-  preview: string;
-  topPercent: number;
-}
-
-const MIN_PROMPTS_FOR_RAIL = 2;
-const RAIL_MIN_SCROLL_RANGE_PX = 80;
-const DENSE_PROMPT_THRESHOLD = 30;
-const DENSE_BUCKET_HEIGHT_PX = 12;
-const DENSE_BUCKET_FALLBACK_COUNT = 32;
-const DENSE_BUCKET_MAX_COUNT = 42;
-const MARKER_BASE_WIDTH_PX = 9;
-const MARKER_STACK_GAP_PX = 16;
-const RAIL_FALLBACK_HEIGHT_PX = 300;
-const HOVER_MARKER_WIDTHS_PX = [28, 22, 16, 11];
-
-export function PromptRail({
-  bottomOffset,
-  messages,
-  onJumpToPrompt,
-  scrollRef,
-}: PromptRailProps) {
+export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
+  const anchorPositions = useMemo(() => new Map(prompts.map((anchor, index) => [anchor.id, index])), [prompts]);
   const railRef = useRef<HTMLDivElement>(null);
-  const measuredPromptsRef = useRef<MeasuredPrompt[]>([]);
-  const promptAnchors = useMemo(() => userPromptAnchors(messages), [messages]);
-  const [markers, setMarkers] = useState<PromptMarker[]>([]);
-  const [activePromptId, setActivePromptId] = useState<string | null>(null);
-  const [focusedMarkerIndex, setFocusedMarkerIndex] = useState<number | null>(null);
+  const frameRef = useRef<HTMLElement>(null);
+  const programmaticScrollRef = useRef<number | null>(null);
+  const [frame, setFrame] = useState<{ center: number; height: number } | null>(null);
+  const inside = useRef(false);
+  const [height, setHeight] = useState(300);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  const showRail = prompts.length >= 2;
+  const span = (prompts.length - 1) * GAP;
+  const contentHeight = Math.max(height, span + EDGE * 2);
+  const padding = (contentHeight - span) / 2;
+  const markerTop = (index: number) => padding + index * GAP;
+  const first = Math.max(0, Math.floor((scrollTop - padding) / GAP) - 4);
+  const end = Math.min(prompts.length, Math.ceil((scrollTop + height - padding) / GAP) + 5);
 
-  const updateMarkers = useCallback(() => {
-    const scrollEl = scrollRef.current;
-    const nextRailHeight = railRef.current?.clientHeight ?? 0;
-
-    if (!scrollEl || promptAnchors.length < MIN_PROMPTS_FOR_RAIL) {
-      measuredPromptsRef.current = [];
-      setMarkers([]);
-      setActivePromptId(null);
-      return;
-    }
-
-    const scrollRange = scrollEl.scrollHeight - scrollEl.clientHeight;
-    if (scrollRange < RAIL_MIN_SCROLL_RANGE_PX) {
-      measuredPromptsRef.current = [];
-      setMarkers([]);
-      setActivePromptId(null);
-      return;
-    }
-
-    const measured = measurePrompts(scrollEl, promptAnchors, scrollRange);
-    measuredPromptsRef.current = measured;
-    const grouped = groupPromptMarkers(measured, nextRailHeight);
-    setMarkers(distributeMarkerPositions(grouped, nextRailHeight));
-    setActivePromptId(activePromptForScroll(measured, scrollEl.scrollTop));
-  }, [promptAnchors, scrollRef]);
-
-  const updateActivePrompt = useCallback(() => {
-    const scrollEl = scrollRef.current;
-    if (!scrollEl) return;
-    const next = activePromptForScroll(measuredPromptsRef.current, scrollEl.scrollTop);
-    setActivePromptId((current) => current === next ? current : next);
-  }, [scrollRef]);
-
-  const railVisible = markers.length > 0;
-  useEffect(() => {
-    const scrollEl = scrollRef.current;
-    if (!scrollEl) return undefined;
-
-    let scrollFrame = 0;
-    let resizeFrame = 0;
-    const scheduleActivePrompt = () => {
-      window.cancelAnimationFrame(scrollFrame);
-      scrollFrame = window.requestAnimationFrame(updateActivePrompt);
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const pane = frameRef.current?.parentElement;
+    const measure = () => {
+      if (navigationFrame && pane) {
+        const target = navigationFrame.getBoundingClientRect();
+        const bounds = pane.getBoundingClientRect();
+        const center = target.top + target.height / 2 - bounds.top;
+        const height = Math.max(0, Math.min(target.height * 0.8, 2 * (Math.min(center, bounds.height - center) - 12)));
+        setFrame((previous) => previous?.center === center && previous.height === height ? previous : { center, height });
+      } else setFrame(null);
+      setHeight(rail.clientHeight || 300);
     };
-    const scheduleMeasurement = () => {
-      if (resizeFrame) return;
-      resizeFrame = window.requestAnimationFrame(() => {
-        resizeFrame = 0;
-        updateMarkers();
+    measure();
+    const observer = new ResizeObserver(measure);
+    const targets = navigationFrame && pane ? [rail, navigationFrame, pane] : [rail];
+    for (const target of targets) observer.observe(target);
+    return () => observer.disconnect();
+  }, [showRail, navigationFrame]);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !showRail) return;
+    let positions: { id: string; top: number }[] = [];
+    let tail: HTMLElement | undefined;
+    let frame = 0;
+    let dirty = false;
+    const observedWidths = new WeakMap<Element, number>();
+    const readPromptTop = (scrollerTop: number, scrollTop: number, element: HTMLElement) => {
+      const top = element.getBoundingClientRect().top;
+      return (scrollerTop || top ? top - scrollerTop + scrollTop : element.offsetTop) - 16;
+    };
+    const update = () => {
+      const cursor = scroller.scrollTop + 96;
+      let low = 0;
+      let high = positions.length - 1;
+      while (low <= high) {
+        const middle = (low + high) >>> 1;
+        if (positions[middle].top <= cursor) low = middle + 1;
+        else high = middle - 1;
+      }
+      setActiveId(positions[Math.max(0, high)]?.id ?? null);
+    };
+    const measure = () => {
+      const scrollerTop = scroller.getBoundingClientRect().top;
+      const scrollTop = scroller.scrollTop;
+      const elements = scroller.querySelectorAll<HTMLElement>("[data-user-prompt-id]");
+      tail = elements[elements.length - 1];
+      positions = Array.from(elements, element => ({
+        id: element.dataset.userPromptId!, top: readPromptTop(scrollerTop, scrollTop, element),
+      }));
+      update();
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (dirty) { dirty = false; measure(); }
+        else update();
       });
     };
-
-    scheduleMeasurement();
-    const observer = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(scheduleMeasurement);
-    observer?.observe(scrollEl);
-    if (scrollEl.firstElementChild) observer?.observe(scrollEl.firstElementChild);
-    if (railRef.current) observer?.observe(railRef.current);
-    scrollEl.addEventListener("scroll", scheduleActivePrompt, { passive: true });
-    window.addEventListener("resize", scheduleMeasurement);
-    return () => {
-      window.cancelAnimationFrame(scrollFrame);
-      window.cancelAnimationFrame(resizeFrame);
-      observer?.disconnect();
-      scrollEl.removeEventListener("scroll", scheduleActivePrompt);
-      window.removeEventListener("resize", scheduleMeasurement);
-    };
-  }, [bottomOffset, railVisible, scrollRef, updateActivePrompt, updateMarkers]);
-
-  if (markers.length === 0) return null;
-
-  return (
-    <div
-      ref={railRef}
-      aria-label={t("thread.promptNavigator.railAria")}
-      className={cn(
-        "thread-prompt-rail group pointer-events-auto absolute top-3 z-20 w-9 opacity-100",
-        "transition-opacity duration-200",
-        "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200",
-      )}
-      onPointerLeave={() => setFocusedMarkerIndex(null)}
-      style={{ bottom: Math.max(80, bottomOffset) }}
-    >
-      {markers.map((marker, index) => {
-        const active = marker.ids.includes(activePromptId ?? "");
-        const previewVisible = focusedMarkerIndex === index;
-        const hoverDistance =
-          focusedMarkerIndex === null ? null : Math.abs(index - focusedMarkerIndex);
-        return (
-          <Fragment key={marker.ids.join("|")}>
-            <button
-              type="button"
-              aria-label={t("thread.promptNavigator.jumpTo", { label: marker.label })}
-              onClick={() => onJumpToPrompt(marker.ids[marker.ids.length - 1])}
-              onBlur={() => setFocusedMarkerIndex(null)}
-              onFocus={() => setFocusedMarkerIndex(index)}
-              onPointerEnter={() => setFocusedMarkerIndex(index)}
-              onPointerLeave={() => setFocusedMarkerIndex(null)}
-              className={cn(
-                "absolute left-0 h-4 w-9 -translate-y-1/2 overflow-visible rounded-sm",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60",
-              )}
-              style={{ top: `${marker.topPercent}%` }}
-            >
-              <span
-                aria-hidden
-                data-testid="prompt-rail-marker"
-                className={cn(
-                  "absolute left-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full",
-                  "transition-[width,background-color,opacity,height] duration-150",
-                  railMarkerTone(hoverDistance, active),
-                )}
-                style={{
-                  height: markerHeight(hoverDistance),
-                  width: markerWidth(hoverDistance),
-                }}
-              />
-            </button>
-            <div
-              ref={makeInert}
-              aria-hidden
-              data-testid={previewVisible ? "prompt-rail-preview" : undefined}
-              className={cn(
-                "pointer-events-none absolute left-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] -translate-y-1/2 rounded-panel px-4 py-3 text-left",
-                floatingSurfaceElevationClassName,
-                "transition-[opacity,transform] duration-150",
-                previewVisible
-                  ? "translate-x-0 scale-100 opacity-100"
-                  : "-translate-x-2 scale-[0.98] opacity-0",
-              )}
-              style={{ top: `${marker.topPercent}%` }}
-            >
-              {previewVisible ? (
-                <>
-                  <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">
-                    {marker.preview}
-                  </div>
-                  {marker.answerPreview ? (
-                    <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-[14px] leading-6 text-muted-foreground dark:text-white/55">
-                      <MarkdownText
-                        className={cn(
-                          "max-w-none text-[14px] leading-6 text-inherit",
-                          "[--tw-prose-body:currentColor] [--tw-prose-headings:currentColor] [--tw-prose-bold:currentColor]",
-                          "prose-headings:my-0 prose-h1:text-[14px] prose-h2:text-[14px] prose-h3:text-[14px] prose-h4:text-[14px]",
-                          "prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-0",
-                        )}
-                      >
-                        {marker.answerPreview}
-                      </MarkdownText>
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
-          </Fragment>
-        );
-      })}
-    </div>
-  );
-}
-
-function makeInert(node: HTMLDivElement | null): void {
-  if (node) node.inert = true;
-}
-
-function measurePrompts(
-  scrollEl: HTMLElement,
-  anchors: PromptAnchor[],
-  scrollRange: number,
-): MeasuredPrompt[] {
-  const elements = new Map<string, HTMLElement>();
-  for (const element of scrollEl.querySelectorAll<HTMLElement>("[data-user-prompt-id]")) {
-    const id = element.dataset.userPromptId;
-    if (id !== undefined && !elements.has(id)) elements.set(id, element);
-  }
-  return anchors.flatMap((anchor) => {
-    const target = elements.get(anchor.id);
-    if (!target) return [];
-    const top = Math.max(0, Math.min(scrollRange, promptTop(scrollEl, target) - 16));
-    return [{
-      ...anchor,
-      top,
-      topPercent: clamp((top / scrollRange) * 100, 2, 98),
-    }];
-  });
-}
-
-function groupPromptMarkers(
-  measured: MeasuredPrompt[],
-  railHeight: number,
-): PromptMarker[] {
-  if (measured.length === 0) return [];
-  if (measured.length >= DENSE_PROMPT_THRESHOLD) {
-    return bucketPromptMarkers(measured, railHeight);
-  }
-
-  return measured.map((prompt) => ({
-    answerPreview: prompt.answerPreview,
-    count: 1,
-    ids: [prompt.id],
-    label: prompt.label,
-    preview: prompt.preview,
-    topPercent: prompt.topPercent,
-  }));
-}
-
-function bucketPromptMarkers(
-  measured: MeasuredPrompt[],
-  railHeight: number,
-): PromptMarker[] {
-  const bucketCount = railHeight > 0
-    ? clamp(
-      Math.floor(railHeight / DENSE_BUCKET_HEIGHT_PX),
-      1,
-      DENSE_BUCKET_MAX_COUNT,
-    )
-    : DENSE_BUCKET_FALLBACK_COUNT;
-  const buckets = Array.from({ length: bucketCount }, () => [] as MeasuredPrompt[]);
-
-  for (const [index, prompt] of measured.entries()) {
-    const bucketIndex = Math.floor((index / measured.length) * bucketCount);
-    buckets[bucketIndex].push(prompt);
-  }
-
-  return buckets.flatMap((bucket) => {
-    if (bucket.length === 0) return [];
-    const latest = bucket[bucket.length - 1];
-    const topPercent =
-      bucket.reduce((sum, prompt) => sum + prompt.topPercent, 0) / bucket.length;
-    return [{
-      count: bucket.length,
-      ids: bucket.map((prompt) => prompt.id),
-      label: bucket.length === 1
-        ? latest.label
-        : groupedPromptLabel(bucket.length, latest.label),
-      answerPreview: latest.answerPreview,
-      preview: latest.preview,
-      topPercent,
-    }];
-  });
-}
-
-function distributeMarkerPositions(markers: PromptMarker[], railHeight: number): PromptMarker[] {
-  const height = railHeight > 0 ? railHeight : RAIL_FALLBACK_HEIGHT_PX;
-  if (markers.length <= 1) {
-    return markers.map((marker) => ({ ...marker, topPercent: 50 }));
-  }
-
-  const availableHeight = Math.max(0, height - MARKER_STACK_GAP_PX);
-  const stepPx = Math.min(MARKER_STACK_GAP_PX, availableHeight / (markers.length - 1));
-  const stackHeight = stepPx * (markers.length - 1);
-  const firstMarkerPx = (height - stackHeight) / 2;
-
-  return markers.map((marker, index) => ({
-    ...marker,
-    topPercent: ((firstMarkerPx + stepPx * index) / height) * 100,
-  }));
-}
-
-function activePromptForScroll(
-  measured: MeasuredPrompt[],
-  scrollTop: number,
-): string | null {
-  if (measured.length === 0) return null;
-  const cursor = scrollTop + 96;
-  let lower = 0;
-  let upper = measured.length - 1;
-  let activeIndex = 0;
-  while (lower <= upper) {
-    const middle = Math.floor((lower + upper) / 2);
-    if (measured[middle].top <= cursor) {
-      activeIndex = middle;
-      lower = middle + 1;
-    } else {
-      upper = middle - 1;
+    measure();
+    const content = scroller.firstElementChild;
+    const observer = new ResizeObserver(entries => {
+      dirty ||= entries.length === 0;
+      for (const { target, contentRect: { width } } of entries) {
+        const previous = observedWidths.get(target);
+        observedWidths.set(target, width);
+        dirty ||= previous === undefined || Math.abs(width - previous) >= 0.5;
+      }
+      // Streaming often grows only the tail. Probe one anchor before remeasuring all rows.
+      const last = positions.at(-1);
+      dirty ||= !tail?.isConnected || !last || !Number.isFinite(last.top)
+        || Math.abs(readPromptTop(scroller.getBoundingClientRect().top, scroller.scrollTop, tail) - last.top) >= 0.5;
+      if (dirty) schedule();
+    });
+    for (const element of [scroller, content]) {
+      if (!element) continue;
+      if (element instanceof HTMLElement && element.clientWidth > 0) observedWidths.set(element, element.clientWidth);
+      observer.observe(element);
     }
-  }
-  return measured[activeIndex].id;
-}
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      scroller.removeEventListener("scroll", schedule);
+    };
+  }, [showRail, userIds, scrollRef]);
 
-function groupedPromptLabel(count: number, latestLabel: string): string {
-  return `${count} prompts, latest: ${latestLabel}`;
-}
+  const centerMarker = (rail: HTMLDivElement, index: number) => {
+    const target = markerTop(index) - height / 2;
+    const maxScroll = rail.scrollHeight - rail.clientHeight;
+    const clamped = Math.max(0, maxScroll > 0 ? Math.min(maxScroll, target) : target);
+    if (Math.abs(rail.scrollTop - clamped) > 0.5) {
+      rail.scrollTop = clamped;
+      programmaticScrollRef.current = rail.scrollTop;
+    }
+    setScrollTop(rail.scrollTop);
+  };
 
-function markerWidth(hoverDistance: number | null): number {
-  if (hoverDistance === null) return MARKER_BASE_WIDTH_PX;
-  return HOVER_MARKER_WIDTHS_PX[hoverDistance] ?? MARKER_BASE_WIDTH_PX;
-}
+  const activeIndex = activeId ? anchorPositions.get(activeId) : undefined;
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!inside.current && rail && activeIndex !== undefined) centerMarker(rail, activeIndex);
+  }, [activeIndex, anchorPositions, height, padding]);
 
-function markerHeight(hoverDistance: number | null): number {
-  return hoverDistance === 0 ? 3 : 2;
-}
+  if (!showRail) return null;
+  const preview = focused === null ? undefined : prompts[focused];
+  const preferredTabStop = focused ?? activeIndex ?? first;
+  const tabStopIndex = preferredTabStop >= first && preferredTabStop < end ? preferredTabStop : first;
+  const moveFocus = (index: number) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const next = Math.max(0, Math.min(prompts.length - 1, index));
+    centerMarker(rail, next);
+    setFocused(next);
+    requestAnimationFrame(() => rail.querySelector<HTMLButtonElement>('[data-prompt-index="' + next + '"]')?.focus());
+  };
 
-function railMarkerTone(hoverDistance: number | null, active: boolean): string {
-  if (hoverDistance === 0) {
-    return "bg-[#222222] opacity-100 dark:bg-white";
-  }
-  if (hoverDistance !== null && hoverDistance < HOVER_MARKER_WIDTHS_PX.length) {
-    return "bg-[#d0d0d0] opacity-100 dark:bg-white/35";
-  }
-  if (active) {
-    return "bg-[#6f6f6f] opacity-100 dark:bg-white/55";
-  }
-  return "bg-[#d8d8d8] opacity-100 dark:bg-white/25";
-}
+  const previewProps = preview && focused !== null ? {
+    "aria-hidden": true,
+    "data-testid": "prompt-rail-preview",
+    ref: (node: HTMLDivElement | null) => { if (node) node.inert = true; },
+    className: cn("pointer-events-none absolute start-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] rounded-panel px-4 py-3 text-start",
+      motionAllowed ? "origin-left rtl:origin-right transition-[top] duration-150 ease-out" : "-translate-y-1/2", floatingSurfaceElevationClassName),
+    style: { top: Math.max(60, Math.min(height - 60, markerTop(focused) - scrollTop)) },
+    children: <>
+      <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">{preview.preview || preview.label}</div>
+      {preview.answerPreview && <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
+        <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
+      </div>}
+    </>,
+  } : null;
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
+  return <nav
+    ref={frameRef}
+    aria-label={t("thread.promptNavigator.railAria")}
+    className="thread-prompt-rail pointer-events-auto absolute inset-y-[10%] z-20 w-9"
+    style={frame ? { top: frame.center, bottom: "auto", height: frame.height, transform: "translateY(-50%)" } : undefined}
+    onPointerEnter={() => { inside.current = true; }}
+    onPointerLeave={() => { inside.current = false; setFocused(null); }}
+  >
+    <div ref={railRef} data-testid="prompt-rail-scroll" className="thread-prompt-rail-scroll h-full overflow-y-auto overscroll-contain"
+      onScroll={(event) => {
+        const nextTop = event.currentTarget.scrollTop;
+        setScrollTop(nextTop);
+        const expected = programmaticScrollRef.current;
+        programmaticScrollRef.current = null;
+        if (expected === null || Math.abs(nextTop - expected) > 1) setFocused(null);
+      }}>
+      <div className="relative w-9" style={{ height: contentHeight }}>
+        {prompts.slice(first, end).map((anchor, offset) => {
+          const index = first + offset;
+          const distance = focused === null ? null : Math.abs(index - focused);
+          const active = anchor.id === activeId;
+          return <button key={anchor.id} type="button" data-prompt-index={index}
+            tabIndex={index === tabStopIndex ? 0 : -1}
+            aria-label={t("thread.promptNavigator.jumpTo", { label: anchor.label })}
+            aria-current={active ? "location" : undefined}
+            onClick={() => onJumpToPrompt(anchor.id)}
+            onFocus={() => { inside.current = true; setFocused(index); }}
+            onBlur={(event) => {
+              if (frameRef.current?.contains(event.relatedTarget as Node | null)) return;
+              inside.current = false;
+              setFocused(null);
+            }}
+            onPointerEnter={() => setFocused(index)}
+            onPointerLeave={() => setFocused(null)}
+            onKeyDown={(event) => {
+              const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: prompts.length - 1 }[event.key];
+              if (next !== undefined) { event.preventDefault(); moveFocus(next); }
+            }}
+            className="absolute start-0 h-4 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            style={{ top: markerTop(index) }}>
+            <span aria-hidden data-testid="prompt-rail-marker"
+              className={cn("absolute start-0 top-1/2 -translate-y-1/2 rounded-full transition-[width,height,background-color] duration-150 ease-out motion-reduce:transition-none",
+                distance === 0 ? "bg-foreground" : active ? "bg-foreground/60" : "bg-foreground/20")}
+              style={{ width: distance === null ? 9 : WIDTHS[distance] ?? 9, height: distance === 0 ? 3 : 2 }} />
+          </button>;
+        })}
+      </div>
+    </div>
+    {motionAllowed ? (
+      <AnimatePresence>
+        {previewProps && <m.div key="prompt-rail-preview" {...previewProps}
+          initial={{ opacity: 0, x: -6, scale: 0.97, y: "-50%" }}
+          animate={{ opacity: 1, x: 0, scale: 1, y: "-50%" }}
+          exit={{ opacity: 0, x: -4, scale: 0.97, y: "-50%" }}
+          transition={MOTION_SPRINGS.snappy} />}
+      </AnimatePresence>
+    ) : previewProps && <div {...previewProps} />}
+  </nav>;
+});

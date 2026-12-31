@@ -1,10 +1,3 @@
-"""Registry for speech-to-text providers.
-
-Provider-specific HTTP adapters live in ``nanobot.providers.transcription``.
-This module is the app-level source of truth for provider names, aliases,
-default models, and adapter class paths.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,8 +7,6 @@ from typing import Any, Protocol
 
 
 class TranscriptionProviderAdapter(Protocol):
-    """Runtime protocol implemented by provider-specific transcription adapters."""
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -50,7 +41,7 @@ TRANSCRIPTION_PROVIDERS: tuple[TranscriptionProviderSpec, ...] = (
     ),
     TranscriptionProviderSpec(
         name="openai",
-        default_model="whisper-1",
+        default_model="gpt-transcribe",
         adapter="nanobot.providers.transcription:OpenAITranscriptionProvider",
     ),
     TranscriptionProviderSpec(

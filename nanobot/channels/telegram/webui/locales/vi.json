@@ -7,20 +7,22 @@
         "label": "Token bot",
         "placeholder": "123456:ABC..."
       },
-      "proxy": {
-        "label": "Proxy mạng",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "Dùng proxy"
       },
       "allowFrom": {
         "label": "Người dùng được phép",
         "placeholder": "* hoặc ID người dùng Telegram"
       },
+      "language": {
+        "label": "Ngôn ngữ lệnh",
+        "placeholder": "Theo Telegram"
+      },
       "groupPolicy": {
-        "label": "Hành vi trong nhóm",
+        "label": "Quy tắc nhóm",
         "choices": {
           "mention": "Chỉ khi được nhắc",
-          "open": "Mọi tin nhắn",
-          "allowlist": "Danh sách cho phép"
+          "open": "Mọi tin nhắn"
         }
       },
       "mode": {
@@ -54,7 +56,7 @@
         }
       },
       "inlineKeyboards": {
-        "label": "Bàn phím nội tuyến",
+        "label": "Nút tin nhắn",
         "choices": {
           "true": "Bật",
           "false": "Tắt"
@@ -67,8 +69,25 @@
           "false": "Tắt"
         }
       },
+      "coalesceToolHints": {
+        "label": "Gộp các thông báo dùng công cụ liên tiếp",
+        "choices": {
+          "true": "Bật",
+          "false": "Tắt"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Dùng AI đặt tên chủ đề trong chat riêng",
+        "choices": {
+          "true": "Bật",
+          "false": "Tắt"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Độ dài tối đa của tên chủ đề (1–128 ký tự)"
+      },
       "streamEditInterval": {
-        "label": "Khoảng thời gian cập nhật luồng"
+        "label": "Khoảng cập nhật (giây)"
       },
       "webhookUrl": {
         "label": "URL webhook"
@@ -86,7 +105,7 @@
         "label": "Mã thông báo bí mật Webhook"
       },
       "webhookMaxConnections": {
-        "label": "Kết nối webhook tối đa"
+        "label": "Giới hạn kết nối Webhook"
       }
     }
   }

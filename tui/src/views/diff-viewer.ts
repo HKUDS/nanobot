@@ -18,12 +18,13 @@ import { hideScrollbars } from "../rendering/scrollbox"
 export interface DiffViewerTheme {
   text: ColorInput
   muted: ColorInput
-  border: ColorInput
   accent: ColorInput
   success: ColorInput
   error: ColorInput
   addedBackground: ColorInput | null
   removedBackground: ColorInput | null
+  selectionBackground: ColorInput
+  selectionForeground: ColorInput
   syntax: SyntaxStyle
 }
 
@@ -36,7 +37,6 @@ function editKey(edit: FileEditEvent): string {
   return [edit.call_id, edit.tool, edit.path].filter(Boolean).join("|") || "unknown"
 }
 
-/** Merge start/end frames without discarding the final patch payload. */
 export function mergeFileEdits(
   previous: FileEditEvent[],
   incoming: FileEditEvent[],
@@ -49,7 +49,6 @@ export function mergeFileEdits(
   return [...edits.values()]
 }
 
-/** File edits from the newest user turn only; never leak an older turn into /diff. */
 export function latestTurnFileEdits(messages: HistoryMessage[]): FileEditEvent[] {
   let edits: FileEditEvent[] = []
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -94,7 +93,6 @@ function stat(edit: FileEditEvent): string {
   return `+${added} -${deleted}`
 }
 
-/** Full-screen, read-only projection of file-edit events owned by the session. */
 export class DiffViewer {
   readonly root: BoxRenderable
   private readonly header: TextRenderable
@@ -160,7 +158,7 @@ export class DiffViewer {
     hideScrollbars(this.scroll)
     this.footer = new TextRenderable(renderer, {
       id: "nanobot-tui-diff-footer",
-      content: "←/→ file   pgup/pgdn scroll   esc close",
+      content: "←/→ file   ↑/↓ pgup/pgdn scroll   esc close",
       width: "100%",
       height: 1,
       flexShrink: 0,
@@ -187,7 +185,6 @@ export class DiffViewer {
     this.selected = Math.max(0, selectedKey
       ? this.items.findIndex((item) => item.key === selectedKey)
       : Math.min(this.selected, this.items.length - 1))
-    if (this.selected < 0) this.selected = 0
     this.render()
   }
 
@@ -199,6 +196,11 @@ export class DiffViewer {
     if (!this.visible) return false
     if (key.name === "escape") {
       this.hide()
+      return true
+    }
+    if (!key.ctrl && !key.meta && (key.name === "up" || key.name === "down" || key.name === "k" || key.name === "j")) {
+      const direction = key.name === "up" || key.name === "k" ? -1 : 1
+      this.scroll.scrollBy(direction)
       return true
     }
     if (key.name === "pageup" || key.name === "pagedown") {
@@ -222,9 +224,11 @@ export class DiffViewer {
   }
 
   resize(width: number): void {
-    this.footer.content = width >= 58
-      ? "←/→ file   pgup/pgdn scroll   home/end   esc close"
-      : "←/→ file   pgup/pgdn   esc"
+    this.footer.content = width >= 66
+      ? "←/→ file   ↑/↓ j/k pgup/pgdn scroll   home/end   esc close"
+      : width >= 58
+        ? "←/→ file   ↑/↓ pgup/pgdn scroll   esc close"
+        : "←/→ file   pgup/pgdn   esc"
   }
 
   setTheme(theme: DiffViewerTheme): void {
@@ -233,7 +237,7 @@ export class DiffViewer {
     this.header.fg = theme.text
     this.fileHeader.fg = theme.muted
     this.footer.fg = theme.muted
-    this.render()
+    if (this.visible) this.render()
     void this.renderer.idle().catch(() => {}).finally(() => previousSyntax.destroy())
   }
 
@@ -244,6 +248,7 @@ export class DiffViewer {
   private select(direction: -1 | 1): void {
     if (this.items.length < 2) return
     this.selected = (this.selected + direction + this.items.length) % this.items.length
+    this.scroll.scrollTo(0)
     this.render()
   }
 
@@ -295,8 +300,8 @@ export class DiffViewer {
         removedLineNumberBg: this.theme.removedBackground || RGBA.defaultBackground(),
         addedSignColor: this.theme.success,
         removedSignColor: this.theme.error,
-        selectionBg: this.theme.border,
-        selectionFg: this.theme.text,
+        selectionBg: this.theme.selectionBackground,
+        selectionFg: this.theme.selectionForeground,
       }))
       if (edit.diff?.truncated) {
         this.scroll.add(this.text("… Diff truncated by the gateway; line counts may be larger.", "accent"))

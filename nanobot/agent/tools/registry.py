@@ -1,58 +1,62 @@
-"""Tool registry for dynamic tool management."""
-
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
-from nanobot.agent.tools.context import ContextAware, current_request_context
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META, ContextAware, current_request_context
 
 if TYPE_CHECKING:
     from nanobot.runtime_context import RuntimeContextProvider
 
+_ERROR_HINT = (
+    "\n\n[Consider this result in the context of the user's goal "
+    "and decide whether and how to proceed.]"
+)
 
-def is_tool_error_result(result: Any) -> bool:
+
+def with_tool_error_hint(payload: str) -> str:
+    if payload.endswith(_ERROR_HINT):
+        return payload
+    return payload + _ERROR_HINT
+
+
+def is_tool_error_result(result: Any) -> TypeGuard[ToolResult]:
     return isinstance(result, ToolResult) and result.is_error
 
 
 class ToolRegistry:
-    """
-    Registry for agent tools.
-
-    Allows dynamic registration and execution of tools.
-    """
+    disabled_names: frozenset[str] = frozenset()
 
     def __init__(self):
         self._tools: dict[str, Tool] = {}
         self._cached_definitions: list[dict[str, Any]] | None = None
 
     def register(self, tool: Tool) -> None:
-        """Register a tool."""
         self._tools[tool.name] = tool
         self._cached_definitions = None
 
     def unregister(self, name: str) -> None:
-        """Unregister a tool by name."""
         self._tools.pop(name, None)
         self._cached_definitions = None
 
+    def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
+        return _AllowedTools(self, disabled) if disabled - self.disabled_names else self
+
     def get(self, name: str) -> Tool | None:
-        """Get a tool by name."""
         return self._tools.get(name)
 
     def get_runtime_context_providers(self) -> list[RuntimeContextProvider]:
-        """Return tool-owned providers in stable tool-name order."""
         providers: list[RuntimeContextProvider] = []
-        for name in sorted(self._tools):
-            provider = self._tools[name].runtime_context_provider()
+        for name in sorted(self.tool_names):
+            tool = self.get(name)
+            provider = tool.runtime_context_provider() if tool is not None else None
             if provider is not None:
                 providers.append(provider)
         return providers
 
     @staticmethod
     def _lookup_key(name: str) -> str:
-        """Normalize names for suggestions only; never for execution."""
         return "".join(ch.lower() for ch in name if ch.isalnum())
 
     def _suggest_name(self, name: str) -> str | None:
@@ -61,7 +65,7 @@ class ToolRegistry:
             return None
         matches = [
             registered
-            for registered in self._tools
+            for registered in self.tool_names
             if self._lookup_key(registered) == key
         ]
         if len(matches) == 1:
@@ -69,12 +73,10 @@ class ToolRegistry:
         return None
 
     def has(self, name: str) -> bool:
-        """Check if a tool is registered."""
         return self.get(name) is not None
 
     @staticmethod
     def _schema_name(schema: dict[str, Any]) -> str:
-        """Extract a normalized tool name from either OpenAI or flat schemas."""
         fn = schema.get("function")
         if isinstance(fn, dict):
             name = cast(dict[str, Any], fn).get("name")
@@ -84,12 +86,6 @@ class ToolRegistry:
         return name if isinstance(name, str) else ""
 
     def get_definitions(self) -> list[dict[str, Any]]:
-        """Get tool definitions with stable ordering for cache-friendly prompts.
-
-        Built-in tools are sorted first as a stable prefix, then MCP tools are
-        sorted and appended. The result is cached until the next
-        register/unregister call.
-        """
         if self._cached_definitions is None:
             definitions = [tool.to_schema() for tool in self._tools.values()]
             builtins: list[dict[str, Any]] = []
@@ -112,7 +108,6 @@ class ToolRegistry:
         name: str,
         params: Any,
     ) -> tuple[Tool | None, Any, str | None]:
-        """Resolve, cast, and validate one tool call."""
         tool = self.get(name)
         if not tool:
             suggestion = self._suggest_name(str(name))
@@ -122,10 +117,12 @@ class ToolRegistry:
                     f"Error: Tool '{name}' not found.{hint} Available: {', '.join(self.tool_names)}"
                 )
             )
-        # Compatibility for external tools that still implement the legacy
-        # setter protocol. Built-ins read the authoritative ContextVar
-        # directly and never copy routing state.
-        if isinstance(tool, ContextAware) and (ctx := current_request_context()) is not None:
+        ctx = current_request_context()
+        if ctx and ctx.metadata.get(BACKGROUND_CHECK_META) and name in {
+            "message", "send_session_message", "cron", "local_trigger", "subagent",
+        }:
+            return tool, params, ToolResult.error(f"Error: {name} is unavailable during a background check")
+        if isinstance(tool, ContextAware) and ctx is not None:
             tool.set_context(ctx)
 
         params = self._coerce_params(tool, params)
@@ -138,13 +135,13 @@ class ToolRegistry:
                 )
             )
 
-        cast_params = tool.cast_params(cast(dict[str, Any], params))
-        errors = tool.validate_params(cast_params)
+        arguments = cast(dict[str, Any], params)
+        errors = tool.validate_params(arguments)
         if errors:
-            return tool, cast_params, (
+            return tool, arguments, (
                 ToolResult.error(f"Error: Invalid parameters for tool '{name}': " + "; ".join(errors))
             )
-        return tool, cast_params, None
+        return tool, arguments, None
 
     @classmethod
     def _coerce_argument_value(cls, value: Any) -> Any:
@@ -185,24 +182,24 @@ class ToolRegistry:
         return cls._coerce_argument_value(arguments_payload.get("arguments"))
 
     async def execute(self, name: str, params: Any) -> Any:
-        """Execute a tool by name with given parameters."""
-        hint = "\n\n[Analyze the error above and try a different approach.]"
         tool, params, error = self.prepare_call(name, params)
         if error:
-            return ToolResult.error(str(error) + hint)
+            return ToolResult.error(with_tool_error_hint(str(error)))
 
         try:
-            assert tool is not None  # guarded by prepare_call()
+            assert tool is not None
             result = await tool.execute(**params)
             if is_tool_error_result(result):
-                return ToolResult.error(str(result) + hint)
+                return ToolResult.error(
+                    with_tool_error_hint(str(result)),
+                    error_code=result.error_code,
+                )
             return result
         except Exception as e:
-            return ToolResult.error(f"Error executing {name}: {str(e)}" + hint)
+            return ToolResult.error(with_tool_error_hint(f"Error executing {name}: {str(e)}"))
 
     @property
     def tool_names(self) -> list[str]:
-        """Get list of registered tool names."""
         return list(self._tools.keys())
 
     def __len__(self) -> int:
@@ -210,3 +207,28 @@ class ToolRegistry:
 
     def __contains__(self, name: str) -> bool:
         return self.has(name)
+
+
+class _AllowedTools(ToolRegistry):
+    def __init__(self, source: ToolRegistry, disabled: frozenset[str]) -> None:
+        super().__init__()
+        self._source = source
+        self.disabled_names = source.disabled_names | disabled
+        self._snapshot: list[dict[str, Any]] | None = None
+
+    def get(self, name: str) -> Tool | None:
+        return None if name in self.disabled_names else self._source.get(name)
+
+    @property
+    def tool_names(self) -> list[str]:
+        return [name for name in self._source.tool_names if name not in self.disabled_names]
+
+    def __len__(self) -> int:
+        return len(self.tool_names)
+
+    def get_definitions(self) -> list[dict[str, Any]]:
+        snapshot = self._source.get_definitions()
+        if snapshot is not self._snapshot or self._cached_definitions is None:
+            self._snapshot = snapshot
+            self._cached_definitions = [s for s in snapshot if self._schema_name(s) not in self.disabled_names]
+        return self._cached_definitions

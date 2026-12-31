@@ -3,12 +3,14 @@ import type { TFunction } from "i18next";
 type ChannelFieldMessages = {
   label: string;
   placeholder?: string;
+  description?: string;
   choices?: Record<string, string>;
 };
 
 export type ChannelMessages = {
   displayName?: string;
   setup: {
+    privacyNotice?: string;
     primaryAction?: string;
     docsLabel?: string;
     officialLabel?: string;

@@ -20,22 +20,21 @@
         }
       },
       "groupPolicy": {
-        "label": "グループでの動作",
+        "label": "グループのルール",
         "choices": {
           "mention": "メンションのみ",
-          "open": "すべてのメッセージ",
-          "allowlist": "許可リスト"
+          "open": "全メッセージ"
         }
       },
       "allowFrom": {
-        "label": "許可するユーザー",
+        "label": "許可ユーザー",
         "placeholder": "ユーザー ID（カンマ区切り）"
       },
       "topicIsolation": {
-        "label": "トピック分離",
+        "label": "トピック別セッション",
         "choices": {
-          "true": "トピックごとにセッションを分離",
-          "false": "グループでセッションを共有"
+          "true": "個別セッション",
+          "false": "共有セッション"
         }
       },
       "name": {
@@ -54,7 +53,7 @@
         "label": "完了絵文字"
       },
       "toolHintPrefix": {
-        "label": "ツールヒントの接頭辞"
+        "label": "ヒントの接頭辞"
       },
       "replyToMessage": {
         "label": "メッセージに返信する",
@@ -73,6 +72,7 @@
     }
   },
   "custom": {
+    "addAssistant": "別のアシスタントを追加",
     "toggleAssistant": "アシスタント {{name}} を有効にする",
     "configured": "接続済み",
     "needsSetup": "認可が必要",
@@ -82,6 +82,15 @@
     "waiting": "認可を待っています...",
     "connected": "Feishu に接続しました。",
     "stopped": "接続を停止しました。",
-    "connecting": "接続中..."
+    "expired": "この Feishu 接続は期限切れです。もう一度開始してください。",
+    "failed": "Feishu に接続できません。もう一度お試しください。",
+    "connecting": "接続中...",
+    "reauthorize": "再認証",
+    "removeAssistant": "削除",
+    "removeAssistantLabel": "{{name}} を削除",
+    "removeAssistantTitle": "{{name}} を削除しますか？",
+    "removeAssistantDescription": "このアシスタントとペアリング済みユーザーを停止・削除します。他の Feishu アシスタントには影響しません。",
+    "removeLastAssistantDescription": "このアシスタントを停止し、Feishu の認証情報とペアリング済みユーザーを消去します。後で再度認証できます。",
+    "removeAssistantConfirm": "アシスタントを削除"
   }
 }

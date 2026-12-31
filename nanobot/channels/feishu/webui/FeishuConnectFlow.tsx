@@ -1,48 +1,42 @@
-import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 
-import { channelTranslator } from "@/channel-plugins/i18n";
 import { ChannelQrConnectFlow } from "@/components/settings/channels/ChannelQrConnectFlow";
 import type { NanobotFeaturesPayload } from "@/lib/types";
 
+import { FeishuConnectFlowView, useFeishuConnectLabels } from "./FeishuConnectFlowView";
+
 export function FeishuConnectFlow({
-  token,
   instanceId = "default",
+  domain = "feishu",
   mode = "replace",
   idleLabel,
+  scanAgainLabel,
   connectRequestId,
   onFeaturesUpdate,
+  renderActions,
 }: {
   token: string;
   instanceId?: string;
+  domain?: string;
   mode?: "replace" | "create";
   idleLabel?: string;
+  scanAgainLabel?: string;
   connectRequestId?: number;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
+  renderActions?: (connectButton: ReactNode) => ReactNode;
 }) {
-  const { t } = useTranslation();
-  const tx = channelTranslator(t, "feishu");
+  const labels = useFeishuConnectLabels();
+  const resolvedDomain = domain.trim().toLowerCase() === "lark" ? "lark" : "feishu";
   return (
     <ChannelQrConnectFlow
-      token={token}
       channelName="feishu"
-      startParams={{ domain: "feishu", instance_id: instanceId, mode }}
+      startParams={{ domain: resolvedDomain, instance_id: instanceId, mode }}
       idleLabel={idleLabel}
       connectRequestId={connectRequestId}
       onFeaturesUpdate={onFeaturesUpdate}
-      labels={{
-        qrAlt: tx("custom.qrAlt", "Feishu connection QR code"),
-        scanTitle: tx("custom.scanTitle", "Scan with Feishu"),
-        scanDescription: tx(
-          "custom.scanDescription",
-          "Use Feishu or Lark on your phone to scan this code. nanobot will finish setup automatically after authorization.",
-        ),
-        waiting: tx("custom.waiting", "Waiting for authorization..."),
-        connected: tx("custom.connected", "Feishu is connected."),
-        stopped: tx("custom.stopped", "Connection stopped."),
-        connecting: tx("custom.connecting", "Connecting..."),
-        scanAgain: t("settings.channels.scanAgain", { defaultValue: "Scan again" }),
-        connect: t("settings.channels.connect", { defaultValue: "Connect" }),
-      }}
+      labels={scanAgainLabel ? { ...labels, scanAgain: scanAgainLabel } : labels}
+      renderActions={renderActions}
+      renderView={(props) => <FeishuConnectFlowView {...props} scanAgainLabel={scanAgainLabel} />}
     />
   );
 }

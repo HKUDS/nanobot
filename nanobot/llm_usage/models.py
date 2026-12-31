@@ -1,21 +1,13 @@
-"""Content-free records emitted for physical LLM provider calls."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from nanobot.llm_usage.context import LLMUsageSource
-from nanobot.providers.base import LLMUsage
+from nanobot.llm_usage.types import LLMUsage
 
 
 @dataclass(frozen=True, slots=True)
 class LLMCallRecord:
-    """The small, chart-oriented result of one provider call attempt.
-
-    Request messages, response text, reasoning, and tool payloads deliberately do
-    not belong to this contract. Sessions already own that content.
-    """
-
     started_at_ms: int
     duration_ms: int
     provider: str

@@ -1,0 +1,69 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Signal iestatīšanu",
+    "officialLabel": "Atvērt signal-cli pamācību",
+    "fields": {
+      "phoneNumber": {
+        "label": "Tālruņa numurs",
+        "placeholder": "+1234567890"
+      },
+      "daemonHost": {
+        "label": "Dēmona resursdators",
+        "placeholder": "localhost"
+      },
+      "daemonPort": {
+        "label": "Dēmona ports",
+        "placeholder": "8080"
+      },
+      "dm_allowFrom": {
+        "label": "Atļautie tiešo ziņojumu lietotāji",
+        "placeholder": "Tālruņu numuri vai UUID"
+      },
+      "group_allowFrom": {
+        "label": "Atļautās grupas",
+        "placeholder": "Grupu ID"
+      },
+      "groupMessageBufferSize": {
+        "label": "Konteksta ziņojumi"
+      },
+      "attachmentsDir": {
+        "label": "Pielikumu direktorija"
+      },
+      "dm_enabled": {
+        "label": "Iespējot tiešos ziņojumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "dm_policy": {
+        "label": "Piekļuve tiešajiem ziņojumiem",
+        "choices": {
+          "allowlist": "Atļauto saraksts",
+          "open": "Atvērta"
+        }
+      },
+      "group_enabled": {
+        "label": "Iespējot grupas",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "group_policy": {
+        "label": "Piekļuve grupām",
+        "choices": {
+          "allowlist": "Atļauto saraksts",
+          "open": "Atvērta"
+        }
+      },
+      "group_requireMention": {
+        "label": "Pieprasīt pieminēšanu grupā",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  }
+}

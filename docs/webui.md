@@ -2,53 +2,30 @@
 
 <!-- Meta description: Run nanobot from a browser WebUI with persistent and temporary chats, visible tool activity, workspace controls, Apps, skill discovery, settings, and Automations. -->
 
-The WebUI is nanobot's browser workbench for persistent topics, grouped
-conversation panes, temporary chats, visible agent activity, workspace controls,
-Apps, skill discovery, settings, and Automations in one place. It shares the
-gateway and saved sessions with the native terminal client.
+The WebUI is nanobot's browser workbench. It is included with `nanobot-ai` and shares the same gateway, settings, and saved conversations as the terminal UI (TUI).
 
-For a visual tour, see the [README feature gallery](../README.md#-webui).
-This guide follows the current source tree; some features are newer than the
-published release.
-
-The published `nanobot-ai` wheel already includes the WebUI bundle. You only need
-the `webui/` source directory when you are changing the frontend itself.
+The chat interface draws inspiration from [agent-chat-ui](https://github.com/langchain-ai/agent-chat-ui).
 
 ## Open the WebUI
-
-Use the launcher:
 
 ```bash
 nanobot webui
 ```
 
-`nanobot webui` creates the config/workspace when needed, enables the local
-WebSocket channel after confirmation, generates a WebUI bootstrap secret when
-one is missing, starts or joins the same on-demand gateway used by the native
-TUI, and opens the browser. With a fresh config,
-it can open before a model is configured so you can finish setup in **Settings
-→ Models**. The first-run path binds the WebUI to `127.0.0.1` by default, so
-it is not available from other devices on your LAN. While the launcher remains
-attached, it mirrors new log output from that exact gateway instance in the
-terminal without replaying older logs.
+On a fresh install, nanobot creates your config and workspace, starts the local gateway, and opens a signed-in browser window at `http://127.0.0.1:8765` (accessible only from your computer). Before your first chat, add a provider and model in **Settings → Models** (see [Configure Your Model](./quick-start.md#2-configure-your-model)).
 
-After model setup, explicitly promote the shared gateway when you do not want to keep a client open:
+You can also open **Set up model** beside the send arrow. If you have already typed a message, your draft stays in the composer when you return from settings. Nothing is sent until you send it yourself.
 
-```bash
-nanobot gateway --background
-```
+With the official installer, the gateway stays running in the background after you close the browser or terminal. Manage it with `nanobot gateway status`, `logs`, `restart`, and `stop`. For other install methods (such as `uv` or `pip`), use `nanobot webui --detach` or `nanobot gateway --background` to keep it running in the background.
 
-`nanobot webui --background` is retained only to print migration guidance. This keeps one
-unambiguous owner for persistent process lifecycle.
+To sign in from another browser on the same machine, copy the **complete login link** printed in the terminal (shaped like `http://127.0.0.1:8765/#...`, including everything after `#`)—the bare address without the `#...` token will not sign a new browser in. Keep that link private. Use `nanobot webui --no-open` to print the link without launching a browser.
 
-Each foreground WebUI or TUI launcher releases only its own client. The last
-interactive launcher stops an on-demand gateway. `nanobot gateway --background` makes the
-gateway persistent; manage it with `nanobot gateway status`, `nanobot gateway
-logs`, `nanobot gateway restart`, and `nanobot gateway stop`.
+In the nanobot desktop app, the native window signs in to its own gateway for you, so Settings has no **Sign out** action for that connection. A browser tab connected to the same gateway can still sign out. Remote connections and model-provider accounts have their own controls.
 
-Manual config still works. Same-machine localhost WebUI access can run without
-a browser password. Set `tokenIssueSecret` when you intentionally expose the
-WebUI beyond localhost or want a browser password:
+<details>
+<summary>Manual configuration for the local WebUI</summary>
+
+Localhost access does not require a browser password by default. To require a password or allow access from other devices, set `tokenIssueSecret` in `~/.nanobot/config.json`:
 
 ```json
 {
@@ -63,465 +40,232 @@ WebUI beyond localhost or want a browser password:
 }
 ```
 
-The WebUI is served by the WebSocket channel on port `8765` by default. The
-gateway health endpoint, `18790` by default, is not the browser UI.
+</details>
 
-## First 10 Minutes
+### macOS Dock icon
 
-Use the WebUI as the primary setup surface:
+On a local macOS desktop, `nanobot webui` adds a Dock shortcut to your running WebUI (`--no-dock` disables it). Quitting or hiding the Dock icon only hides the shortcut; it does not stop the gateway or running tasks.
 
-1. Open **Settings → Models** and configure a provider, credential, and active model preset.
-2. Send `Hello!` in a new topic to prove the selected model works.
-3. Start a separate topic before project work, then choose the intended workspace and access mode.
-4. Add only one capability next: a chat channel in **Settings → Channels**, a web/voice/image provider in **Settings**, or an App/MCP integration in **Apps**.
-5. Restart when the WebUI shows a restart requirement, then test that capability with the smallest possible request.
+## Overview
 
-This path avoids hand-editing `config.json` for normal setup. Use the reference docs when you need an option the WebUI does not expose or when you manage config as code.
+In a Mac desktop window with the red, yellow, and green buttons next to the toolbar, drag the window by the empty space between controls. The cat opens the overview, and toolbar buttons keep their usual actions. In a browser, use the browser's own title bar to move its window.
 
-## What It Is For
-
-| Area | Use it for |
+| Area | What you can do |
 |---|---|
-| Topics | Start persistent topics or temporary chats; switch, search, reorder, fork, or delete persistent topics |
-| Conversation groups | Arrange up to four independent topics in one workbench with resizable panes |
-| Agent activity | See thinking, tool calls, file edits with diffs, command output, and generated artifacts in context |
-| Context usage | Inspect current context size, per-round token and cache usage, and compaction progress |
-| Workspace | Pick the project workspace before asking for file or shell work |
-| Access | Choose the access mode for local capabilities allowed by your gateway configuration |
-| Composer | Send text, images, voice input, slash commands, and `@` mentions for topics, Apps, or MCP presets |
-| Channels | Connect and validate chat platforms, install their optional support, and manage saved channel setup |
-| Apps | Install, test, update, and use local CLI App adapters and MCP presets |
-| Skills | Inspect and manage installed skills, or discover skills from supported marketplaces |
-| Automations | Review, search, run, pause, edit, and delete scheduled and local-trigger agent turns |
-| Settings | Adjust models, providers, image generation, voice, web tools, runtime, and safety options |
+| Topics | Start persistent topics or temporary chats; search, rename, archive, fork, or delete topics |
+| Conversation groups | Work in up to four topics side by side with resizable panes |
+| Activity & context | Inspect reasoning, tool calls, file diffs, token/cache usage, and the file graph |
+| Workspace & Access | Pick a project folder and choose **Workspace only** or **Full access** |
+| Composer | Send text, images, files, videos, voice input, `!` shell commands, `/` commands, and `@` mentions |
+| Channels | Connect Telegram, Discord, Slack, Feishu, WeChat, Linear, and more with guided setup |
+| Apps | Manage Agent Plugins, CLI Apps, and MCP servers |
+| Skills | Inspect installed skills or discover new ones from skills.sh and SkillHub |
+| Automations | Review, run, disable/enable, edit, and delete scheduled tasks and local triggers |
+| Settings | Configure models, providers, capabilities, appearance, and updates |
 
-### Optional GitHub invitation
+## Topics and Panes
 
-Returning users may see an illustrated invitation to star nanobot on GitHub.
-It follows the WebUI language and theme; the button's star animation also
-supports keyboard focus and respects reduced-motion preferences. **Maybe later**,
-the close button, or Escape dismisses it for now. **Don't ask again** or opening
-GitHub from the invitation stops future reminders for the gateway instance,
-including in other browsers. Starring is optional and never required to use nanobot.
+Each topic in **Overview** keeps its own history, title, project folder, and linked automations. Use **New topic** for a fresh context, or **New chat from here** to branch off an existing conversation without changing the original.
 
-## Topic Workspace
+The agent can name a saved topic once the task is clear, or rename it when you switch tasks. Follow-up questions usually keep the same name. Rename the topic yourself to keep a fixed label. Until a title is set, **Overview** shows the opening message, shortened to one line.
 
-The sidebar is the topic switcher. Each topic keeps its own history, title,
-workspace selection, and linked automations. Use a new topic when you want a
-separate context; use fork when you want to continue from an existing point
-without changing the original thread.
+- **Organize:** Use **Rename** in a topic's menu (or double-click its title) to edit a title inline. Renaming, archiving, and deleting update the list immediately. Use **Undo** on the notice to reverse an archive or cancel a pending deletion. If a topic has linked automations, review them before confirming deletion.
+- **Bulk actions:** Use a topic row's selection circle, `Cmd/Ctrl+Click`, or **More actions → Select stale 7d** to archive or delete multiple topics at once (press `Esc` to exit selection mode). Archived topics disappear from the ordinary list in every connected window. To bring one back, open **More actions → Archived** and restore it from its menu. Archiving keeps the conversation history and does not stop running tasks. If you archive a new topic before sending its first message, it disappears without an archived entry. This also works with unsent text or attachments. Choose **Undo** in the notification to get the topic and its draft back. In a split view, archiving a conversation removes just its pane from the group. The remaining panes stay open.
+- **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
+- **Navigate long conversations:** Press `Cmd/Ctrl+F` or open message navigation to search questions and replies in the current conversation, including older messages you haven’t loaded. Select a result to jump to it. Leave the search empty to browse your questions, or use the message rail on wide screens. Scroll past the top (or pull down on touch devices) to load older history. `Cmd/Ctrl+K` searches across conversations.
 
-On touch devices, sidebar action buttons stay visible with larger touch areas
-for topics, conversation groups, panes, and projects. Tap a title to select it
-or the adjacent action button for its menu. Desktop actions still appear on
-hover or keyboard focus. Press Escape in an action menu to return focus to its
-button and continue with Tab, including from the **Move to** submenu. ArrowLeft
-leaves the submenu and returns to **Move to** without closing the parent menu.
-Choosing Rename instead moves focus into the
-dialog; clicking outside a menu keeps focus at the clicked destination.
+### Keyboard shortcuts
 
-Drag a topic within its current sidebar group to keep frequently used work in
-your preferred order. Drag a topic from the sidebar into the composer when you
-want to reference it in the next message instead of switching to it.
+Press `?` outside a text field, `Cmd/Ctrl+/` while typing, or choose **More → Keyboard shortcuts**. To run an action without remembering the keys, open search with `Cmd/Ctrl+K` and type `>` in the empty field. Only commands available in the current view appear. Use `↑` and `↓` to choose, `Enter` to run, or `Esc` to close.
+
+Use `Alt+↑/↓` to switch topics in the same project. Add `Shift` to switch panes instead. `Cmd/Ctrl+Shift+E` archives only the active topic. `F8` focuses the newest actionable notification. Check the topic name, then press `Enter` on **Undo** to restore it.
+
+These shortcuts for switching and archiving stay inactive while the current pane has a draft, even after you move focus. To switch deliberately, use the command list or select a topic. When editing a sent message, resend or cancel the edit before switching or archiving from the command list.
+
+### Edit a sent message
+
+In a saved topic, wait for the reply to finish, then choose **Edit message** beside one of your messages. On mobile, open **Message actions** to find it. Edit the text directly in the bubble. Below it, **×** cancels without changing the conversation or your composer draft. **✓** resends: it replaces the selected message and everything after it in the same topic, then generates a new reply. It does not undo earlier tool actions such as file changes. To keep the original conversation, use **New chat from here** instead.
+
+Other tabs open to the same topic update automatically. A message sent before the resend is discarded if it follows the edited message; a message sent afterward continues the updated conversation.
+
+Original attachments stay with the message; you can add, change, or clear the caption without uploading them again. You cannot add or remove files while editing. If an attachment is missing or you no longer have access to it, resend leaves both the conversation and your draft unchanged. Messages with quotes, mentions, or commands cannot be edited this way.
 
 ### Conversation groups and panes
 
-Open a topic's sidebar action menu and choose **Create group** to turn it into
-a conversation group. Use **Add pane** in the workbench header to start another
-topic alongside it. A group holds up to four panes. To bring in an existing
-topic, drag it onto the group or use **Move to** in its action menu.
+Open a topic's menu and choose **Open in split** (or select multiple topics in **Overview** and choose **Create group**) to arrange up to four topics side by side. Use **Add pane** in the header to start a new blank pane or add an existing topic alongside it.
 
-Use **Pane layout** to choose columns, rows, a grid, BSP, or a main pane with a
-stack. Drag a divider to resize panes. Each pane has its own conversation;
-select one to direct the shared composer to that topic. Group membership and
-layout persist across refreshes. Grouping topics does not merge their histories.
+Selecting a pane targets the composer at that topic. Grouping only arranges panes—it does not merge topic histories. To pull context from another topic, mention it with `@`.
 
-To bring another topic's work into a conversation, select it from the `@` menu
-or drag it from the sidebar into the composer. The agent can read the selected
-session and exchange messages with other saved sessions. See [Composer](#composer)
-for the distinction between an attached reference and plain text.
+<a id="active-conversations"></a>
+<a id="chats"></a>
 
-### Activity and context usage
+### Active topics
 
-The message timeline shows replies and agent activity. Expand the **Worked for**
-section to inspect the reasoning and tool activity for a completed turn.
+Use **Active topics** to return to a recent conversation or one that needs attention, even if it is already visible in a pane. Each row shows why it is there, such as a reply in progress or a new reply waiting. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list. When you archive the conversation you're viewing, you stay in the same split group if another pane remains. Otherwise, nanobot opens the first conversation in panel order from the same project that needs attention or has a new reply. If none needs attention or has a new reply, nanobot opens the first remaining chat in the same project, then looks in other projects. You return to Overview only when no active chats remain.
 
-When the agent writes or edits files, the activity item shows the target path,
-status, and changed line counts. Choose **Settings → Appearance → File edit
-display** to control the detail: **Summary** shows the change summary, **Diff**
-shows available unified patches inline, and **Collapsed diff** lets you expand
-them with **View diff**. Large diffs may hide unchanged lines or truncate the
-inline preview. Select the filename in the activity row to open the read-only
-file preview panel.
+Use the **Group by** and **Filter** icon controls in the panel header when you need to organize or narrow the list. By default, chats remain ungrouped in the order they were added. Grouping by **Status** or **Project** shows each group with its count—hover or open a group on desktop to pick a chat from its cascading submenu, or tap a group on mobile to drill in and return. When grouping by **Project**, standalone topics appear under **Topics**, marked with a speech bubble rather than a folder. The **Topics** group stays visible even when it is the only group. Choose **No grouping** to list topics directly. Filters work independently on both the flat list and any grouping: multiple selections within Status or Project match any selected option (union), combining Status and Project matches both (intersection), and active filters can be cleared at any time. The browser remembers your grouping choice. A fade at the bottom of the list means there are more chats below.
 
-Files open as tabs in one preview pane. Select another file to add or switch a
-tab without reopening the pane; close a tab with its **×**, or close the pane
-with **Escape**. Tabs and width follow each session while the WebUI remains open.
-They are kept only in memory and cleared when that session is deleted or the
-connection ends. The pane overlays the conversation on narrow screens.
+Opening a saved conversation on your computer also adds it to the list on your phone if both are connected to the same gateway. Refreshing or switching devices preserves the order. Starting a saved topic, opening it, or sending a message in WebUI renews its 8-hour **Recently viewed** window without moving an existing entry. Refreshing the page or leaving a tab open doesn't renew it. Replies and automated updates count toward the separate 30-minute **Recently active** window. Use **Pin topic** on any saved row to lock an ongoing task at the top of the panel across the 8-hour expiry window and gateway restarts until you unpin or archive it. Temporary conversations stay on the device where you started them and cannot be pinned.
 
-Text previews include up to 384 KiB, with a notice when the file is truncated.
-Large previews show readable text before adding syntax colors; very large or
-minified source stays plain text. All previewed text remains available for
-selection and browser search, and the code pane scrolls in both directions.
+On desktop, the panel appears automatically when there are active conversations and disappears when the list is empty. Choose **Unpin panel** to use the count in the top bar instead. Hover over the count to preview the list without leaving your draft, then move down to select a conversation. Click the count or press Enter on it to keep the list open. Use Tab to move through its controls and Escape to return to the count.
 
-PNG, JPEG, GIF and WebP files up to 8 MiB can be previewed as images.
-Hover or focus an image file reference for a compact quick look, or select it
-to open the pane. Select the preview image for the full-size viewer, which
-supports zoom controls, pinch-to-zoom and panning. HTML and SVG files remain
-read-only source previews rather than executable pages.
+If you choose **Pin panel** yourself, the panel stays open even when empty. Drag its header or use the arrow keys on the six-dot handle to move it. The browser remembers your choice and the panel position. On mobile, tap the count to open the list.
 
-A plain image file link does not automatically insert a large image into the
-reply. Explicit Markdown images appear inline; image attachments use a compact
-gallery, showing at most four thumbnails before a count of the remaining images.
-An image already displayed inline is not duplicated in the attachment gallery.
+### Model options for a topic
 
-Select a file reference to preview it. Right-click the reference or its preview
-tab to copy its absolute or project-relative path. Keyboard users can focus a
-reference and press **Shift+F10**.
-Paths are resolved on the gateway machine, which may not be the computer running
-your browser. Files outside the project do not have a project-relative path.
-If a reference cannot be resolved, you can still copy the original reference;
-the menu does not invent an absolute path. Finder, external editor and terminal
-launching are not available from this browser menu.
+Open the model preset menu beside the composer to adjust **Reasoning effort** (and **Fast** / **Ultrafast** speed boosts on supported Codex models) for the current topic without changing the shared preset. Switching presets resets these per-topic overrides.
 
-File previews follow the active topic's access mode. Restricted workspace access
-previews only files under the selected workspace. Full Access can preview files
-outside the workspace when that access mode is allowed by the gateway.
+## Composer
 
-Website links normally open in a new browser tab. Right-click a link (or press
-**Shift+F10** while it is focused) for link actions. On mobile, use the reply's
-**Message actions → View links** menu. **Preview website** appears only when the
-current browser and URL allow credential-isolated embedding; otherwise the menu
-explains the restriction and keeps **Open in browser** and **Copy link** available.
-Sites can still refuse embedding through their own security headers. nanobot
-does not proxy pages or bypass those restrictions; use **Open in browser** instead.
+The composer supports text, images, documents, videos, voice input, slash commands, and `@` mentions.
 
-On touch devices with Visual Viewport support, the app follows the visible area
-when the on-screen keyboard opens or pans the page. Navigation and the composer
-stay in view while messages scroll independently. Session search also follows
-the visible area: the search field stays above the keyboard and results scroll
-inside the dialog. In short landscape viewports, its input and results sit side
-by side so a result remains reachable. Taller dialogs scroll from their top
-instead of centering content outside the visible area. The `@` mention and `/` command
-menus use the visible app area above or below the composer, including when the
-keyboard pans the page. Scroll within a menu to reach more results. Mention rows
-use the app's larger touch targets on phones while retaining desktop density.
-In very short, wide viewports (such as landscape with the keyboard open), menus
-sit beside the input instead of overflowing the scrollable composer. Scroll the
-menu for more candidates and the input area for its controls. If the browser
-bars and keyboard leave no usable page area, dismiss
-the keyboard or return to portrait. Pinch zoom keeps the existing layout instead of resizing it to the
-magnified area; normal fitting resumes when
-you return to the default zoom. Non-touch desktop and native-host layout remain
-unchanged.
-
-On touch devices, compact text fields use a readable 16px minimum baseline to
-avoid Safari automatically zooming the page on focus. Desktop field density
-and manual page zoom remain unchanged.
-
-On touch devices, preview tab controls and
-the full-screen image viewer's close button use larger touch areas without
-enlarging the icons. Preview tabs remain horizontally scrollable when space is
-limited.
-
-Open the context indicator beside the composer model badge to see how much of
-the model's context window is in use. The **Recent rounds** chart shows input
-tokens for each logical model round, including tool-call rounds. Hover or focus
-a bar for input tokens, output tokens, generation time, and the KV cache hit
-rate when reported. Provider usage may be estimated or unavailable; these
-figures are not a billing statement.
-
-When nanobot compacts context, the timeline shows its progress and outcome.
-The model continues with a summary and any messages after it; messages covered
-by the summary remain in your chat history but are no longer sent to the model
-verbatim. Use `/compact` to compact the current topic's context manually.
-See [Memory](./memory.md) for compaction and Dream consolidation.
-
-### Delegated work
-
-When nanobot delegates work to subagents, a work group appears under the request
-that started it. Progress continues to update after the main reply finishes.
-Completed tasks stay available for inspection, and refreshing or reopening the
-WebUI restores saved progress and results without restarting the work.
-
-Work groups follow the browser's **Activity details** preference: **Auto** opens
-running work and folds it when all tasks finish; **Expanded** keeps it open by
-default. You can also expand or fold a group manually to check individual
-outcomes, including failures and partial results.
-
-Select a task to open its read-only conversation on the right, or across the
-screen on mobile. Read its messages, tool activity, file edits, and results,
-including formatted Markdown. Closing the details leaves the task running; its
-stop button cancels only that task. Give follow-up instructions to nanobot in
-the main conversation.
-
-These controls appear when the connected host supports subagent tasks. See
-[Subagents](./concepts.md#subagents) for cancellation, saved history, and gateway
-restart behavior.
-
-## Temporary Chats
-
-Use a temporary chat for a conversation that should not be added to nanobot's
-topic history or long-term memory:
-
-1. Select **New topic**.
-2. Select the **Temporary chat** control in the page header.
-3. Send the first message.
-
-You can keep more than one temporary chat open and switch between them under
-**Temporary chats** in the sidebar while the current WebUI connection remains
-open. Reloading or closing the page, restarting the gateway, or losing the
-WebSocket connection ends all of them. They cannot be recovered afterward.
-
-Temporary chats do not create saved files for oversized text tool results; these
-stay in memory and are truncated to the configured tool-result limit. Tool-call
-arguments and execution-error details are hidden from the built-in tool logs,
-while tool activity remains visible in the current chat.
-
-Temporary does not mean consequence-free. Requests still go to the configured
-model provider, and tools can still change files, run commands, or affect
-external services. Files and image artifacts created or exported by tools
-(including images returned by MCP tools) are not erased when the chat closes.
-Temporary chats always use the default workspace in
-Restricted mode; the project picker and Full Access are unavailable. Commands
-and tools that create durable goals, automations, or subagent work are also
-unavailable. Use a regular topic when you need reusable context, scheduled work,
-or a result you must retain.
+- **Sending:** On desktop, `Enter` sends and `Shift+Enter` adds a newline. On touch devices, `Enter` adds a newline and the send button submits.
+- **Queuing while busy:** While nanobot is replying on desktop, pressing `Enter` adds to a waiting message that sends automatically when the reply finishes. Use **Send now** (or press `Enter` on an empty box) to send it immediately as guidance—a dashed border shows when a follow-up is waiting for the model, returning to normal once the model picks it up.
+- **Attachments:** Drop or select images, PDFs, Office documents, or videos (MP4/WebM/MOV, one per message up to 20 MiB; videos play in the WebUI, though the agent cannot analyze video contents yet).
+- **Attach host files by path:** Paste a single path to a file in the topic’s permitted workspace. Its filename stays where you pasted it, even in the middle of a sentence. Select the filename to locate its attachment. Pasting a whole sentence leaves it as text; no file is copied.
+- **Direct shell commands:** Start a message with `!` (such as `!git status`) to run a command directly in the topic's workspace without calling the model.
+- **Mention other topics:** Type `@` to reference other topics in a message—for example, *"Summarize @luma"* or *"Send this update to @luma."*
+- **Voice input:** When voice transcription is enabled in Settings, the empty composer shows a microphone button.
+- **Image generation:** Enable image generation in Settings to create and edit images in chat (see [Image Generation](./image-generation.md)).
 
 ## Workspace and Access
 
-Use the workspace picker to browse folders on the connected nanobot host, enter
-an absolute path, or return to recent and starred projects; favorites persist
-across gateway restarts. The host name appears above saved locations. Project paths refer to
-that machine, not the browser's filesystem.
+The workspace picker opens at the current project. Use the sidebar to start from your home folder, a saved project, or **Desktop** when available. On Windows, open **This PC** in the sidebar, then choose a drive by name and letter in the main pane. Unnamed fixed disks use **Local Disk**. Other drives remain available by letter without probing disconnected devices for a label. On macOS and Linux, click the computer name to browse from the root. The house icon opens your home folder, labeled with its folder name on macOS and **Home** on Linux. These locations belong to the computer running nanobot, even when you connect from another device. To type a path, click the pencil in the address bar or press `Cmd/Ctrl+L`. Choose a suggested folder with the mouse or ↑/↓, then Tab to continue typing or Enter to browse. Only **Confirm** changes the project. Saved topics keep their project folder fixed; start a new topic to work in a different project.
 
-Use the breadcrumb nodes or Back and Forward controls to navigate. **Last
-visited folder** returns directly to the folder you most recently left,
-restoring its directory columns, selected rows, filter, and scroll positions.
-**Filter this folder** only filters the current directory. Click the empty area
-in the path bar or press **Cmd/Ctrl+Shift+G** to enter a host path; Tab completes
-it and Enter opens it. Click outside the input or press Escape to cancel path
-editing; **Confirm** confirms the edited path.
-Browsing does not change the workspace until you choose **Confirm**.
-**Cancel** leaves the current workspace unchanged. Desktop uses directory
-columns with Shift+wheel horizontal scrolling; narrow screens show one folder
-at a time, with favorites and recent projects under **Saved locations**.
-Directory columns settle on complete rows after scrolling.
-
-On a compatible host without the optional directory-browser capabilities,
-manual path entry remains available. Browse and favorite requests are not sent
-to that host. The gateway still validates the selected workspace and owns its
-access policy.
-
-Selecting a project does not replace the configured agent workspace. The two
-paths have different responsibilities:
+Selecting a project folder sets the working directory for files and shell commands without changing your agent's identity or memory:
 
 | Selected project provides | Agent workspace continues to provide |
 |---|---|
 | Project `AGENTS.md` | `SOUL.md` and `USER.md` |
-| Relative file paths and shell working directory | Long-term memory and history |
-| The normal read/write boundary in Restricted mode | Custom skills and instance state |
+| Relative file paths and shell working directory | Long-term memory (`memory/`) |
+| The read/write boundary in **Workspace only** mode | Custom skills (`skills/`) and instance state |
 
-Project-local `SOUL.md` and `USER.md` files are ignored, and the agent workspace's
-`AGENTS.md` is not inherited by a separately selected project. When the selected
-project is the configured agent workspace, both roles naturally use the same
-directory.
+> [!NOTE]
+> Starting a new topic or selecting a different project does not create separate long-term memory. If you need strict separation between clients or users, use [Multiple Instances](./multiple-instances.md).
 
-The access control in the composer controls the local capability level for the
-chat. It does not bypass your gateway, provider, shell sandbox, or operating
-system configuration; it only selects among the capabilities that are already
-available to the current topic.
+Use the access control in the composer to choose between **Workspace only** (file and shell work stays inside the selected project, with narrow read-only access to skills and agent memory wiki) and **Full access** (when allowed by your gateway config). You can switch access mode while a topic is idle.
 
-In Restricted mode, ordinary file and shell work stays inside the selected
-project. To preserve agent continuity, filesystem/search tools receive narrow,
-read-only access to built-in skills, custom skills in the agent workspace, and
-the exact agent `memory/history.jsonl` file. This does not grant access to
-neighboring memory or profile files, and it does not allow writes outside the
-selected project. These tool exceptions do not broaden the browser's file
-preview boundary.
+## Activity, Previews, and Subtasks
 
-Remote WebUI connections may reduce access for the current workspace and may
-select a different workspace by browsing folders or entering its server-side
-path. A remote project change must use Restricted mode; enabling Full Access
-remains limited to local and native clients.
+### Activity and context usage
 
-## Composer
+While nanobot works, the live activity header (such as **Working 5s**) shows its current step and timer; click it to view full reasoning and tool calls (or set **Settings → Appearance → Activity details** to **Expanded**). After a turn finishes, expand **Worked** to inspect the full trace.
 
-With voice transcription configured, the idle composer uses one button for
-voice input when empty and Send when text or attachments are present; speech
-is transcribed into the draft before sending.
+Tasks in persistent topics keep running even if your browser disconnects; status and completed replies sync when you reconnect.
 
-The composer supports plain messages, image attachments, voice input when
-transcription is configured, slash commands, and `@` mentions for installed Apps,
-MCP presets, or persisted topics. Topics have short, pronounceable handles such as
-`@luma`; titles are display text rather than addresses. Select a topic
-from the menu, or drag it from the sidebar, to attach its structured reference.
-Typing the same text without selecting it remains plain text.
+Click the context indicator beside the model badge to inspect:
 
-On touch-primary phones and tablets, **Enter** inserts a newline; tap the send
-arrow to submit. This also applies when a coarse-pointer tablet has a hardware
-keyboard attached. On desktop, **Enter** sends and **Shift+Enter** adds a newline.
-An open slash-command or mention menu takes precedence: Enter selects its item.
+- **Context usage & recent rounds:** Estimated token usage, generation time, and cache hits (estimates only, not a billing statement).
+- **File graph:** Files read since the last compaction and local Markdown links between them. Click any node to inspect its estimated size or preview the file, and scrub the usage bar to replay earlier rounds.
 
-While a response is running, the send arrow delivers a ready draft as guidance
-for the active turn; it does not issue a stop command. Other messages already
-waiting in the queue stay there. On desktop, Enter queues guidance and a second
-Enter with an empty input sends that queued message immediately. Queued messages
-also have a **Send now** action. The primary button shows **Stop** when there is
-no sendable draft; clear the draft or use `/stop` to stop instead of sending it.
+When a conversation grows long, nanobot summarizes earlier turns while keeping your full chat history visible. You can also run `/compact` anytime (see [Memory](./memory.md)).
 
-The agent can inspect an attached topic with `read_session`. It can discover other
-persisted topics with `list_sessions` and send asynchronous messages with
-`send_session_message`; topic messaging is not limited by workspace scope.
-The model badge shows the current model or preset and links to model settings when
-setup is incomplete.
+### File and diagram previews
 
-For image generation, configure an image provider first and then use the WebUI
-image mode from the composer. See [`image-generation.md`](./image-generation.md)
-for provider setup and output behavior.
+In a compatible desktop window, click or right-click a generated document to open the original in its default app or show it in Finder, File Explorer, or your Linux file manager. This works only for an unchanged file in the current local project. The download arrow saves the attached copy, even if the original has changed or disappeared, as long as the copy is still available. Remote hosts and regular browsers keep their download controls.
+
+In a streaming reply, a Mermaid block shows source until its closing fence arrives. The visible diagram then renders while the rest of the reply continues. If the renderer fails to load, a retry icon appears next to Copy. Hover over it or focus it to read the error, or click it to render the diagram again without refreshing the chat.
+
+File edits show the path and changed line counts. Change **Settings → Appearance → Edit preview** between **Summary**, inline **Diff**, and **Collapsed diff**. Click any filename to open a read-only preview tab (text previews up to 384 KiB; PNG/JPEG/GIF/WebP images up to 8 MiB; Markdown renders with a **Source** toggle; Mermaid diagrams render automatically). Right-click a file reference or tab to copy its path.
+
+### Model failures
+
+If a model call fails after automatic retries stop, any partial reply is preserved and the WebUI shows why it failed. Click **Continue** to resume from the saved conversation, or open model settings to fix credentials or switch models. Review completed tool calls before continuing, as the model may re-run tools if needed.
+
+### Delegated work
+
+When nanobot delegates work to subagents, a **Subtasks** bar appears above the composer while tasks are active. Open it to watch live progress, inspect a subtask's read-only trace, or stop an individual subtask. Finished subtasks appear inline beside the message that started them. See [Subagents](./concepts.md#subagents) for cancellation and restart behavior.
+
+## Temporary Chats
+
+Open a new topic and toggle **Temporary chat** in the header when you want a throwaway conversation that does not use your agent profile or long-term memory and is never saved to history.
+
+- You can keep multiple temporary chats open in **Overview** during one browser session.
+- Reloading the page, closing the tab, losing the connection, or restarting the gateway permanently deletes all temporary chats.
+- Temporary chats always run in the default workspace in **Workspace only** mode and cannot create goals, automations, or subagents.
+
+> [!WARNING]
+> Temporary does not mean consequence-free. Prompts still go to your AI provider, and tools can still edit files, run commands, or call external services. Files created by tools are not automatically deleted when the chat closes.
+
+## Channel Chats
+
+In **Overview**, choose a workspace such as **WeChat**, **Feishu**, or **Telegram** to see that platform’s saved conversations. Private chats, groups, and separately recorded group threads open their own history. Accounts on the same platform share a workspace, not a conversation. Each conversation has its own title and `@handle`. If there’s no saved title, WebUI uses a preview of the conversation, or the channel name when there’s no usable preview. You can also find a conversation by `@handle` in the toolbar search.
+
+Sending a new message in WebUI or a connected chat app brings that conversation back to **Overview**. Stopping a reply or checking `/status` leaves it archived.
+
+If you disable a channel and all its conversations are archived, its tab disappears from the active view. Open **More actions → Archived** to find it again.
+
+Nanobot shares the conversation history across the channel and WebUI, but each reply goes only to the place that started the turn. Replies to messages you send in WebUI stream in the browser. For messages sent from the channel, WebUI shows when the conversation is running and refreshes the history after the turn ends. **Stop** can stop work started from either place.
+
+To see which tools ran, open the reply’s message actions and select **Worked**. If there’s no reply, expand **Worked** directly in the thread. Channel history shows tool names, not arguments or raw results.
+
+Only give trusted people access to this WebUI: channel history can include group messages. Channel chats use the gateway's workspace. Start a new channel conversation in the chat app. When you continue it in WebUI, the agent can update its WebUI title without changing the name in the chat app. WebUI cannot clear or delete the original conversation.
 
 ## Channels
 
-Open **Settings → Channels** to connect chat apps without assembling JSON by hand. Search for a platform, open its setup panel, and follow the fields or QR flow shown for that channel. The guided setup can:
+Open **Channels** to connect Telegram, Discord, Slack, Feishu, WeChat, Linear, and other platforms with credential forms or QR codes. On a local WebUI, nanobot can install missing channel packages for you and prompt to restart if needed.
 
-- install missing optional channel support when the WebUI is running locally;
-- collect platform credentials while preserving previously saved values;
-- handle supported QR-based login flows;
-- validate the connection and show actionable setup errors;
-- tell you when the gateway needs to restart.
-
-The platform itself may still require you to create a bot, enable event permissions, copy a token, or configure a webhook. Use [`chat-apps.md`](./chat-apps.md) for those platform-side prerequisites and for manual JSON/reference options.
-
-Test a new channel with a private DM. When a supported channel sends a pairing code, the WebUI surfaces the pending request so you can approve the sender. Keep access narrow; do not use a wildcard allowlist unless public access is intentional.
+Test each new channel with a direct message—if the channel replies with a pairing code, approve it right inside the WebUI. For platform-side setup steps (creating bots, tokens, or permissions), see [Chat Apps](./chat-apps.md).
 
 ## Apps
 
-Open Apps from the sidebar to review and manage installable capabilities. The
-default **Ready** view shows only capabilities that can be used immediately:
+Open **Apps** (optionally toggle **Ready only**) and filter by **Agent Plugins**, **CLI Apps**, or **MCP**:
 
-- **Agent Plugins** are local packages that can bundle skills, MCP servers, or
-  both. A package under `<workspace>/plugins/` is installed but remains inactive
-  until you enable it in Apps.
-- **CLI Apps** are local command-line adapters that nanobot runs on your
-  machine. Their installer manages the executable and exposes its adapter
-  through the same plugin activation model. Installing an adapter does not
-  modify the native desktop or web app it connects to.
-- **MCP** lists Model Context Protocol servers. Presets provide known
-  configurations, and the **Add MCP server** panel accepts stdio, HTTP, and SSE
-  servers. Custom HTTP/SSE servers can use no authentication, OAuth, or request
-  headers. After saving an OAuth server, choose **Connect** to open its sign-in
-  page. Presets such as Xmind, Notion, and Linear already use OAuth. HTTPS and
-  localhost WebUIs return automatically; a remote plain-HTTP WebUI shows one
-  field for pasting the complete localhost callback URL.
+- **Agent Plugins:** Local packages under `<workspace>/plugins/` that bundle skills, MCP servers, or both. Enable them in **Apps** to activate them.
+- **CLI Apps:** Local command-line tool adapters on the nanobot host (run in a limited environment without your provider API keys).
+- **MCP:** Add stdio, HTTP, or SSE Model Context Protocol servers, or pick from built-in presets (including OAuth presets like Notion, Linear, and Xmind, and keyless search presets like Firecrawl and Parallel Search).
 
-CLI Apps run with a limited environment that excludes provider API keys. On
-Unix, they inherit `XDG_RUNTIME_DIR` when it is set in the gateway's environment,
-so desktop CLIs such as Obsidian can locate the running application. Start the
-gateway in the same desktop session as the app to inherit that runtime directory.
-
-Apps intentionally does not list nanobot runtime support packages such as
-`api` or `bedrock`. Those packages enable providers, servers, or channels; they
-are not tools that can be attached to a turn with `@`. Manage them from
-**System**, **Models**, or **Web**. PDF and common Office document readers are
-included in nanobot and activate automatically when a file is attached. The
-equivalent CLI for optional integrations remains `nanobot plugins`. See
-[`cli-reference.md`](./cli-reference.md#optional-features).
-That command manages nanobot runtime extras, not Agent Plugin packages.
-
-Some MCP presets connect to hosted keyless endpoints. For example, the Firecrawl
-preset uses Firecrawl's hosted MCP endpoint for search, scrape, crawl, and
-extraction tools without requiring an API key. This does not replace nanobot's
-built-in web search provider; mention the Firecrawl MCP preset with `@` when a
-turn needs Firecrawl's richer web data tools.
-
-The Parallel Search preset connects to the free, anonymous Parallel Search MCP
-endpoint and exposes `web_search` and `web_fetch` without requiring an API key.
-It is an optional integration and does not replace nanobot's built-in web search
-provider; mention `@parallel-search` when a turn should use it.
-
-After a CLI App or MCP server is available, mention it from the composer with
-`@` to attach that tool to the next message. Plugin-provided skills participate
-in normal skill discovery and can be invoked with `$skill-name`.
+Once enabled, mention a CLI App or MCP server with `@` in the composer to use it in your next message, or invoke plugin skills with `$skill-name`.
 
 ## Skills
 
-Open **Skills → Installed** to review built-in and workspace-provided skills.
-You can search and filter them, inspect their instructions and setup
-requirements, enable or disable them, and delete workspace skills you no longer
-want.
+- **Skills → Installed:** Search, inspect, enable/disable, or delete built-in and workspace skills.
+- **Skills → Marketplace:** Browse and install skills from **skills.sh** (requires Node.js / `npx`) and **SkillHub** (no `npx` needed).
 
-Open **Skills → Discover** to browse or search skills from skills.sh and
-SkillHub. A marketplace skill is copied into the active agent workspace after
-you confirm the installation. skills.sh installation requires Node.js with
-`npx`; SkillHub installation does not.
-
-Marketplace skills are third-party instructions and may include executable
-scripts. Review the source and instructions before installing one, and enable
-only skills you trust with the same files, tools, and credentials available to
-your agent.
+> [!CAUTION]
+> Marketplace skills are third-party instructions and may include scripts. Review them before installing, and only enable skills you trust with your workspace and tools.
 
 ## Automations
 
-Automations are agent turns that run later in a linked topic. Create them from
-the topic or channel where they are supposed to run so nanobot keeps the
-correct target context. When an automation runs, it normally delivers the
-result back to that topic.
+The **Automations** view lets you switch between Tasks and Calendar views, filter by status (**All**, **Active**, **Disabled**, **Needs attention**), and run, disable/enable, edit, or delete scheduled tasks and local triggers. Choosing **Delete** hides the task immediately. Select **Undo** within 8 seconds to keep it; otherwise it is deleted.
 
-For the full automation model, creation flow, trigger CLI usage, and delivery
-semantics, see [`automations.md`](./automations.md).
+Create automations from the topic where you want replies delivered. Local triggers need a message each time they run, so copy their `nanobot trigger ...` command instead of using "Run now". See [Automations](./automations.md) for the complete guide.
 
-There are two user-facing automation types:
+## Settings and Updates
 
-- Scheduled automations, created by the agent's cron tool, run at a time,
-  interval, or cron expression.
-- Local triggers, created with `/trigger <name>`, run when you call a local
-  command such as `nanobot trigger trg_8K4P2Q9X "Review PR #4502"`.
+In the desktop app, open **Settings → System → Local data → Choose source** to copy data from another local nanobot installation. Only new chats are selected by default. You can also copy model settings and API keys if you have not configured a model yet. The current installation and sources with nothing new are excluded, including when you choose a folder manually. Browser tabs and remote connections do not offer this action.
 
-For recurring background checks that should stay quiet unless there is something
-useful to report, use the protected heartbeat job by editing `HEARTBEAT.md`
-instead of creating a chat automation.
+Saving settings does not restart the gateway or disconnect your chat. Run limits apply to newly started work; web search, fetching, and image generation can pick up changes without restarting nanobot. If a setting still needs a restart (for example, a new gateway port or freshly installed channel dependencies), restart when convenient. You can keep using unrelated channels and settings in the meantime. Reverting a pending configuration change clears its notice. Editing the same runtime fields in the gateway’s configuration file uses the same rules.
 
-Use the Automations view to:
+- **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), or choose how much activity/diff detail to show.
+- **Settings → Appearance → Style → Custom** accepts PNG, JPEG or WebP images up to 6 MiB each. **Texture** uses one image for both modes or a different one for each, stored in this browser. Like Paper and Sunset, it fades into the margins during conversations. **Wallpaper** fills the window and shares the image, blur and fade settings across the instance. Switching styles keeps both sets of images.
+- **Notifications:** Open **Settings → Notifications** to turn on **Browser notifications** (alerts you when a background task finishes or needs attention; click **Test notification** to verify) and **Completion sound**. Works on localhost or HTTPS (on iPhone/iPad, open from the Home Screen).
+- **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
 
-- Filter by all, active, paused, needs-attention, or system jobs.
-- Search by task name, message, trigger command, linked topic, schedule, or status.
-- Sort by next run, last run, updated time, or name.
-- Run scheduled automations now.
-- Pause or resume, rename, or delete user-created automations.
-- Copy the CLI command for local triggers.
-- Inspect protected system automations without changing them.
+## Pair a phone
 
-Search accepts plain text and field filters such as `name:backup`,
-`chat:WeChat`, `schedule:09:30`, `cron:"0 23 * * *"`, `trigger`, and
-`status:paused`.
+Open the WebUI at an address your phone can reach. Pairing never changes the listener, restarts the gateway or provides a relay.
 
-An automation without a linked topic cannot be enabled or run from the WebUI,
-because nanobot would not know where to deliver the scheduled turn. Recreate it
-from the target topic or channel so the automation has complete context.
+- On a trusted LAN, you can connect directly to a private IPv4 or IPv6 unique-local address, for example `http://192.168.1.5:8765`. The gateway must already listen there. HTTP and WS send credentials and chats without encryption.
+- For public addresses, hostnames and proxies, use [gateway TLS](./websocket.md#tlsssl) or a local HTTPS reverse proxy such as Tailscale Serve. Preserve the public host and set `X-Forwarded-Proto: https` for HTTP and WebSocket requests. If needed, configure `channels.websocket.publicWsUrl` with the public `wss://` address.
 
-Local triggers do not have a WebUI "Run now" action because each run needs a
-message. Use the copied `nanobot trigger ...` command and replace `"message"`
-with the content that should be delivered.
+1. In **Settings → Devices**, choose **Connect phone** and scan the single-use code within five minutes.
+2. Choose **Allow** only if you just scanned the code yourself. The phone gets access to the WebUI, including chats and settings. Approval expires after 45 seconds or when the code expires, whichever comes first.
+3. To disconnect a phone, remove it from **Devices**. It must pair again to reconnect.
 
-## Settings
+You can also run `nanobot mobile pair --host https://your-host` and approve in the terminal. With `--no-wait` or piped output, approve in **Settings → Devices** instead.
 
-Settings is the control surface for browser-local and gateway-backed
-runtime configuration. Use it to review or adjust model presets, providers,
-image generation, voice transcription, web tools, chat channels, Apps,
-Automations, Skills, runtime identity, and advanced safety controls.
+## Sharing Access
 
-Some settings take effect immediately. Runtime settings that affect the gateway
-or agent process may require a restart; the WebUI shows that requirement next to
-the relevant control.
+The WebUI is an admin workbench for one nanobot instance. Everyone signed in to the WebUI shares all topics and administrative controls—there are no per-user accounts or private topics.
 
-Browser-only display preferences, such as file edit display mode, take effect
-immediately for the current browser and do not change gateway configuration.
+- Only share WebUI access with people you trust to administer the same agent.
+- To let others chat without admin access, connect a [chat app](./chat-apps.md) and approve them via pairing or allowlists.
+- To isolate memory and data between different users or clients, run [separate instances](./multiple-instances.md).
 
 ## LAN Access
 
-To open the WebUI from another device on the same network, bind the WebSocket
-channel to all interfaces and set a token or token issue secret:
+To access the WebUI from another device on your local network, bind it to `0.0.0.0` and set a password (`tokenIssueSecret`):
 
 ```json
 {
@@ -535,106 +279,19 @@ channel to all interfaces and set a token or token issue secret:
 }
 ```
 
-The gateway refuses to start with `host` set to `"0.0.0.0"` unless `token` or
-`tokenIssueSecret` is configured. After the gateway starts, open
-`http://<your-ip>:8765` from the other device and enter the secret in the login
-form.
+The gateway refuses to bind to `0.0.0.0` (or `::`) without `token`, `tokenIssueSecret`, or `trustedProxyAuth`. After restarting, open `http://<your-ip>:8765` on the other device and sign in with your secret.
 
-Plain HTTP is enough for basic WebUI access, but browsers expose microphone
-capture only in secure contexts. Voice input works on same-machine localhost;
-from another device, serve the WebUI over HTTPS with a certificate that device
-trusts. Configure [`sslCertfile` and `sslKeyfile`](./websocket.md#tlsssl) on the
-WebSocket channel and open `https://<your-host>:8765`, or terminate HTTPS at a
-reverse proxy and use that proxy's HTTPS URL.
-
-Remote WebUI clients with a valid token can view and use Apps and installed
-skills. Actions that install missing nanobot support packages or third-party
-marketplace skills are blocked by default. To let trusted remote administrators
-perform those installations through the WebUI, opt in explicitly:
-
-```json
-{
-  "tools": {
-    "webuiAllowRemotePackageInstall": true
-  }
-}
-```
-
-Use this only for a private deployment where every authenticated WebUI user is
-trusted to change nanobot's Python environment and install workspace skill
-instructions or scripts. If you publish the WebUI through Nginx, Caddy,
-Cloudflare Tunnel, or a similar service, treat it as remote access and leave
-package and skill installs disabled unless that is intentional.
-
-Optional feature installs use pip's configured package index, including
-`PIP_INDEX_URL`. skills.sh marketplace installs use `npx` instead.
-
-Leave remote package installs disabled when the WebUI is exposed beyond a
-private, trusted network.
+- **Voice input on LAN:** Browsers require HTTPS for microphone access on non-localhost addresses. Configure [TLS/SSL](./websocket.md#tlsssl) or put an HTTPS reverse proxy in front of the WebUI.
+- **Remote installs:** By default, remote browsers cannot install optional packages or marketplace skills. Only enable `tools.webuiAllowRemotePackageInstall: true` on private deployments where every WebUI user is trusted to install packages and scripts on the host.
 
 ## Troubleshooting
 
-### Links and website previews
-
-HTTP(S) links in replies have a **Link actions** menu: right-click the link or
-press Shift+F10 while it is focused. Touch and hold keeps the browser's native
-link menu. For in-app actions on touch devices, open the message's existing
-**Message actions → View links** entry. It lists only the web links rendered in
-that message, not URLs inside code blocks or file references. Choose a link to
-copy it, open it externally, or preview it beside the current conversation.
-On phone-sized screens, Copy and Message actions sit below the message, leaving
-the full text width available. Message actions opens a bottom sheet; close it
-with its close button, by tapping outside, or with Escape. Desktop keeps the
-hover-triggered message popover.
-On desktop, hovering or focusing a message also reveals a short timestamp below
-its actions: a 24-hour clock for today, or month/day for every other date. Hover
-or focus that label for the full local date and time, including the year. Replies
-use their completion timestamp when available, otherwise their creation timestamp.
-There is no persistent action button beside each link and no custom long-press
-gesture to interfere with scrolling or text selection.
-Ordinary clicks still open links in a browser tab. File and session links keep
-their own behavior.
-
-The sidebar shares space with file previews and has refresh, external-open and
-close controls. Escape closes it when focus is in the nanobot page, unless a
-menu or dialog handles Escape first. Once focus is inside a third-party page,
-use the sidebar's close button. The opened address and width are remembered
-per session for this app connection, not written to browser storage. Returning
-to a session reloads the original address; it does not preserve the website's
-DOM, navigation history or forms. The header shows the **original link**, not a
-live address bar for navigation inside the embedded page.
-
-This is a restricted preview, not a full browser. It requires browser support
-for credentialless iframes and is disabled in the native host until a separate
-untrusted-content boundary is available. Unsupported browsers can still copy
-links and open new tabs. Previews use an opaque-origin sandbox with scripts
-but without same-origin access, forms, popups, downloads or top navigation.
-No gateway token, host bridge or parent storage is passed into the frame.
-
-Sites may refuse embedding via CSP or X-Frame-Options, and sign-in or some
-interactive features may not work. Use **Open in browser** if the frame is blank
-or reports a failure. The browser does not reliably expose an embedding failure
-to nanobot, so a frame load event is not presented as a success signal. Nanobot
-does not proxy pages or bypass their headers. Same-origin nanobot URLs and
-HTTP pages embedded from an HTTPS WebUI are not previewed.
-
-`localhost` and loopback addresses refer to the device running your browser,
-not a remote nanobot gateway. This feature does not forward remote ports.
-
-### Connection checks
-
-If the page does not open, check these in order:
+If the WebUI will not open, check these in order:
 
 1. `nanobot agent -m "Hello!"` works in the same Python environment.
-2. `~/.nanobot/config.json` does not explicitly set `channels.websocket.enabled` to `false`.
-3. `nanobot gateway` is still running.
-4. You are opening port `8765`, not the gateway health port.
-5. LAN access uses `host: "0.0.0.0"` and a token or token issue secret.
+2. `channels.websocket.enabled` is not set to `false` in `~/.nanobot/config.json`.
+3. `nanobot gateway` is running.
+4. You are opening port `8765` (WebUI), not `18790` (gateway health check).
+5. For LAN access, `host` is `"0.0.0.0"` and `tokenIssueSecret` (or `token`) is set.
 
-If voice input asks for a secure connection, use HTTPS with a certificate the
-device trusts. Browsers do not expose microphone capture to
-`http://<your-ip>` origins.
-
-For detailed diagnostics, see
-[`troubleshooting.md#webui-problems`](./troubleshooting.md#webui-problems).
-For frontend development, see [`../webui/README.md`](../webui/README.md).
+For more help, see [WebUI Problems](./troubleshooting.md#webui-problems).

@@ -1,5 +1,3 @@
-"""Workspace access scope and sandbox capability helpers."""
-
 from __future__ import annotations
 
 import os
@@ -29,8 +27,6 @@ _CURRENT_WORKSPACE_SCOPE: ContextVar["WorkspaceScope | None"] = ContextVar(
 
 
 class WorkspaceScopeError(ValueError):
-    """Raised when a requested WebUI workspace scope is invalid."""
-
     status = 400
 
     def __init__(self, message: str, *, status: int = 400) -> None:
@@ -41,8 +37,6 @@ class WorkspaceScopeError(ValueError):
 
 @dataclass(frozen=True)
 class WorkspaceSandboxStatus:
-    """Resolved workspace sandbox state for runtime display and tooling."""
-
     restrict_to_workspace: bool
     workspace_root: str
     level: str
@@ -65,8 +59,6 @@ class WorkspaceSandboxStatus:
 
 @dataclass(frozen=True)
 class WorkspaceScope:
-    """Effective project root and access mode for one agent turn."""
-
     project_path: Path
     access_mode: WorkspaceAccessMode
     restrict_to_workspace: bool
@@ -94,8 +86,6 @@ class WorkspaceScope:
 
 @dataclass(frozen=True)
 class ToolWorkspace:
-    """Workspace policy resolved for a tool call."""
-
     project_path: Path | None
     restrict_to_workspace: bool
     scope: WorkspaceScope | None = None
@@ -109,8 +99,6 @@ class ToolWorkspace:
 
 @dataclass(frozen=True)
 class WorkspaceScopeResolver:
-    """Resolve the effective workspace scope at an agent turn boundary."""
-
     default_workspace: str | Path
     default_restrict_to_workspace: bool
     scoped_channel: str = "websocket"
@@ -143,7 +131,8 @@ class WorkspaceScopeResolver:
         )
 
     def persist_message_scope(self, session: Any, msg: Any) -> None:
-        if getattr(msg, "channel", None) != self.scoped_channel:
+        if (getattr(msg, "channel", None) != self.scoped_channel
+                or not session.key.startswith(f"{self.scoped_channel}:")):
             return
         metadata = getattr(msg, "metadata", None)
         if not isinstance(metadata, dict):
@@ -160,9 +149,18 @@ def workspace_sandbox_status(
     workspace: str | Path,
     environ: dict[str, str] | None = None,
 ) -> WorkspaceSandboxStatus:
-    """Return how workspace restriction is enforced in the current host."""
-
     workspace_root = str(Path(workspace).expanduser().resolve(strict=False))
+    return _workspace_sandbox_status(
+        restrict_to_workspace=restrict_to_workspace,
+        workspace_root=workspace_root,
+        environ=environ,
+    )
+
+
+def _workspace_sandbox_status(
+    *, restrict_to_workspace: bool, workspace_root: str,
+    environ: dict[str, str] | None = None,
+) -> WorkspaceSandboxStatus:
     provider = _env_system_provider(environ)
     if not restrict_to_workspace:
         return WorkspaceSandboxStatus(
@@ -215,9 +213,9 @@ def build_workspace_scope(
         project_path=root,
         access_mode=mode,
         restrict_to_workspace=restrict,
-        sandbox_status=workspace_sandbox_status(
+        sandbox_status=_workspace_sandbox_status(
             restrict_to_workspace=restrict,
-            workspace=root,
+            workspace_root=str(root),
         ),
         source_channel=source_channel,
     )
@@ -243,7 +241,6 @@ def validate_workspace_scope_payload(
     default_restrict_to_workspace: bool,
     source_channel: str | None = None,
 ) -> WorkspaceScope:
-    """Validate a client-requested workspace scope."""
     if raw is None:
         return default_workspace_scope(
             default_workspace,
@@ -284,7 +281,6 @@ def workspace_scope_from_metadata(
     default_restrict_to_workspace: bool,
     source_channel: str | None = None,
 ) -> WorkspaceScope:
-    """Resolve persisted metadata, falling back safely for old or stale sessions."""
     if not isinstance(metadata, dict):
         return default_workspace_scope(
             default_workspace,
@@ -348,10 +344,9 @@ def current_tool_workspace(
     *,
     restrict_to_workspace: bool = False,
     sandbox_restricts_workspace: bool = False,
+    scope: WorkspaceScope | None = None,
 ) -> ToolWorkspace:
-    """Return the workspace/access policy for the current tool call."""
-
-    scope = current_workspace_scope()
+    scope = scope if scope is not None else current_workspace_scope()
     project_path = (
         scope.project_path
         if scope is not None
@@ -370,8 +365,6 @@ def current_tool_workspace(
 
 
 def current_scope_allows_loopback(*, enabled: bool) -> bool:
-    """Return True when the current WebUI Full Access turn may touch loopback URLs."""
-
     scope = current_workspace_scope()
     return bool(
         enabled

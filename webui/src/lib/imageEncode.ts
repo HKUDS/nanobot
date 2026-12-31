@@ -1,11 +1,3 @@
-/**
- * Main-thread client for the image encoder Worker.
- *
- * Lazily boots a single ``imageEncode.worker`` and multiplexes requests onto
- * it by a random request id. Falls back to an inline call when the Worker
- * can't be constructed (tests, ancient browsers) so the Composer always has a
- * working path.
- */
 import {
   encodeImageInWorker,
   type EncodeResponse,
@@ -38,7 +30,6 @@ function bootWorker(): Worker | null {
       entry.resolve(ev.data);
     });
     worker.addEventListener("error", (ev) => {
-      // Cancel every in-flight request on a Worker crash.
       for (const [, entry] of pending) {
         entry.reject(new Error(`image encoder worker error: ${ev.message}`));
       }
@@ -54,27 +45,26 @@ function bootWorker(): Worker | null {
 }
 
 function newId(): string {
-  // ``crypto.randomUUID`` is widely available; fall back to Math.random if not.
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return (crypto as Crypto).randomUUID();
   }
   return `img-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Encode ``file`` off the main thread when possible. Always resolves — errors
- * are returned as ``{ok: false, reason}`` — so callers can render inline
- * validation without wrapping in try/catch. */
-export async function encodeImage(file: File): Promise<EncodeResponse> {
+export async function encodeImage(
+  file: File,
+  options?: { maxBytes?: number },
+): Promise<EncodeResponse> {
   const id = newId();
+  const input = options?.maxBytes !== undefined ? { id, file, maxBytes: options.maxBytes } : { id, file };
   const w = bootWorker();
   if (!w) {
-    // Inline fallback: same logic, just on the main thread.
-    return encodeImageInWorker({ id, file });
+    return encodeImageInWorker(input);
   }
   return new Promise<EncodeResponse>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
-      w.postMessage({ id, file });
+      w.postMessage(input);
     } catch (err) {
       pending.delete(id);
       reject(err instanceof Error ? err : new Error(String(err)));

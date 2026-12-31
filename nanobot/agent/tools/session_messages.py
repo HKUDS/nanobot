@@ -1,11 +1,8 @@
-"""Tools for sending bounded messages between persisted sessions."""
-
 # pyright: reportIncompatibleMethodOverride=false
 
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
@@ -15,6 +12,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentControlError, SubagentService
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, ToolContext, current_request_context
 from nanobot.agent.tools.schema import (
@@ -25,7 +23,7 @@ from nanobot.agent.tools.schema import (
 )
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.runtime_context import RuntimeContextBlock
+from nanobot.runtime_context import RuntimeContextBlock, RuntimeContextProvider
 from nanobot.session.manager import SessionManager
 from nanobot.session.session_handles import (
     SessionHandleResolver,
@@ -43,6 +41,22 @@ MIN_REPLY_TIMEOUT_SECONDS = 5
 MAX_REPLY_TIMEOUT_SECONDS = 60
 
 
+async def session_message_runtime_context(
+    request: RequestContext,
+) -> RuntimeContextBlock | None:
+    envelope = session_message_envelope(request.metadata)
+    if envelope is None:
+        return None
+    source = session_handle_for_name(
+        envelope["source_session_key"],
+        envelope["source_handle"],
+    )
+    content = f"Message from @{source.name}."
+    if envelope["expect_reply"]:
+        content += " Reply with send_session_message."
+    return RuntimeContextBlock(source="session_message", content=content)
+
+
 class SessionMessageError(ValueError):
     pass
 
@@ -55,48 +69,7 @@ class _CancelHandle(Protocol):
 class _PendingReply:
     timeout_seconds: int
     target_handle: str
-    request: SessionMessageEnvelope
     timer: _CancelHandle | None = None
-
-
-@tool_parameters(tool_parameters_schema())
-class ListSessionsTool(Tool):
-    """List the handles of other persisted sessions."""
-
-    def __init__(self, sessions: SessionManager) -> None:
-        self._handles = SessionHandleResolver(sessions)
-
-    @classmethod
-    def create(cls, ctx: ToolContext) -> Tool:
-        if ctx.sessions is None:
-            raise RuntimeError("list_sessions requires a session manager")
-        return cls(ctx.sessions)
-
-    @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.sessions is not None
-
-    @property
-    def name(self) -> str:
-        return "list_sessions"
-
-    @property
-    def description(self) -> str:
-        return "List other persisted sessions by @handle."
-
-    async def execute(self, **kwargs: Any) -> str:
-        request = current_request_context()
-        if request is None or not request.session_key:
-            return ToolResult.error("Error: session context is unavailable")
-        handles = await asyncio.to_thread(self._handles.list_all)
-        return json.dumps(
-            [
-                f"@{handle.name}"
-                for handle in handles
-                if handle.session_key != request.session_key
-            ],
-            ensure_ascii=True,
-        )
 
 
 @tool_parameters(
@@ -113,18 +86,18 @@ class ListSessionsTool(Tool):
     )
 )
 class SendSessionMessageTool(Tool):
-    """Send text to another persisted session."""
-
     def __init__(
         self,
         *,
         sessions: SessionManager,
         bus: MessageBus,
+        subagents: SubagentService | None = None,
         max_messages_per_minute: int = 6,
         schedule_later: Callable[[float, Callable[[], None]], _CancelHandle] | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
         self._bus = bus
+        self._subagents = subagents
         self._handles = SessionHandleResolver(sessions)
         self._max_messages_per_minute = max_messages_per_minute
         self._schedule_later = schedule_later
@@ -141,6 +114,7 @@ class SendSessionMessageTool(Tool):
         return cls(
             sessions=ctx.sessions,
             bus=ctx.bus,
+            subagents=ctx.subagent_service,
             max_messages_per_minute=ctx.config.max_session_messages_per_minute,
         )
 
@@ -154,26 +128,21 @@ class SendSessionMessageTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Send a message to a persisted session by @handle."
+        return "Message a session by @handle or a running subtask by @task-<id> using the ID from subagent create."
 
-    def runtime_context_provider(self):
-        return self._provide_runtime_context
+    def runtime_context_provider(self) -> RuntimeContextProvider:
+        return self._task_context
 
-    async def _provide_runtime_context(
-        self,
-        request: RequestContext,
-    ) -> RuntimeContextBlock | None:
-        envelope = session_message_envelope(request.metadata)
-        if envelope is None:
+    async def _task_context(self, request: RequestContext) -> RuntimeContextBlock | None:
+        if self._subagents is None or self._subagents.task_inbox(request) is None:
             return None
-        source = session_handle_for_name(
-            envelope["source_session_key"],
-            envelope["source_handle"],
+        return RuntimeContextBlock(
+            source="subagent",
+            content=(
+                f"Parent session address for send_session_message: @task-{request.metadata[SUBAGENT_RUN_META]}. "
+                "Use it for milestones or questions. The final result returns automatically."
+            ),
         )
-        content = f"Message from @{source.name}."
-        if envelope["expect_reply"]:
-            content += " Reply with send_session_message."
-        return RuntimeContextBlock(source="session_message", content=content)
 
     async def execute(
         self,
@@ -191,6 +160,7 @@ class SendSessionMessageTool(Tool):
         try:
             target = await self.enqueue(
                 source_session_key=request.session_key,
+                source_generation=request.session_generation,
                 target_handle=to,
                 content=strip_think(content),
                 expect_reply=expect_reply,
@@ -198,12 +168,35 @@ class SendSessionMessageTool(Tool):
             )
         except SessionMessageError as exc:
             return ToolResult.error(f"Error: {exc}")
+        receipt = "Sent." if target.startswith("@task-") else f"Sent to {target}."
         if expect_reply:
-            return (
-                f"Sent to {target}. A timeout notice will arrive after "
-                f"{reply_timeout_seconds}s unless it replies."
-            )
-        return f"Sent to {target}."
+            receipt += f" A timeout notice will arrive after {reply_timeout_seconds}s unless it replies."
+        return receipt
+
+    async def _session_envelope(
+        self, source_session_key: str, target_handle: str, expect_reply: bool,
+    ) -> SessionMessageEnvelope:
+        try:
+            target_name = normalize_session_handle(target_handle)
+        except ValueError as exc:
+            raise SessionMessageError(str(exc)) from exc
+        target = await self._handles.aresolve(target_name)
+        if target is None:
+            raise SessionMessageError(f"session @{target_name} was not found")
+
+        source = await self._handles.ahandle_for_session(source_session_key)
+        if source is None:
+            raise SessionMessageError("source session was not found")
+        if target.session_key == source.session_key:
+            raise SessionMessageError("You cannot send messages to yourself.")
+        return {
+            "message_id": uuid4().hex,
+            "created_at_ms": int(time.time() * 1000),
+            "expect_reply": expect_reply,
+            "source_handle": source.name,
+            "source_session_key": source.session_key,
+            "target_session_key": target.session_key,
+        }
 
     async def enqueue(
         self,
@@ -213,38 +206,22 @@ class SendSessionMessageTool(Tool):
         content: str,
         expect_reply: bool,
         reply_timeout_seconds: int | None = None,
+        source_generation: str | None = None,
     ) -> str:
+        if content.lstrip().startswith("/"):
+            raise SessionMessageError("slash commands cannot be sent between sessions")
         timeout_seconds = self._validate_reply_timeout(expect_reply, reply_timeout_seconds)
-        try:
-            target_name = normalize_session_handle(target_handle)
-        except ValueError as exc:
-            raise SessionMessageError(str(exc)) from exc
-        target = await asyncio.to_thread(self._handles.resolve, target_name)
-        if target is None:
-            raise SessionMessageError(f"session @{target_name} was not found")
-
-        source = await asyncio.to_thread(
-            self._handles.handle_for_session,
-            source_session_key,
-        )
-        if source is None:
-            raise SessionMessageError("source session was not found")
-        envelope: SessionMessageEnvelope = {
-            "message_id": uuid4().hex,
-            "created_at_ms": int(time.time() * 1000),
-            "expect_reply": expect_reply,
-            "source_handle": source.name,
-            "source_session_key": source.session_key,
-            "target_session_key": target.session_key,
-        }
-        reverse_wait_key = (target.session_key, source.session_key)
-        wait_key = (source.session_key, target.session_key)
+        name = target_handle.strip().removeprefix("@").casefold()
+        envelope = None
+        if not name.startswith("task-"):
+            envelope = await self._session_envelope(source_session_key, target_handle, expect_reply)
+            source_session_key = envelope["source_session_key"]
 
         async with self._send_lock:
             now = self._clock()
             cutoff = now - _RATE_LIMIT_WINDOW_SECONDS
             self._prune_expired_rate_limits(cutoff)
-            sent_at = self._sent_at.get(source.session_key)
+            sent_at = self._sent_at.get(source_session_key)
             if sent_at is None:
                 sent_at = deque[float]()
             while sent_at and sent_at[0] <= cutoff:
@@ -254,32 +231,40 @@ class SendSessionMessageTool(Tool):
                     f"session message rate limit reached ({self._max_messages_per_minute}/minute)",
                 )
 
-            await self._bus.publish_inbound(InboundMessage(
-                channel="system",
-                sender_id="session",
-                chat_id=target.session_key,
-                content=content,
-                metadata={SESSION_MESSAGE_METADATA_KEY: envelope},
-                session_key_override=target.session_key,
-                input_role="user",
-            ))
+            if envelope is None:
+                if self._subagents is None:
+                    raise SessionMessageError("task unavailable")
+                try:
+                    target_key = await self._subagents.send_message(
+                        name.removeprefix("task-"), source_session_key, content,
+                        expect_reply=expect_reply, sender_generation=source_generation,
+                    )
+                except SubagentControlError as exc:
+                    raise SessionMessageError(str(exc)) from exc
+            else:
+                target_key = envelope["target_session_key"]
+                await self._bus.publish_inbound(InboundMessage(
+                    channel="system",
+                    sender_id="session",
+                    chat_id=target_key,
+                    content=content,
+                    metadata={SESSION_MESSAGE_METADATA_KEY: envelope},
+                    session_key_override=target_key,
+                    require_existing_session=True,
+                    input_role="user",
+                ))
             sent_at.append(now)
-            self._sent_at[source.session_key] = sent_at
-            self._sent_at.move_to_end(source.session_key)
-            self._cancel_pending_reply(reverse_wait_key)
+            self._sent_at[source_session_key] = sent_at
+            self._sent_at.move_to_end(source_session_key)
+            self._cancel_pending_reply((target_key, source_session_key))
             if timeout_seconds is not None:
+                wait_key = (source_session_key, target_key)
                 self._cancel_pending_reply(wait_key)
-                self._schedule_pending_reply(
-                    wait_key,
-                    timeout_seconds,
-                    target.name,
-                    envelope,
-                )
+                self._schedule_pending_reply(wait_key, timeout_seconds, name)
 
-        return f"@{target.name}"
+        return f"@{name}"
 
     def _prune_expired_rate_limits(self, cutoff: float) -> None:
-        """Drop sources ordered by their most recent successful send."""
         while self._sent_at:
             _, sent_at = next(iter(self._sent_at.items()))
             if sent_at[-1] > cutoff:
@@ -315,13 +300,8 @@ class SendSessionMessageTool(Tool):
         key: tuple[str, str],
         timeout_seconds: int,
         target_handle: str,
-        request: SessionMessageEnvelope,
     ) -> None:
-        pending = _PendingReply(
-            timeout_seconds=timeout_seconds,
-            target_handle=target_handle,
-            request=request,
-        )
+        pending = _PendingReply(timeout_seconds, target_handle)
         self._pending_replies[key] = pending
 
         def expire() -> None:
@@ -350,15 +330,21 @@ class SendSessionMessageTool(Tool):
             if self._pending_replies.get(key) is not expected:
                 return
             self._pending_replies.pop(key, None)
-            source_session_key = expected.request["source_session_key"]
+            source_session_key, target_key = key
+            if expected.target_handle.startswith("task-") and self._subagents is not None:
+                try:
+                    await self._subagents.send_message(
+                        expected.target_handle.removeprefix("task-"), target_key,
+                        f"No reply after {expected.timeout_seconds} seconds.",
+                    )
+                except SubagentControlError:
+                    pass
+                return
             await self._bus.publish_inbound(InboundMessage(
                 channel="system",
                 sender_id="session_timeout",
                 chat_id=source_session_key,
-                content=(
-                    f"No reply from @{expected.target_handle} after "
-                    f"{expected.timeout_seconds} seconds."
-                ),
+                content=f"No reply from @{expected.target_handle} after {expected.timeout_seconds} seconds.",
                 session_key_override=source_session_key,
                 input_role="user",
             ))

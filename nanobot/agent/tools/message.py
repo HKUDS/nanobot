@@ -1,62 +1,60 @@
-"""Message tool for sending messages to users."""
-
 # pyright: reportIncompatibleMethodOverride=false
 
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
-from contextvars import ContextVar, Token
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
-
-from loguru import logger
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import ToolContext, current_request_context
 from nanobot.agent.tools.path_utils import resolve_workspace_path
 from nanobot.agent.tools.schema import ArraySchema, StringSchema, tool_parameters_schema
+from nanobot.bus.delivery import DeliveryRequest
 from nanobot.bus.events import OutboundMessage
 from nanobot.config.paths import get_workspace_path
 from nanobot.security.workspace_access import current_tool_workspace
 
-_CURRENT_MESSAGE_SENDS: ContextVar[set[tuple[str, str]] | None] = ContextVar(
-    "message_sends",
-    default=None,
-)
+
+@dataclass(slots=True)
+class MessageReplyReceipt:
+    target: tuple[str, str] | None
+    input_ids: tuple[str, ...]
+    sent_texts: list[str] = field(default_factory=list)
+
+
+_CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_reply", default=None)
 
 
 @contextmanager
-def capture_message_deliveries() -> Generator[set[tuple[str, str]], None, None]:
-    """Record successful MessageTool targets within one agent run."""
-    sends: set[tuple[str, str]] = set()
-    token = _CURRENT_MESSAGE_SENDS.set(sends)
+def capture_message_reply(
+    target: tuple[str, str] | None, input_ids: tuple[str, ...],
+) -> Generator[MessageReplyReceipt, None, None]:
+    receipt = MessageReplyReceipt(target, input_ids)
+    token = _CURRENT_REPLY.set(receipt)
     try:
-        yield sends
+        yield receipt
     finally:
-        _CURRENT_MESSAGE_SENDS.reset(token)
+        _CURRENT_REPLY.reset(token)
 
 
 @tool_parameters(
     tool_parameters_schema(
         content=StringSchema(
-            "Message content for proactive or cross-channel delivery. "
-            "Do not use this for a normal reply in the current chat."
+            "Message content."
         ),
         channel=StringSchema(
-            "Optional target channel for cross-channel/proactive delivery. "
-            "Do not set this to the current runtime channel for a normal reply."
+            "Target channel; defaults to the current channel."
         ),
         chat_id=StringSchema(
-            "Optional target chat/user ID for cross-channel/proactive delivery. "
+            "Target chat/user ID; defaults to the current chat. "
             "On WebSocket/WebUI turns: omit chat_id to use the server's conversation id "
-            "(never pass client_id values like anon-…). "
-            "Do not set this to the current runtime chat for a normal reply."
+            "(never pass client_id values like anon-…)."
         ),
         media=ArraySchema(
             StringSchema(""),
-            description=(
-                "Optional list of existing file paths to attach. "
-                "Use artifact paths returned by generate_image here when delivering generated images."
-            ),
+            description="Existing file paths to attach to this separate message.",
         ),
         buttons=ArraySchema(
             ArraySchema(StringSchema("Button label")),
@@ -66,8 +64,6 @@ def capture_message_deliveries() -> Generator[set[tuple[str, str]], None, None]:
     )
 )
 class MessageTool(Tool):
-    """Tool to send messages to users on chat channels."""
-
     def __init__(
         self,
         send_callback: Callable[[OutboundMessage], Awaitable[None]] | None = None,
@@ -86,10 +82,6 @@ class MessageTool(Tool):
         self._fallback_chat_id = default_chat_id
         self._fallback_message_id = default_message_id
         self._fallback_metadata: dict[str, Any] = {}
-        self._suppress_delivery_var: ContextVar[bool] = ContextVar(
-            "message_suppress_delivery",
-            default=False,
-        )
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
@@ -101,16 +93,7 @@ class MessageTool(Tool):
         )
 
     def set_send_callback(self, callback: Callable[[OutboundMessage], Awaitable[None]]) -> None:
-        """Set the callback for sending messages."""
         self._send_callback = callback
-
-    def set_suppress_delivery(self, active: bool) -> Token[bool]:
-        """Acknowledge but don't deliver tool sends (heartbeat internal check)."""
-        return self._suppress_delivery_var.set(active)
-
-    def reset_suppress_delivery(self, token: Token[bool]) -> None:
-        """Restore previous delivery-suppression state."""
-        self._suppress_delivery_var.reset(token)
 
     @property
     def name(self) -> str:
@@ -119,19 +102,12 @@ class MessageTool(Tool):
     @property
     def description(self) -> str:
         return (
-            "Proactively send a message to a user/channel, optionally with file attachments. "
-            "Use this for separate sends requested by the user or task, including sends to multiple chats. "
-            "For a normal reply, including a scheduled reminder or report, answer naturally instead: "
-            "nanobot delivers the final reply to the current chat. "
-            "Follow explicit task instructions that require this tool or name other recipients. "
-            "When generate_image creates images in the current chat, use the message tool "
-            "with the artifact paths in the media parameter to deliver the images to the user. "
-            "For proactive attachment delivery, use the 'media' parameter with file paths. "
-            "Do NOT use read_file to send files — that only reads content for your own analysis."
+            "Send separate messages requested by the user or task, optionally with attachments. "
+            "For normal replies, including scheduled reminders and reports, answer directly; "
+            "the final reply is delivered to the current chat automatically."
         )
 
     def _resolve_media(self, media: list[str]) -> list[str]:
-        """Resolve local media attachments and enforce workspace restriction when enabled."""
         resolved: list[str] = []
         access = current_tool_workspace(
             self._workspace,
@@ -157,7 +133,7 @@ class MessageTool(Tool):
         media: list[str] | None = None,
         buttons: Any = None,
         **kwargs: Any,
-    ) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
+    ) -> str:
         from nanobot.utils.helpers import strip_think
 
         content = strip_think(content)
@@ -205,11 +181,6 @@ class MessageTool(Tool):
                 "(e.g. anon-…) are not chat ids."
             )
         chat_id = chat_id or default_chat_id
-        # Only inherit default message_id when targeting the same channel+chat.
-        # Cross-chat sends must not carry the original message_id, because
-        # some channels (e.g. Feishu) use it to determine the target
-        # conversation via their Reply API, which would route the message
-        # to the wrong chat entirely.
         same_target = channel == default_channel and chat_id == default_chat_id
         if same_target:
             message_id = message_id or default_message_id
@@ -229,10 +200,16 @@ class MessageTool(Tool):
                 return ToolResult.error(f"Error: media path is not allowed: {str(e)}")
 
         metadata = dict(default_metadata) if same_target else {}
+        receipt = _CURRENT_REPLY.get()
+        if receipt is not None and receipt.target == (channel, chat_id):
+            metadata["response_input_ids"] = list(receipt.input_ids)
         if message_id:
             metadata["message_id"] = message_id
         if media:
             metadata["_record_channel_delivery"] = True
+        if same_target and request_ctx is not None and request_ctx.session_generation is not None:
+            metadata["_session_key"] = request_ctx.session_key
+            metadata["_session_generation"] = request_ctx.session_generation
 
         msg = OutboundMessage(
             channel=channel,
@@ -241,23 +218,22 @@ class MessageTool(Tool):
             media=media or [],
             buttons=button_rows or [],
             metadata=metadata,
+            delivery=(DeliveryRequest.from_context(
+                default_metadata, request_ctx.session_key, request_ctx.session_generation,
+            ) if request_ctx is not None else None),
         )
-
-        if self._suppress_delivery_var.get():
-            logger.debug("MessageTool: delivery suppressed during internal check")
-            return f"Message acknowledged for {channel}:{chat_id} (not delivered)"
 
         try:
             await self._send_callback(msg)
-            sends = _CURRENT_MESSAGE_SENDS.get()
-            if sends is not None:
-                sends.add((channel, chat_id))
+            if receipt is not None and receipt.target == (channel, chat_id):
+                receipt.sent_texts.append(content)
             media_info = f" with {len(media)} attachments" if media else ""
             button_info = (
                 f" with {sum(len(row) for row in button_rows)} button(s)"
                 if button_rows
                 else ""
             )
-            return f"Message sent to {channel}:{chat_id}{media_info}{button_info}"
+            action = "queued" if msg.delivery is not None else "sent"
+            return f"Message {action} to {channel}:{chat_id}{media_info}{button_info}"
         except Exception as e:
             return ToolResult.error(f"Error sending message: {str(e)}")

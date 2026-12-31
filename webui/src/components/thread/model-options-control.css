@@ -1,0 +1,181 @@
+.thinking-summary,
+.thinking-ticks {
+  display: flex;
+  align-items: center;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  gap: 2px;
+}
+
+.thinking-ticks {
+  gap: 5px;
+  margin-inline-end: 8px;
+  color: hsl(var(--foreground));
+}
+
+.thinking-ticks i,
+.thinking-level i {
+  display: block;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 8px;
+  corner-shape: round;
+  background: hsl(var(--foreground) / 0.42);
+}
+
+.thinking-ticks i[data-current] {
+  width: 2px;
+  height: 10px;
+  background: currentColor;
+}
+
+.thinking-picker {
+  --track-height: 32px;
+  font-size: 12px;
+  text-align: center;
+  user-select: none;
+}
+
+.thinking-picker button {
+  outline-offset: -2px;
+  border-radius: var(--radius-control);
+}
+
+.thinking-heading,
+.thinking-heading button,
+.thinking-title,
+.thinking-help,
+.thinking-extras button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+
+.thinking-heading {
+  padding-inline: 40px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.thinking-heading button {
+  position: absolute;
+  inset-inline-start: 0;
+  width: 36px;
+}
+
+.thinking-heading button::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: hsl(var(--foreground) / 0.055);
+}
+
+.thinking-heading button:hover::before,
+.thinking-extras button[data-preview] {
+  background: hsl(var(--foreground) / 0.08);
+}
+
+.thinking-title {
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.thinking-picker [role="menu"] { padding-inline: 8px; }
+
+.thinking-rail {
+  position: relative;
+  display: flex;
+  touch-action: pan-y pinch-zoom;
+}
+
+.thinking-track,
+.thinking-track::before {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+}
+
+.thinking-track {
+  inset: 0 0 auto;
+  height: var(--track-height);
+  background: var(--control-active-fill);
+}
+
+.thinking-track::before {
+  content: "";
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: min(calc(100% - 4px), calc(var(--fill) + var(--track-height) / 2 - 4px));
+  background: hsl(var(--foreground));
+}
+
+.thinking-track[data-empty]::before { opacity: 0; }
+
+.thinking-level {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  color: hsl(var(--muted-foreground));
+}
+
+.thinking-level > span { display: grid; place-items: center; height: var(--track-height); }
+.thinking-level i { width: 3.5px; height: 3.5px; }
+.thinking-level [data-filled] i { background: hsl(var(--background) / 0.55); }
+.thinking-level[data-preview] { color: hsl(var(--foreground)); font-weight: 600; }
+.thinking-level[data-preview] i { width: 2px; height: 13px; background: hsl(var(--background)); }
+.thinking-level[aria-checked="true"]:not([data-preview]) i { background: transparent; width: 6px; height: 6px; border: 1px solid; }
+.thinking-level[aria-checked="true"] [data-filled] { color: hsl(var(--background)); }
+
+.thinking-help {
+  min-height: 48px;
+  padding-block: 6px;
+  color: hsl(var(--muted-foreground));
+  line-height: 18px;
+}
+
+.thinking-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid hsl(var(--border) / 0.6);
+}
+
+.thinking-extras button {
+  flex: 1 1 auto;
+  gap: 6px;
+  padding-inline: 6px;
+  color: hsl(var(--muted-foreground));
+}
+
+.thinking-extras button[aria-checked="true"] { color: hsl(var(--foreground)); }
+
+@media (max-width: 639px) {
+  .thinking-picker { --track-height: 36px; }
+  .thinking-heading, .thinking-heading button, .thinking-extras button { min-height: 44px; }
+  .thinking-heading button { width: 44px; }
+  .thinking-heading button::before { inset: 7px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .thinking-track::before, .thinking-level i { transition: width 160ms, height 160ms, background-color 150ms; }
+}
+
+@media (forced-colors: active) {
+  .thinking-track, .thinking-ticks i, .thinking-level i { forced-color-adjust: none; }
+  .thinking-track { background: GrayText; }
+  .thinking-track::before, .thinking-ticks i[data-current] { background: Highlight; }
+  .thinking-level i, .thinking-level [data-filled] i, .thinking-level[data-preview] i { background: Canvas; }
+}

@@ -1,10 +1,7 @@
 import * as React from "react";
-
-import {
-  floatingItemClassName,
-  floatingItemFocusClassName,
-} from "@/components/ui/floating-surface";
 import { cn } from "@/lib/utils";
+import { floatingItemClassName, floatingItemFocusClassName } from "./floating-surface";
+import { moveOption } from "./form-control";
 
 interface ComboboxNavigationOptions {
   open: boolean;
@@ -14,120 +11,94 @@ interface ComboboxNavigationOptions {
   onClose: () => void;
 }
 
-export function useComboboxNavigation({
-  open,
-  values,
-  selectedValue,
-  onSelect,
-  onClose,
-}: ComboboxNavigationOptions) {
+interface ActiveOption {
+  value: string | null;
+  source: "initial" | "keyboard" | "pointer";
+}
+
+export function useComboboxNavigation({ open, values, selectedValue, onSelect, onClose }: ComboboxNavigationOptions) {
   const listboxId = React.useId();
-  const [activeValue, setActiveValue] = React.useState<string | null>(null);
+  const optionId = (index: number) => `${listboxId}-option-${index}`;
+  const [active, setActive] = React.useState<ActiveOption>({ value: null, source: "initial" });
+  const expanded = open && values.length > 0;
+  const initial = !open ? null : selectedValue && values.includes(selectedValue) ? selectedValue : values[0] ?? null;
+  const valid = (value: string | null) => open && !!value && values.includes(value);
+  const cleared = active.source === "pointer" && active.value === null;
+  const usingActive = cleared || valid(active.value);
+  const value = usingActive ? active.value : initial;
+  const activeSource = usingActive ? active.source : "initial";
+  const activeIndex = value ? values.indexOf(value) : -1;
+  const activeOptionId = activeIndex < 0 ? undefined : optionId(activeIndex);
 
   React.useEffect(() => {
-    if (!open) {
-      setActiveValue(null);
-      return;
-    }
-    setActiveValue((current) => {
-      if (current && values.includes(current)) return current;
-      if (selectedValue && values.includes(selectedValue)) return selectedValue;
-      return values[0] ?? null;
-    });
+    setActive(current => valid(current.value) || (current.source === "initial" && current.value === initial)
+      ? current : { value: initial, source: "initial" });
   }, [open, selectedValue, values]);
 
-  const activeIndex = activeValue ? values.indexOf(activeValue) : -1;
-  const activeOptionId = activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined;
-
   React.useEffect(() => {
-    if (!activeOptionId) return;
-    const option = document.getElementById(activeOptionId);
-    option?.scrollIntoView?.({ block: "nearest" });
-  }, [activeOptionId]);
-
-  const move = (offset: number) => {
-    if (!values.length) return;
-    const nextIndex = activeIndex < 0
-      ? offset > 0 ? 0 : values.length - 1
-      : (activeIndex + offset + values.length) % values.length;
-    setActiveValue(values[nextIndex]);
-  };
-
-  const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    switch (event.key) {
-      case "ArrowDown":
-        if (values.length) {
-          event.preventDefault();
-          move(1);
-        }
-        break;
-      case "ArrowUp":
-        if (values.length) {
-          event.preventDefault();
-          move(-1);
-        }
-        break;
-      case "Enter":
-        if (activeValue) {
-          event.preventDefault();
-          onSelect(activeValue);
-        }
-        break;
-      case "Escape":
-        event.preventDefault();
-        onClose();
-        break;
+    if (activeOptionId && active.source === "keyboard") {
+      document.getElementById(activeOptionId)?.scrollIntoView?.({ block: "nearest" });
     }
-  };
+  }, [activeOptionId, active.source]);
 
-  const expanded = open && values.length > 0;
   const inputProps = {
     role: "combobox" as const,
     "aria-autocomplete": "list" as const,
     "aria-controls": expanded ? listboxId : undefined,
     "aria-expanded": expanded,
     "aria-activedescendant": expanded ? activeOptionId : undefined,
-    onKeyDown: onInputKeyDown,
+    onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+      if (event.nativeEvent.isComposing) return;
+      const next = moveOption(event, activeIndex, values.length, "combobox");
+      if (next !== undefined) setActive({ value: values[next], source: "keyboard" });
+      else if (event.key === "Enter" && value) {
+        event.preventDefault();
+        onSelect(value);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    },
   };
-
-  const listProps = {
-    id: listboxId,
-    role: "listbox" as const,
-  };
-
-  const getOptionProps = (value: string) => {
-    const index = values.indexOf(value);
-    return {
-      id: `${listboxId}-option-${index}`,
-      role: "option" as const,
-      "aria-selected": value === activeValue,
-      "data-highlighted": value === activeValue ? "" : undefined,
-      tabIndex: -1,
-      onPointerMove: () => setActiveValue(value),
-      onClick: () => onSelect(value),
-    };
-  };
-
-  return { inputProps, listProps, getOptionProps };
+  const listProps = { id: listboxId, role: "listbox" as const };
+  const getOptionProps = (option: string) => ({
+    id: optionId(values.indexOf(option)),
+    role: "option" as const,
+    "aria-selected": option === selectedValue,
+    "data-highlighted": option === value && activeSource !== "pointer" ? "" : undefined,
+    tabIndex: -1,
+    onPointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+      if (event.pointerType !== "touch") setActive(current => current.value === option && current.source === "pointer"
+        ? current : { value: option, source: "pointer" });
+    },
+    onPointerLeave() {
+      setActive(current => current.source === "pointer" && current.value === option ? { value: null, source: "pointer" } : current);
+    },
+    onClick: () => onSelect(option),
+  });
+  return { inputProps, listProps, getOptionProps, activeIndex };
 }
 
-const ComboboxOption = React.forwardRef<
-  HTMLButtonElement,
-  React.ButtonHTMLAttributes<HTMLButtonElement>
->(({ className, type = "button", ...props }, ref) => (
-  <button
-    ref={ref}
-    type={type}
-    className={cn(
-      floatingItemClassName,
-      floatingItemFocusClassName,
-      "w-full cursor-default text-left data-[highlighted]:bg-muted/85 data-[highlighted]:text-foreground",
-      className,
-    )}
-    {...props}
-  />
-));
+export const ComboboxOption = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
+  ({ className, type = "button", onPointerDown, onMouseDown, ...props }, ref) => (
+    <button
+      ref={ref}
+      type={type}
+      {...props}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        if (!event.defaultPrevented) event.preventDefault();
+      }}
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        if (!event.defaultPrevented) event.preventDefault();
+      }}
+      className={cn(
+        floatingItemClassName, floatingItemFocusClassName,
+        "w-full cursor-default text-start settings-hover data-[highlighted]:bg-[var(--control-hover-fill)] data-[highlighted]:text-foreground",
+        className,
+      )}
+    />
+  ),
+);
 ComboboxOption.displayName = "ComboboxOption";
-
-export { ComboboxOption };

@@ -1,7 +1,7 @@
 import { lazy } from "react";
 
 import type { ChannelUiContribution } from "@/channel-plugins/types";
-import { chatAppGuideUrl } from "@/components/settings/channels/catalog";
+import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 import {
   WEIXIN_ADVANCED_FIELD_KEYS,
@@ -20,12 +20,11 @@ const WeixinConnectFlow = lazy(() =>
 export default {
   Panel: WeixinPanel,
   ConnectFlow: WeixinConnectFlow,
-  canConnectBeforeConfigured: true,
   aliases: {
     wechat: {},
   },
   presentation: {
-    logoUrl: "https://weixin.qq.com/favicon.ico",
+    logoUrl: "/brand/channels/wechat.svg",
     displayName: "WeChat",
     initials: "WX",
     color: "#07C160",

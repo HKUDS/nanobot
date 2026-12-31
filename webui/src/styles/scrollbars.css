@@ -1,0 +1,113 @@
+@layer base {
+  * {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-width: thin;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: var(--radius-pill);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@media (forced-colors: none) {
+  :is([data-scroll-x], [data-scroll-y]) {
+    scrollbar-width: none;
+    scrollbar-gutter: auto;
+  }
+  :is([data-scroll-x], [data-scroll-y])::-webkit-scrollbar { display: none; }
+}
+
+@layer base {
+  .scrollbar-anchor {
+    position: sticky;
+    top: 0;
+    height: 0;
+    flex: none;
+    z-index: 2;
+  }
+  [data-scrollbar] {
+    position: absolute;
+    z-index: 2;
+    border-radius: 999px;
+    cursor: default;
+    overflow: clip;
+    user-select: none;
+    transition: opacity 180ms;
+    --thumb-inset: 5px;
+    --thumb-color: var(--scrollbar-thumb);
+  }
+  [data-scrollbar="y"] {
+    inset-inline-end: 0;
+    top: 4px;
+    bottom: 4px;
+    width: 14px;
+  }
+  [data-scrollbar="x"] {
+    inset-inline: 4px;
+    bottom: 0;
+    height: 14px;
+  }
+  .scrollbar-sticky {
+    position: sticky;
+    inset-inline: auto;
+    bottom: var(--scrollbar-bottom, 0px);
+    margin: -14px 4px 0;
+  }
+  [data-scrollbar] > div {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+  }
+  [data-scrollbar="y"] > div { width: 100%; }
+  [data-scrollbar="x"] > div { height: 100%; }
+  [data-scrollbar] > div::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--thumb-inset);
+    border-radius: 999px;
+    background: var(--thumb-color);
+    transition: inset 120ms, background-color 120ms;
+  }
+  [data-scrollbar="x"] > div::before { inset: var(--thumb-inset) 0; }
+  [data-scrollbar]:is(:hover, [data-dragging]) {
+    --thumb-inset: 3px;
+    --thumb-color: var(--scrollbar-thumb-hover);
+    background: hsl(var(--muted) / 0.8);
+  }
+  [data-scrollbar][data-dragging] { --thumb-color: hsl(var(--foreground) / 0.62); }
+  [data-auto-hide-scrollbars] [data-scrollbar]:not([data-scrolling], [data-dragging], :hover) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-scrollbar][data-scrolling] { transition: none; }
+  @media (hover: none) {
+    [data-scrollbar] { pointer-events: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-scrollbar], [data-scrollbar] > div::before { transition: none; }
+  }
+}
+
+@media (forced-colors: active) {
+  [data-scrollbar], .scrollbar-anchor { display: none; }
+  html :is([data-scroll-x], [data-scroll-y]) { scrollbar-width: auto !important; scrollbar-color: auto; }
+  html :is([data-scroll-x], [data-scroll-y])::-webkit-scrollbar { display: block !important; }
+}

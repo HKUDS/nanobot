@@ -13,31 +13,31 @@
         "placeholder": "Enregistré après la connexion QR"
       },
       "sendProgress": {
-        "label": "Envoyer la progression"
+        "label": "Envoyer l’avancement"
       },
       "sendToolHints": {
-        "label": "Envoyer un résumé de l’activité des outils"
+        "label": "Indications des outils"
       },
       "streaming": {
         "label": "Utiliser l’API de streaming"
       },
       "replyProgressMessages": {
-        "label": "Envoyer la progression structurée"
+        "label": "Avancement détaillé"
       },
       "replyProgressMaxMessages": {
-        "label": "Limite de progression structurée"
+        "label": "Limite de messages d’avancement"
       },
       "contextMessageBudget": {
-        "label": "Nombre maximal de messages de contexte"
+        "label": "Limite de messages de contexte"
       },
       "blockStreaming": {
-        "label": "Envoyer la réponse par blocs"
+        "label": "Répondre par blocs"
       },
       "blockStreamingMinChars": {
-        "label": "Taille minimale d’un bloc"
+        "label": "Longueur minimale des blocs (caractères)"
       },
       "blockStreamingMaxMessages": {
-        "label": "Limite de messages par blocs"
+        "label": "Nombre maximal de blocs"
       },
       "baseUrl": {
         "label": "URL de l’API"
@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "QR code de connexion WeChat",
     "scanTitle": "Scanner avec WeChat",
+    "scanDescription": "Scannez avec WeChat pour vous connecter.",
     "waiting": "En attente de lecture du QR code avec WeChat…",
     "connected": "WeChat est connecté.",
     "stopped": "Connexion WeChat arrêtée.",
@@ -69,6 +70,7 @@
     "expired": "La connexion WeChat a expiré. Scannez à nouveau pour vous reconnecter.",
     "failed": "Impossible de connecter WeChat. Réessayez.",
     "verifyPlaceholder": "Code",
-    "verifySubmit": "Vérifier"
+    "verifySubmit": "Vérifier",
+    "switchAccount": "Changer / Reconnecter"
   }
 }

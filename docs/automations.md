@@ -1,284 +1,129 @@
 # Automations
 
-<!-- Meta description: Create, run, and manage nanobot scheduled automations, local triggers, and heartbeat-backed background checks. -->
+<!-- Meta description: Create, run, and manage nanobot scheduled automations, background checks, and local triggers. -->
 
-Automations are agent turns that run later in a linked topic. Use them
-when nanobot should do work without someone actively typing: reminders,
-recurring checks, nightly summaries, CI follow-ups, local script reports, or
-webhook-driven events.
+Automations let nanobot run tasks on its own—reminders, daily summaries, CI follow-ups, local script reports, or quiet background checks.
 
-Create automations from the chat channel or WebUI topic where the
-result should appear. That lets nanobot keep the right session history,
-workspace, and reply target.
+Always create an automation from the WebUI topic or chat channel where you want its replies to appear. Keep `nanobot gateway` running (your WebUI or TUI already runs one; use `nanobot gateway --background` to keep it alive after closing the terminal).
 
 ## Choose an Automation Type
 
-| Type | Starts from | Best for | Created with |
+| Type | Starts from | Best for | How to create |
 |---|---|---|---|
-| Scheduled automation | Time, interval, or cron expression | Recurring reminders, scheduled summaries, one-time future tasks | Ask nanobot in the target topic to schedule it with the `cron` tool |
-| Local trigger | A local `nanobot trigger ...` command | CI jobs, webhooks, shell scripts, generated reports | `/trigger <name>` in the target topic |
-| Heartbeat | Protected system schedule | Quiet recurring checks that should only report useful results | Edit `<workspace>/HEARTBEAT.md` |
-
-The two user-created automation types are scheduled automations and local
-triggers. Heartbeat uses the same background service but is system-managed and
-protected from normal automation edits.
-
-## Before You Create One
-
-Keep `nanobot gateway` running. The gateway owns background delivery for chat
-apps, WebUI topics, scheduled automations, local triggers, heartbeat, and
-Dream jobs.
-
-Use the same workspace and config for the gateway and any process that sends
-local trigger messages. If you run multiple nanobot instances, pass the matching
-`--config` or `--workspace` option to `nanobot trigger`.
-
-Create each automation from the target topic. An automation without a linked
-topic cannot be enabled or run from the WebUI because nanobot would not know
-where to deliver the turn.
+| **Scheduled automation** | A time, interval, or cron schedule | Reminders, daily reports, [background checks](#background-checks) | Ask nanobot in the target chat |
+| **Local trigger** | Running `nanobot trigger ...` from a script or webhook | CI failures, local scripts, external event alerts | Ask nanobot in the target chat, or send `/trigger <name>` |
 
 ## Scheduled Automations
 
-Scheduled automations are created by the agent's `cron` tool. In practice, ask
-nanobot from the target chat or WebUI topic:
+To create a scheduled task, just ask nanobot in the chat where you want the results delivered:
 
 ```text
 Every weekday at 9am, check open pull requests and summarize blockers here.
 ```
 
-or:
-
 ```text
 Tomorrow at 4pm, remind me to send the release notes.
 ```
 
-The cron tool supports interval schedules, cron expressions, and one-time
-scheduled tasks. Cron expressions can include an IANA timezone such as
-`America/Vancouver`; otherwise nanobot uses the runtime default timezone.
+- **Schedules:** Supports one-time dates, recurring intervals, and cron expressions (with optional IANA timezones like `America/Vancouver`).
+- **Delivery:** By default, nanobot sends the final reply back to the chat where the task was created—you do not need to mention a chat ID or channel name. If you want a task to send to additional chats or recipients, say so explicitly in the instructions.
+- **Edit, pause, or inspect runs:** You can manage tasks right in chat—for example, *"Move my daily report from 9am to 10am"*, *"Pause my daily report"*, or *"Show the last five runs of my daily report"*—or use the WebUI **Automations** view.
 
-Scheduled automations normally deliver the result back to the session where they
-were created. Use them for work that should run on a predictable schedule and
-report each run.
+### Background checks
 
-Write what the task should do, such as "Remind me to drink water". nanobot sends
-the final reply to the task's saved chat. You do not need to put a channel, chat
-ID, or a `message` tool call in the instructions for that reply.
+For a background check, tell nanobot what to check, how often, and when to notify you:
 
-For separate sends, specify the recipients in the instructions. The agent can
-still use `message` to send to other chats, send to several recipients, or attach
-files. Existing tasks that explicitly request this tool remain supported.
+```text
+Every 30 minutes, check the weather in Vancouver, BC. Only notify me here if a storm warning is in effect.
+```
 
-For background checks that should stay quiet unless there is something useful to
-report, use heartbeat instead of a user-created scheduled automation.
+Every scheduled task, including existing reminders and reports, runs in a new background chat without the original conversation history. Include everything the task needs in the instructions. For conditional checks, say when to notify you. If there’s nothing to report, the original chat stays quiet.
 
-Repetition alone does not select heartbeat. "Every day at 8am, remind me to
-drink water" needs a cron schedule. "Keep an eye on open issues and tell me
-when one needs attention" can use heartbeat if the check time is flexible.
-Heartbeat does not guarantee a requested time or interval.
+Different tasks can run at the same time. Results for the same chat may share a reply, but each run keeps its own result. Taking over a task before it submits its result prevents a notification. Taking it over later does not retract a queued result.
 
-An upgrade does not overwrite your workspace's `AGENTS.md` or convert existing
-heartbeat entries into cron jobs. The current scheduling rules are included in
-the system prompt. If an old workspace rule directs all recurring tasks to
-heartbeat, update that rule too. To correct an existing reminder, remove its old
-heartbeat entry and create the cron task once. Check the task list to avoid duplicates.
+### Change the chat for a scheduled task
+
+To move a scheduled task to a different chat:
+
+1. Open the task in WebUI **Automations**.
+2. Pick a new destination under **Run and reply in** (chat-app destinations appear once their channel is running and nanobot has received a message there).
+3. Review the task instructions—click **Edit instructions** if you need to update any hardcoded destination text.
+4. Click **Confirm change** (or **Save and change**).
+
+Future replies go to the new chat. The task still runs from its instructions, not that chat’s history. Previous messages stay in the original chat. Note that members of the new chat will see future results, and moving a task does not isolate workspace files or shared memory.
 
 ## Local Triggers
 
-Local triggers let a local script or external service send a message into a
-specific nanobot session later.
+Local triggers let a shell script, CI job, or webhook start a background task and send results to a specific chat. Like a scheduled task, each run starts without the chat’s history. Include the instructions and any notification conditions in the message.
 
-Create the trigger from the chat or WebUI topic where future messages should
-arrive:
+1. In the target chat or WebUI topic, ask nanobot to create a local trigger and give you its delivery command. You can also list, pause, resume, or remove that chat's triggers by asking nanobot. To create one manually, send:
 
 ```text
 /trigger PR review
 ```
 
-nanobot replies with a trigger ID and a command shaped like:
+2. In the WebUI, copy the command from the creation notification or from the trigger's details in **Automations**. In text channels, nanobot replies with the trigger ID and command:
 
 ```bash
 nanobot trigger trg_8K4P2Q9X "Review PR #4502"
 ```
 
-Replace the quoted text with the message nanobot should receive. For generated
-or longer content, pipe stdin:
+3. Run that command whenever an event happens, or pipe longer output through stdin:
 
 ```bash
 generate-report | nanobot trigger trg_8K4P2Q9X
 ```
 
-For multiple instances, use the same config or workspace selector as the
-gateway:
+If a check should stay quiet when there is nothing to report, say so in the message. The run is still recorded in **Automations**.
+
+Keep the selectors in the copied command when you use it in a script. If the named home already pins the gateway's workspace, `--home` is enough:
 
 ```bash
-nanobot trigger --config ./bot-a/config.json trg_8K4P2Q9X "Nightly report"
+nanobot --home ~/.nanobot-work trigger trg_8K4P2Q9X "Nightly report"
+```
+
+When the workspace comes from config, the copied command includes its absolute `--workspace` path so a different working directory or a config edit won't redirect the message. Without `--home`, you can also specify the workspace directly:
+
+```bash
 nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"
 ```
 
-nanobot does not provide a built-in public webhook receiver for local triggers.
-If GitHub, CI, or another external system should wake nanobot, run your own
-small webhook service and have it call `nanobot trigger` after it builds the
-final message.
+> [!NOTE]
+> nanobot does not host a public webhook. Have a trusted receiver verify the event and run the copied command on the gateway host. A trigger ID is not a credential; pausing the trigger does not stop the sender.
 
-## Heartbeat
+## Existing Heartbeat Instructions
 
-Heartbeat is for recurring workspace checks that should usually stay quiet. It
-reads `<workspace>/HEARTBEAT.md`, executes active tasks, and sends only useful or
-actionable results to the most recently active chat target.
+After upgrading, the gateway imports existing `<workspace>/HEARTBEAT.md` instructions once as a background check scheduled every 30 minutes. If Heartbeat was disabled, the task stays disabled. Reports go to a dedicated WebUI topic instead of your most recently active chat.
 
-Use heartbeat for checks such as "watch this repo for important failures" or
-"periodically inspect this workspace and only tell me when action is needed." Use
-a scheduled automation instead when every run should produce a visible reminder
-or report.
+Use **Automations** to edit the instructions or schedule, pause, resume, or delete the task. Later file edits and `gateway.heartbeat` settings no longer control it.
 
-Heartbeat is enabled by default when `nanobot gateway` starts. Configure it in
-[`configuration.md#gateway-heartbeat`](./configuration.md#gateway-heartbeat).
+## Manage Automations in WebUI
 
-## Manage Automations
+Open **Automations** in the WebUI to:
 
-Use the WebUI Automations view to:
-
-- filter by all, active, paused, needs-attention, or system jobs;
-- search by task name, message, trigger command, linked topic, schedule, or
-  status;
-- sort by next run, last run, updated time, or name;
-- run scheduled automations now;
-- pause or resume, rename, or delete user-created automations;
-- copy the CLI command for local triggers;
-- inspect protected system automations without changing them.
-
-Local triggers do not have a WebUI "Run now" action because each run needs a
-message. Copy the `nanobot trigger ...` command from the WebUI and replace
-`"message"` with the content that should be delivered.
-
-### Change the Chat for a Scheduled Task
-
-Open a scheduled task in **Automations**. **Run and reply in** shows its saved chat,
-with the channel logo and name. WebUI chats use the same display names as the
-sidebar. A renamed chat keeps its identity and task binding. Chats with the same
-name show an `@handle` to help you tell them apart.
-
-To change the chat:
-
-1. Select another chat from **Run and reply in**.
-2. Review the task instructions, which are read-only by default. If they need
-   changes, select **Edit instructions**. Remove recipients you no longer want,
-   but keep intended separate sends. Members of the new chat can see future task messages and results.
-3. Select **Confirm change**. Wait for the saved confirmation.
-
-If you edit the instructions, the button becomes **Save and change**. Both
-changes are saved together; nothing is saved when you select **Edit instructions**.
-To change the task name or schedule, use **Edit** in the task details instead.
-
-Select **Cancel** before saving to return to the task without changes. After a
-successful save, select **Change back to** to review a return to the previous
-chat. You must confirm this change too. You can also select a previous chat from
-the list later. This changes future runs; it does not recall messages already sent.
-
-Future runs use the new chat's history and reply there by default. Previous
-messages stay in their original chat. Previous run results remain available.
-Changing the chat does not run the task, enable it, or change its schedule.
-
-You can discuss each new result in that same chat. Background task results also
-return there. If you delete that chat, nanobot asks you to confirm deletion of
-its scheduled tasks as well. Cancelling the deletion keeps the chat and tasks.
-
-The list contains existing chats on the same gateway with the same effective
-workspace and access mode. Chat-app targets need a running channel and a saved
-reply route from an earlier incoming message. If a chat is missing, send nanobot
-a message there and check that its channel is running. Raw recipient IDs,
-cross-host moves, unified sessions, system jobs, and local triggers are not
-supported by this selector. An older gateway keeps the existing read-only view.
-
-If a scheduled turn is running or queued, wait for it to finish before changing
-the chat. The current scheduler also rejects a change while another scheduled
-turn is active. If another editor changes the task, reopen the task and review
-the latest instructions. A rejected save leaves the draft visible.
-
-This changes the whole task chat, not a separate forwarding address. Explicit
-`message` tool instructions can still send elsewhere. Shared workspace files
-and memory remain shared; changing the chat does not create a new security boundary.
-The confirmation screen lets you edit instructions such as "send to the original
-chat" before you save. nanobot does not silently rewrite those instructions.
-
-### Back Up Before Downgrading
-
-Chat changes store a binding version and the session used by each previous run.
-Existing jobs do not need a manual migration when upgrading. Older nanobot
-versions can discard these new fields when they write the cron store. After a
-chat change, that can make old run results unavailable in the WebUI and remove
-protection against stale CLI updates.
-
-Before trying this feature, stop the gateway and other cron writers, then back
-up the complete cron directory in the active instance's data directory. For a
-downgrade after changing a chat, stop those processes again and restore that
-coherent pre-change cron backup. This also restores the old schedules and task
-settings; later changes are not included. Chat messages are not moved or deleted.
+- Filter by status (**All**, **Active**, **Disabled**, **Needs attention**).
+- Search by name, instructions, chat, schedule, or status (e.g. `chat:WeChat`, `status:paused`).
+- Run a scheduled automation immediately, pause/resume it, rename it, or delete it.
+- Copy the `nanobot trigger ...` command for a local trigger.
 
 ## Delivery and Reliability
 
-Automation delivery is workspace-local. Scheduled jobs and local trigger
-deliveries use the same workspace as the gateway.
+Keep these behaviors in mind when relying on automations:
 
-Local trigger messages are written to a durable queue. If the gateway is not
-running yet, the message waits in that workspace. If the linked topic is
-already running a turn, the trigger waits until the session becomes idle instead
-of being injected into the active turn.
-
-The local trigger queue is at-least-once, not exactly-once. If the gateway exits
-after claiming a delivery but before the linked turn completes, the next gateway
-start requeues that delivery. External scripts should make repeated trigger
-messages safe. If the delivery reaches the agent and the turn fails, the
-delivery is marked failed instead of retrying forever.
-
-Each local trigger delivery writes an audit record under
-`<workspace>/triggers/runs`. Run one gateway consumer per workspace; the local
-queue is not a distributed multi-consumer queue.
-
-## Common Patterns
-
-For a nightly report, ask from the target topic:
-
-```text
-Every night at 9pm, review today's workspace changes and summarize anything I should handle tomorrow.
-```
-
-For a CI follow-up, create a trigger once:
-
-```text
-/trigger CI follow-up
-```
-
-Then have your CI or webhook adapter call:
-
-```bash
-nanobot trigger <trigger-id> "Build failed on main. Inspect the logs and suggest the next fix."
-```
-
-For a local report script:
-
-```bash
-generate-report | nanobot trigger <trigger-id>
-```
+- **Missed schedules after downtime:** If the gateway was stopped during a scheduled time, nanobot does **not** replay missed runs when it restarts. Recurring schedules simply wait for their next future run; one-time tasks in the past will not run automatically.
+- **Exact clock times:** Use a cron expression (not an interval) when exact wall-clock timing matters, since intervals recalculate after a run finishes.
+- **Retry on channel failure:** If a chat app is temporarily unreachable before a scheduled reply is sent, the gateway automatically retries for up to one hour (without re-running the model). If a send times out mid-flight, nanobot will not auto-retry to avoid duplicate messages—check the destination first.
+- **Local triggers:** Trigger messages wait in a durable workspace queue if the gateway is offline. A busy chat does not block the check. Delivery is **at-least-once** (a restart mid-run can replay a trigger), so external scripts should tolerate duplicate messages safely.
 
 ## Troubleshooting
 
-If an automation does not run, check that `nanobot gateway` is running, the
-automation is enabled, and it was created from a linked topic.
-
-If a local trigger waits forever, confirm the command uses the same workspace or
-config as the gateway.
-
-If a trigger message appears twice after a restart, treat it as expected
-at-least-once delivery and make the external message idempotent.
-
-If you need to edit, pause, resume, rename, delete, or inspect automations, use
-the WebUI Automations view.
+- **Automation never runs:** Confirm `nanobot gateway` is running, the automation is enabled, and it is linked to a chat.
+- **Local trigger sits waiting:** Make sure `nanobot trigger` uses the same `--config` or `--workspace` as the running gateway.
+- **Scheduled message did not arrive:** Check the task's run history in **Automations** and `nanobot gateway logs` for channel errors.
 
 ## Related Docs
 
-- [`webui.md#automations`](./webui.md#automations) for the browser management view
-- [`chat-commands.md#local-triggers`](./chat-commands.md#local-triggers) for `/trigger`
-- [`cli-reference.md#local-triggers`](./cli-reference.md#local-triggers) for `nanobot trigger`
-- [`configuration.md#gateway-heartbeat`](./configuration.md#gateway-heartbeat) for heartbeat settings
-- [`guides/long-running-ai-agent.md`](./guides/long-running-ai-agent.md) for long-running agent work
+- [WebUI Automations](./webui.md#automations)
+- [In-Chat Commands: Local Triggers](./chat-commands.md#local-triggers)
+- [CLI Reference: Local Triggers](./cli-reference.md#local-triggers)
+- [Long-Running AI Agent Guide](./guides/long-running-ai-agent.md)

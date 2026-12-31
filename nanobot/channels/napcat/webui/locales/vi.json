@@ -12,11 +12,10 @@
         "placeholder": "Token tùy chọn"
       },
       "groupPolicy": {
-        "label": "Hành vi trong nhóm",
+        "label": "Quy tắc nhóm",
         "choices": {
           "mention": "Chỉ khi được nhắc",
-          "open": "Mọi tin nhắn",
-          "allowlist": "Danh sách cho phép"
+          "open": "Mọi tin nhắn"
         }
       },
       "allowFrom": {
@@ -24,17 +23,17 @@
         "placeholder": "ID QQ, phân tách bằng dấu phẩy"
       },
       "groupPolicyOverrides": {
-        "label": "Ghi đè hành vi nhóm (JSON)"
+        "label": "Ngoại lệ nhóm (JSON)"
       },
       "welcomeNewMembers": {
-        "label": "Chào mừng thành viên mới",
+        "label": "Chào thành viên mới",
         "choices": {
           "true": "Bật",
           "false": "Tắt"
         }
       },
       "maxImageBytes": {
-        "label": "Kích thước hình ảnh tối đa"
+        "label": "Giới hạn ảnh (byte)"
       }
     }
   }

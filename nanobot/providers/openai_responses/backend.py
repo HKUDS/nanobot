@@ -1,8 +1,7 @@
-"""Responses request construction, transport dispatch, and replay state ownership."""
-
 from __future__ import annotations
 
 import asyncio
+import json
 import ssl
 from collections import OrderedDict
 from collections.abc import AsyncIterable, Awaitable, Callable
@@ -33,12 +32,15 @@ from nanobot.providers.openai_responses.parsing import (
 from nanobot.providers.openai_responses.state import (
     attach_responses_state,
     build_responses_compaction_state,
+    build_responses_state,
     is_compaction_compatibility_error,
     prepare_responses_input,
     resolve_compact_threshold,
+    responses_compaction_items,
     responses_state_context_tokens,
     responses_state_items,
 )
+from nanobot.utils.helpers import estimate_prompt_tokens
 
 if TYPE_CHECKING:
     from nanobot.providers.openai_responses.websocket import ResponsesWebSocketSession
@@ -46,8 +48,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class ResponsesWebSocketOptions:
-    """Endpoint-specific handshake options and provider-wide resource limits."""
-
     beta_header: str | None = None
     max_sessions: int = 32
 
@@ -59,8 +59,6 @@ class PreparedResponsesRequest:
 
 
 class ResponsesBackend:
-    """Share protocol behavior while adapters supply authentication and capabilities."""
-
     def __init__(self, *, websocket_options: ResponsesWebSocketOptions | None = None) -> None:
         self.native_compaction_available = True
         self.websocket_options = websocket_options
@@ -68,7 +66,6 @@ class ResponsesBackend:
         self._sessions_lock = asyncio.Lock()
 
     async def aclose(self) -> None:
-        """Release transports after the owning provider's requests have stopped."""
         sessions = list(self._sessions.values())
         self._sessions.clear()
         await asyncio.gather(*(session.aclose() for session in sessions))
@@ -83,6 +80,7 @@ class ResponsesBackend:
         provider: str,
         verify: ssl.SSLContext,
         proxy: str | None,
+        timeout_s: float,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -105,11 +103,10 @@ class ResponsesBackend:
                 session = ResponsesWebSocketSession(beta_header=options.beta_header)
                 self._sessions[session_id] = session
             self._sessions.move_to_end(session_id)
-            # Reserve before dropping the pool lock, including requests queued on this session.
             session.active_requests += 1
         try:
             return await session.request(
-                url, headers, body, provider=provider, verify=verify, proxy=proxy,
+                url, headers, body, provider=provider, verify=verify, proxy=proxy, timeout_s=timeout_s,
                 on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
                 on_tool_call_delta=on_tool_call_delta,
             )
@@ -160,9 +157,9 @@ class ResponsesBackend:
         context_window_tokens: int | None,
         max_output_tokens: int,
         input_budget: int | None,
+        should_retry: Callable[[Exception], bool],
         send: Callable[[dict[str, Any]], Awaitable[LLMResponse]],
-    ) -> ProviderConversationState | None:
-        """Compact prior history with a trigger while keeping pending tool pairs intact."""
+    ) -> tuple[ProviderConversationState, ProviderConversationState] | None:
         threshold = resolve_compact_threshold(context_window_tokens, max_output_tokens)
         if input_budget is None and (
             threshold is None or responses_state_context_tokens(state) < threshold
@@ -170,26 +167,15 @@ class ResponsesBackend:
             return None
         history = responses_state_items(state) or []
         items = cast(list[dict[str, Any]], body["input"])
-        history, delta = split_compaction_input(history, items[len(history):])
+        pending = items[len(history):]
+        history, delta = split_compaction_input(history, pending)
         try:
             compacted = await send({**body, "input": [*history, {"type": "compaction_trigger"}]})
-            compact_items = (
-                responses_state_items(compacted.provider_state)
-                if compacted.provider_state is not None else None
-            )
-            if not compact_items or compact_items[-1].get("type") not in {
-                "compaction", "compaction_summary", "context_compaction",
-            }:
-                raise RuntimeError("Responses compaction returned no compaction item")
-            body["input"] = [*retained_compaction_messages(history), *compact_items, *delta]
-            return build_responses_compaction_state(
-                provider=provider, model=model, output_items=compact_items,
-            )
+            compact_items = responses_compaction_items(compacted)
         except Exception as exc:
             if is_compaction_compatibility_error(exc):
                 self.native_compaction_available = False
-            if input_budget is not None:
-                # Required compaction cannot fall through to the original oversized request.
+            if input_budget is not None or (self.native_compaction_available and should_retry(exc)):
                 raise
             logger.warning(
                 "Responses trigger compaction unavailable; continuing without it "
@@ -198,6 +184,22 @@ class ResponsesBackend:
                 not self.native_compaction_available,
             )
             return None
+
+        relocated_calls = delta[:len(delta) - len(pending)]
+        prefix = [*retained_compaction_messages(history), *compact_items, *relocated_calls]
+        body["input"] = [*prefix, *pending]
+        continuation = build_responses_state(
+            provider=provider, model=model, input_items=prefix, output_items=[],
+        ).with_pending_messages(state.pending_messages)
+        continuation.payload["context_tokens"] = await asyncio.to_thread(estimate_prompt_tokens, [{
+            "role": "user", "content": json.dumps({**body, "input": prefix}, ensure_ascii=False),
+        }])
+        continuation.payload["context_tokens_source"] = "estimated"
+        summary = build_responses_compaction_state(
+            provider=provider, model=model, output_items=compact_items,
+        )
+        assert summary is not None
+        return continuation, summary
 
     @staticmethod
     async def consume(
@@ -236,6 +238,7 @@ class ResponsesBackend:
         body: dict[str, Any],
         *,
         error_factory: Callable[[int, httpx.Headers, str], Exception],
+        timeout_s: float | None = None,
         provider: str | None = None,
         verify: ssl.SSLContext | bool | None = None,
         proxy: str | None = None,
@@ -244,7 +247,8 @@ class ResponsesBackend:
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> LLMResponse:
-        options: dict[str, Any] = {"timeout": resolve_stream_idle_timeout_s()}
+        idle_timeout = resolve_stream_idle_timeout_s() if timeout_s is None else timeout_s
+        options: dict[str, Any] = {"timeout": idle_timeout}
         body = await prepare_inline_images(body)
         if verify is not None:
             options["verify"] = verify
@@ -268,6 +272,7 @@ class ResponsesBackend:
         *,
         provider: str,
         extra_headers: dict[str, str] | None = None,
+        timeout_s: float | None = None,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -276,16 +281,23 @@ class ResponsesBackend:
         body = await prepare_inline_images(body)
         if extra_headers is not None:
             options["extra_headers"] = extra_headers
-        idle_timeout = resolve_stream_idle_timeout_s()
-        if body.get("stream"):
+        idle_timeout = resolve_stream_idle_timeout_s() if timeout_s is None else timeout_s
+        if timeout_s is not None:
+            options["timeout"] = httpx.Timeout(timeout_s, connect=min(timeout_s, 60.0))
+        elif body.get("stream"):
             options["timeout"] = idle_timeout
+        sdk_body = dict(body)
+        # Older OpenAI SDKs accept context_management through extra_body but not as a keyword.
+        if "context_management" in sdk_body:
+            options["extra_body"] = {"context_management": sdk_body.pop("context_management")}
         try:
-            response = await client.responses.create(**body, **options)
+            response = await client.responses.create(**sdk_body, **options)
         except Exception as exc:
             if "context_management" not in body or not is_compaction_compatibility_error(exc):
                 raise
             self.native_compaction_available = False
             body.pop("context_management")
+            options.pop("extra_body")
             logger.warning(
                 "Responses server compaction unsupported; disabled for {} (status={})",
                 provider, getattr(exc, "status_code", None),

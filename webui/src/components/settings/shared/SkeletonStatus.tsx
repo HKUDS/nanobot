@@ -2,6 +2,13 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+export const block = "rounded bg-muted-foreground/20";
+
+export function bar(size: string, line?: string) {
+  const fill = <div className={cn(block, size)} />;
+  return line ? <div className={line}>{fill}</div> : fill;
+}
+
 export function SkeletonStatus({ label, className, children }: {
   label: string;
   className: string;

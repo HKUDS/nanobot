@@ -7,20 +7,22 @@
         "label": "Bot token",
         "placeholder": "123456:ABC..."
       },
-      "proxy": {
-        "label": "Network proxy",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "Use proxy"
       },
       "allowFrom": {
         "label": "Allowed users",
         "placeholder": "* or Telegram user IDs"
       },
+      "language": {
+        "label": "Command language",
+        "placeholder": "Follow Telegram"
+      },
       "groupPolicy": {
-        "label": "Group behavior",
+        "label": "Group rules",
         "choices": {
-          "mention": "Mention only",
-          "open": "All messages",
-          "allowlist": "Allowlist"
+          "mention": "Mentions only",
+          "open": "All messages"
         }
       },
       "mode": {
@@ -54,7 +56,7 @@
         }
       },
       "inlineKeyboards": {
-        "label": "Inline keyboards",
+        "label": "Message buttons",
         "choices": {
           "true": "On",
           "false": "Off"
@@ -67,8 +69,25 @@
           "false": "Off"
         }
       },
+      "coalesceToolHints": {
+        "label": "Merge consecutive tool hints",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "AI titles for private topics",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Topic title limit (1–128 characters)"
+      },
       "streamEditInterval": {
-        "label": "Stream update interval"
+        "label": "Update interval (seconds)"
       },
       "webhookUrl": {
         "label": "Webhook URL"
@@ -86,7 +105,7 @@
         "label": "Webhook secret token"
       },
       "webhookMaxConnections": {
-        "label": "Maximum webhook connections"
+        "label": "Webhook connection limit"
       }
     }
   }

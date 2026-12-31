@@ -1,0 +1,72 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för QQ",
+    "officialLabel": "Öppna botkonsolen för QQ",
+    "sections": {
+      "credentials": "Manuella inloggningsuppgifter",
+      "advanced": "Avancerat"
+    },
+    "fields": {
+      "appId": {
+        "label": "App-ID",
+        "placeholder": "App-ID för QQ-bot"
+      },
+      "secret": {
+        "label": "Hemlighet",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Open-ID:n, kommaseparerade"
+      },
+      "msgFormat": {
+        "label": "Meddelandeformat",
+        "choices": {
+          "plain": "Oformaterad text",
+          "markdown": "Markdown"
+        }
+      },
+      "streaming": {
+        "label": "Strömma direkta textsvar som Markdown"
+      },
+      "ackMessage": {
+        "label": "Bekräftelsemeddelande"
+      },
+      "mediaDir": {
+        "label": "Mediakatalog"
+      },
+      "downloadChunkSize": {
+        "label": "Blockstorlek (byte)"
+      },
+      "downloadMaxBytes": {
+        "label": "Nedladdningsgräns (byte)"
+      },
+      "showCompactionNotices": {
+        "label": "Komprimeringsnotiser",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "QR-kod för koppling av QQ",
+    "scanTitle": "Skanna med QQ i mobilen",
+    "waiting": "Väntar på skanning…",
+    "connected": "Koppling slutförd",
+    "stopped": "Avbruten",
+    "connecting": "Förbereder QR-kod…",
+    "scanAgainWarning": "Ny koppling kan avbryta andra appar som använder den här QQ-boten. Om apphemligheten återställs blir den gamla hemligheten ogiltig och de apparna behöver den nya hemligheten.",
+    "configured": "Konfigurerad",
+    "bind": "Koppla QQ-bot",
+    "rebind": "Koppla om bot",
+    "refresh": "Uppdatera QR-kod",
+    "retry": "Försök igen",
+    "expired": "QR-koden har gått ut",
+    "failed": "Kopplingen misslyckades",
+    "cancelFailed": "Det gick inte att avbryta",
+    "retrying": "Försöker igen…",
+    "manualSetup": "Ange inloggningsuppgifter manuellt"
+  }
+}

@@ -20,11 +20,10 @@
         }
       },
       "groupPolicy": {
-        "label": "Hành vi trong nhóm",
+        "label": "Quy tắc nhóm",
         "choices": {
           "mention": "Chỉ khi được nhắc",
-          "open": "Mọi tin nhắn",
-          "allowlist": "Danh sách cho phép"
+          "open": "Mọi tin nhắn"
         }
       },
       "allowFrom": {
@@ -32,10 +31,10 @@
         "placeholder": "ID người dùng, phân tách bằng dấu phẩy"
       },
       "topicIsolation": {
-        "label": "Tách biệt chủ đề",
+        "label": "Phiên theo chủ đề",
         "choices": {
-          "true": "Phiên riêng cho từng chủ đề",
-          "false": "Dùng chung một phiên cho nhóm"
+          "true": "Phiên riêng",
+          "false": "Phiên dùng chung"
         }
       },
       "name": {
@@ -54,7 +53,7 @@
         "label": "biểu tượng cảm xúc xong"
       },
       "toolHintPrefix": {
-        "label": "Tiền tố gợi ý công cụ"
+        "label": "Tiền tố gợi ý"
       },
       "replyToMessage": {
         "label": "Trả lời tin nhắn",
@@ -73,6 +72,7 @@
     }
   },
   "custom": {
+    "addAssistant": "Thêm trợ lý khác",
     "toggleAssistant": "Bật trợ lý {{name}}",
     "configured": "Đã kết nối",
     "needsSetup": "Cần cấp quyền",
@@ -82,6 +82,15 @@
     "waiting": "Đang chờ cấp quyền...",
     "connected": "Feishu đã kết nối.",
     "stopped": "Kết nối đã dừng.",
-    "connecting": "Đang kết nối..."
+    "expired": "Kết nối Feishu này đã hết hạn. Hãy bắt đầu lại.",
+    "failed": "Không thể kết nối Feishu. Hãy thử lại.",
+    "connecting": "Đang kết nối...",
+    "reauthorize": "Ủy quyền lại",
+    "removeAssistant": "Xóa",
+    "removeAssistantLabel": "Xóa {{name}}",
+    "removeAssistantTitle": "Xóa {{name}}?",
+    "removeAssistantDescription": "Thao tác này sẽ dừng và xóa trợ lý này cùng các người dùng đã ghép nối. Các trợ lý Feishu khác sẽ không bị ảnh hưởng.",
+    "removeLastAssistantDescription": "Thao tác này sẽ dừng trợ lý và xóa thông tin xác thực Feishu cùng người dùng đã ghép nối. Bạn có thể ủy quyền lại sau.",
+    "removeAssistantConfirm": "Xóa trợ lý"
   }
 }

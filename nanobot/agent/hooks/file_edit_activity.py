@@ -1,9 +1,7 @@
-"""Agent hook that observes file-editing tools and emits file-edit activity."""
-
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from nanobot.agent.hook import (
     AgentHook,
@@ -17,6 +15,7 @@ from nanobot.providers.base import ToolCallRequest
 from nanobot.utils.file_edit_events import (
     FileEditResult,
     FileEditTracker,
+    TurnFileEditBaselines,
     build_file_edit_end_event,
     build_file_edit_error_event,
     build_file_edit_start_event,
@@ -25,8 +24,6 @@ from nanobot.utils.file_edit_events import (
 
 
 class FileEditActivityHook(AgentHook):
-    """Translate file-editing tool lifecycle events into WebUI progress events."""
-
     def __init__(
         self,
         *,
@@ -36,6 +33,7 @@ class FileEditActivityHook(AgentHook):
         super().__init__()
         self._publish = events.publish if events.accepts(FileEditEvent) else None
         self._workspace = workspace
+        self._baselines = TurnFileEditBaselines()
         self._trackers_by_call: dict[str, list[FileEditTracker]] = {}
 
     async def before_iteration(self, context: AgentHookContext) -> None:
@@ -48,21 +46,20 @@ class FileEditActivityHook(AgentHook):
         tool: Any,
         params: Any,
     ) -> None:
-        if self._publish is None or not isinstance(params, dict):
+        if self._publish is None:
             return
-        typed_params = cast(dict[str, Any], params)
         trackers = prepare_file_edit_trackers(
             call_id=tool_call.id,
             tool_name=tool_call.name,
             tool=tool,
             workspace=self._workspace,
-            params=typed_params,
+            params=params,
         )
         if not trackers:
             return
         self._trackers_by_call[self._tool_call_key(tool_call)] = trackers
         await self._emit([
-            build_file_edit_start_event(tracker, typed_params)
+            build_file_edit_start_event(tracker)
             for tracker in trackers
         ])
 
@@ -79,7 +76,7 @@ class FileEditActivityHook(AgentHook):
         if trackers:
             diffs = result.file_diffs if isinstance(result, FileEditResult) else {}
             await self._emit([
-                build_file_edit_end_event(tracker, diff=diffs.pop(tracker.path, None))
+                build_file_edit_end_event(tracker, diff=diffs.pop(tracker.path, None), baselines=self._baselines)
                 for tracker in trackers
             ])
             self._trackers_by_call.pop(key, None)
@@ -128,7 +125,6 @@ class FileEditActivityHook(AgentHook):
 
 
 def create_file_edit_activity_hook(context: AgentTurnHookContext) -> AgentHook | None:
-    """Create the default file-edit observer for one agent turn."""
     if not context.events.accepts(FileEditEvent):
         return None
     return FileEditActivityHook(

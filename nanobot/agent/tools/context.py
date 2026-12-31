@@ -1,4 +1,3 @@
-"""Runtime context for tool construction."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -7,18 +6,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
 
+from nanobot.config.network import NetworkConfig
+
 if TYPE_CHECKING:
-    from nanobot.agent.subagent import SubagentManager
+    from nanobot.agent.subagent import SubagentService
     from nanobot.agent.tools.exec_session import ExecSessionManager
-    from nanobot.agent.tools.file_state import FileStates
     from nanobot.agent.tools.runtime_control import RuntimeControl
     from nanobot.bus.queue import MessageBus
-    from nanobot.config.schema import ProviderConfig, ToolsConfig
+    from nanobot.config.schema import ProvidersConfig, ToolsConfig
     from nanobot.cron.service import CronService
     from nanobot.providers.factory import ProviderSnapshot
-    from nanobot.security.workspace_access import WorkspaceSandboxStatus
+    from nanobot.security.workspace_access import WorkspaceSandboxStatus, WorkspaceScope
     from nanobot.session.manager import SessionManager
+    from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.utils.llm_runtime import LLMRuntime
+
+BACKGROUND_CHECK_META = "_background_check"
 
 _CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar(
     "nanobot_tool_request_context",
@@ -33,6 +36,7 @@ class RequestContext:
     chat_id: str
     message_id: str | None = None
     session_key: str | None = None
+    session_generation: str | None = field(default=None, kw_only=True)
     original_user_text: str | None = None
     runtime: LLMRuntime | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -41,10 +45,11 @@ class RequestContext:
     workspace: Path | None = None
     attributes: dict[str, Any] = field(default_factory=dict)
     log_content: bool = True
-    # The host can consume completion messages after this request returns.
     can_receive_background_results: bool = True
     persist_session: bool = True
-    disabled_tools: frozenset[str] = frozenset()
+    disabled_tools: frozenset[str] = field(default=frozenset(), kw_only=True)
+    workspace_scope: WorkspaceScope | None = None
+    inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 
 
 @runtime_checkable
@@ -63,7 +68,6 @@ def reset_request_context(token: Token[RequestContext | None]) -> None:
 
 @contextmanager
 def request_context(ctx: RequestContext):
-    """Bind one immutable request snapshot and restore the previous value."""
     token = bind_request_context(ctx)
     try:
         yield ctx
@@ -76,7 +80,6 @@ def current_request_context() -> RequestContext | None:
 
 
 def tool_log_content_allowed() -> bool:
-    """Whether diagnostics may include content from the current tool request."""
     ctx = current_request_context()
     return ctx is None or ctx.log_content
 
@@ -90,14 +93,15 @@ def current_request_session_key() -> str | None:
 class ToolContext:
     config: ToolsConfig
     workspace: str
+    network: NetworkConfig = field(default_factory=NetworkConfig)
     bus: MessageBus | None = None
-    subagent_manager: SubagentManager | None = None
     cron_service: CronService | None = None
     exec_session_manager: ExecSessionManager | None = None
     sessions: SessionManager | None = None
-    file_state_store: FileStates | None = None
     provider_snapshot_loader: Callable[..., ProviderSnapshot] | None = None
-    image_generation_provider_configs: dict[str, ProviderConfig] | None = None
+    providers_config: ProvidersConfig | None = None
     timezone: str = "UTC"
     workspace_sandbox: WorkspaceSandboxStatus | None = None
     runtime_control: RuntimeControl | None = None
+    local_trigger_store: LocalTriggerStore | None = None
+    subagent_service: SubagentService | None = None

@@ -1,0 +1,150 @@
+from bisect import bisect_right
+from collections.abc import Callable
+from io import StringIO
+from itertools import accumulate
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from markdown_it import MarkdownIt
+from markdown_it.helpers import parseLinkDestination
+from markdown_it.rules_inline import StateInline, image
+from markdown_it.token import Token
+
+from nanobot.security.workspace_policy import is_path_allowed, resolve_path
+
+IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
+VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".webm"})
+
+
+def _image_with_span(state: StateInline, silent: bool) -> bool:
+    start = state.pos
+    if not image(state, silent):
+        return False
+    if not silent:
+        token = state.tokens[-1]
+        token.meta["span"] = start, state.pos
+        if label := token.meta.get("label"):
+            state.env["image_refs"].add(label)
+    return True
+
+
+_MD = MarkdownIt("commonmark", {"store_labels": True, "inline_definitions": True})
+_MD.inline.ruler.at("image", _image_with_span)
+
+
+def incomplete_image_target(target: str) -> bool:
+    """Use the inline image rule so parentheses in paths and titles don't end a stream fragment."""
+    if "\n" in target or len(target) > 8192:
+        return False
+    return ")" not in target or not image(StateInline("![](" + target, _MD, {}, []), silent=True)
+
+
+def _image_label(image_token: Token) -> str:
+    return ''.join(
+        _image_label(child) if child.type == 'image' else
+        '\n' if child.type in ('softbreak', 'hardbreak') else child.content
+        for child in image_token.children or ()
+    )
+
+
+def _source_position(
+    content: str, first_line: int, source: str, lines: list[int],
+) -> Callable[[int], int]:
+    starts: list[int] = []
+    shifts: list[int] = []
+    offset = 0
+    row = first_line
+    for line in content.split("\n"):
+        body = line.lstrip(" \t")
+        start = source.index(body, lines[row])
+        starts.append(offset)
+        shifts.append(start - (len(line) - len(body)) - offset)
+        offset += len(line) + 1
+        row = bisect_right(lines, start)
+    return lambda pos: pos + shifts[bisect_right(starts, pos) - 1]
+
+
+def project_markdown_images(
+    text: str, *, resolve_url: Callable[[str], str | None] | None = None,
+    replace_image: Callable[[str, str], str | None] | None = None,
+) -> str:
+    if "![" not in text:
+        return text
+    env = {"image_refs": set[str]()}
+    blocks = _MD.parse(text, env)
+    source = text.replace("\0", "\ufffd")
+    lines = list(accumulate(map(len, StringIO(source, newline="")), initial=0))
+    parts: list[str] = []
+    cursor = 0
+    for block in blocks:
+        if not block.map:
+            continue
+        first, last = block.map
+        if (block.type == "definition" and resolve_url is None and replace_image is None
+                and block.meta["id"] in env["image_refs"]):
+            parts.append(text[cursor:lines[first]])
+            cursor = lines[last]
+            continue
+        images = [token for token in block.children or () if token.type == "image"]
+        if not images:
+            continue
+        position = _source_position(block.content, first, source, lines)
+        for token in images:
+            start, end = token.meta["span"]
+            if replace_image is not None:
+                if "label" in token.meta:
+                    continue
+                replacement = replace_image(str(token.attrGet("src")), _image_label(token))
+                if replacement is None:
+                    continue
+            elif resolve_url is None:
+                replacement = _image_label(token)
+            else:
+                if "label" in token.meta:
+                    continue
+                start += len("![](") + len(token.content)
+                while block.content[start] in " \t\n":
+                    start += 1
+                dest = parseLinkDestination(block.content, start, end)
+                if not dest.ok or not (replacement := resolve_url(dest.str)):
+                    continue
+                end = dest.pos
+            parts.append(text[cursor:position(start)])
+            parts.append(replacement)
+            cursor = position(end)
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def local_media_path(url: str, workspace: Path, *, video: bool = False) -> Path | None:
+    if not url or url.startswith(("/api/media/", "#")):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if parsed.netloc or parsed.query or parsed.fragment:
+            return None
+        path = Path(unquote(url))
+        if (parsed.scheme or path.drive) and not (len(path.drive) == 2 and path.is_absolute()):
+            return None
+        extensions = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS if video else IMAGE_EXTENSIONS
+        if path.suffix.lower() not in extensions:
+            return None
+        resolved = resolve_path(path, workspace)
+        return resolved if resolved.suffix.lower() in extensions and resolved.is_file() else None
+    except (ValueError, OSError, RuntimeError):
+        return None
+
+
+def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[str, list[str]]:
+    paths: dict[str, None] = {}
+
+    def extract(url: str, label: str) -> str | None:
+        if url.startswith(("http://", "https://", "//", "/api/media/")):
+            return None
+        path = local_media_path(url, workspace)
+        if path is None or not is_path_allowed(path, (workspace, media_dir)):
+            return label
+        paths[str(path)] = None
+        return ""
+
+    return project_markdown_images(text, replace_image=extract).rstrip(), list(paths)

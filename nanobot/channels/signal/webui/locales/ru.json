@@ -1,0 +1,69 @@
+{
+  "setup": {
+    "docsLabel": "Открыть инструкцию по настройке Signal",
+    "officialLabel": "Открыть руководство по signal-cli",
+    "fields": {
+      "phoneNumber": {
+        "label": "Номер телефона",
+        "placeholder": "+1234567890"
+      },
+      "daemonHost": {
+        "label": "Хост демона",
+        "placeholder": "localhost"
+      },
+      "daemonPort": {
+        "label": "Порт демона",
+        "placeholder": "8080"
+      },
+      "dm_allowFrom": {
+        "label": "Разрешённые пользователи личных сообщений",
+        "placeholder": "Номера телефонов или UUID"
+      },
+      "group_allowFrom": {
+        "label": "Разрешённые группы",
+        "placeholder": "ID групп"
+      },
+      "groupMessageBufferSize": {
+        "label": "Сообщения контекста"
+      },
+      "attachmentsDir": {
+        "label": "Каталог вложений"
+      },
+      "dm_enabled": {
+        "label": "Включить личные сообщения",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "dm_policy": {
+        "label": "Доступ к личным сообщениям",
+        "choices": {
+          "allowlist": "Белый список",
+          "open": "Открытый"
+        }
+      },
+      "group_enabled": {
+        "label": "Включить группы",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "group_policy": {
+        "label": "Доступ к группам",
+        "choices": {
+          "allowlist": "Белый список",
+          "open": "Открытый"
+        }
+      },
+      "group_requireMention": {
+        "label": "Требовать упоминания в группе",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      }
+    }
+  }
+}

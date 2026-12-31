@@ -3,8 +3,12 @@ const CACHE_NAME = `${CACHE_PREFIX}v2`;
 const ICON_CACHE_PREFIX = "nanobot-icons-";
 const ICON_CACHE_NAME = `${ICON_CACHE_PREFIX}v1`;
 const ICON_CACHE_LIMIT = 128;
+const NOTICE_CACHE = "nanobot-notification-receipts-v1";
+const NOTICE_RECEIPTS = "/__notification_receipts__";
+let noticeQueue = Promise.resolve();
+let noticeReceipts;
 const ASSET_MANIFEST_PATH = "/asset-manifest.json";
-const PRECACHE = ["/", "/manifest.json", ASSET_MANIFEST_PATH];
+const PRECACHE = ["/", "/manifest.json?v=694f0f22", ASSET_MANIFEST_PATH];
 const NETWORK_FIRST_STATIC_PATHS = new Set([
   "/",
   "/manifest.json",
@@ -16,6 +20,76 @@ const NETWORK_FIRST_STATIC_PATHS = new Set([
   "/brand/nanobot_icon_maskable.png",
   "/brand/nanobot_mark.svg",
 ]);
+
+function notificationTarget(value) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== self.location.origin || url.username || url.password || url.search || url.pathname !== "/") return null;
+    return /^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash)
+      || url.hash === "#/settings?section=appearance"
+      || url.hash === "#/settings?section=notifications" ? url.href : null;
+  } catch { return null; }
+}
+
+async function notifyClient(source, data) {
+  const url = notificationTarget(data.url);
+  if (!url || typeof data.key !== "string" || data.key.length > 2048 || typeof data.body !== "string" || data.body.length > 300
+    || (data.title !== undefined && (typeof data.title !== "string" || data.title.length > 160))) return "displayFailed";
+  const title = typeof data.title === "string" && data.title.trim() ? data.title : "nanobot";
+  if (!noticeReceipts) {
+    try {
+      const saved = await (await caches.open(NOTICE_CACHE)).match(NOTICE_RECEIPTS);
+      noticeReceipts = saved ? await saved.json() : [];
+    } catch { noticeReceipts = []; }
+  }
+  noticeReceipts = noticeReceipts.filter((item) => item.time > Date.now() - 86_400_000);
+  if (noticeReceipts.some((item) => item.key === data.key)) return "skipped";
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const visible = !data.test && windows.some((client) => client.visibilityState === "visible");
+  if (!visible) {
+    await self.registration.showNotification(title, {
+      body: data.body, tag: data.key, icon: "/brand/nanobot_icon_192.png",
+      data: { url, clientId: source.id },
+    });
+  }
+  noticeReceipts = [...noticeReceipts, { key: data.key, time: Date.now() }].slice(-256);
+  try {
+    await (await caches.open(NOTICE_CACHE)).put(NOTICE_RECEIPTS, new Response(JSON.stringify(noticeReceipts)));
+  } catch { /* Storage is optional; the worker still deduplicates live tabs. */ }
+  return visible ? "skipped" : "submitted";
+}
+
+self.addEventListener("message", (event) => {
+  if (!event.source?.url || new URL(event.source.url).origin !== self.location.origin) return;
+  if (event.data?.type === "nanobot:notification-probe") {
+    event.ports[0]?.postMessage(typeof self.registration.showNotification === "function" ? "ready" : "workerUnavailable");
+    return;
+  }
+  if (event.data?.type !== "nanobot:notify") return;
+  const work = noticeQueue.then(() => notifyClient(event.source, event.data));
+  noticeQueue = work.then(() => undefined, () => undefined);
+  event.waitUntil(work.then(
+    (result) => event.ports[0]?.postMessage(result),
+    () => event.ports[0]?.postMessage("displayFailed"),
+  ));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = notificationTarget(event.notification.data?.url);
+  if (!url) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const source = windows.find((client) => client.id === event.notification.data.clientId);
+    const temporary = new URL(url).hash.startsWith("#/temporary/");
+    if (source) {
+      source.postMessage({ type: "nanobot:notification-click", url });
+      await source.focus();
+    } else {
+      await self.clients.openWindow(temporary ? "/#/new" : url);
+    }
+  })());
+});
 
 function responseMayBeCached(response) {
   const cacheControl = response.headers?.get("Cache-Control") ?? "";
@@ -34,9 +108,7 @@ function isPublicIconRequest(request, url) {
 }
 
 function publicIconResponseMayBeCached(response) {
-  // Cross-origin <img> requests produce opaque responses, so their status and
-  // cache headers cannot be inspected. Only the public icon URLs above reach
-  // this path; regular remote images continue to use the browser directly.
+  // Opaque cross-origin images expose neither status nor cache headers, even on errors.
   return response.type === "opaque" || responseMayBeCached(response);
 }
 
@@ -63,7 +135,6 @@ async function cacheFirstPublicIcon(request) {
     await cache.put(request, response.clone());
     await trimIconCache(cache);
   } catch {
-    // Cache storage is optional; a successful network response still wins.
   }
   return response;
 }
@@ -75,7 +146,6 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
-// Collect same-origin paths referenced by the given HTML document.
 function referencedAssetPaths(html) {
   const refs = new Set();
   const re = /(?:src|href)="(\/[^"]*)"/g;
@@ -87,9 +157,7 @@ function referencedAssetPaths(html) {
   return refs;
 }
 
-// Vite's build manifest contains every emitted entry, static dependency, and
-// lazy chunk. The HTML alone only references the entry chunk, so pruning from
-// its tags can delete a current build's not-yet-requested dynamic imports.
+// Pruning from HTML alone can evict live lazy chunks referenced only in Vite's build graph.
 async function manifestedAssetPaths(cache) {
   const response = await cache.match(ASSET_MANIFEST_PATH);
   if (!response) return new Set();
@@ -123,12 +191,6 @@ async function refreshAssetManifest(cache) {
   return true;
 }
 
-// Drop cached entries that the current index.html no longer references.
-// CACHE_NAME is stable across deployments, so without this, hashed assets from
-// previous builds would pile up in the same cache forever. The cached
-// index.html is the latest one this client saw (navigation is network-first
-// and overwrites it on every successful visit), so pruning against it keeps
-// the offline shell consistent with the last loaded build.
 async function pruneStaleEntries() {
   const cache = await caches.open(CACHE_NAME);
   const cachedIndex = await cache.match("/");
@@ -172,11 +234,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
-  // Requests are handed to fetch() as-is (never reconstructed), so their
-  // credentials mode is preserved and gateway auth cookies flow through on
-  // every path we touch. WebSocket upgrades are never dispatched to a service
-  // worker's fetch handler, so the WS endpoint cannot be cached.
   if (request.method !== "GET") return;
+  if (request.destination === "image" && request.referrerPolicy === "no-referrer") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
     if (isPublicIconRequest(request, url)) {
@@ -187,10 +246,6 @@ self.addEventListener("fetch", (event) => {
 
   const path = url.pathname;
 
-  // Static assets: cache-first. Only files under /assets/ carry content hashes
-  // (the gateway serves them immutable); brand icons, the favicon and other
-  // un-hashed files can change between releases and stay on the network-first
-  // path below so updates reach installed clients.
   if (path.startsWith("/assets/")) {
     event.respondWith(
       caches.match(request).then((cached) => {
@@ -207,28 +262,20 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache only explicit public files and browser navigations. Dynamic routes
-  // are deliberately passed through because token_issue_path and extension
-  // endpoints are configurable and cannot be safely identified by prefixes.
   const isNavigation = request.mode === "navigate";
   if (!isNavigation && !NETWORK_FIRST_STATIC_PATHS.has(path)) return;
 
-  // App shell and public files: network-first with an offline fallback.
   const networkResponse = fetch(request);
   event.waitUntil(
     networkResponse
       .then(async (response) => {
         if (!responseMayBeCached(response)) return;
-        // Clone before the first await. The original response is also handed
-        // to respondWith(), which may lock its body as soon as this callback
-        // yields to the event loop.
+        // respondWith() can lock this shared body as soon as the first await yields.
         const cachedResponse = response.clone();
         const cache = await caches.open(CACHE_NAME);
         await cache.put(isNavigation ? "/" : request, cachedResponse);
-        // Refresh the complete build graph before pruning. A deployment can
-        // change index.html without changing sw.js, so this cannot rely only
-        // on the manifest cached when the worker was installed.
         if (isNavigation || path === "/") {
+          // A new build can change index.html without changing sw.js or triggering another install.
           if (await refreshAssetManifest(cache)) await pruneStaleEntries();
         }
       })
@@ -237,8 +284,6 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     networkResponse
       .catch(() => {
-        // Offline: serve the app shell for navigations (deep links resolve
-        // client-side), the last cached copy for everything else.
         if (request.mode === "navigate") return caches.match("/");
         return caches.match(request);
       })

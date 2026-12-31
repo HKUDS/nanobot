@@ -1,33 +1,33 @@
-"""Utility functions for nanobot."""
-
 from __future__ import annotations
 
 import base64
-import errno
 import json
-import os
 import re
 import shutil
-import stat
 import time
-import uuid
-from collections.abc import Iterable
 from contextlib import suppress
-from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any, TypeVar, cast, overload
 
 from loguru import logger
 
+from nanobot.utils.atomic_file import atomic_write_lines as atomic_write_lines
+from nanobot.utils.atomic_file import atomic_write_text as atomic_write_text
+from nanobot.utils.file_io import ensure_dir as ensure_dir
+from nanobot.utils.file_io import write_text_atomic as _write_text_atomic
 from nanobot.utils.token_encoding import get_token_encoding as _get_token_encoding
 
 if TYPE_CHECKING:
     from tiktoken import Encoding
 
-    from nanobot.providers.base import LLMUsage
+    from nanobot.utils.token_encoding import PromptPrefix
+
 
 _TOOLS_TOKEN_CACHE_MAX_ENTRIES = 64
 _TOOLS_TOKEN_CACHE: dict[int, tuple[tuple[int, ...], dict[bool, int]]] = {}
+_TOOLS_TOKEN_CACHE_LOCK = Lock()
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _T = TypeVar("_T")
 
 
@@ -40,27 +40,7 @@ def sanitize_surrogates(text: _T) -> _T: ...
 
 
 def sanitize_surrogates(text: Any) -> Any:
-    """Reconstruct surrogate pairs and replace unpaired surrogates.
-
-    Lone UTF-16 surrogate code points (``U+D800``..``U+DFFF``) cannot be
-    encoded as UTF-8 and cause ``UnicodeEncodeError`` when the message is
-    serialized for an HTTP request body. This helper round-trips through
-    UTF-16 to reconstruct genuine surrogate pairs (produced e.g. by Windows
-    console input for emoji) and substitutes lone surrogates with
-    ``U+FFFD``.
-
-    Non-string inputs are returned unchanged so this helper is safe to call
-    on arbitrary message payload leaves.
-    """
-    if not isinstance(text, str):
-        return text
-    # Fast path: no surrogate code points → return the original object so
-    # callers can rely on identity to detect an actual mutation.
-    for ch in text:
-        cp = ord(ch)
-        if 0xD800 <= cp <= 0xDFFF:
-            break
-    else:
+    if not isinstance(text, str) or text.isascii() or not _SURROGATE.search(text):
         return text
     return text.encode("utf-16-le", errors="surrogatepass").decode(
         "utf-16-le", errors="replace"
@@ -68,15 +48,8 @@ def sanitize_surrogates(text: Any) -> Any:
 
 
 def sanitize_surrogates_deep(value: Any) -> Any:
-    """Recursively apply :func:`sanitize_surrogates` to every string leaf.
-
-    Lists and dicts are rebuilt only when a nested string actually changes,
-    so the common case (no surrogates present) returns the original object
-    without allocations.
-    """
     if isinstance(value, str):
-        cleaned = sanitize_surrogates(value)
-        return cleaned
+        return sanitize_surrogates(value)
     if isinstance(value, list):
         result_list: list[Any] = []
         mutated = False
@@ -111,12 +84,16 @@ def _cache_tools_token_count(
     fingerprint: tuple[int, ...],
     counts: dict[bool, int],
 ) -> None:
-    if (
-        tools_id not in _TOOLS_TOKEN_CACHE
-        and len(_TOOLS_TOKEN_CACHE) >= _TOOLS_TOKEN_CACHE_MAX_ENTRIES
-    ):
-        _TOOLS_TOKEN_CACHE.pop(next(iter(_TOOLS_TOKEN_CACHE)))
-    _TOOLS_TOKEN_CACHE[tools_id] = (fingerprint, counts)
+    with _TOOLS_TOKEN_CACHE_LOCK:
+        cached = _TOOLS_TOKEN_CACHE.get(tools_id)
+        if cached is not None and cached[0] == fingerprint:
+            counts = {**cached[1], **counts}
+        if (
+            tools_id not in _TOOLS_TOKEN_CACHE
+            and len(_TOOLS_TOKEN_CACHE) >= _TOOLS_TOKEN_CACHE_MAX_ENTRIES
+        ):
+            _TOOLS_TOKEN_CACHE.pop(next(iter(_TOOLS_TOKEN_CACHE)))
+        _TOOLS_TOKEN_CACHE[tools_id] = (fingerprint, counts)
 
 
 def _estimate_tools_tokens(
@@ -125,18 +102,17 @@ def _estimate_tools_tokens(
     *,
     leading_separator: bool,
 ) -> int:
-    """Estimate stable tool definition tokens without re-encoding every loop."""
-    # ToolRegistry keeps the returned definitions list alive until the registry changes.
     tools_id = id(tools)
     fingerprint = tuple(id(tool) for tool in tools)
-    cached = _TOOLS_TOKEN_CACHE.get(tools_id)
-    if cached and cached[0] == fingerprint:
-        token_count = cached[1].get(leading_separator)
-        if token_count is not None:
-            return token_count
-        counts = cached[1]
-    else:
-        counts = {}
+    with _TOOLS_TOKEN_CACHE_LOCK:
+        cached = _TOOLS_TOKEN_CACHE.get(tools_id)
+        if cached and cached[0] == fingerprint:
+            token_count = cached[1].get(leading_separator)
+            if token_count is not None:
+                return token_count
+            counts = dict(cached[1])
+        else:
+            counts = {}
 
     rendered = json.dumps(tools, ensure_ascii=False)
     if leading_separator:
@@ -162,106 +138,163 @@ _THINKING_TAG_PREFIX = "|".join(
     )
 )
 _PARTIAL_THINKING_TAG = rf"</?(?:{_THINKING_TAG_PREFIX})>?"
+_PARTIAL_CONTROL_TAG = (
+    rf"{_PARTIAL_THINKING_TAG}|"
+    r"<\|?(?:c|ch|cha|chan|chann|channe|channel)(?:\|?>?)?"
+)
+
+_THINK_OPEN_PREFIXES = ("<think", "<thought")
+_THINK_CLOSE_PREFIXES = ("</think", "</thought")
+_CHANNEL_PREFIXES = ("<channel", "<|channel")
+_TRAILING_TAG_WINDOW = 32
+
+_CLOSED_THINK_RE: re.Pattern[str] = re.compile(
+    rf"<(?P<tag>{_THINKING_TAG})>([\s\S]*?)</(?P=tag)>"
+)
+_UNCLOSED_LEADING_THINK_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_THINKING_TAG}>[\s\S]*$"
+)
+_LEADING_SELF_CLOSING_THINKING_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*"
+)
+_INLINE_SELF_CLOSING_THINKING_RE: re.Pattern[str] = re.compile(
+    rf"<{_INLINE_SELF_CLOSING_THINKING_TAG}/>"
+)
+_MALFORMED_THINK_OPEN_RE: re.Pattern[str] = re.compile(
+    rf"<{_THINKING_TAG}(?![A-Za-z0-9_\-:>/])"
+)
+_LEADING_THINK_CLOSE_RE: re.Pattern[str] = re.compile(
+    rf"^\s*</{_THINKING_TAG}>\s*"
+)
+_THINK_CLOSE_RE: re.Pattern[str] = re.compile(rf"</{_THINKING_TAG}>")
+_LEADING_CHANNEL_RE: re.Pattern[str] = re.compile(r"^\s*<\|?channel\|?>\s*")
+_TRAILING_PARTIAL_CONTROL_TAG_RE: re.Pattern[str] = re.compile(
+    rf"(?:{_PARTIAL_CONTROL_TAG})$"
+)
+_STANDALONE_ANGLE_RE: re.Pattern[str] = re.compile(r"^\s*<\|?$")
+
+_LEADING_REASONING_SELF_CLOSING_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_THINKING_TAG}/>\s*"
+)
+_REASONING_SELF_CLOSING_RE: re.Pattern[str] = re.compile(rf"<{_THINKING_TAG}/>")
+_LEADING_REASONING_OPEN_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_THINKING_TAG}>\s*"
+)
+_TRAILING_PARTIAL_THINKING_RE: re.Pattern[str] = re.compile(
+    rf"(?:{_PARTIAL_THINKING_TAG})$"
+)
+
+
+def _first_non_ws_index(text: str) -> int:
+    i = 0
+    n = len(text)
+    while i < n and text[i].isspace():
+        i += 1
+    return i
+
+
+def _strip_trailing_ws_tag(text: str, pattern: re.Pattern[str]) -> str:
+    end = len(text)
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    lt_pos = text.rfind("<", max(0, end - _TRAILING_TAG_WINDOW), end)
+    if lt_pos == -1:
+        return text
+    match = pattern.match(text, lt_pos, end)
+    if match is None or match.end() != end:
+        return text
+    while lt_pos > 0 and text[lt_pos - 1].isspace():
+        lt_pos -= 1
+    return text[:lt_pos]
+
+
+def _strip_trailing_partial_tag(
+    text: str,
+    pattern: re.Pattern[str],
+    *,
+    strip_leading_ws: bool,
+) -> str:
+    end = len(text) - 1 if text.endswith("\n") else len(text)
+    lt_pos = text.rfind("<", max(0, end - _TRAILING_TAG_WINDOW), end)
+    if lt_pos == -1:
+        return text
+    match = pattern.match(text, lt_pos)
+    if match is None:
+        return text
+    cut = lt_pos
+    if strip_leading_ws:
+        while cut > 0 and text[cut - 1].isspace():
+            cut -= 1
+    return text[:cut] + text[match.end() :]
+
+
+def _extract_closed_think(text: str) -> str | None:
+    if "<th" not in text or "</th" not in text:
+        return None
+    if "<think" not in text and "<thought" not in text:
+        return None
+    parts: list[str] = []
+    for m in _CLOSED_THINK_RE.finditer(text):
+        parts.append(m.group(2).strip())
+    return "\n\n".join(parts) if parts else None
 
 
 def strip_think(text: str) -> str:
-    """Remove thinking blocks, unclosed trailing tags, and tokenizer-level
-    template leaks occasionally emitted by some models (notably Gemma 4's
-    Ollama renderer).
-
-    Covers:
-      1. Well-formed `<think>...</think>`, `<thinking>...</thinking>`,
-         and `<thought>...</thought>` blocks.
-      2. Streaming prefixes where the block is never closed.
-      3. *Malformed* opening tags missing the `>` — e.g. `<think广场…`. The
-         model sometimes emits the tag name directly followed by user-facing
-         content with no delimiter; without this step the literal `<think`
-         leaks into the rendered message.
-      4. Harmony-style channel markers like `<channel|>` / `<|channel|>`
-         **at the start of the text** — conservative to avoid eating
-         explanatory prose that mentions these tokens.
-      5. Orphan closing tags `</think>` / `</thinking>` / `</thought>`
-         **at the very start or end of the text** only, for the same reason.
-      6. Trailing partial control tags split across stream chunks, such as
-         `<thi`, `<thin`, or `<tho`.
-
-    Since this is also applied before persisting to history (memory.py),
-    the edge-only stripping of (4) and (5) is deliberate: stripping those
-    tokens mid-text would silently rewrite any message where a user or the
-    assistant discusses the tokens themselves.
-    """
-    # Every supported control tag contains '<'; ordinary text only needs trimming.
     if "<" not in text:
         return text.strip()
-    # Well-formed blocks first.
-    text = re.sub(rf"<(?P<tag>{_THINKING_TAG})>[\s\S]*?</(?P=tag)>", "", text)
-    text = re.sub(rf"^\s*<{_THINKING_TAG}>[\s\S]*$", "", text)
-    # Self-closing `<thinking/>` is an empty marker, not user-visible text.
-    text = re.sub(rf"^\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*", "", text)
-    text = re.sub(rf"\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*$", "", text)
-    # Malformed opening tags: `<think` / `<thinking` / `<thought` where the next char is
-    # NOT one that could continue a valid tag / identifier name. Explicitly
-    # listing ASCII tag-name chars (letters, digits, `_`, `-`, `:`) plus
-    # `>` / `/` — we can't use `\w` here because in Python's default
-    # Unicode regex mode it matches CJK characters too, which would defeat
-    # the primary fix for `<think广场…` leaks.
-    text = re.sub(rf"<{_THINKING_TAG}(?![A-Za-z0-9_\-:>/])", "", text)
-    # Edge-only orphan closing tags (start or end of text).
-    text = re.sub(rf"^\s*</{_THINKING_TAG}>\s*", "", text)
-    text = re.sub(rf"\s*</{_THINKING_TAG}>\s*$", "", text)
-    # Edge-only channel markers (harmony / Gemma 4 variant leaks).
-    text = re.sub(r"^\s*<\|?channel\|?>\s*", "", text)
-    # Stream chunks may end in the middle of a control tag. Strip only known
-    # control-token prefixes at the very end.
-    partial_control_tag = (
-        rf"{_PARTIAL_THINKING_TAG}|"
-        r"<\|?(?:c|ch|cha|chan|chann|channe|channel)(?:\|?>?)?"
+    if "<th" in text and ("<think" in text or "<thought" in text):
+        if "</th" in text:
+            text = _CLOSED_THINK_RE.sub("", text)
+        start = _first_non_ws_index(text)
+        if start < len(text) and text.startswith(_THINK_OPEN_PREFIXES, start):
+            text = _UNCLOSED_LEADING_THINK_RE.sub("", text, count=1)
+            if text and text.startswith("<thinking/>", start):
+                text = _LEADING_SELF_CLOSING_THINKING_RE.sub("", text, count=1)
+        text = _strip_trailing_ws_tag(text, _INLINE_SELF_CLOSING_THINKING_RE)
+        if "<th" in text and ("<think" in text or "<thought" in text):
+            text = _MALFORMED_THINK_OPEN_RE.sub("", text)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_THINK_CLOSE_PREFIXES, start):
+        text = _LEADING_THINK_CLOSE_RE.sub("", text, count=1)
+    text = _strip_trailing_ws_tag(text, _THINK_CLOSE_RE)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_CHANNEL_PREFIXES, start):
+        text = _LEADING_CHANNEL_RE.sub("", text, count=1)
+    text = _strip_trailing_partial_tag(
+        text, _TRAILING_PARTIAL_CONTROL_TAG_RE, strip_leading_ws=False
     )
-    text = re.sub(rf"(?:{partial_control_tag})$", "", text)
-    text = re.sub(r"^\s*<\|?$", "", text)
+    start = _first_non_ws_index(text)
+    if len(text) - start <= 3 and start < len(text) and text[start] == "<":
+        text = _STANDALONE_ANGLE_RE.sub("", text, count=1)
     return text.strip()
 
 
 def strip_reasoning_tags(text: object) -> str:
-    """Remove wrapper tags from text that is already known to be reasoning."""
     if not isinstance(text, str):
         return ""
     if "<" not in text:
         return text.strip()
-    text = re.sub(rf"^\s*<{_THINKING_TAG}/>\s*", "", text)
-    text = re.sub(rf"\s*<{_THINKING_TAG}/>\s*$", "", text)
-    text = re.sub(rf"^\s*<{_THINKING_TAG}>\s*", "", text)
-    text = re.sub(rf"\s*</{_THINKING_TAG}>\s*$", "", text)
-    text = re.sub(rf"\s*(?:{_PARTIAL_THINKING_TAG})$", "", text)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_THINK_OPEN_PREFIXES, start):
+        text = _LEADING_REASONING_SELF_CLOSING_RE.sub("", text, count=1)
+    text = _strip_trailing_ws_tag(text, _REASONING_SELF_CLOSING_RE)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_THINK_OPEN_PREFIXES, start):
+        text = _LEADING_REASONING_OPEN_RE.sub("", text, count=1)
+    text = _strip_trailing_ws_tag(text, _THINK_CLOSE_RE)
+    text = _strip_trailing_partial_tag(
+        text, _TRAILING_PARTIAL_THINKING_RE, strip_leading_ws=True
+    )
     return text.strip()
 
 
 def extract_think(text: str) -> tuple[str | None, str]:
-    """Extract thinking content from inline thinking tags.
-
-    Returns ``(thinking_text, cleaned_text)``. Only closed blocks are
-    extracted; unclosed streaming prefixes are stripped from the cleaned
-    text but not surfaced — :func:`strip_think` handles that case.
-    """
     if "<" not in text:
         return None, text.strip()
-    parts: list[str] = []
-    for m in re.finditer(rf"<(?P<tag>{_THINKING_TAG})>([\s\S]*?)</(?P=tag)>", text):
-        parts.append(m.group(2).strip())
-    thinking = "\n\n".join(parts) if parts else None
-    return thinking, strip_think(text)
+    return _extract_closed_think(text), strip_think(text)
 
 
 class IncrementalThinkExtractor:
-    """Stateful inline ``<think>`` extractor for streaming buffers.
-
-    Streaming providers expose only a single content delta channel. When a
-    model embeds reasoning in ``<think>...</think>`` blocks inside that
-    channel, callers need to surface the reasoning incrementally as it
-    arrives without re-emitting earlier text. This holds the "already
-    emitted" cursor so the runner and the loop hook share one shape.
-    """
-
     __slots__ = ("_emitted",)
 
     def __init__(self) -> None:
@@ -271,19 +304,13 @@ class IncrementalThinkExtractor:
         self._emitted = ""
 
     async def feed(self, buf: str, emit: Any) -> bool:
-        """Emit any new thinking text found in ``buf``.
-
-        Returns True if anything was emitted this call. ``emit`` is an
-        async callable taking a single string (typically
-        ``hook.emit_reasoning``).
-        """
-        thinking, _ = extract_think(buf)
+        thinking = _extract_closed_think(buf)
         if not thinking or thinking == self._emitted:
             return False
-        new = thinking[len(self._emitted) :].strip()
-        self._emitted = thinking
-        if not new:
+        new = thinking[len(self._emitted) :]
+        if not new.strip():
             return False
+        self._emitted = thinking
         await emit(new)
         return True
 
@@ -293,21 +320,6 @@ def extract_reasoning(
     thinking_blocks: list[dict[str, Any]] | None,
     content: str | None,
 ) -> tuple[str | None, str | None]:
-    """Return ``(reasoning_text, cleaned_content)`` from one model response.
-
-    Single source of truth for "what reasoning did this response carry, and
-    what answer text remains after we peel it out". Fallback order:
-
-    1. Dedicated ``reasoning_content`` (DeepSeek-R1, Kimi, MiMo, OpenAI
-       reasoning models, Bedrock).
-    2. Anthropic ``thinking_blocks``.
-    3. Inline ``<think>`` / ``<thought>`` blocks in ``content``.
-
-    Only one source contributes per response; lower-priority sources are
-    ignored if a higher-priority one is present, but inline ``<think>``
-    tags are still stripped from ``content`` so they never leak into the
-    final answer.
-    """
     if reasoning_content:
         return strip_reasoning_tags(reasoning_content), strip_think(content) if content else content
     if thinking_blocks:
@@ -324,7 +336,6 @@ def extract_reasoning(
 
 
 def detect_image_mime(data: bytes) -> str | None:
-    """Detect image MIME type from magic bytes, ignoring file extension."""
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
     if data[:3] == b"\xff\xd8\xff":
@@ -339,7 +350,6 @@ def detect_image_mime(data: bytes) -> str | None:
 def build_image_content_blocks(
     raw: bytes, mime: str, path: str, label: str
 ) -> list[dict[str, Any]]:
-    """Build native image blocks plus a short text label."""
     b64 = base64.b64encode(raw).decode()
     return [
         {
@@ -351,17 +361,6 @@ def build_image_content_blocks(
     ]
 
 
-def ensure_dir(path: Path) -> Path:
-    """Ensure directory exists, return it."""
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def timestamp() -> str:
-    """Current ISO timestamp."""
-    return datetime.now().isoformat()
-
-
 _UNSAFE_CHARS = re.compile(r'[<>:"/\\|?*]')
 _TOOL_RESULTS_DIR = ".nanobot/tool-results"
 _TOOL_RESULT_RETENTION_SECS = 7 * 24 * 60 * 60
@@ -370,82 +369,17 @@ _TRUNCATED_SUFFIX = "\n... (truncated)"
 
 
 def safe_filename(name: str) -> str:
-    """Replace unsafe path characters with underscores."""
     return _UNSAFE_CHARS.sub("_", name).strip()
 
 
-def image_placeholder_text(path: str | None, *, empty: str = "[image]") -> str:
-    """Build an image placeholder string."""
-    return f"[image: {path}]" if path else empty
-
-
-def content_with_media_breadcrumbs(
-    role: str | None,
-    content: Any,
-    media: Any,
-) -> Any:
-    """Append persisted user-media breadcrumbs to plain-text content."""
-    if role != "user" or not isinstance(content, str) or not isinstance(media, list):
-        return content
-    breadcrumbs = "\n".join(
-        image_placeholder_text(path)
-        for path in cast(list[object], media)
-        if isinstance(path, str) and path
-    )
-    if not breadcrumbs:
-        return content
-    return f"{content}\n{breadcrumbs}" if content else breadcrumbs
+def image_placeholder_text(path: str | None) -> str:
+    return f"[image: {path}]" if path else "[image]"
 
 
 def truncate_text(text: str, max_chars: int) -> str:
-    """Truncate text with a stable suffix."""
     if max_chars <= 0 or len(text) <= max_chars:
         return text
     return text[:max_chars] + _TRUNCATED_SUFFIX
-
-
-def truncate_text_to_tokens(text: str, max_tokens: int) -> str:
-    """Truncate text to a token budget with a stable suffix.
-
-    Uses cl100k_base when ready, which may differ from the model's tokenizer.
-    Falls back to a UTF-8 byte budget while loading or if initialization failed.
-    """
-    if max_tokens <= 0:
-        return text
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            tokens = enc.encode_ordinary(text)
-            if len(tokens) <= max_tokens:
-                return text
-            suffix_tokens = enc.encode_ordinary(_TRUNCATED_SUFFIX)
-            body_budget = max_tokens - len(suffix_tokens)
-            if body_budget <= 0:
-                return enc.decode(tokens[:max_tokens])
-            for candidate_budget in range(body_budget, -1, -1):
-                result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
-                if len(enc.encode_ordinary(result)) <= max_tokens:
-                    return result
-            return enc.decode(tokens[:max_tokens])
-    except Exception:
-        pass
-    if len(text.encode("utf-8")) <= max_tokens:
-        return text
-    suffix_bytes = len(_TRUNCATED_SUFFIX.encode("utf-8"))
-    if max_tokens <= suffix_bytes:
-        return _truncate_text_to_utf8_bytes(text, max_tokens)
-    body = _truncate_text_to_utf8_bytes(text, max_tokens - suffix_bytes)
-    return body + _TRUNCATED_SUFFIX
-
-
-def _truncate_text_to_utf8_bytes(text: str, max_bytes: int) -> str:
-    """Return the longest code-point prefix within a UTF-8 byte budget."""
-    if max_bytes <= 0:
-        return ""
-    encoded = text.encode("utf-8")
-    if len(encoded) <= max_bytes:
-        return text
-    return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
 def recent_message_start_index(
@@ -454,17 +388,19 @@ def recent_message_start_index(
     *,
     extend_to_user: bool = False,
 ) -> int:
-    """Return the start index for a recent replay window."""
     if max_messages <= 0:
         return len(messages)
     start_idx = max(0, len(messages) - max_messages)
     if not extend_to_user or len(messages) <= max_messages:
         return start_idx
-    if any(messages[i].get("role") == "user" for i in range(start_idx, len(messages))):
+    def is_turn(i: int) -> bool:
+        return messages[i].get("role") == "user" and not messages[i].get("_command")
+
+    if any(is_turn(i) for i in range(start_idx, len(messages))):
         return start_idx
 
     recovered_user = next(
-        (i for i in range(start_idx - 1, -1, -1) if messages[i].get("role") == "user"),
+        (i for i in range(start_idx - 1, -1, -1) if is_turn(i)),
         None,
     )
     if recovered_user is None:
@@ -474,8 +410,16 @@ def recent_message_start_index(
     return recovered_user
 
 
+def message_content_blocks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return [] if value is None else [{"type": "text", "text": str(value)}]
+    return [
+        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
+        for item in cast(list[Any], value)
+    ]
+
+
 def find_legal_message_start(messages: list[dict[str, Any]]) -> int:
-    """Find the first index whose tool results have matching assistant calls."""
     declared: set[str] = set()
     start = 0
     for i, msg in enumerate(messages):
@@ -508,26 +452,14 @@ def stringify_text_blocks(content: list[object]) -> str | None:
     return "\n".join(parts)
 
 
-def _render_tool_result_reference(
-    reference_path: str,
-    *,
-    original_size: int,
-    preview: str,
-    truncated_preview: bool,
-    max_chars: int | None = None,
-) -> str:
-    result = (
-        f"[tool output persisted]\n"
-        f"Full output saved to workspace path: {reference_path}\n"
-        f"Original size: {original_size} chars\n"
-        f"Preview:\n{preview}"
-    )
-    if truncated_preview:
-        result += "\n...\nPreview is also truncated."
-    result += "\nResult truncated. Read the saved file if you need the complete output."
-    if max_chars and len(result) > max_chars:
-        result = f"[truncated: {reference_path}]"
-    return result
+def _tool_result_preview(content: str, budget: int, marker: str) -> str:
+    if budget < 3:
+        return content[:budget - 1] + "…"
+    if budget < len(marker) + 2:
+        marker = "…"
+    available = budget - len(marker)
+    tail_chars = min(1200, max(1, available // 4))
+    return content[:available - tail_chars] + marker + content[-tail_chars:]
 
 
 def _bucket_mtime(path: Path) -> float:
@@ -552,73 +484,19 @@ def _cleanup_tool_result_buckets(root: Path, current_bucket: Path) -> None:
         shutil.rmtree(path, ignore_errors=True)
 
 
-def atomic_write_lines(path: Path, lines: Iterable[str], *, fsync: bool = True) -> None:
-    """Atomically replace *path* with already-serialized record lines.
-
-    Each item is one record. A trailing newline is added when the item does
-    not already end with one. The bytes are written to a uniquely named temp
-    file in the same directory, then published with ``os.replace``.
-
-    ``fsync=True`` (the default) flushes and fsyncs the file before the
-    replace, then fsyncs the parent directory. ``fsync=False`` skips both,
-    which session saves use when the caller does not ask for durability.
-    Directory fsync suppresses ``PermissionError`` (Windows cannot open a
-    directory this way) and ``EINVAL`` (filesystems that reject directory
-    fsync). Any other directory fsync error propagates. The temp file is
-    removed on every ``BaseException``.
-    """
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+def _persist_tool_result(
+    workspace: Path, session_key: str | None, tool_call_id: str, content: str,
+) -> Path:
+    root = ensure_dir(workspace / _TOOL_RESULTS_DIR)
+    bucket = ensure_dir(root / safe_filename(session_key or "default"))
     try:
-        with open(tmp, "x", encoding="utf-8") as handle:
-            for line in lines:
-                handle.write(line if line.endswith("\n") else f"{line}\n")
-            if fsync:
-                handle.flush()
-                os.fsync(handle.fileno())
-        os.replace(tmp, path)
-        if fsync:
-            _fsync_directory_after_replace(path.parent)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
-
-
-def _fsync_directory_after_replace(directory: Path) -> None:
-    """Fsync *directory* after a replace, ignoring unsupported platforms."""
-    with suppress(PermissionError):
-        fd = os.open(str(directory), os.O_RDONLY)
-        try:
-            try:
-                os.fsync(fd)
-            except OSError as exc:
-                if exc.errno != errno.EINVAL:
-                    raise
-        finally:
-            os.close(fd)
-
-
-def _write_text_atomic(path: Path, content: str) -> None:
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    existing_mode: int | None = None
-    with suppress(OSError):
-        existing_mode = stat.S_IMODE(path.stat().st_mode)
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            if existing_mode is not None:
-                os.chmod(tmp, existing_mode)
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        tmp.replace(path)
-        with suppress(OSError, NotImplementedError):
-            dfd = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(dfd)
-            finally:
-                os.close(dfd)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+        _cleanup_tool_result_buckets(root, bucket)
+    except Exception:
+        logger.exception("Failed to clean stale tool result buckets in {}", root)
+    path = bucket / f"{safe_filename(tool_call_id)}.txt"
+    if not path.exists():
+        _write_text_atomic(path, content)
+    return path.resolve()
 
 
 def maybe_persist_tool_result(
@@ -629,125 +507,70 @@ def maybe_persist_tool_result(
     *,
     max_chars: int,
 ) -> str:
-    """Offload oversized text.
-
-    Complete references may exceed the per-block ``max_chars`` budget.
-    """
-    if workspace is None or max_chars <= 0 or len(content) <= max_chars:
+    if max_chars <= 0 or len(content) <= max_chars:
         return content
+    if workspace is None:
+        return _tool_result_preview(content, max_chars, "\n[truncated; not saved]\n")
 
-    root = ensure_dir(workspace / _TOOL_RESULTS_DIR)
-    bucket = ensure_dir(root / safe_filename(session_key or "default"))
     try:
-        _cleanup_tool_result_buckets(root, bucket)
+        path = _persist_tool_result(workspace, session_key, tool_call_id, content)
     except Exception:
-        logger.exception("Failed to clean stale tool result buckets in {}", root)
-    path = bucket / f"{safe_filename(tool_call_id)}.txt"
-    if not path.exists():
-        _write_text_atomic(path, content)
+        logger.exception(
+            "Tool result persist failed for {} in {}; using inline preview",
+            tool_call_id, session_key or "default",
+        )
+        return _tool_result_preview(content, max_chars, "\n[truncated; save failed]\n")
 
-    reference_path = str(path.resolve())
-    overhead = len(_render_tool_result_reference(
-        reference_path, original_size=len(content), preview="", truncated_preview=True,
-    ))
-    available = max(0, max_chars - overhead)
-    separator = "\n...\n"
-    tail_chars = min(1200, max(0, (available - len(separator)) // 4))
-    if tail_chars:
-        head_chars = available - tail_chars - len(separator)
-        preview = content[:head_chars] + separator + content[-tail_chars:]
-    else:
-        preview = content[:available]
-    return _render_tool_result_reference(
-        reference_path,
-        original_size=len(content),
-        preview=preview,
-        truncated_preview=True,
-        max_chars=max_chars,
+    header = (
+        f"[tool output persisted]\n"
+        f"Full output saved to workspace path: {path}\n"
+        f"Original size: {len(content)} chars\nPreview:\n"
     )
+    footer = (
+        "\n...\nPreview is also truncated."
+        "\nResult truncated. Read the saved file if you need the complete output."
+    )
+    budget = max_chars - len(header) - len(footer)
+    if budget < 3:
+        return f"[truncated: {path}]"
+    return header + _tool_result_preview(content, budget, "\n...\n") + footer
 
 
 def split_message(content: str, max_len: int = 2000) -> list[str]:
-    """
-    Split content into chunks within max_len, preferring line breaks.
-
-    Args:
-        content: The text content to split.
-        max_len: Maximum length per chunk (default 2000 for Discord compatibility).
-
-    Returns:
-        List of message chunks, each within max_len.
-    """
     if not content:
         return []
-    # Non-positive max_len cannot advance the cut pointer; return unsplit.
-    if max_len <= 0:
+    size = len(content)
+    if size <= max_len or max_len <= 0:
         return [content]
-    if len(content) <= max_len:
-        return [content]
-    original_content = content
+
     chunks: list[str] = []
-    while content:
-        if len(content) <= max_len:
-            if content.strip():
-                chunks.append(content)
-            break
-        cut = content[:max_len]
-        # Consume only the newline itself so indentation starts the next chunk.
-        newline_pos = cut.rfind("\n")
-        if newline_pos >= 0:
-            # Exclude both bytes of a CRLF boundary from the emitted chunk.
-            line_end = newline_pos
-            if line_end > 0 and content[line_end - 1] == "\r":
-                line_end -= 1
-            chunk = content[:line_end]
-            if chunk.strip():
-                chunks.append(chunk)
-            content = content[newline_pos + 1 :]
-            continue
-
-        # Keep the existing word-boundary behavior, but avoid emitting a
-        # whitespace-only chunk when an indented line exceeds max_len.
-        space_pos = cut.rfind(" ")
-        if space_pos > 0 and cut[:space_pos].strip():
-            chunks.append(content[:space_pos])
-            content = content[space_pos:].lstrip(" \t")
-            # A space boundary may sit immediately before a line break. Drop
-            # that delimiter too, without stripping the next line's indent.
-            if content.startswith("\r\n"):
-                content = content[2:]
-            elif content.startswith("\n"):
-                content = content[1:]
-            continue
-
-        # Do not split between the two code points of a CRLF delimiter.
-        if cut.endswith("\r") and content[max_len : max_len + 1] == "\n":
-            chunk = cut[:-1]
-            if chunk.strip():
-                chunks.append(chunk)
-            content = content[max_len + 1 :]
-            continue
-
-        chunk = content[:max_len]
-        if chunk.strip():
+    start = 0
+    while start + max_len < size:
+        end = start + max_len
+        newline = content.rfind("\n", start, end)
+        if newline < 0:
+            space = content.rfind(" ", start, end)
+            if space > start and not content[start:space].isspace():
+                end = space
+            if not content.startswith("\r\n", end - 1):
+                chunk = content[start:end]
+                start = end
+                if not chunk.isspace():
+                    chunks.append(chunk)
+                    if gap := re.compile(r"[ \t]+(?:\r?\n)?|\r?\n").match(content, start):
+                        start = gap.end()
+                continue
+            newline = end
+        end = newline - 1 if newline > start and content[newline - 1] == "\r" else newline
+        chunk = content[start:end]
+        if chunk and not chunk.isspace():
             chunks.append(chunk)
-        content = content[max_len:]
-        if not chunk.strip():
-            # Keep any remaining indentation so the final non-blank chunk can
-            # retain as much of it as the channel limit permits.
-            continue
-        # A delimiter can sit immediately after the hard-break boundary. Keep
-        # ordinary space trimming, but consume only the newline so indentation
-        # on the following line is preserved.
-        content = content.lstrip(" \t")
-        if content.startswith("\r\n"):
-            content = content[2:]
-        elif content.startswith("\n"):
-            content = content[1:]
-    # Preserve the historical non-empty-input contract for callers that take
-    # the first chunk directly. This fallback is only reachable for content
-    # made entirely of whitespace.
-    return chunks or [original_content[:max_len]]
+        start = newline + 1
+
+    tail = content[start:]
+    if tail and not tail.isspace():
+        chunks.append(tail)
+    return chunks or [content[:max_len]]
 
 
 def build_assistant_message(
@@ -756,7 +579,6 @@ def build_assistant_message(
     reasoning_content: str | None = None,
     thinking_blocks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build a provider-safe assistant message with optional reasoning fields."""
     msg: dict[str, Any] = {"role": "assistant", "content": content or ""}
     if tool_calls:
         msg["tool_calls"] = tool_calls
@@ -771,15 +593,12 @@ def build_assistant_message(
     return msg
 
 
-def _estimate_prompt_tokens_with_source(
+def estimate_prompt_tokens(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
-) -> tuple[int, str]:
-    """Estimate prompt tokens and identify the counter used.
-
-    Counts all fields that providers send to the LLM: content, tool_calls,
-    reasoning_content, tool_call_id, name, plus per-message framing overhead.
-    """
+    *,
+    prefix: PromptPrefix | None = None,
+) -> int:
     parts: list[str] = []
     for msg in messages:
         content = msg.get("content")
@@ -808,37 +627,15 @@ def _estimate_prompt_tokens_with_source(
 
     message_payload = "\n".join(parts)
     per_message_overhead = len(messages) * 4
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            tool_tokens = (
-                _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
-            )
-            message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
-            return message_tokens + tool_tokens + per_message_overhead, "tiktoken"
-    except Exception:
-        pass
-    tool_payload = (
-        ("\n" if message_payload else "") + json.dumps(tools, ensure_ascii=False)
-        if tools
-        else ""
-    )
-    payload = message_payload + tool_payload
-    estimated = len(payload.encode("utf-8"))
-    return estimated + per_message_overhead, "heuristic"
-
-
-def estimate_prompt_tokens(
-    messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]] | None = None,
-) -> int:
-    """Estimate prompt tokens with tiktoken and a conservative byte fallback."""
-    estimated, _ = _estimate_prompt_tokens_with_source(messages, tools)
-    return estimated
+    enc = _get_token_encoding()
+    tool_tokens = _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
+    message_tokens = 0
+    if message_payload:
+        message_tokens = prefix.count(enc, message_payload) if prefix else len(enc.encode_ordinary(message_payload))
+    return message_tokens + tool_tokens + per_message_overhead
 
 
 def estimate_message_tokens(message: dict[str, Any]) -> int:
-    """Estimate prompt tokens contributed by one persisted message."""
     content = message.get("content")
     parts: list[str] = []
     if isinstance(content, str):
@@ -869,13 +666,7 @@ def estimate_message_tokens(message: dict[str, Any]) -> int:
     payload = "\n".join(parts)
     if not payload:
         return 4
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            return max(4, len(enc.encode_ordinary(payload)) + 4)
-    except Exception:
-        pass
-    return max(4, len(payload.encode("utf-8")) + 4)
+    return len(_get_token_encoding().encode_ordinary(payload)) + 4
 
 
 def estimate_prompt_tokens_chain(
@@ -883,78 +674,19 @@ def estimate_prompt_tokens_chain(
     model: str | None,
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    *,
+    prefix: PromptPrefix | None = None,
 ) -> tuple[int, str]:
-    """Estimate prompt tokens via provider, tiktoken, then a byte heuristic."""
     provider_counter = getattr(provider, "estimate_prompt_tokens", None)
     if callable(provider_counter):
         with suppress(Exception):
             tokens, source = cast(tuple[object, object], provider_counter(messages, tools, model))
             if isinstance(tokens, (int, float)) and tokens > 0:
                 return int(tokens), str(source or "provider_counter")
-    estimated, source = _estimate_prompt_tokens_with_source(messages, tools)
-    if estimated > 0:
-        return int(estimated), source
-    return 0, "none"
-
-
-def build_status_content(
-    *,
-    version: str,
-    model: str,
-    start_time: float,
-    last_usage: LLMUsage | None,
-    context_window_tokens: int,
-    session_msg_count: int,
-    context_tokens_estimate: int,
-    search_usage_text: str | None = None,
-    active_task_count: int = 0,
-    max_completion_tokens: int = 8192,
-) -> str:
-    """Build a human-readable runtime status snapshot.
-
-    Args:
-        search_usage_text: Optional pre-formatted web search usage string
-                           (produced by SearchUsageInfo.format()). When provided
-                           it is appended as an extra section.
-    """
-    uptime_s = int(time.time() - start_time)
-    uptime = (
-        f"{uptime_s // 3600}h {(uptime_s % 3600) // 60}m"
-        if uptime_s >= 3600
-        else f"{uptime_s // 60}m {uptime_s % 60}s"
-    )
-    last_in = last_usage.input_tokens if last_usage else 0
-    last_out = last_usage.output_tokens if last_usage else 0
-    cached = last_usage.cache_read_tokens if last_usage else None
-    ctx_total = max(context_window_tokens, 0)
-    # Budget mirrors Consolidator formula: ctx_window - max_completion - _SAFETY_BUFFER
-    ctx_budget = max(ctx_total - int(max_completion_tokens) - 1024, 1)
-    ctx_pct = min(int((context_tokens_estimate / ctx_budget) * 100), 999) if ctx_budget > 0 else 0
-    ctx_used_str = (
-        f"{context_tokens_estimate // 1000}k"
-        if context_tokens_estimate >= 1000
-        else str(context_tokens_estimate)
-    )
-    ctx_total_str = f"{ctx_total // 1000}k" if ctx_total > 0 else "n/a"
-    token_line = f"\U0001f4ca Tokens: {last_in} in / {last_out} out"
-    if cached and last_in:
-        token_line += f" ({cached * 100 // last_in}% cached)"
-    lines = [
-        f"\U0001f408 nanobot v{version}",
-        f"\U0001f9e0 Model: {model}",
-        token_line,
-        f"\U0001f4da Context: {ctx_used_str}/{ctx_total_str} ({ctx_pct}% of input budget)",
-        f"\U0001f4ac Session: {session_msg_count} messages",
-        f"\u23f1 Uptime: {uptime}",
-        f"\u26a1 Tasks: {active_task_count} active",
-    ]
-    if search_usage_text:
-        lines.append(search_usage_text)
-    return "\n".join(lines)
+    return estimate_prompt_tokens(messages, tools, prefix=prefix), "tiktoken"
 
 
 def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]:
-    """Sync bundled templates to workspace. Creates missing files without overwriting user files."""
     from importlib.resources import files as pkg_files
 
     try:
@@ -988,19 +720,10 @@ def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]
         for name in added:
             Console().print(f"  [dim]Created {name}[/dim]")
 
-    # Initialize git for memory version control
     try:
         from nanobot.utils.gitstore import GitStore
 
-        gs = GitStore(
-            workspace,
-            tracked_files=[
-                "SOUL.md",
-                "USER.md",
-                "memory/MEMORY.md",
-            ],
-        )
-        gs.init()
+        GitStore.for_memory(workspace).init()
     except Exception:
         logger.exception("Failed to initialize git store for {}", workspace)
 
@@ -1008,7 +731,6 @@ def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]
 
 
 def load_bundled_template(template_name: str) -> str | None:
-    """Read a bundled template file from the nanobot package."""
     from importlib.resources import files as pkg_files
 
     with suppress(Exception):

@@ -1,5 +1,3 @@
-"""CLI Apps helpers shared by the agent loop and settings surfaces."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,7 +5,6 @@ from typing import Any, Mapping, cast
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Return persisted session kwargs for CLI app attachments."""
     cli_apps = metadata.get("cli_apps") if isinstance(metadata, Mapping) else None
     return {"cli_apps": cli_apps} if isinstance(cli_apps, list) and cli_apps else {}
 
@@ -17,7 +14,6 @@ def runtime_lines_for_request(
     metadata: Mapping[str, Any] | None,
     workspace: Path,
 ) -> list[str]:
-    """Return CLI App annotations from an immutable request snapshot."""
     structured = metadata.get("cli_apps") if isinstance(metadata, Mapping) else None
     if isinstance(structured, list):
         from nanobot.apps.cli.service import cli_app_skill_relative_path

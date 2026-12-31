@@ -1,10 +1,8 @@
-"""Real loopback sockets and subprocess pipes; no external host or credentials."""
-
 import asyncio
 import contextlib
 import socket
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from websockets.asyncio.client import connect
@@ -31,6 +29,7 @@ def ssh_child(monkeypatch):
     children = []
     state = {"script": ECHO, "port": 0, "gate": None, "started": asyncio.Event()}
     monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+    monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
 
     async def spawn(*args, **kwargs):
         assert args[-3:] == ("-W", "127.0.0.1:8765", "fixture.test")
@@ -47,8 +46,19 @@ def ssh_child(monkeypatch):
     return state, children
 
 
-async def test_large_binary_stream_and_half_close(ssh_child):
+def _reset_ssh_child(state, children, *, script=ECHO, gate=None):
+    children.clear()
+    state["script"] = script
+    state["port"] = 0
+    state["gate"] = gate
+    state["started"] = asyncio.Event()
+
+
+async def test_tunnel_streams_binary_http_and_websocket(ssh_child):
+    import httpx
+
     state, children = ssh_child
+
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
     reader, writer = await asyncio.open_connection("127.0.0.1", tunnel.port)
@@ -69,12 +79,7 @@ async def test_large_binary_stream_and_half_close(ssh_child):
         await tunnel.close()
     assert children and all(child.returncode is not None for child in children)
 
-
-async def test_http_keepalive_and_chunked_upload(ssh_child):
-    import httpx
-
-    state, _ = ssh_child
-    state["script"] = """
+    http_script = """
 import sys
 stream = sys.stdin.buffer
 while stream.readline():
@@ -93,6 +98,7 @@ while stream.readline():
     sys.stdout.buffer.write(b'HTTP/1.1 200 OK\\r\\nContent-Length: ' + str(len(body)).encode() + b'\\r\\n\\r\\n' + body)
     sys.stdout.buffer.flush()
 """
+    _reset_ssh_child(state, children, script=http_script)
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
 
@@ -110,17 +116,13 @@ while stream.readline():
     finally:
         await tunnel.close()
 
-
-async def test_websocket_upgrade_and_bidirectional_messages(ssh_child):
-    state, _ = ssh_child
-
     async def echo(websocket):
         async for message in websocket:
             await websocket.send(message)
 
     async with serve(echo, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
-        state["script"] = f"""
+        ws_script = f"""
 import os, socket, threading
 upstream = socket.create_connection(('127.0.0.1', {port}))
 def upload():
@@ -131,6 +133,7 @@ threading.Thread(target=upload, daemon=True).start()
 while data := upstream.recv(65536):
     os.write(1, data)
 """
+        _reset_ssh_child(state, children, script=ws_script)
         tunnel = await open_tunnel(PROFILE, 8765)
         state["port"] = tunnel.port
         try:
@@ -142,8 +145,9 @@ while data := upstream.recv(65536):
             await tunnel.close()
 
 
-async def test_pause_keeps_origin_reserved_and_resume_reuses_it(ssh_child, tmp_path):
+async def test_tunnel_pause_resume_and_listener_release(ssh_child, tmp_path):
     state, children = ssh_child
+
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
     reader, writer = await asyncio.open_connection("127.0.0.1", tunnel.port)
@@ -178,10 +182,25 @@ async def test_pause_keeps_origin_reserved_and_resume_reuses_it(ssh_child, tmp_p
         await tunnel.close()
     assert all(child.returncode is not None for child in children)
 
+    idle_tunnel = await open_tunnel(PROFILE, 8765)
+    try:
+        assert_owned(idle_tunnel.port)
+        await idle_tunnel.pause()
+        assert_owned(idle_tunnel.port)
+    finally:
+        await idle_tunnel.close()
+    with contextlib.closing(socket.socket()) as replacement:
+        replacement.bind(("127.0.0.1", idle_tunnel.port))
+        replacement.listen()
 
-async def test_failed_ssh_never_releases_origin_or_forwards_to_competitor(ssh_child):
+
+async def test_tunnel_ssh_failure_and_cancellation_cleanup(ssh_child):
     state, children = ssh_child
-    state["script"] = "import sys\nsys.stderr.write('Permission denied\\n' + 'x' * 100000)\nsys.exit(255)"
+
+    _reset_ssh_child(
+        state, children,
+        script="import sys\nsys.stderr.write('Permission denied\\n' + 'x' * 100000)\nsys.exit(255)",
+    )
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
     reader, writer = await asyncio.open_connection("127.0.0.1", tunnel.port)
@@ -198,10 +217,7 @@ async def test_failed_ssh_never_releases_origin_or_forwards_to_competitor(ssh_ch
         await tunnel.close()
     assert children[0].returncode == 255
 
-
-async def test_cancellation_during_subprocess_creation_reaps_child(ssh_child):
-    state, children = ssh_child
-    state["gate"] = asyncio.Event()
+    _reset_ssh_child(state, children, script=ECHO, gate=asyncio.Event())
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
     reader, writer = await asyncio.open_connection("127.0.0.1", tunnel.port)
@@ -221,63 +237,46 @@ async def test_cancellation_during_subprocess_creation_reaps_child(ssh_child):
         await writer.wait_closed()
         await tunnel.close()
 
-
-async def test_cancellation_before_relay_starts_closes_client():
-    tunnel = remote_ssh.Tunnel([], 0)
-    tunnel.server = MagicMock(is_serving=lambda: True)
-    writer = MagicMock()
-    tunnel.accept(asyncio.StreamReader(), writer)
-    await tunnel.pause()
-    writer.close.assert_called()
-    assert not tunnel._streams
+    stub_tunnel = remote_ssh.Tunnel([], 0)
+    stub_tunnel.server = MagicMock(is_serving=lambda: True)
+    stub_writer = MagicMock()
+    stub_tunnel.accept(asyncio.StreamReader(), stub_writer)
+    await stub_tunnel.pause()
+    stub_writer.close.assert_called()
+    assert not stub_tunnel._streams
 
 
-async def test_occupied_port_is_rejected_even_with_reuseaddr(monkeypatch):
-    monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
-    with socket.socket() as owner:
-        owner.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        owner.bind(("127.0.0.1", 0))
-        owner.listen()
-        with pytest.raises(RemoteError, match="local_port_in_use"):
-            await open_tunnel(PROFILE, 8765, local_port=owner.getsockname()[1])
+async def test_listener_binding_exclusivity_and_retired_ports(monkeypatch):
+    with monkeypatch.context() as mp:
+        mp.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+        with socket.socket() as owner:
+            owner.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            owner.bind(("127.0.0.1", 0))
+            owner.listen()
+            with pytest.raises(RemoteError, match="local_port_in_use"):
+                await open_tunnel(PROFILE, 8765, local_port=owner.getsockname()[1])
 
+    with monkeypatch.context() as mp:
+        listener = MagicMock()
+        listener.getsockname.return_value = ("127.0.0.1", 24000)
+        mp.setattr(remote_ssh.socket, "socket", lambda: listener)
+        mp.setattr(remote_ssh.socket, "SO_EXCLUSIVEADDRUSE", 123456, raising=False)
+        assert remote_ssh._listen(24000, set()) is listener
+        listener.setsockopt.assert_called_once_with(socket.SOL_SOCKET, 123456, 1)
+        listener.bind.assert_called_once_with(("127.0.0.1", 24000))
 
-def test_windows_listener_uses_exclusive_bind(monkeypatch):
-    listener = MagicMock()
-    listener.getsockname.return_value = ("127.0.0.1", 24000)
-    monkeypatch.setattr(remote_ssh.socket, "socket", lambda: listener)
-    monkeypatch.setattr(remote_ssh.socket, "SO_EXCLUSIVEADDRUSE", 123456, raising=False)
-    assert remote_ssh._listen(24000, set()) is listener
-    listener.setsockopt.assert_called_once_with(socket.SOL_SOCKET, 123456, 1)
-    listener.bind.assert_called_once_with(("127.0.0.1", 24000))
+    with monkeypatch.context() as mp:
+        retired, fresh = MagicMock(), MagicMock()
+        retired.getsockname.return_value = ("127.0.0.1", 24000)
+        fresh.getsockname.return_value = ("127.0.0.1", 24001)
 
+        def sockets():
+            yield retired
+            retired.close.assert_not_called()
+            yield fresh
 
-def test_new_origin_skips_retired_ports_without_releasing_them_early(monkeypatch):
-    retired, fresh = MagicMock(), MagicMock()
-    retired.getsockname.return_value = ("127.0.0.1", 24000)
-    fresh.getsockname.return_value = ("127.0.0.1", 24001)
-
-    def sockets():
-        yield retired
-        retired.close.assert_not_called()
-        yield fresh
-
-    candidates = sockets()
-    monkeypatch.setattr(remote_ssh.socket, "socket", lambda: next(candidates))
-    assert remote_ssh._listen(0, {24000}) is fresh
-    retired.close.assert_called_once()
-    fresh.close.assert_not_called()
-
-
-async def test_listener_is_released_only_on_final_close(monkeypatch):
-    monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
-    tunnel = await open_tunnel(PROFILE, 8765)
-    try:
-        assert_owned(tunnel.port)
-        await tunnel.pause()
-        assert_owned(tunnel.port)
-    finally:
-        await tunnel.close()
-    with contextlib.closing(socket.socket()) as replacement:
-        replacement.bind(("127.0.0.1", tunnel.port))
-        replacement.listen()
+        candidates = sockets()
+        mp.setattr(remote_ssh.socket, "socket", lambda: next(candidates))
+        assert remote_ssh._listen(0, {24000}) is fresh
+        retired.close.assert_called_once()
+        fresh.close.assert_not_called()

@@ -28,372 +28,175 @@
   <p>
     <a href="https://discord.gg/MnCvHqpUGB">Discord</a> ·
     <a href="https://x.com/nanobot_project">X</a> ·
-    <a href="./COMMUNICATION.md">WeChat / Feishu</a>
+    <a href="./COMMUNICATION.md#wechat">WeChat 微信交流群</a> ·
+    <a href="./COMMUNICATION.md#hkuds-community">Feishu</a>
   </p>
 </div>
 
 # nanobot
 
-🐈 **nanobot** is an ultra-lightweight, open-source, self-hosted personal AI agent framework written in Python. It runs in a WebUI, terminal, or chat apps and combines tools, long-term memory, MCP integrations, model routing, multi-agent delegation, scheduled automation, and an OpenAI-compatible API in a small, readable core.
+A fast, self-hosted workspace for getting real work done with AI models—from your browser, terminal, or the chat apps you already use. Built around a single lightweight Python gateway and a WebUI we spend serious time crafting, it keeps parallel conversations smooth without heavyweight desktop runtimes.
 
-## Start Here
+<a id="-webui"></a>
 
-| You want to... | Go to |
-|---|---|
-| Install nanobot with no terminal/config background | [Start Without Technical Background](./docs/start-without-technical-background.md) |
-| Install quickly and get one CLI reply | [Install](#-install) and [Quick Start](#-quick-start) |
-| Open the bundled browser UI | [WebUI](#-webui) |
-| Connect Telegram, Discord, WeChat, Slack, Email, Mattermost, Linear, or another channel | [Chat Apps](./docs/chat-apps.md) |
-| Configure providers, fallback models, Langfuse, MCP, web tools, or security | [Docs](./docs/README.md) and [Configuration](./docs/configuration.md) |
-| Understand or extend the internals | [Architecture](./docs/architecture.md) and [Development](./docs/development.md) |
-| Deploy to the cloud or keep nanobot running as a service | [Deployment](./docs/deployment.md) |
+<p align="center">
+  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.mp4">
+    <img src="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.webp" alt="Four chats in the nanobot Sunset theme, followed by a Markdown preview of the release notes" width="960">
+  </a>
+</p>
 
-## What can nanobot do?
+<p align="center">
+  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.mp4">Full demo with sound</a>
+</p>
 
-nanobot is a self-hosted personal AI agent runtime. It can:
+## Install
 
-- run in a browser WebUI or terminal
-- connect to Telegram, Discord, Slack, WeChat, Email, Mattermost, Linear, and other channels
-- use tools such as files, shell, web search, web fetch, MCP, cron, image generation, and subagents
-- keep session history and long-term memory through Dream
-- run long-horizon goals and scheduled automations
-- expose a Python SDK and OpenAI-compatible API for integrations
-- deploy as a long-running local or server-side agent gateway
+Requires **Python 3.11+** and a [cloud provider, OAuth subscription, or local model server](./docs/providers.md). Packaged installs bundle both the WebUI and terminal UI—no frontend build step needed.
 
-## 💡 Why nanobot
+> [!NOTE]
+> This README tracks `main`; the installers below install the latest stable release. For published release docs, visit [nanobot.wiki](https://nanobot.wiki/docs/latest/getting-started/nanobot-overview).
 
-- **Persistent workflows**: goals, memory, tools, and chat context survive long-running work.
-- **Chat-native reach**: WebUI, API, Telegram, Feishu, Slack, Discord, Teams, email, Mattermost, and Linear.
-- **Model freedom**: OpenAI-compatible APIs, local LLMs, image generation, search, and fallbacks.
-- **Small core**: readable internals with MCP, memory, deployment, and automation built in.
-- **Own your stack**: inspect, customize, self-host, and extend without a giant platform.
-
-## 📦 Install
-
-> [!IMPORTANT]
-> If you want the newest features and experiments, install from source.
->
-> If you want the most stable day-to-day experience, install from PyPI or with `uv`.
-
-Pick **one** install method:
-
-| Track | Install with | Update with | What runs |
-|---|---|---|---|
-| Stable | installer, `uv`, or pip | the same package tool | one released Python/WebUI/TUI version |
-| Current source | editable Git checkout | `git pull --ff-only` + editable dependency sync | Python, WebUI, and TUI from that checkout |
-
-Prerequisites: Python 3.11 or newer. Git and [Bun](https://bun.sh/) are only needed for a source install. Published packages include the WebUI, and supported platform wheels also include the native TUI. A source-distribution install can fetch a checksummed, version-matched TUI archive—with its licenses, notices, corresponding application source, source offer, and relinking instructions—on first use.
-
-If terminals, API keys, or config files are new to you, use the guided zero-background walkthrough in [Start Without Technical Background](./docs/start-without-technical-background.md) instead of this compact README path.
-
-**One-command setup**
-
-macOS / Linux:
+**macOS / Linux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/HKUDS/nanobot/main/scripts/install.sh | sh
 ```
 
-Windows PowerShell:
+**Windows PowerShell**
 
 ```powershell
 irm https://raw.githubusercontent.com/HKUDS/nanobot/main/scripts/install.ps1 | iex
 ```
 
-The default command installs or upgrades `nanobot-ai` from PyPI. On a fresh local desktop, it then starts `nanobot webui` so you can configure the first provider and model in **Settings → Models**. SSH, headless, existing-config, and older-release paths keep the terminal setup wizard. The installer avoids system-wide pip installs by using an active virtual environment, `uv`, `pipx`, or a managed venv under `~/.nanobot/venv`. It also prints the exact command it used to run nanobot; reuse that full command below if `nanobot` is not on `PATH`.
-
-To preview the plan without changing your environment, pass `--dry-run`.
+<details>
+<summary>Preview the installer or inspect the scripts first</summary>
 
 ```bash
+# macOS / Linux
 curl -fsSL https://raw.githubusercontent.com/HKUDS/nanobot/main/scripts/install.sh | sh -s -- --dry-run
 ```
 
 ```powershell
+# Windows PowerShell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/HKUDS/nanobot/main/scripts/install.ps1))) --dry-run
 ```
 
-If you prefer to inspect the script first, open [`scripts/install.sh`](./scripts/install.sh) or [`scripts/install.ps1`](./scripts/install.ps1).
+Or read [`scripts/install.sh`](./scripts/install.sh) and [`scripts/install.ps1`](./scripts/install.ps1) directly.
 
-**Install with `uv`**
+</details>
+
+<details>
+<summary>Other install methods: uv, pip, or from source</summary>
 
 ```bash
+# uv
 uv tool install nanobot-ai
+nanobot webui
 ```
 
-**Install from PyPI with pip**
-
 ```bash
+# pip (inside a virtual environment)
 python -m pip install nanobot-ai
+nanobot webui
 ```
 
-If pip reports `externally-managed-environment` on macOS or Linux, use the one-command installer, `uv tool install nanobot-ai`, `pipx install nanobot-ai`, or install inside a virtual environment.
-
-Platform wheels include both the WebUI and the native terminal UI: macOS 13+ (Apple Silicon
-and Intel), glibc 2.17+ Linux (ARM64 and x64), and Windows x64. The x64 runtime requires SSE4.2.
-Pip selects the matching wheel; opening the TUI does not need a separate GitHub download or Bun
-installation. A source-distribution install on a supported target can use the matching checksummed
-GitHub release archive. On other platforms, use `nanobot --classic` or the WebUI.
-
-**Install from source**
-
-Clone the repository and install it in editable mode. Bun is required because the source
-checkout runs the matching TUI directly instead of downloading an older release binary.
-
 ```bash
+# From source (latest main)
 git clone https://github.com/HKUDS/nanobot.git
 cd nanobot
-python -m venv .venv
-```
-
-Activate it with `source .venv/bin/activate` on macOS/Linux or
-`.venv\Scripts\Activate.ps1` in Windows PowerShell, then run:
-
-```bash
+python3 -m venv .venv
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -e .
+nanobot webui
 ```
 
-After that, the normal commands are identical to a stable install. `nanobot` runs the TUI
-from this checkout, and `nanobot webui` rebuilds stale frontend assets automatically. A later
-`git pull --ff-only` updates the Python, TUI, and WebUI source together; rerun
-`python -m pip install -e .` when Python dependencies change. Contributors should also read
-[`CONTRIBUTING.md`](./CONTRIBUTING.md).
+See [Install and Quick Start](./docs/quick-start.md) and [Updating nanobot](./docs/updating.md) for troubleshooting and upgrades.
 
-Verify the install:
+</details>
 
-```bash
-nanobot --version
-```
+## Quick Start
 
-If `nanobot` is not on `PATH`, invoke it through the method that installed it: reuse the recommended installer's command, use `uv tool run --from nanobot-ai nanobot ...` or `pipx run --spec nanobot-ai nanobot ...`, or use the Python executable from the environment where pip installed the package.
-
-## 🚀 Quick Start
-
-**Open nanobot in your browser**
+If the installer already opened the WebUI, continue there. Otherwise run:
 
 ```bash
 nanobot webui
 ```
 
-This is the recommended first run. The launcher creates the config and workspace when needed, safely enables the local WebSocket channel after confirmation, starts or joins the shared local gateway, and opens [`http://127.0.0.1:8765`](http://127.0.0.1:8765). A fresh install can open before a model is configured, so setup continues in the browser instead of beginning in a JSON file. The first-run WebUI binds to localhost by default and is not exposed to your LAN.
+1. Open **Settings → Models** and add a model preset (OpenRouter, Anthropic, OpenAI, Gemini, DeepSeek, Codex/Copilot OAuth, or local Ollama/vLLM/LM Studio).
+2. Pick a workspace folder and send your first message—or ask nanobot directly in chat to help connect a channel or tool.
+3. Group up to four topics in resizable panes, queue follow-ups mid-stream, and pull context across sessions with `@`.
 
-**Your first three steps**
+<details>
+<summary>Terminal UI (TUI), remote SSH access, and background gateway</summary>
 
-1. Open **Settings → Models** and choose a provider, credential, and model.
-2. Start a new topic and send `Hello!` to verify the connection.
-3. Before project work, choose the intended workspace and access mode from the composer.
+**Terminal UI** (shares the same gateway and history as the WebUI):
 
-Any normal reply means the provider, model, workspace, and browser gateway are working together.
+```bash
+nanobot onboard --wizard
+nanobot                    # interactive TUI
+nanobot agent -m "Hello!"  # single-shot CLI
+```
 
-**Keep nanobot running after you close the terminal**
+**Remote server over SSH:**
+
+```bash
+# On the server
+nanobot webui --no-open
+
+# On your machine
+ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 user@SERVER
+```
+
+Open the complete login link printed on the server (including `#...`), or connect from an existing local WebUI via [Remote Instances](./docs/guides/remote-instances.md).
+
+**Background gateway:**
 
 ```bash
 nanobot gateway --background
+nanobot gateway status | logs | restart | stop
 ```
 
-This is the only command that promotes the shared gateway to persistent background mode. It leaves channels and automations running after every local TUI and WebUI launcher exits. Complete first-time model setup with `nanobot webui` before switching to background mode; open the same localhost WebUI again afterward.
-
-```bash
-nanobot gateway status
-nanobot gateway logs
-nanobot gateway restart
-nanobot gateway stop
-```
-
-**Prefer a gateway-first workflow?**
-
-```bash
-nanobot gateway
-```
-
-This skips WebUI setup and browser opening, then runs the same complete gateway in the current terminal. It is the familiar entry point if you are coming from OpenClaw or already operate agents as long-lived services. The WebUI remains available when its channel is configured; open it manually when needed.
-
-Use `nanobot gateway --background` for the same direct entry point without keeping the terminal attached. For automatic startup and supervision by the operating system, see [Deployment](./docs/deployment.md).
-
-**Prefer to work entirely in the terminal?**
-
-```bash
-nanobot
-```
-
-This opens the native terminal client with the launch directory as its workspace. It shares saved conversations and the local gateway with the WebUI. The explicit `nanobot agent` form remains available for compatibility.
-
-- Type `/` to discover commands, `/sessions` to switch conversations, or `@` to mention an app, MCP server, or saved session.
-- Paste clipboard images with `Ctrl+V` or `Alt+V`, and use `$` to complete skill references.
-- Use `/diff` to inspect file changes, `/context` to inspect session context, or `/branch` to continue from a completed reply in a new session.
-- Press `Enter` to send. While nanobot is working, `Enter` sends now and `Tab` sends after the current response. Press `Shift+Enter` to add a newline (`Ctrl+J` works in terminals that cannot distinguish modified Enter keys).
-- Use `/detach` to leave the current task running, or start with `nanobot gateway --background` when nanobot should stay online after all local clients exit.
-
-Each launch starts a new session by default. Use `--session` to resume one and `--workspace` to choose another workspace. See the [CLI reference](./docs/cli-reference.md#agent-cli) for session branching, diffs, history, shortcuts, gateway lifecycle, and compatibility options.
-
-For one request and an immediate exit, use:
-
-```bash
-nanobot -m "Hello!"
-```
-
-The one-shot form is useful for a quick provider check, shell scripts, and local automation. If you have not configured a model yet, run `nanobot webui` and open **Settings → Models** first.
-
-Need manual JSON, another device on your LAN, or help with provider/model matching? Continue with [Install and Quick Start](./docs/quick-start.md), [WebUI](./docs/webui.md), or [Troubleshooting](./docs/troubleshooting.md).
-
-If nanobot worked for you, a star on GitHub is the simplest way to support the project.
-
-- Want a pasteable provider setup? See [Provider Cookbook](./docs/provider-cookbook.md)
-- Want to understand provider/model matching? See [Providers and Models](./docs/providers.md)
-- Want web search, MCP, security settings, or more config options? See [Configuration](./docs/configuration.md)
-- Want to run locally? See [Ollama](./docs/providers.md#ollama), [vLLM or another local OpenAI-compatible server](./docs/providers.md#vllm-or-other-local-openai-compatible-server), and the full [provider reference](./docs/configuration.md#providers).
-- Want to run nanobot in chat apps like Telegram, Discord, WeChat or Feishu? See [Chat Apps](./docs/chat-apps.md)
-- Want Docker or Linux service deployment? See [Deployment](./docs/deployment.md)
-
-<a id="deploy-to-render"></a>
-
-## ☁️ Deploy
-
-**Render — one click**
-
-Deploy nanobot's gateway and bundled WebUI from the repository's ready-to-use Blueprint:
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/HKUDS/nanobot)
-
-Render will ask for `ANTHROPIC_API_KEY` and a private `NANOBOT_WEB_TOKEN`, then provision persistent storage for sessions, memory, and WebUI history. Persistent disks require a paid Render service.
-
-**Self-host**
-
-Prefer your own infrastructure? Follow the [deployment guide](./docs/deployment.md) for Docker, Docker Compose, Linux services, and macOS LaunchAgent setup.
-
-## 🌐 WebUI
-
-The WebUI ships **inside the published wheel** with no separate frontend build. It is the browser workbench for persistent topics, temporary chats, visible agent activity, workspace controls, Apps, Skills, Automations, and settings. Start it with `nanobot webui`.
-
-The screenshots below use example conversations, illustrative token counts, and paused schedules.
-
-<p align="center">
-  <a href="./images/nanobot_webui-source.png">
-    <img src="./images/nanobot_webui.png" alt="nanobot WebUI new-topic screen with the hero composer, workspace access, project, and model controls" width="900">
-  </a>
-</p>
-
-Use it to:
-
-- keep separate topics for different tasks and projects;
-- use temporary chats when a conversation should not be saved to history or memory;
-- inspect reasoning, tool calls, file edits, diffs, command output, and generated artifacts;
-- switch models and workspaces without leaving the conversation;
-- configure providers and chat channels, connect Apps, discover Skills, and manage Automations from one place.
-
-### Keep related work side by side
-
-Group up to four conversations and arrange them in columns, rows, a grid, or a main pane with supporting panes. Each topic keeps its own history. Select another topic from the `@` menu, or drag it into the composer, to let the agent read its context and coordinate work across sessions.
-
-<p align="center">
-  <img src="./images/nanobot-workbench.png" alt="Three conversations in one workbench: a release plan beside quick-start work and documentation review" width="900">
-</p>
-
-Choose a project, access mode, and model for each task. Attach documents or images, then send follow-ups immediately or queue them for the next response. [Explore topics and panes →](./docs/webui.md#conversation-groups-and-panes)
-
-### Inspect the work and its context
-
-Expand agent activity to see reasoning, tool calls, and file changes. Switch **Settings → Appearance → File edit display** to **Diff** for inline patches. The composer's context indicator shows the current context size, input tokens by round, and cache reuse when the provider reports it.
-
-<p align="center">
-  <img src="./images/nanobot-context.png" alt="An expanded file-edit diff above the context usage chart, with input tokens and cache reuse shown across four rounds" width="900">
-</p>
-
-Context compaction also appears in the conversation timeline. [Explore activity and context →](./docs/webui.md#activity-and-context-usage)
-
-### Bring your tools into the conversation
-
-Use Apps to connect MCP servers, enable Agent Plugins, and manage local CLI App adapters. Add a preset or a custom server, then attach an available tool with `@`. Skills provide reusable instructions; Settings holds model, voice, image, web, and chat-channel setup.
-
-<p align="center">
-  <img src="./images/nanobot-apps.png" alt="The Apps MCP catalog with integration presets and controls to add or import a custom MCP server" width="900">
-</p>
-
-[Explore Apps →](./docs/webui.md#apps) · [Discover Skills →](./docs/webui.md#skills) · [Connect chat apps →](./docs/chat-apps.md)
-
-### Let recurring work run on a schedule
-
-Ask for an automation from the topic that should receive its results. Use **Tasks** to review and manage schedules, or **Calendar** to scan completed and upcoming runs by date. Local triggers let a script start a saved task on demand.
-
-<p align="center">
-  <img src="./images/nanobot-automations.png" alt="The Automations calendar with completed and upcoming recurring tasks arranged by date" width="900">
-</p>
-
-Keep the gateway running for scheduled delivery. [Explore Automations →](./docs/automations.md)
-
-For a conversation that should stay out of saved topic history and long-term memory, use [Temporary chat](./docs/webui.md#temporary-chats) from the header. Temporary chats end when the connection closes and use the default workspace in Restricted mode.
-
-See the [WebUI guide](./docs/webui.md) for LAN access, background operation, workspace controls, and the full feature tour. Working on the frontend itself? Use [`webui/README.md`](./webui/README.md).
-
-## Architecture
-
-<p align="center">
-  <img src="images/nanobot_arch.png" alt="nanobot architecture" width="800">
-</p>
-
-🐈 nanobot stays lightweight by centering everything around a small agent loop: messages come in from chat apps, the LLM decides when tools are needed, and memory or skills are pulled in only as context instead of becoming a heavy orchestration layer. That keeps the core path readable and easy to extend, while still letting you add channels, tools, memory, and deployment options without turning the system into a monolith.
+</details>
 
 ## Docs
 
-Browse the [repo docs](./docs/README.md) for the latest features and GitHub development version, or visit [nanobot.wiki](https://nanobot.wiki/docs/latest/getting-started/nanobot-overview) for the stable release documentation.
+- **First time?** [Beginner Walkthrough](./docs/start-without-technical-background.md) · [Install & Quick Start](./docs/quick-start.md) · [Documentation Index](./docs/README.md)
+- **Interfaces:** [WebUI Guide](./docs/webui.md) · [CLI & TUI Reference](./docs/cli-reference.md) · [ACP Integration](./docs/cli-reference.md#use-nanobot-with-an-acp-client) · [15+ Chat Apps](./docs/guides/chat-app-ai-agent.md) (Telegram, Discord, Slack, Feishu, WeChat, WhatsApp, Email, Mattermost, Linear)
+- **Models & tools:** [Providers & Models](./docs/providers.md) · [MCP Presets & Apps](./docs/mcp-presets.md) · [Image Generation](./docs/image-generation.md)
+- **Memory & automation:** [Memory & Dream](./docs/memory.md) · [Scheduled Tasks & Triggers](./docs/automations.md)
+- **Self-hosting & integration:** [Deployment](./docs/deployment.md) · [Configuration](./docs/configuration.md) · [Python SDK](./docs/python-sdk.md) · [Troubleshooting](./docs/troubleshooting.md)
 
-- Use task-oriented guides: [Guides](./docs/guides/README.md)
-- Start with no technical background: [Start Without Technical Background](./docs/start-without-technical-background.md)
-- Start from zero with developer basics: [Install and Quick Start](./docs/quick-start.md)
-- Understand the runtime model: [Concepts](./docs/concepts.md)
-- Read the source-level map: [Architecture](./docs/architecture.md)
-- Choose a provider/model: [Providers and Models](./docs/providers.md)
-- Copy provider setup recipes: [Provider Cookbook](./docs/provider-cookbook.md)
-- Debug setup and runtime failures: [Troubleshooting](./docs/troubleshooting.md)
-- Talk to your nanobot with familiar chat apps: [Chat App AI Agent](./docs/guides/chat-app-ai-agent.md) · [Chat Apps](./docs/chat-apps.md)
-- Schedule or trigger agent work: [Automations](./docs/automations.md)
-- Configure providers, web search, MCP, and runtime behavior: [Configuration](./docs/configuration.md)
-- Integrate nanobot with local tools and automations: [OpenAI-Compatible API](./docs/openai-api.md) · [Python SDK](./docs/python-sdk.md)
-- Run nanobot with Docker or as a Linux service: [Deployment](./docs/deployment.md)
+<a id="deploy-to-render"></a>
+
+## Deploy
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/HKUDS/nanobot)
+
+Self-host: [Docker&nbsp;Compose](./docs/deployment.md#docker-compose) · [Linux&nbsp;systemd](./docs/deployment.md#linux-service) · [macOS&nbsp;LaunchAgent](./docs/deployment.md#macos-launchagent)
 
 ## Releases
 
-**Latest release: [v0.3.5](https://github.com/HKUDS/nanobot/releases/tag/v0.3.5)**
-
-v0.3.5 brings the workbench to the terminal and makes conversations easier to continue across the browser, terminal, and chat apps.
-
-- Use the native terminal workbench with the same gateway and saved conversations as the WebUI.
-- Arrange up to four browser conversations side by side, mention saved sessions, or open a temporary chat.
-- Inspect per-round context usage and compaction progress, with more durable history and recovery.
-- Discover Skills, connect Apps, and manage scheduled work through expanded WebUI flows.
-
-[Read the v0.3.5 release notes and upgrade notes](https://github.com/HKUDS/nanobot/releases/tag/v0.3.5)
-
-## Recent Updates
-
-- **2026-09-19** 🔎 Searchable provider setup, consistent provider identities, and smoother Linear onboarding.
-- **2026-09-18** ♻️ Clearer recovery for interrupted work and Discord reply-context support.
-- **2026-09-16** 📦 Platform wheels bundle the version-matched native terminal UI.
-- **2026-09-15** 🚀 Released [v0.3.5](https://github.com/HKUDS/nanobot/releases/tag/v0.3.5) with a shared terminal workbench, multi-pane WebUI, and visible context continuity.
-- **2026-09-07** 🔌 WeCom media uploads use the SDK API, and CI skips unrelated jobs.
-
-For earlier updates, see the [release archive](./docs/release-archive.md) or [GitHub releases](https://github.com/HKUDS/nanobot/releases).
+**Latest release:** [v0.5.1 release notes](https://github.com/HKUDS/nanobot/releases/tag/v0.5.1) · [Update guide](./docs/updating.md) · [Release archive](./docs/release-archive.md)
 
 ## Open Source Partners
 
 <p align="center">
-  <a href="https://platform.kimi.com?aff=nanobot"><picture><source media="(prefers-color-scheme: dark)" srcset="https://kimi-file.moonshot.cn/prod-chat-kimi/kfs/4/1/2026-06-05/1d8h69mt3v89kkekg24gg"><img alt="Kimi Open Source Friends" height="44" src="https://kimi-file.moonshot.cn/prod-chat-kimi/kfs/4/1/2026-06-05/1d8h69fudcmosb3pipls0"></picture></a>
+  <a href="https://platform.kimi.com?aff=nanobot"><picture><source type="image/svg+xml" srcset="./images/kimi-open-source-friends.svg"><img alt="Kimi Open Source Friends" height="44" src="https://kimi-file.moonshot.cn/prod-chat-kimi/kfs/4/1/2026-06-05/1d8h69fudcmosb3pipls0"></picture></a>
   <a href="https://platform.minimaxi.com/subscribe/token-plan?code=GILTJpMTqZ&source=link"><img alt="MiniMax" height="40" src="https://mintcdn.com/minimax-zh/1UjvBcdoC6r0UeyA/logo/light.svg?fit=max&auto=format&n=1UjvBcdoC6r0UeyA&q=85&s=672d724b639b2d88d0702fae329ea4f8"></a>
 </p>
 
-## 🤝 Contribute
+## Contribute
 
-Use nanobot for a real task, report what broke, and then pick a focused improvement.
+Everyone is welcome to [open an issue](https://github.com/HKUDS/nanobot/issues) with a bug, reproduction, use case, or suggestion. We credit authors of accepted issues as co-authors when the corresponding PR is merged.
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) for the development workflow.
-- Browse [open issues](https://github.com/HKUDS/nanobot/issues) for problems to investigate.
-- Open a [pull request](https://github.com/HKUDS/nanobot/pulls) for a focused fix or integration.
+Discuss the problem first. Pull requests are limited to repository collaborators. By submitting a contribution, you confirm that you have the right to submit it and agree to license it under the project's [MIT License](./LICENSE).
 
 ## Maintainers
 
 <table>
   <tr>
     <td align="center"><a href="https://github.com/re-bin"><img src="https://avatars.githubusercontent.com/u/52506698?v=4&s=80" width="80" height="80" alt="Xubin Ren"><br><strong>Xubin Ren</strong></a><br><a href="https://x.com/xubinrencs"><img src="https://img.shields.io/badge/@xubinrencs-000000?style=flat&logo=x&logoColor=white" alt="Xubin Ren on X"></a></td>
-    <td align="center"><a href="https://github.com/chengyongru"><img src="https://avatars.githubusercontent.com/u/61816729?v=4&s=80" width="80" height="80" alt="Yongru Chen"><br><strong>Yongru Chen</strong></a><br><a href="https://x.com/chengyongru"><img src="https://img.shields.io/badge/@chengyongru-000000?style=flat&logo=x&logoColor=white" alt="Yongru Chen on X"></a></td>
+    <td align="center"><a href="https://github.com/chengyongru"><img src="https://avatars.githubusercontent.com/u/61816729?v=4&s=80" width="80" height="80" alt="Yongru Cheng"><br><strong>Yongru Cheng</strong></a><br><a href="https://x.com/chengyongru"><img src="https://img.shields.io/badge/@chengyongru-000000?style=flat&logo=x&logoColor=white" alt="Yongru Cheng on X"></a></td>
   </tr>
 </table>
 
@@ -415,9 +218,10 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/nikolasdehor"><img src="https://avatars.githubusercontent.com/u/116851567?v=4&s=48" width="48" height="48" alt="nikolasdehor"></a>
 <a href="https://github.com/JiajunBernoulli"><img src="https://avatars.githubusercontent.com/u/45968640?v=4&s=48" width="48" height="48" alt="JiajunBernoulli"></a>
 <a href="https://github.com/flobo3"><img src="https://avatars.githubusercontent.com/u/268352850?v=4&s=48" width="48" height="48" alt="flobo3"></a>
+<a href="https://github.com/KailBug"><img src="https://avatars.githubusercontent.com/u/66873219?v=4&s=48" width="48" height="48" alt="KailBug"></a>
 <a href="https://github.com/hamb1y"><img src="https://avatars.githubusercontent.com/u/88080063?v=4&s=48" width="48" height="48" alt="hamb1y"></a>
-<a href="https://github.com/SergioSV96"><img src="https://avatars.githubusercontent.com/u/20419761?v=4&s=48" width="48" height="48" alt="SergioSV96"></a>
 <a href="https://github.com/morandot"><img src="https://avatars.githubusercontent.com/u/274257964?v=4&s=48" width="48" height="48" alt="morandot"></a>
+<a href="https://github.com/SergioSV96"><img src="https://avatars.githubusercontent.com/u/20419761?v=4&s=48" width="48" height="48" alt="SergioSV96"></a>
 <a href="https://github.com/michaelxer"><img src="https://avatars.githubusercontent.com/u/52305679?v=4&s=48" width="48" height="48" alt="michaelxer"></a>
 <a href="https://github.com/coldxiangyu163"><img src="https://avatars.githubusercontent.com/u/134986317?v=4&s=48" width="48" height="48" alt="coldxiangyu163"></a>
 <a href="https://github.com/boogieLing"><img src="https://avatars.githubusercontent.com/u/64551706?v=4&s=48" width="48" height="48" alt="boogieLing"></a>
@@ -430,7 +234,6 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/IlyaGusev"><img src="https://avatars.githubusercontent.com/u/2670295?v=4&s=48" width="48" height="48" alt="IlyaGusev"></a>
 <a href="https://github.com/T3chC0wb0y"><img src="https://avatars.githubusercontent.com/u/68530847?v=4&s=48" width="48" height="48" alt="T3chC0wb0y"></a>
 <a href="https://github.com/VITOHJL"><img src="https://avatars.githubusercontent.com/u/166518988?v=4&s=48" width="48" height="48" alt="VITOHJL"></a>
-<a href="https://github.com/KailBug"><img src="https://avatars.githubusercontent.com/u/66873219?v=4&s=48" width="48" height="48" alt="KailBug"></a>
 <a href="https://github.com/macroadster"><img src="https://avatars.githubusercontent.com/u/328366?v=4&s=48" width="48" height="48" alt="macroadster"></a>
 <a href="https://github.com/Hinotoi-agent"><img src="https://avatars.githubusercontent.com/u/275430060?v=4&s=48" width="48" height="48" alt="Hinotoi-agent"></a>
 <a href="https://github.com/kingassune"><img src="https://avatars.githubusercontent.com/u/6126851?v=4&s=48" width="48" height="48" alt="kingassune"></a>
@@ -441,6 +244,7 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/m11y"><img src="https://avatars.githubusercontent.com/u/1625837?v=4&s=48" width="48" height="48" alt="m11y"></a>
 <a href="https://github.com/LingaoM"><img src="https://avatars.githubusercontent.com/u/26378606?v=4&s=48" width="48" height="48" alt="LingaoM"></a>
 <a href="https://github.com/DaryeDev"><img src="https://avatars.githubusercontent.com/u/54469750?v=4&s=48" width="48" height="48" alt="DaryeDev"></a>
+<a href="https://github.com/dajiaohuang"><img src="https://avatars.githubusercontent.com/u/108231307?v=4&s=48" width="48" height="48" alt="dajiaohuang"></a>
 <a href="https://github.com/CJWTRUST"><img src="https://avatars.githubusercontent.com/u/235565898?v=4&s=48" width="48" height="48" alt="CJWTRUST"></a>
 <a href="https://github.com/xzq-xu"><img src="https://avatars.githubusercontent.com/u/53989315?v=4&s=48" width="48" height="48" alt="xzq-xu"></a>
 <a href="https://github.com/pikaxinge"><img src="https://avatars.githubusercontent.com/u/68273313?v=4&s=48" width="48" height="48" alt="pikaxinge"></a>
@@ -449,24 +253,26 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/HaisamAbbas"><img src="https://avatars.githubusercontent.com/u/95044189?v=4&s=48" width="48" height="48" alt="HaisamAbbas"></a>
 <a href="https://github.com/anunay999"><img src="https://avatars.githubusercontent.com/u/16853513?v=4&s=48" width="48" height="48" alt="anunay999"></a>
 <a href="https://github.com/flaviovs"><img src="https://avatars.githubusercontent.com/u/1832699?v=4&s=48" width="48" height="48" alt="flaviovs"></a>
-<a href="https://github.com/dajiaohuang"><img src="https://avatars.githubusercontent.com/u/108231307?v=4&s=48" width="48" height="48" alt="dajiaohuang"></a>
+<a href="https://github.com/ZhouJ-sh"><img src="https://avatars.githubusercontent.com/u/9983860?v=4&s=48" width="48" height="48" alt="ZhouJ-sh"></a>
+<a href="https://github.com/bingqilinweimaotai"><img src="https://avatars.githubusercontent.com/u/111987281?v=4&s=48" width="48" height="48" alt="bingqilinweimaotai"></a>
+<a href="https://github.com/Shizoqua"><img src="https://avatars.githubusercontent.com/u/136805224?v=4&s=48" width="48" height="48" alt="Shizoqua"></a>
 <a href="https://github.com/C-Li"><img src="https://avatars.githubusercontent.com/u/20661667?v=4&s=48" width="48" height="48" alt="C-Li"></a>
 <a href="https://github.com/Ho1yShif"><img src="https://avatars.githubusercontent.com/u/75815862?v=4&s=48" width="48" height="48" alt="Ho1yShif"></a>
 <a href="https://github.com/pjhoberman"><img src="https://avatars.githubusercontent.com/u/37924?v=4&s=48" width="48" height="48" alt="pjhoberman"></a>
 <a href="https://github.com/nghiahsgs"><img src="https://avatars.githubusercontent.com/u/24955327?v=4&s=48" width="48" height="48" alt="nghiahsgs"></a>
 <a href="https://github.com/Bahtya"><img src="https://avatars.githubusercontent.com/u/34988899?v=4&s=48" width="48" height="48" alt="Bahtya"></a>
-<a href="https://github.com/ZhouJ-sh"><img src="https://avatars.githubusercontent.com/u/9983860?v=4&s=48" width="48" height="48" alt="ZhouJ-sh"></a>
-<a href="https://github.com/bingqilinweimaotai"><img src="https://avatars.githubusercontent.com/u/111987281?v=4&s=48" width="48" height="48" alt="bingqilinweimaotai"></a>
-<a href="https://github.com/Shizoqua"><img src="https://avatars.githubusercontent.com/u/136805224?v=4&s=48" width="48" height="48" alt="Shizoqua"></a>
-<a href="https://github.com/tangtaizong666"><img src="https://avatars.githubusercontent.com/u/212687958?v=4&s=48" width="48" height="48" alt="tangtaizong666"></a>
+<a href="https://github.com/wzrayyy"><img src="https://avatars.githubusercontent.com/u/143233939?v=4&s=48" width="48" height="48" alt="wzrayyy"></a>
+<a href="https://github.com/2gg-bit"><img src="https://avatars.githubusercontent.com/u/234333961?v=4&s=48" width="48" height="48" alt="2gg-bit"></a>
+<a href="https://github.com/Xalzeroph"><img src="https://avatars.githubusercontent.com/u/203086430?v=4&s=48" width="48" height="48" alt="Xalzeroph"></a>
 <a href="https://github.com/XJPeng12"><img src="https://avatars.githubusercontent.com/u/50786186?v=4&s=48" width="48" height="48" alt="XJPeng12"></a>
 <a href="https://github.com/yanghan-cyber"><img src="https://avatars.githubusercontent.com/u/188783428?v=4&s=48" width="48" height="48" alt="yanghan-cyber"></a>
 <a href="https://github.com/Yuxin-Lou"><img src="https://avatars.githubusercontent.com/u/117000057?v=4&s=48" width="48" height="48" alt="Yuxin-Lou"></a>
 <a href="https://github.com/LeoFYH"><img src="https://avatars.githubusercontent.com/u/184173704?v=4&s=48" width="48" height="48" alt="LeoFYH"></a>
-<a href="https://github.com/claude"><img src="https://avatars.githubusercontent.com/u/81847?v=4&s=48" width="48" height="48" alt="claude"></a>
 <a href="https://github.com/chris-alexander"><img src="https://avatars.githubusercontent.com/u/2815297?v=4&s=48" width="48" height="48" alt="chris-alexander"></a>
 <a href="https://github.com/benlenarts"><img src="https://avatars.githubusercontent.com/u/131161?v=4&s=48" width="48" height="48" alt="benlenarts"></a>
-<a href="https://github.com/wzrayyy"><img src="https://avatars.githubusercontent.com/u/143233939?v=4&s=48" width="48" height="48" alt="wzrayyy"></a>
+<a href="https://github.com/FanouZeng-TT"><img src="https://avatars.githubusercontent.com/u/124567600?v=4&s=48" width="48" height="48" alt="FanouZeng-TT"></a>
+<a href="https://github.com/david-dev666"><img src="https://avatars.githubusercontent.com/u/310195620?v=4&s=48" width="48" height="48" alt="david-dev666"></a>
+<a href="https://github.com/tangtaizong666"><img src="https://avatars.githubusercontent.com/u/212687958?v=4&s=48" width="48" height="48" alt="tangtaizong666"></a>
 <a href="https://github.com/outlook84"><img src="https://avatars.githubusercontent.com/u/96007761?v=4&s=48" width="48" height="48" alt="outlook84"></a>
 <a href="https://github.com/Mrart"><img src="https://avatars.githubusercontent.com/u/5235758?v=4&s=48" width="48" height="48" alt="Mrart"></a>
 <a href="https://github.com/ramonpaolo"><img src="https://avatars.githubusercontent.com/u/53312850?v=4&s=48" width="48" height="48" alt="ramonpaolo"></a>
@@ -490,7 +296,11 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/tobrien"><img src="https://avatars.githubusercontent.com/u/36787?v=4&s=48" width="48" height="48" alt="tobrien"></a>
 <a href="https://github.com/Shiniese"><img src="https://avatars.githubusercontent.com/u/135589327?v=4&s=48" width="48" height="48" alt="Shiniese"></a>
 <a href="https://github.com/zpljd258"><img src="https://avatars.githubusercontent.com/u/11162658?v=4&s=48" width="48" height="48" alt="zpljd258"></a>
-<a href="https://github.com/FanouZeng-TT"><img src="https://avatars.githubusercontent.com/u/124567600?v=4&s=48" width="48" height="48" alt="FanouZeng-TT"></a>
+<a href="https://github.com/Oxygen56"><img src="https://avatars.githubusercontent.com/u/100782273?v=4&s=48" width="48" height="48" alt="Oxygen56"></a>
+<a href="https://github.com/IndigoC"><img src="https://avatars.githubusercontent.com/u/111633586?v=4&s=48" width="48" height="48" alt="IndigoC"></a>
+<a href="https://github.com/fhgffy"><img src="https://avatars.githubusercontent.com/u/102001626?v=4&s=48" width="48" height="48" alt="fhgffy"></a>
+<a href="https://github.com/pei711"><img src="https://avatars.githubusercontent.com/u/199601925?v=4&s=48" width="48" height="48" alt="pei711"></a>
+<a href="https://github.com/Bdysj"><img src="https://avatars.githubusercontent.com/u/203588179?v=4&s=48" width="48" height="48" alt="Bdysj"></a>
 <a href="https://github.com/shawnWXN"><img src="https://avatars.githubusercontent.com/u/47786182?v=4&s=48" width="48" height="48" alt="shawnWXN"></a>
 <a href="https://github.com/sbyinin"><img src="https://avatars.githubusercontent.com/u/2064038?v=4&s=48" width="48" height="48" alt="sbyinin"></a>
 <a href="https://github.com/nne998"><img src="https://avatars.githubusercontent.com/u/148901?v=4&s=48" width="48" height="48" alt="nne998"></a>
@@ -502,8 +312,6 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/who96"><img src="https://avatars.githubusercontent.com/u/44131846?v=4&s=48" width="48" height="48" alt="who96"></a>
 <a href="https://github.com/cyzlmh"><img src="https://avatars.githubusercontent.com/u/24603258?v=4&s=48" width="48" height="48" alt="cyzlmh"></a>
 <a href="https://github.com/zhuzhh"><img src="https://avatars.githubusercontent.com/u/41102272?v=4&s=48" width="48" height="48" alt="zhuzhh"></a>
-<a href="https://github.com/cms19859230182-lang"><img src="https://avatars.githubusercontent.com/u/276597748?v=4&s=48" width="48" height="48" alt="cms19859230182-lang"></a>
-<a href="https://github.com/amplifierplus"><img src="https://avatars.githubusercontent.com/u/160200579?v=4&s=48" width="48" height="48" alt="amplifierplus"></a>
 <a href="https://github.com/LZDQ"><img src="https://avatars.githubusercontent.com/u/45907809?v=4&s=48" width="48" height="48" alt="LZDQ"></a>
 <a href="https://github.com/wb213"><img src="https://avatars.githubusercontent.com/u/488412?v=4&s=48" width="48" height="48" alt="wb213"></a>
 <a href="https://github.com/shaun0927"><img src="https://avatars.githubusercontent.com/u/70629228?v=4&s=48" width="48" height="48" alt="shaun0927"></a>
@@ -523,7 +331,14 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/ethanclaw"><img src="https://avatars.githubusercontent.com/u/262543029?v=4&s=48" width="48" height="48" alt="ethanclaw"></a>
 <a href="https://github.com/Naster17"><img src="https://avatars.githubusercontent.com/u/62520991?v=4&s=48" width="48" height="48" alt="Naster17"></a>
 <a href="https://github.com/L4XB"><img src="https://avatars.githubusercontent.com/u/103962359?v=4&s=48" width="48" height="48" alt="L4XB"></a>
-<a href="https://github.com/Oxygen56"><img src="https://avatars.githubusercontent.com/u/100782273?v=4&s=48" width="48" height="48" alt="Oxygen56"></a>
+<a href="https://github.com/orrinwitt"><img src="https://avatars.githubusercontent.com/u/9917194?v=4&s=48" width="48" height="48" alt="orrinwitt"></a>
+<a href="https://github.com/rudycelekli"><img src="https://avatars.githubusercontent.com/u/47457359?v=4&s=48" width="48" height="48" alt="rudycelekli"></a>
+<a href="https://github.com/CarmeloCampos"><img src="https://avatars.githubusercontent.com/u/31357533?v=4&s=48" width="48" height="48" alt="CarmeloCampos"></a>
+<a href="https://github.com/edualbercas"><img src="https://avatars.githubusercontent.com/u/306499672?v=4&s=48" width="48" height="48" alt="edualbercas"></a>
+<a href="https://github.com/NobseVomBerg"><img src="https://avatars.githubusercontent.com/u/168748760?v=4&s=48" width="48" height="48" alt="NobseVomBerg"></a>
+<a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=48" width="48" height="48" alt="pancacake"></a>
+<a href="https://github.com/cms19859230182-lang"><img src="https://avatars.githubusercontent.com/u/276597748?v=4&s=48" width="48" height="48" alt="cms19859230182-lang"></a>
+<a href="https://github.com/amplifierplus"><img src="https://avatars.githubusercontent.com/u/160200579?v=4&s=48" width="48" height="48" alt="amplifierplus"></a>
 <a href="https://github.com/WufeiHalf"><img src="https://avatars.githubusercontent.com/u/103879607?v=4&s=48" width="48" height="48" alt="WufeiHalf"></a>
 <a href="https://github.com/stutiredboy"><img src="https://avatars.githubusercontent.com/u/345208?v=4&s=48" width="48" height="48" alt="stutiredboy"></a>
 <a href="https://github.com/stupidloud"><img src="https://avatars.githubusercontent.com/u/56048681?v=4&s=48" width="48" height="48" alt="stupidloud"></a>
@@ -541,9 +356,7 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/hata33"><img src="https://avatars.githubusercontent.com/u/79907651?v=4&s=48" width="48" height="48" alt="hata33"></a>
 <a href="https://github.com/fengxiaohu"><img src="https://avatars.githubusercontent.com/u/23492381?v=4&s=48" width="48" height="48" alt="fengxiaohu"></a>
 <a href="https://github.com/vivganes"><img src="https://avatars.githubusercontent.com/u/2035886?v=4&s=48" width="48" height="48" alt="vivganes"></a>
-<a href="https://github.com/themavik"><img src="https://avatars.githubusercontent.com/u/179817126?v=4&s=48" width="48" height="48" alt="themavik"></a>
 <a href="https://github.com/flyzstu"><img src="https://avatars.githubusercontent.com/u/94161727?v=4&s=48" width="48" height="48" alt="flyzstu"></a>
-<a href="https://github.com/pikaqqqqqq"><img src="https://avatars.githubusercontent.com/u/20340136?v=4&s=48" width="48" height="48" alt="pikaqqqqqq"></a>
 <a href="https://github.com/wyjBot"><img src="https://avatars.githubusercontent.com/u/70993189?v=4&s=48" width="48" height="48" alt="wyjBot"></a>
 <a href="https://github.com/pblocz"><img src="https://avatars.githubusercontent.com/u/9288574?v=4&s=48" width="48" height="48" alt="pblocz"></a>
 <a href="https://github.com/niradler"><img src="https://avatars.githubusercontent.com/u/6292980?v=4&s=48" width="48" height="48" alt="niradler"></a>
@@ -599,6 +412,23 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/yankeguo"><img src="https://avatars.githubusercontent.com/u/52509957?v=4&s=48" width="48" height="48" alt="yankeguo"></a>
 <a href="https://github.com/nolanchic"><img src="https://avatars.githubusercontent.com/u/14110199?v=4&s=48" width="48" height="48" alt="nolanchic"></a>
 <a href="https://github.com/yanalialiuk"><img src="https://avatars.githubusercontent.com/u/193742981?v=4&s=48" width="48" height="48" alt="yanalialiuk"></a>
+<a href="https://github.com/akinolur"><img src="https://avatars.githubusercontent.com/u/126256260?v=4&s=48" width="48" height="48" alt="akinolur"></a>
+<a href="https://github.com/maxmilian"><img src="https://avatars.githubusercontent.com/u/3001335?v=4&s=48" width="48" height="48" alt="maxmilian"></a>
+<a href="https://github.com/PeterDaveHello"><img src="https://avatars.githubusercontent.com/u/3691490?v=4&s=48" width="48" height="48" alt="PeterDaveHello"></a>
+<a href="https://github.com/kkkhoo"><img src="https://avatars.githubusercontent.com/u/128304090?v=4&s=48" width="48" height="48" alt="kkkhoo"></a>
+<a href="https://github.com/ZedingZhang"><img src="https://avatars.githubusercontent.com/u/50742926?v=4&s=48" width="48" height="48" alt="ZedingZhang"></a>
+<a href="https://github.com/Hugo-DDT"><img src="https://avatars.githubusercontent.com/u/141296842?v=4&s=48" width="48" height="48" alt="Hugo-DDT"></a>
+<a href="https://github.com/LuckVd"><img src="https://avatars.githubusercontent.com/u/37114923?v=4&s=48" width="48" height="48" alt="LuckVd"></a>
+<a href="https://github.com/wkdddd"><img src="https://avatars.githubusercontent.com/u/112396125?v=4&s=48" width="48" height="48" alt="wkdddd"></a>
+<a href="https://github.com/shoaibulhaque"><img src="https://avatars.githubusercontent.com/u/100478548?v=4&s=48" width="48" height="48" alt="shoaibulhaque"></a>
+<a href="https://github.com/gianfrancodemarco"><img src="https://avatars.githubusercontent.com/u/36262716?v=4&s=48" width="48" height="48" alt="gianfrancodemarco"></a>
+<a href="https://github.com/takiAA"><img src="https://avatars.githubusercontent.com/u/119551932?v=4&s=48" width="48" height="48" alt="takiAA"></a>
+<a href="https://github.com/balabommablock-cpu"><img src="https://avatars.githubusercontent.com/u/262621052?v=4&s=48" width="48" height="48" alt="balabommablock-cpu"></a>
+<a href="https://github.com/rybkin-me"><img src="https://avatars.githubusercontent.com/u/40176967?v=4&s=48" width="48" height="48" alt="rybkin-me"></a>
+<a href="https://github.com/ovo-pilot"><img src="https://avatars.githubusercontent.com/u/351813579?v=4&s=48" width="48" height="48" alt="ovo-pilot"></a>
+<a href="https://github.com/tenbbughunters"><img src="https://avatars.githubusercontent.com/u/152317477?v=4&s=48" width="48" height="48" alt="tenbbughunters"></a>
+<a href="https://github.com/themavik"><img src="https://avatars.githubusercontent.com/u/179817126?v=4&s=48" width="48" height="48" alt="themavik"></a>
+<a href="https://github.com/pikaqqqqqq"><img src="https://avatars.githubusercontent.com/u/20340136?v=4&s=48" width="48" height="48" alt="pikaqqqqqq"></a>
 <a href="https://github.com/yongPhone"><img src="https://avatars.githubusercontent.com/u/29919651?v=4&s=48" width="48" height="48" alt="yongPhone"></a>
 <a href="https://github.com/ZXGERIC"><img src="https://avatars.githubusercontent.com/u/25354180?v=4&s=48" width="48" height="48" alt="ZXGERIC"></a>
 <a href="https://github.com/erikmackinnon"><img src="https://avatars.githubusercontent.com/u/40612473?v=4&s=48" width="48" height="48" alt="erikmackinnon"></a>
@@ -619,7 +449,6 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/Zeknes"><img src="https://avatars.githubusercontent.com/u/117632598?v=4&s=48" width="48" height="48" alt="Zeknes"></a>
 <a href="https://github.com/ZhihaoZhang97"><img src="https://avatars.githubusercontent.com/u/31653817?v=4&s=48" width="48" height="48" alt="ZhihaoZhang97"></a>
 <a href="https://github.com/linziyanleo"><img src="https://avatars.githubusercontent.com/u/24808982?v=4&s=48" width="48" height="48" alt="linziyanleo"></a>
-<a href="https://github.com/akinolur"><img src="https://avatars.githubusercontent.com/u/126256260?v=4&s=48" width="48" height="48" alt="akinolur"></a>
 <a href="https://github.com/alairjt"><img src="https://avatars.githubusercontent.com/u/678781?v=4&s=48" width="48" height="48" alt="alairjt"></a>
 <a href="https://github.com/noki1928"><img src="https://avatars.githubusercontent.com/u/200396425?v=4&s=48" width="48" height="48" alt="noki1928"></a>
 <a href="https://github.com/barreler126"><img src="https://avatars.githubusercontent.com/u/129291861?v=4&s=48" width="48" height="48" alt="barreler126"></a>
@@ -758,17 +587,14 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/maciejwojcik86"><img src="https://avatars.githubusercontent.com/u/122781058?v=4&s=48" width="48" height="48" alt="maciejwojcik86"></a>
 <a href="https://github.com/mvanhorn"><img src="https://avatars.githubusercontent.com/u/455140?v=4&s=48" width="48" height="48" alt="mvanhorn"></a>
 <a href="https://github.com/twiddles"><img src="https://avatars.githubusercontent.com/u/242461?v=4&s=48" width="48" height="48" alt="twiddles"></a>
-<a href="https://github.com/maxmilian"><img src="https://avatars.githubusercontent.com/u/3001335?v=4&s=48" width="48" height="48" alt="maxmilian"></a>
 <a href="https://github.com/mrbob-git"><img src="https://avatars.githubusercontent.com/u/202024716?v=4&s=48" width="48" height="48" alt="mrbob-git"></a>
 <a href="https://github.com/MuataSr"><img src="https://avatars.githubusercontent.com/u/177951810?v=4&s=48" width="48" height="48" alt="MuataSr"></a>
 <a href="https://github.com/Neutralmilkzzz"><img src="https://avatars.githubusercontent.com/u/216463318?v=4&s=48" width="48" height="48" alt="Neutralmilkzzz"></a>
 <a href="https://github.com/nblondiau"><img src="https://avatars.githubusercontent.com/u/6884594?v=4&s=48" width="48" height="48" alt="nblondiau"></a>
 <a href="https://github.com/omdv"><img src="https://avatars.githubusercontent.com/u/4576131?v=4&s=48" width="48" height="48" alt="omdv"></a>
 <a href="https://github.com/rbankole"><img src="https://avatars.githubusercontent.com/u/25436617?v=4&s=48" width="48" height="48" alt="rbankole"></a>
-<a href="https://github.com/orrinwitt"><img src="https://avatars.githubusercontent.com/u/9917194?v=4&s=48" width="48" height="48" alt="orrinwitt"></a>
 <a href="https://github.com/pjperez"><img src="https://avatars.githubusercontent.com/u/747936?v=4&s=48" width="48" height="48" alt="pjperez"></a>
 <a href="https://github.com/pve"><img src="https://avatars.githubusercontent.com/u/37116?v=4&s=48" width="48" height="48" alt="pve"></a>
-<a href="https://github.com/PeterDaveHello"><img src="https://avatars.githubusercontent.com/u/3691490?v=4&s=48" width="48" height="48" alt="PeterDaveHello"></a>
 <a href="https://github.com/Molunerfinn"><img src="https://avatars.githubusercontent.com/u/12621342?v=4&s=48" width="48" height="48" alt="Molunerfinn"></a>
 <a href="https://github.com/power88"><img src="https://avatars.githubusercontent.com/u/24859241?v=4&s=48" width="48" height="48" alt="power88"></a>
 <a href="https://github.com/srajasimman"><img src="https://avatars.githubusercontent.com/u/15092596?v=4&s=48" width="48" height="48" alt="srajasimman"></a>
@@ -777,8 +603,7 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/katafractari"><img src="https://avatars.githubusercontent.com/u/1299228?v=4&s=48" width="48" height="48" alt="katafractari"></a>
 <a href="https://github.com/rudy-of-the-corner"><img src="https://avatars.githubusercontent.com/u/188991374?v=4&s=48" width="48" height="48" alt="rudy-of-the-corner"></a>
 <a href="https://github.com/fszcd"><img src="https://avatars.githubusercontent.com/u/198843689?v=4&s=48" width="48" height="48" alt="fszcd"></a>
-<a href="https://github.com/kkkhoo"><img src="https://avatars.githubusercontent.com/u/128304090?v=4&s=48" width="48" height="48" alt="kkkhoo"></a>
-<a href="https://github.com/chrischen-coder"><img src="https://avatars.githubusercontent.com/u/199752684?v=4&s=48" width="48" height="48" alt="chrischen-coder"></a>
+<a href="https://github.com/crown-sports"><img src="https://avatars.githubusercontent.com/u/199752684?v=4&s=48" width="48" height="48" alt="crown-sports"></a>
 <a href="https://github.com/cleverLucky"><img src="https://avatars.githubusercontent.com/u/109461752?v=4&s=48" width="48" height="48" alt="cleverLucky"></a>
 <a href="https://github.com/n1uz1"><img src="https://avatars.githubusercontent.com/u/149388665?v=4&s=48" width="48" height="48" alt="n1uz1"></a>
 <a href="https://github.com/shakewingo"><img src="https://avatars.githubusercontent.com/u/42901821?v=4&s=48" width="48" height="48" alt="shakewingo"></a>
@@ -792,7 +617,74 @@ Use nanobot for a real task, report what broke, and then pick a focused improvem
 <a href="https://github.com/DannyYTL"><img src="https://avatars.githubusercontent.com/u/125264206?v=4&s=48" width="48" height="48" alt="DannyYTL"></a>
 <a href="https://github.com/yaoruiquan"><img src="https://avatars.githubusercontent.com/u/179358755?v=4&s=48" width="48" height="48" alt="yaoruiquan"></a>
 <a href="https://github.com/GUTYL"><img src="https://avatars.githubusercontent.com/u/35319275?v=4&s=48" width="48" height="48" alt="GUTYL"></a>
-<a href="https://github.com/ZedingZhang"><img src="https://avatars.githubusercontent.com/u/50742926?v=4&s=48" width="48" height="48" alt="ZedingZhang"></a>
+<a href="https://github.com/SaladDay"><img src="https://avatars.githubusercontent.com/u/92240037?v=4&s=48" width="48" height="48" alt="SaladDay"></a>
+<a href="https://github.com/Haarris"><img src="https://avatars.githubusercontent.com/u/107319339?v=4&s=48" width="48" height="48" alt="Haarris"></a>
+<a href="https://github.com/hugoaimlapi"><img src="https://avatars.githubusercontent.com/u/318319182?v=4&s=48" width="48" height="48" alt="hugoaimlapi"></a>
+<a href="https://github.com/notoufa"><img src="https://avatars.githubusercontent.com/u/121298675?v=4&s=48" width="48" height="48" alt="notoufa"></a>
+<a href="https://github.com/leninworld"><img src="https://avatars.githubusercontent.com/u/2639584?v=4&s=48" width="48" height="48" alt="leninworld"></a>
+<a href="https://github.com/uuzzrm"><img src="https://avatars.githubusercontent.com/u/267482477?v=4&s=48" width="48" height="48" alt="uuzzrm"></a>
+<a href="https://github.com/er-s-an"><img src="https://avatars.githubusercontent.com/u/92594860?v=4&s=48" width="48" height="48" alt="er-s-an"></a>
+<a href="https://github.com/ljluestc"><img src="https://avatars.githubusercontent.com/u/63439129?v=4&s=48" width="48" height="48" alt="ljluestc"></a>
+<a href="https://github.com/KennyMcSimpson"><img src="https://avatars.githubusercontent.com/u/70093673?v=4&s=48" width="48" height="48" alt="KennyMcSimpson"></a>
+<a href="https://github.com/ningyixi"><img src="https://avatars.githubusercontent.com/u/146685776?v=4&s=48" width="48" height="48" alt="ningyixi"></a>
+<a href="https://github.com/GoldArowana"><img src="https://avatars.githubusercontent.com/u/27399349?v=4&s=48" width="48" height="48" alt="GoldArowana"></a>
+<a href="https://github.com/Lesereingrape"><img src="https://avatars.githubusercontent.com/u/90967079?v=4&s=48" width="48" height="48" alt="Lesereingrape"></a>
+<a href="https://github.com/Jiiinww"><img src="https://avatars.githubusercontent.com/u/207747646?v=4&s=48" width="48" height="48" alt="Jiiinww"></a>
+<a href="https://github.com/lux-liang"><img src="https://avatars.githubusercontent.com/u/249971141?v=4&s=48" width="48" height="48" alt="lux-liang"></a>
+<a href="https://github.com/Muzhen2000"><img src="https://avatars.githubusercontent.com/u/254800372?v=4&s=48" width="48" height="48" alt="Muzhen2000"></a>
+<a href="https://github.com/hazelxue"><img src="https://avatars.githubusercontent.com/u/320049912?v=4&s=48" width="48" height="48" alt="hazelxue"></a>
+<a href="https://github.com/cristianchiriac"><img src="https://avatars.githubusercontent.com/u/80774326?v=4&s=48" width="48" height="48" alt="cristianchiriac"></a>
+<a href="https://github.com/maxazure"><img src="https://avatars.githubusercontent.com/u/405711?v=4&s=48" width="48" height="48" alt="maxazure"></a>
+<a href="https://github.com/jipeng6036-del"><img src="https://avatars.githubusercontent.com/u/241105014?v=4&s=48" width="48" height="48" alt="jipeng6036-del"></a>
+<a href="https://github.com/MannXo"><img src="https://avatars.githubusercontent.com/u/17333793?v=4&s=48" width="48" height="48" alt="MannXo"></a>
+<a href="https://github.com/GZY-SUPER-HACKER"><img src="https://avatars.githubusercontent.com/u/162807803?v=4&s=48" width="48" height="48" alt="GZY-SUPER-HACKER"></a>
+<a href="https://github.com/Wenyan0315"><img src="https://avatars.githubusercontent.com/u/206175637?v=4&s=48" width="48" height="48" alt="Wenyan0315"></a>
+<a href="https://github.com/Excelius-Wang"><img src="https://avatars.githubusercontent.com/u/57819425?v=4&s=48" width="48" height="48" alt="Excelius-Wang"></a>
+<a href="https://github.com/qingshungLI"><img src="https://avatars.githubusercontent.com/u/201055554?v=4&s=48" width="48" height="48" alt="qingshungLI"></a>
+<a href="https://github.com/KevinAndrewDong"><img src="https://avatars.githubusercontent.com/u/20911103?v=4&s=48" width="48" height="48" alt="KevinAndrewDong"></a>
+<a href="https://github.com/RaycarlLei"><img src="https://avatars.githubusercontent.com/u/38275852?v=4&s=48" width="48" height="48" alt="RaycarlLei"></a>
+<a href="https://github.com/Fatih0234"><img src="https://avatars.githubusercontent.com/u/65736358?v=4&s=48" width="48" height="48" alt="Fatih0234"></a>
+<a href="https://github.com/xx2689"><img src="https://avatars.githubusercontent.com/u/49069958?v=4&s=48" width="48" height="48" alt="xx2689"></a>
+<a href="https://github.com/optman"><img src="https://avatars.githubusercontent.com/u/2323912?v=4&s=48" width="48" height="48" alt="optman"></a>
+<a href="https://github.com/MonsieurV"><img src="https://avatars.githubusercontent.com/u/1753348?v=4&s=48" width="48" height="48" alt="MonsieurV"></a>
+<a href="https://github.com/frankdzh"><img src="https://avatars.githubusercontent.com/u/30405364?v=4&s=48" width="48" height="48" alt="frankdzh"></a>
+<a href="https://github.com/XuanTuWang"><img src="https://avatars.githubusercontent.com/u/147527217?v=4&s=48" width="48" height="48" alt="XuanTuWang"></a>
+<a href="https://github.com/ClearPlume"><img src="https://avatars.githubusercontent.com/u/18047536?v=4&s=48" width="48" height="48" alt="ClearPlume"></a>
+<a href="https://github.com/florijan12"><img src="https://avatars.githubusercontent.com/u/39723729?v=4&s=48" width="48" height="48" alt="florijan12"></a>
+<a href="https://github.com/Android-Login-Analysis"><img src="https://avatars.githubusercontent.com/u/43461385?v=4&s=48" width="48" height="48" alt="Android-Login-Analysis"></a>
+<a href="https://github.com/miraged3"><img src="https://avatars.githubusercontent.com/u/32635074?v=4&s=48" width="48" height="48" alt="miraged3"></a>
+<a href="https://github.com/pcbeingused33"><img src="https://avatars.githubusercontent.com/u/82875882?v=4&s=48" width="48" height="48" alt="pcbeingused33"></a>
+<a href="https://github.com/Lookoff-AIMLAPI"><img src="https://avatars.githubusercontent.com/u/227839683?v=4&s=48" width="48" height="48" alt="Lookoff-AIMLAPI"></a>
+<a href="https://github.com/master1018"><img src="https://avatars.githubusercontent.com/u/87817976?v=4&s=48" width="48" height="48" alt="master1018"></a>
+<a href="https://github.com/ericjypark"><img src="https://avatars.githubusercontent.com/u/80627536?v=4&s=48" width="48" height="48" alt="ericjypark"></a>
+<a href="https://github.com/RearmostP"><img src="https://avatars.githubusercontent.com/u/221911954?v=4&s=48" width="48" height="48" alt="RearmostP"></a>
+<a href="https://github.com/houfukude"><img src="https://avatars.githubusercontent.com/u/3358382?v=4&s=48" width="48" height="48" alt="houfukude"></a>
+<a href="https://github.com/atlasmarkz"><img src="https://avatars.githubusercontent.com/u/122280878?v=4&s=48" width="48" height="48" alt="atlasmarkz"></a>
+<a href="https://github.com/sseepsse"><img src="https://avatars.githubusercontent.com/u/5190941?v=4&s=48" width="48" height="48" alt="sseepsse"></a>
+<a href="https://github.com/NabilEarly"><img src="https://avatars.githubusercontent.com/u/7405169?v=4&s=48" width="48" height="48" alt="NabilEarly"></a>
+<a href="https://github.com/xiong-wei1"><img src="https://avatars.githubusercontent.com/u/69303998?v=4&s=48" width="48" height="48" alt="xiong-wei1"></a>
+<a href="https://github.com/patrickatrender"><img src="https://avatars.githubusercontent.com/u/296341601?v=4&s=48" width="48" height="48" alt="patrickatrender"></a>
+<a href="https://github.com/zhang-li-cs"><img src="https://avatars.githubusercontent.com/u/353758118?v=4&s=48" width="48" height="48" alt="zhang-li-cs"></a>
+<a href="https://github.com/pxbfeiniao"><img src="https://avatars.githubusercontent.com/u/32089198?v=4&s=48" width="48" height="48" alt="pxbfeiniao"></a>
+<a href="https://github.com/BillDwyer"><img src="https://avatars.githubusercontent.com/u/19879613?v=4&s=48" width="48" height="48" alt="BillDwyer"></a>
+<a href="https://github.com/HackyRoot"><img src="https://avatars.githubusercontent.com/u/18494493?v=4&s=48" width="48" height="48" alt="HackyRoot"></a>
+<a href="https://github.com/BBTAN-bot"><img src="https://avatars.githubusercontent.com/u/255698778?v=4&s=48" width="48" height="48" alt="BBTAN-bot"></a>
+<a href="https://github.com/Xiaoyu-hub"><img src="https://avatars.githubusercontent.com/u/181195440?v=4&s=48" width="48" height="48" alt="Xiaoyu-hub"></a>
+<a href="https://github.com/snailak"><img src="https://avatars.githubusercontent.com/u/141750781?v=4&s=48" width="48" height="48" alt="snailak"></a>
+<a href="https://github.com/remote-controlled-man"><img src="https://avatars.githubusercontent.com/u/134844631?v=4&s=48" width="48" height="48" alt="remote-controlled-man"></a>
+<a href="https://github.com/selfucker"><img src="https://avatars.githubusercontent.com/u/179701714?v=4&s=48" width="48" height="48" alt="selfucker"></a>
+<a href="https://github.com/iuiu-py"><img src="https://avatars.githubusercontent.com/u/92971770?v=4&s=48" width="48" height="48" alt="iuiu-py"></a>
+<a href="https://github.com/nikkoxgonzales"><img src="https://avatars.githubusercontent.com/u/74746556?v=4&s=48" width="48" height="48" alt="nikkoxgonzales"></a>
+<a href="https://github.com/hammerhoundai"><img src="https://avatars.githubusercontent.com/u/26013314?v=4&s=48" width="48" height="48" alt="hammerhoundai"></a>
+<a href="https://github.com/lmzopq"><img src="https://avatars.githubusercontent.com/u/1646888?v=4&s=48" width="48" height="48" alt="lmzopq"></a>
+<a href="https://github.com/amkile"><img src="https://avatars.githubusercontent.com/u/44280409?v=4&s=48" width="48" height="48" alt="amkile"></a>
+<a href="https://github.com/tjc0726"><img src="https://avatars.githubusercontent.com/u/49085201?v=4&s=48" width="48" height="48" alt="tjc0726"></a>
+<a href="https://github.com/Chen-zexi"><img src="https://avatars.githubusercontent.com/u/128259419?v=4&s=48" width="48" height="48" alt="Chen-zexi"></a>
+<a href="https://github.com/halldorjanetzko"><img src="https://avatars.githubusercontent.com/u/158819146?v=4&s=48" width="48" height="48" alt="halldorjanetzko"></a>
+<a href="https://github.com/umerkay"><img src="https://avatars.githubusercontent.com/u/20483712?v=4&s=48" width="48" height="48" alt="umerkay"></a>
+<a href="https://github.com/darlingbud"><img src="https://avatars.githubusercontent.com/u/35265458?v=4&s=48" width="48" height="48" alt="darlingbud"></a>
+<a href="https://github.com/wanghesong2019"><img src="https://avatars.githubusercontent.com/u/51843210?v=4&s=48" width="48" height="48" alt="wanghesong2019"></a>
+<a href="https://github.com/JasonZhaoWW"><img src="https://avatars.githubusercontent.com/u/144443939?v=4&s=48" width="48" height="48" alt="JasonZhaoWW"></a>
 </p>
 <!-- contributors:end -->
 

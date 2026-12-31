@@ -1,5 +1,3 @@
-"""Typed metadata for self-contained channel packages."""
-
 from __future__ import annotations
 
 import importlib
@@ -11,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from packaging.requirements import InvalidRequirement, Requirement
 
+from nanobot.channels.connect import ChannelConnector
 from nanobot.channels.contracts import ChannelManagementSpec, ChannelSetupSpec
 
 if TYPE_CHECKING:
@@ -21,13 +20,6 @@ _CHANNEL_PACKAGE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 @dataclass(frozen=True)
 class ChannelPlugin:
-    """Dependency-free manifest for one channel package.
-
-    ``runtime`` is an absolute ``module:attribute`` target. Keeping it as an
-    import string lets discovery inspect metadata without importing optional
-    platform SDKs.
-    """
-
     name: str
     display_name: str
     runtime: str
@@ -39,6 +31,7 @@ class ChannelPlugin:
     settings_visible: bool = True
     capabilities: frozenset[str] = frozenset()
     webui: str | None = None
+    reply_format: str = ""
 
     def __post_init__(self) -> None:
         if _CHANNEL_PACKAGE_NAME.fullmatch(self.name) is None:
@@ -72,7 +65,6 @@ class ChannelPlugin:
             object.__setattr__(self, "webui", webui)
 
     def load_channel_class(self) -> type[BaseChannel]:
-        """Resolve and validate the runtime class only when the channel is needed."""
         from nanobot.channels.base import BaseChannel
 
         module_name, _, attr_name = self.runtime.partition(":")
@@ -93,8 +85,7 @@ class ChannelPlugin:
             )
         return channel_cls
 
-    def load_connector(self) -> Any:
-        """Construct the optional channel-owned interactive connector."""
+    def load_connector(self) -> ChannelConnector:
         if self.connector is None:
             raise ImportError(f"Channel plugin '{self.name}' does not provide a connector")
         module_name, attr_name = _target_parts(self.connector, label="connector")
@@ -110,7 +101,7 @@ class ChannelPlugin:
                 f"Channel plugin '{self.name}' connector '{self.connector}' "
                 "does not provide handle()"
             )
-        return connector
+        return cast(ChannelConnector, connector)
 
 
 def _target_parts(target: str, *, label: str) -> tuple[str, str]:
@@ -125,7 +116,6 @@ def _target_parts(target: str, *, label: str) -> tuple[str, str]:
 
 
 def has_channel_package(name: str) -> bool:
-    """Return whether *name* owns a dependency-free package manifest."""
     if _CHANNEL_PACKAGE_NAME.fullmatch(name) is None:
         return False
     return files("nanobot.channels").joinpath(name, "manifest.py").is_file()
@@ -133,7 +123,6 @@ def has_channel_package(name: str) -> bool:
 
 @lru_cache(maxsize=None)
 def load_channel_package(name: str) -> ChannelPlugin | None:
-    """Load one package manifest without importing its runtime."""
     if not has_channel_package(name):
         return None
 

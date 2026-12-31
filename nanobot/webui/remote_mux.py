@@ -1,5 +1,3 @@
-"""An owned OpenSSH master, never a user's shared control socket."""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,8 +7,6 @@ from pathlib import Path
 
 
 class SSHMaster:
-    """One authenticated transport per pinned connection, reaped on pause."""
-
     def __init__(self, args: list[str], host: str) -> None:
         self.args = args
         self.host = host
@@ -21,19 +17,18 @@ class SSHMaster:
         self._lock = asyncio.Lock()
 
     async def arguments(self, channel: list[str]) -> list[str]:
-        from nanobot.webui.remote_ssh import RemoteError, ssh_error
+        from nanobot.webui.ssh_process import RemoteError, ssh_error
 
         async with self._lock:
             if self._process is None or self._process.returncode is not None:
                 await self.close()
                 self._directory = tempfile.TemporaryDirectory(prefix="nb-ssh-")
                 path = str(Path(self._directory.name) / "s")
-                # Unix-domain socket paths have a small platform-dependent limit.
                 if len(path.encode()) >= 100:
                     await self.close()
                     return channel
                 self._error.clear()
-                args = [self.args[0], "-o", "ControlMaster=yes", "-o", f"ControlPath={path}",
+                args = [self.args[0], "-o", "ControlMaster=yes", "-S", path,
                         "-o", "ControlPersist=no", *self.args[1:], "-N", self.host]
                 spawn = asyncio.create_task(asyncio.create_subprocess_exec(
                     *args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
@@ -71,12 +66,10 @@ class SSHMaster:
                     await self.close()
                     raise
             assert self._directory is not None
-            # OpenSSH uses the first occurrence. Our private path overrides the
-            # explicit no-sharing defaults, not host/agent/forwarding safeguards.
             return [channel[0], "-S", str(Path(self._directory.name) / "s"), *channel[1:]]
 
     async def close(self) -> None:
-        from nanobot.webui.remote_ssh import stop_process
+        from nanobot.webui.ssh_process import stop_process
 
         if self._process is not None:
             await stop_process(self._process)

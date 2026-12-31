@@ -1,5 +1,3 @@
-"""Tool discovery and registration via package scanning."""
-
 # pyright: reportIncompatibleVariableOverride=false
 
 from __future__ import annotations
@@ -18,17 +16,13 @@ if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext, ToolContext
 
 _SKIP_MODULES = frozenset({
-    "base", "schema", "registry", "context", "loader", "config",
-    "file_state", "sandbox", "mcp", "__init__", "runtime_control",
+    "base", "schema", "registry", "context", "loader",
+    "file_state", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
 })
 
 
 class ToolLoader:
-    def __init__(self, package: Any = None, *, test_classes: list[type[Tool]] | None = None):
-        if package is None:
-            import nanobot.agent.tools as _pkg
-            package = _pkg
-        self._package = package
+    def __init__(self, *, test_classes: list[type[Tool]] | None = None):
         self._test_classes = test_classes
         self._discovered: list[type[Tool]] | None = None
         self._plugins: dict[str, type[Tool]] | None = None
@@ -38,13 +32,14 @@ class ToolLoader:
             return list(self._test_classes)
         if self._discovered is not None:
             return self._discovered
+        import nanobot.agent.tools as tools_pkg
         seen: set[int] = set()
         results: list[type[Tool]] = []
-        for _importer, module_name, _ispkg in pkgutil.iter_modules(self._package.__path__):
+        for _importer, module_name, _ispkg in pkgutil.iter_modules(tools_pkg.__path__):
             if module_name.startswith("_") or module_name in _SKIP_MODULES:
                 continue
             try:
-                module = importlib.import_module(f".{module_name}", self._package.__name__)
+                module = importlib.import_module(f".{module_name}", tools_pkg.__name__)
             except Exception:
                 logger.exception("Failed to import tool module: %s", module_name)
                 continue
@@ -66,7 +61,6 @@ class ToolLoader:
         return results
 
     def _discover_plugins(self) -> dict[str, type[Tool]]:
-        """Discover external tool plugins registered via entry_points."""
         if self._plugins is not None:
             return self._plugins
         plugins: dict[str, type[Tool]] = {}
@@ -91,6 +85,7 @@ class ToolLoader:
 
     def load(self, ctx: ToolContext, registry: ToolRegistry, *, scope: str = "core") -> list[str]:
         registered: list[str] = []
+        supplied_names = set(registry.tool_names)
         builtin_names: set[str] = set()
         sources = [(self.discover(), False), (self._discover_plugins().values(), True)]
         for source, is_plugin_source in sources:
@@ -104,6 +99,10 @@ class ToolLoader:
                     tool = tool_cls.create(ctx)
                     if is_plugin_source:
                         tool = _LegacyErrorPrefixTool(tool)
+                    if tool.name in supplied_names:
+                        if not is_plugin_source:
+                            builtin_names.add(tool.name)
+                        continue
                     if registry.has(tool.name):
                         if is_plugin_source and tool.name in builtin_names:
                             logger.warning(
@@ -122,7 +121,7 @@ class ToolLoader:
                 except Exception:
                     logger.exception("Failed to register tool: %s", cls_label)
             if not is_plugin_source and "rg" in builtin_names:
-                replaced = builtin_names & {"grep", "find_files"}
+                replaced = (builtin_names & {"grep", "find_files"}) - supplied_names
                 for name in replaced:
                     registry.unregister(name)
                 registered = [name for name in registered if name not in replaced]
@@ -131,8 +130,6 @@ class ToolLoader:
 
 
 class _LegacyErrorPrefixTool(Tool):
-    """Compatibility wrapper for external tools using the old error-string contract."""
-
     _plugin_discoverable = False
 
     def __init__(self, wrapped: Tool) -> None:
@@ -173,9 +170,6 @@ class _LegacyErrorPrefixTool(Tool):
         set_context = getattr(self._wrapped, "set_context", None)
         if callable(set_context):
             set_context(ctx)
-
-    def cast_params(self, params: dict[str, Any]) -> dict[str, Any]:
-        return self._wrapped.cast_params(params)
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         return self._wrapped.validate_params(params)

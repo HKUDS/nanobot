@@ -1,5 +1,3 @@
-"""Local connection directory. Owns SSH tunnels, never remote gateway lifetimes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,11 +21,10 @@ from nanobot.webui.remote_proxy import RemoteProxy
 from nanobot.webui.remote_ssh import RemoteError, RemoteProfile, Tunnel
 
 _HEALTH_TIMEOUT_SECONDS = 12
+_HEALTH_FRESH_SECONDS = 5
 
 
 class _SavedProfile(RemoteProfile):
-    # Retain an origin per server so browser preferences/caches cannot drift
-    # between servers on every reconnect. Not an editable API field.
     local_port: int = Field(default=0, ge=0, le=65535)
     proxy_origin: bool = False
     local_client_origin: bool = False
@@ -44,16 +41,14 @@ class Connection:
     proxy: RemoteProxy
     error: str = ""
     paired: bool = False
+    health_check: int | None = None
+    health_checked_at: float = 0
 
 
 class RemoteInstances:
-    """List/save/connect/disconnect with credentials confined to live connections."""
-
     def __init__(self, directory: Path, *, local_gateway_id: str = "") -> None:
         self.path = directory / "remote-instances.json"
         self.local_gateway_id = local_gateway_id
-        # Public identity, not an authentication capability. A new local manager
-        # cannot renew a cached iframe's old proxy credentials after restart.
         self._view_session = uuid.uuid4().hex
         self.connections: dict[str, Connection] = {}
         self._proxies: dict[int, RemoteProxy] = {}
@@ -62,6 +57,7 @@ class RemoteInstances:
         self._unverified: dict[str, tuple[str, str, float]] = {}
         self._unknown_hosts: set[str] = set()
         self._closed = False
+        self._health_revision = 0
         self._compatibility: dict[str, Compatibility] = {}
         from nanobot.webui.remote_pairing import PairStore
 
@@ -71,7 +67,6 @@ class RemoteInstances:
         return self.path.parent / "remote-hosts" / key
 
     def resume(self) -> None:
-        """Allow a reused local channel to start again after its stop completed."""
         self._closed = False
 
     def _read(self) -> dict[str, _SavedProfile]:
@@ -85,8 +80,6 @@ class RemoteInstances:
                         for key, value in cast(dict[str, Any], raw).items()}
             for profile in profiles.values():
                 if profile.pair_id:
-                    # These are managed files, not external SSH settings. Resolve
-                    # them from the current root after a backup restore or move.
                     directory = self.pairing.path(profile.pair_id)
                     profile.identity_file = str(directory / "identity")
                     if profile.ssh_config:
@@ -103,9 +96,6 @@ class RemoteInstances:
         self.path.chmod(0o600)
 
     def _remember_origins(self, profiles: dict[str, _SavedProfile], port: int = 0) -> set[int]:
-        # Browser storage outlives edits, Forget and gateway restarts. Keep a
-        # small append-only port ledger, including pre-ledger saved profiles,
-        # so a new target never inherits a retired target's browser origin.
         path = self.path.with_name("remote-origin-ports.json")
         try:
             raw: object = json.loads(path.read_text()) if path.exists() else []
@@ -138,6 +128,8 @@ class RemoteInstances:
             if connection:
                 item["gateway_id"] = connection.gateway_id
                 item["view_id"] = self._view_session
+                if connection.health_check is not None:
+                    item["health_check"] = connection.health_check
             if key in self._compatibility:
                 item["compatibility"] = self._compatibility[key]
                 if not connection and (compatibility_failure := compatibility_error(self._compatibility[key])):
@@ -150,8 +142,6 @@ class RemoteInstances:
                     item["authorized_until"] = expiry
                 receipt = self.pairing.saved_receipt(profile.pair_id)
                 if receipt is not None:
-                    # Group only authenticated local receipt evidence, never
-                    # display names, addresses alone, or transient gateway IDs.
                     item["instance_id"] = instances.setdefault(receipt.destination(), key)
             profiles.append(item)
         from nanobot import __version__
@@ -159,22 +149,31 @@ class RemoteInstances:
         return {"available": True, "machine_name": socket.gethostname(),
                 "client_version": __version__, "profiles": profiles}
 
-    async def health(self) -> dict[str, Any]:
-        # Hold a lifetime lease through every credential-bearing request. Final
-        # shutdown cannot release the listeners halfway through a health check.
+    async def health(self, check: set[str] | None = None) -> dict[str, Any]:
+        selected = {key: (item, item.health_check) for key, item in self.connections.items()
+                    if check is None or key in check}
         try:
-            # Includes lock contention and all response reads, not just each
-            # socket read. Return the directory before the browser's 20s budget.
-            async with asyncio.timeout(_HEALTH_TIMEOUT_SECONDS):
+            async with asyncio.timeout(_HEALTH_TIMEOUT_SECONDS) as budget:
                 async with self._lock:
-                    await asyncio.gather(*(self._check(item) for item in self.connections.values()))
+                    if not self._closed:
+                        due = [item for key, (item, revision) in selected.items()
+                               if self.connections.get(key) is item and item.health_check == revision
+                               and (item.health_check is None
+                                    or time.monotonic() - item.health_checked_at >= _HEALTH_FRESH_SECONDS)]
+                        await asyncio.gather(*(self._check(item, budget=budget) for item in due))
         except TimeoutError:
             pass
         return self.snapshot()
 
-    async def _check(self, connection: Connection) -> None:
+    def _record_health_check(self, connection: Connection) -> None:
+        self._health_revision += 1
+        connection.health_check = self._health_revision
+        connection.health_checked_at = time.monotonic()
+
+    async def _check(self, connection: Connection, *, budget: asyncio.Timeout | None = None) -> None:
         if not connection.tunnel.active:
             connection.error = "ssh_unreachable"
+            self._record_health_check(connection)
             return
         try:
             async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
@@ -207,8 +206,11 @@ class RemoteInstances:
             if connection.paired and connection.error == "ssh_auth_failed":
                 connection.error = "pair_authorization_rejected"
         except asyncio.CancelledError:
-            connection.error = "remote_unreachable"
+            if budget is not None and budget.expired():
+                connection.error = "remote_unreachable"
+                self._record_health_check(connection)
             raise
+        self._record_health_check(connection)
 
     async def action(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "pick_file":
@@ -216,8 +218,6 @@ class RemoteInstances:
 
             if self._closed or self._picker_lock.locked():
                 raise RemoteError("file_picker_unavailable")
-            # The route is authenticated and loopback-only. No caller-provided
-            # command, file content or initial directory enters the OS dialog.
             async with self._picker_lock:
                 try:
                     return {"path": await pick_native_file()}
@@ -254,8 +254,6 @@ class RemoteInstances:
                 matches = [saved_key for saved_key, saved in profiles.items()
                            if saved.pair_id and (previous := self.pairing.saved_receipt(saved.pair_id))
                            and previous.destination() == receipt.destination()]
-                # Prefer an already-open connection; never disconnect it merely
-                # because the user paired this same instance again.
                 live_key = next((saved_key for saved_key in matches
                                  if (live := self.connections.get(saved_key))
                                  and live.tunnel.active and not live.error), "")
@@ -272,16 +270,12 @@ class RemoteInstances:
                     return preview
                 if len(profiles) >= 20 and key not in profiles:
                     raise RemoteError("profile_limit")
-                # Completion is idempotent. No browser-provided host/path/key is
-                # trusted as a substitute for the encrypted server receipt.
                 if key in profiles:
                     return {"id": live_key or key, **self.snapshot()}
                 receipt = self.pairing.finish(key, code)
                 profile = self.pairing.profile(receipt)
                 if matches:
                     profile.name = profiles[matches[0]].name
-                    # A saved route belongs to this exact verified destination.
-                    # Keep it when re-pairing; do not fall back to a broken VPN route.
                     source = profiles[live_key or matches[-1]]
                     if source.ssh_config:
                         route = self.pairing.path(key) / "ssh_route"
@@ -302,15 +296,11 @@ class RemoteInstances:
                 if key and profiles[key].pair_id:
                     raise RemoteError("pair_managed")
                 if key and profiles[key].model_dump(include=set(RemoteProfile.model_fields)) == profile.model_dump():
-                    # Retrying a slow browser load must not count as editing a
-                    # live SSH connection. Real changes still require disconnect.
                     return {"id": key, **self.snapshot()}
                 if not key:
                     destination = profile.model_dump(exclude={"name"})
                     for saved_key, saved in profiles.items():
                         if saved.model_dump(include=set(destination)) == destination:
-                            # Reopening Add after a failed attempt should reuse
-                            # its entry, without renaming it or closing live views.
                             return {"id": saved_key, **self.snapshot()}
                 if not key and len(profiles) >= 20:
                     raise RemoteError("profile_limit")
@@ -319,8 +309,6 @@ class RemoteInstances:
                 if connection:
                     if connection.tunnel.active and not connection.error:
                         raise RemoteError("disconnect_before_edit")
-                    # A fresh tab offers Edit for an offline profile. Release its
-                    # failed tunnel here instead of demanding a hidden Disconnect.
                     await connection.proxy.pause()
                     del self.connections[key]
                 target_changed = key in profiles and any(
@@ -333,8 +321,6 @@ class RemoteInstances:
                 ))
                 if instance_changed:
                     self._remember_origins(profiles)
-                # Update editable fields without reconstructing (and losing)
-                # managed origin metadata for an unchanged destination.
                 profiles[key] = (profiles[key].model_copy(update=profile.model_dump())
                                  if key in profiles and not instance_changed
                                  else _SavedProfile(**profile.model_dump()))
@@ -353,8 +339,6 @@ class RemoteInstances:
                 if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 64
                         or any(ord(char) < 32 or ord(char) == 127 for char in name)):
                     raise RemoteError("invalid_name")
-                # Display metadata only: preserve live tunnels, origins and
-                # credentials. All verified grants for this instance share a name.
                 receipt = self.pairing.saved_receipt(profiles[key].pair_id) if profiles[key].pair_id else None
                 for saved_key, saved in profiles.items():
                     if saved_key == key or (receipt and saved.pair_id
@@ -423,8 +407,6 @@ class RemoteInstances:
                 if action == "remove":
                     self._remember_origins(profiles)
                     del profiles[key]
-                    # Commit the directory before destroying its credentials.
-                    # A failed save must leave the listed connection usable.
                     self._write(profiles)
                 connection = self.connections.pop(key, None)
                 if connection:
@@ -464,10 +446,6 @@ class RemoteInstances:
         else:
             data = await remote_ssh.probe(profile, known_hosts)
         used_ports = self._remember_origins(self._read())
-        # Retire browser origins from the earlier transparent tunnel. Those
-        # origins may still contain remote secrets in old tabs/localStorage.
-        # Retire origins that previously executed remote-provided JS, including
-        # persistent service workers. They cannot intercept this local client.
         local_port = profile.local_port if profile.proxy_origin and profile.local_client_origin else 0
         proxy = self._proxies.get(local_port)
         if proxy is not None:
@@ -496,15 +474,12 @@ class RemoteInstances:
                     raise RemoteError("incompatible_gateway")
                 if identity["gatewayId"] == self.local_gateway_id:
                     raise RemoteError("same_instance")
-                # SSH aliases identify routes, not nanobot instances. Don't open
-                # two independent browser views of the same live gateway.
                 duplicates = [(saved_key, item) for saved_key, item in self.connections.items()
                               if item.gateway_id == identity["gatewayId"]]
                 for _, item in duplicates:
                     await self._check(item)
                 if any(not item.error for _, item in duplicates):
                     raise RemoteError("duplicate_instance")
-                # The host supplies data only. Its frontend need not be installed.
                 report = assess_webui_contract(identity.get("webui"))
                 self._compatibility[key] = report
                 if error := compatibility_error(report):
@@ -530,9 +505,6 @@ class RemoteInstances:
             profiles[key].proxy_origin = True
             profiles[key].local_client_origin = True
             self._write(profiles)
-            # A failed route must not block a newly verified route to this bot.
-            # Retire it only after the replacement is saved; retain its profile
-            # and browser origin, so other tabs keep their drafts and fail closed.
             for saved_key, item in duplicates:
                 await item.proxy.pause()
                 del self.connections[saved_key]
@@ -543,9 +515,6 @@ class RemoteInstances:
             if proxy is not None and proxy.port in self._proxies:
                 await proxy.pause()
             else:
-                # No launch URL has been returned for this new origin. All
-                # internal HTTP requests have finished; retaining it would leak
-                # a listener on every failed attempt with local_port still zero.
                 if proxy is not None:
                     await proxy.close()
                 else:

@@ -1,49 +1,55 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { ClearSearch, SearchSummary } from "@/components/ui/search";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { RotateCcw, ShieldCheck } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
-import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { SETTINGS_SEARCH_INPUT_CLASS } from "@/components/settings/shared/SettingsControls";
+import { useChannelPairing } from "@/components/pairing/ChannelPairing";
+import { CatalogAnimatedBody, CatalogControls, CatalogToggle, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import type { ChannelFeatureAction } from "@/channel-plugins/types";
 import { ChannelCatalogRow } from "@/components/settings/channels/ChannelCatalogRow";
 import { localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import { ChannelHelpMenu } from "@/components/settings/channels/ChannelHelpMenu";
 import { ChannelSetupPanel } from "@/components/settings/channels/ChannelSetupPanel";
-import { DismissibleStatusMessage, RestartRequiredNotice, SettingsGroup } from "@/components/settings/shared/SettingsControls";
-import type { NanobotFeaturesPayload } from "@/lib/types";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
+import { Button } from "@/components/ui/button";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
+import type { NanobotFeatureInfo, NanobotFeaturesPayload } from "@/lib/types";
+import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 type ChannelFilter = "all" | "enabled";
 
 export function ChannelsSettings({
-  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos,
-  error, requiresRestartPending, onAction, onFeaturesUpdate, onDismissStatus,
-  onRestart, isRestarting, onConfigureMcp,
+  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, query, searchPending,
+  error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
+  onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
 }: {
   token: string;
   nanobotFeatures: NanobotFeaturesPayload | null;
   loading: boolean;
   actionKey: string | null;
   chatAppsDocsUrl?: string;
-  showBrandLogos: boolean;
+  query: string;
+  searchPending?: boolean;
   error: string | null;
-  requiresRestartPending: boolean;
+  restartReasons: string[];
   onAction: ChannelFeatureAction;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
   onDismissStatus: () => void;
   onConfigureMcp?: (name: string) => void;
+  onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
   onRestart?: () => void;
   isRestarting?: boolean;
 }) {
   const { t } = useTranslation();
+  const { snoozedPendingCount: snoozedPairingCount, reopenPairing: openPairing } = useChannelPairing();
   const [selectedChannelName, setSelectedChannelName] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ChannelFilter>("enabled");
   const [connectRequestId, setConnectRequestId] = useState(0);
   const filterInitializedRef = useRef(false);
-  const triggerRef = useRef<HTMLElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const beforeCloseRef = useRef<(() => Promise<boolean>) | null>(null);
   const closePendingRef = useRef(false);
@@ -53,31 +59,46 @@ export function ChannelsSettings({
       || localizedChannelDisplayName(left, t).localeCompare(localizedChannelDisplayName(right, t)));
   const hasEnabledConfigurableChannels = channels.some((feature) =>
     feature.enabled && !feature.capabilities?.includes("always_enabled"));
-  const restartRequired = requiresRestartPending || Boolean(nanobotFeatures?.requires_restart);
   useLayoutEffect(() => {
     if (!nanobotFeatures || filterInitializedRef.current) return;
     filterInitializedRef.current = true;
     setFilter(hasEnabledConfigurableChannels ? "enabled" : "all");
   }, [hasEnabledConfigurableChannels, nanobotFeatures]);
-  const visibleChannels = channels.filter((feature) =>
-    (filter === "all" || feature.enabled)
-    && `${feature.name} ${localizedChannelDisplayName(feature, t)}`.toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase()));
+  const trimmedQuery = query.trim().toLocaleLowerCase();
+  const matchingChannels = channels.filter((feature) =>
+    !trimmedQuery
+    || `${feature.name} ${localizedChannelDisplayName(feature, t)}`.toLocaleLowerCase()
+      .includes(trimmedQuery));
+  const visibleChannels = filter === "all"
+    ? matchingChannels
+    : matchingChannels.filter((feature) => feature.enabled);
+  const hiddenDisabledMatches = filter === "enabled" && trimmedQuery
+    ? matchingChannels.length - visibleChannels.length
+    : 0;
+  const pendingInstall = (feature: NanobotFeatureInfo) => restartReasons.includes(`feature:${feature.name}`);
+  const pendingRestart = (feature: NanobotFeatureInfo) => restartReasons.includes(`channel:${feature.name}`);
+  const hasPendingInstallRestart = channels.some(pendingInstall);
+  const hasPendingChannelRestart = hasPendingInstallRestart || channels.some(pendingRestart);
+  const builtin: NanobotFeatureInfo[] = [];
+  const dependencies: NanobotFeatureInfo[] = [];
+  if (filter === "all") {
+    for (const feature of visibleChannels) {
+      const group = feature.installed && !pendingInstall(feature) ? builtin : dependencies;
+      group.push(feature);
+    }
+  }
   const channelGroups = filter === "enabled"
     ? [{ key: "enabled", label: null, channels: visibleChannels }]
     : [
-        {
-          key: "builtin",
-          label: t("settings.channels.noInstallNeeded"),
-          channels: visibleChannels.filter((feature) => !feature.requires_dependencies),
-        },
-        {
-          key: "dependencies",
-          label: t("settings.channels.installNeeded"),
-          channels: visibleChannels.filter((feature) => feature.requires_dependencies),
-        },
-      ].filter((group) => group.channels.length);
+        { key: "builtin", label: t("settings.channels.noInstallNeeded"), channels: builtin },
+        { key: "dependencies", label: t("settings.channels.installNeeded"), channels: dependencies },
+      ].filter(group => group.channels.length);
   const selectedChannel = channels.find((feature) => feature.name === selectedChannelName);
+  useEffect(() => {
+    if (selectedChannelName && restartReasons.includes(`feature:${selectedChannelName}`)) {
+      setSelectedChannelName(null);
+    }
+  }, [restartReasons, selectedChannelName]);
   const requestChannelClose = useCallback(() => {
     if (closePendingRef.current) return;
     const beforeClose = beforeCloseRef.current;
@@ -93,89 +114,140 @@ export function ChannelsSettings({
     });
   }, []);
   const setBeforeChannelClose = useCallback(
-    (handler: (() => Promise<boolean>) | null) => { beforeCloseRef.current = handler; },
-    [],
+    (handler: (() => Promise<boolean>) | null) => {
+      beforeCloseRef.current = handler;
+      onBeforeCloseChange?.(handler);
+    },
+    [onBeforeCloseChange],
   );
 
+  const changeFilter = (enabled: boolean) => {
+    filterInitializedRef.current = true;
+    setFilter(enabled ? "enabled" : "all");
+  };
+  const failure = error ? <PersistentToast tone="error" message={error}
+    secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }} /> : null;
+  const hiddenNotice = hiddenDisabledMatches > 0 && <>
+    <p>{t("settings.channels.disabledMatchesHidden", {
+      count: hiddenDisabledMatches, defaultValue: "{{count}} disabled matching channels are hidden.",
+    })}</p>
+    <ClearSearch label={t("settings.channels.showAllMatching", {
+      count: matchingChannels.length, defaultValue: "Show all matching ({{count}})",
+    })} onClick={() => changeFilter(false)} />
+  </>;
   return (
-    <div className="settings-stack">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("settings.channels.search")}
-            placeholder={t("settings.channels.search")}
-            className={`h-12 ps-11 text-[15px] ${SETTINGS_SEARCH_INPUT_CLASS}`} />
-        </div>
-        <SegmentedControl value={filter} onChange={(value) => {
-          filterInitializedRef.current = true;
-          setFilter(value);
-        }} options={[
-          { value: "all", label: t("settings.channels.filterAll") },
-          { value: "enabled", label: t("settings.channels.filterEnabled") },
-        ]} />
-      </div>
-      {error && !selectedChannel ? <DismissibleStatusMessage message={error} isError onDismiss={onDismissStatus} /> : null}
-      {restartRequired ? (
-        <RestartRequiredNotice message={t("settings.channels.restartRequired")}
-          onRestart={onRestart} isRestarting={isRestarting} />
-      ) : null}
-      {loading && !nanobotFeatures ? (
-        <SettingsGroup>
-          <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
-        </SettingsGroup>
-      ) : visibleChannels.length ? (
-        channelGroups.map((group) => (
-        <section
-          key={group.key}
-          aria-labelledby={group.label ? `channel-group-${group.key}` : undefined}
-          aria-label={group.label ? undefined : t("settings.channels.filterEnabled")}
-          className={group.label ? "space-y-2" : undefined}
-        >
-          {group.label ? (
-            <h2 id={`channel-group-${group.key}`} className="px-4 text-[12px] font-medium text-muted-foreground">{group.label}</h2>
+    <div className="catalog-section">
+      <SearchSummary query={query} pending={searchPending || loading || !!error} count={visibleChannels.length} />
+      <CatalogToolbar>
+        <CatalogControls>
+          <CatalogToggle label={t("settings.channels.enabledOnly")} checked={filter === "enabled"}
+            onChange={changeFilter} />
+          {snoozedPairingCount > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={openPairing}
+              className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background ps-2.5 pe-3 text-[12px] font-medium text-foreground"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+              <BlurMorph contentKey={snoozedPairingCount} inline>
+                <span>{t("app.pairing.pendingBadge", { count: snoozedPairingCount, defaultValue: "Pending pairing ({{count}})" })}</span>
+              </BlurMorph>
+            </Button>
           ) : null}
+        </CatalogControls>
+      </CatalogToolbar>
+      <LocalToastViewport surface="catalog">
+        {!selectedChannel && failure}
+        {hasPendingChannelRestart && !selectedChannel ? (
+          <PersistentToast
+            statusId="channels-restart-status"
+            tone={hasPendingInstallRestart ? "success" : "info"}
+            icon={RotateCcw}
+            iconClassName="text-orange-600 dark:text-orange-400"
+            message={hasPendingInstallRestart
+              ? t("settings.channels.restartAfterInstall", {
+                  defaultValue: "Channel dependencies installed. Restart nanobot to continue setup.",
+                })
+              : t("settings.channels.restartRequired")}
+            action={onRestart ? {
+              label: isRestarting ? t("app.system.restarting") : t("app.system.restart"),
+              disabled: isRestarting,
+              run: onRestart,
+            } : undefined}
+          />
+        ) : null}
+      </LocalToastViewport>
+      <CatalogAnimatedBody className="space-y-5">
+        {loading && !nanobotFeatures ? (
           <SettingsGroup>
-          <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
-          {group.channels.map((feature) => (
-            <ChannelCatalogRow key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
-              actionKey={actionKey} actionsDisabled={restartRequired || Boolean(isRestarting)} onAction={onAction}
-              onSelect={(connect = false) => {
-                triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                beforeCloseRef.current = null;
-                setConnectRequestId(connect ? 1 : 0);
-                setSelectedChannelName(feature.name);
-              }} />
-          ))}
-          </div>
+            <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
           </SettingsGroup>
-        </section>
-        ))
-      ) : !error ? (
-        <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-          {t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}
-        </div>
-      ) : null}
+        ) : visibleChannels.length ? (
+          <>
+          {channelGroups.map((group) => (
+          <section
+            key={group.key}
+            aria-labelledby={group.label ? `channel-group-${group.key}` : undefined}
+            aria-label={group.label ? undefined : t("settings.channels.filterEnabled")}
+            className={group.label ? "space-y-2" : undefined}
+          >
+            {group.label ? (
+              <h2 id={`channel-group-${group.key}`} className="px-4 text-[12px] font-medium text-muted-foreground">{group.label}</h2>
+            ) : null}
+            <SettingsGroup>
+            <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
+            {group.channels.map((feature) => (
+              <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature}
+                actionKey={actionKey} onAction={onAction}
+                installationPending={pendingInstall(feature)}
+                channelPending={pendingRestart(feature)}
+                onRestart={onRestart} isRestarting={isRestarting}
+                onSelect={(trigger, connect = false) => {
+                  triggerRef.current = trigger;
+                  beforeCloseRef.current = null;
+                  setConnectRequestId(connect ? 1 : 0);
+                  setSelectedChannelName(feature.name);
+                }} />
+            ))}
+            </div>
+            </SettingsGroup>
+          </section>
+          ))}
+          {hiddenNotice && <div className="px-3 pt-1 text-center text-[12px] text-muted-foreground">{hiddenNotice}</div>}
+          </>
+        ) : !error ? (
+          <div className="px-3 py-12 text-center text-sm text-muted-foreground">
+            {hiddenNotice || <>
+              <p>{t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}</p>
+              {!query && filter === "enabled" && channels.length > 0 && (
+                <ClearSearch label={t("common.clearFilter")} onClick={() => changeFilter(false)} />
+              )}
+            </>}
+          </div>
+        ) : null}
+      </CatalogAnimatedBody>
       <Dialog open={Boolean(selectedChannel)} onOpenChange={(open) => { if (!open) requestChannelClose(); }}>
         <DialogContent ref={dialogRef} showCloseButton={false} aria-describedby={undefined} className="max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-hidden p-0 outline-none"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             dialogRef.current?.focus({ preventScroll: true });
           }}
-          onCloseAutoFocus={(event) => { event.preventDefault(); triggerRef.current?.focus(); }}>
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            triggerRef.current?.focus({ preventScroll: true });
+          }}>
           <DialogTitle className="sr-only">{t("settings.nav.channels")}</DialogTitle>
-          <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain">
+            <Scrollbar />
             <div className="relative">
-              <div className="absolute end-6 top-6 z-10 flex h-10 items-center gap-1">
+              <div className="absolute end-4 top-6 z-10 flex h-8 items-center gap-1">
                 {selectedChannel ? <ChannelHelpMenu feature={selectedChannel} chatAppsDocsUrl={chatAppsDocsUrl} /> : null}
-                <DialogClose className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  <X className="h-4 w-4" aria-hidden />
-                  <span className="sr-only">{t("common.close")}</span>
-                </DialogClose>
+                <DialogCloseButton />
               </div>
-              {error ? <DismissibleStatusMessage message={error} isError onDismiss={onDismissStatus} /> : null}
+              <LocalToastViewport surface="catalog">{failure}</LocalToastViewport>
               {selectedChannel ? <ChannelSetupPanel token={token} feature={selectedChannel} actionKey={actionKey}
-                showBrandLogos={showBrandLogos}
                 onAction={onAction} onFeaturesUpdate={onFeaturesUpdate} connectRequestId={connectRequestId}
                 onConfigureMcp={onConfigureMcp}
                 onBeforeCloseChange={setBeforeChannelClose} /> : null}

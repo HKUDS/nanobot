@@ -1,215 +1,139 @@
-"""Session management for conversation history."""
+from __future__ import annotations
 
-import base64
-import errno
-import hashlib
-import json
-import os
+import asyncio
 import re
-import secrets
-import shutil
-import stat
-from collections import OrderedDict
-from contextlib import contextmanager, suppress
+import threading
+from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Collection, Generator, Protocol, TypedDict, cast
-from weakref import WeakValueDictionary
+from typing import TYPE_CHECKING, Any, Callable, Literal, TypedDict, TypeVar, cast
+from uuid import uuid4
 
-from filelock import FileLock
-from loguru import logger
-
-from nanobot.config.paths import get_legacy_sessions_dir, get_runtime_subdir
 from nanobot.providers.base import ProviderConversationState
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     public_history_message,
 )
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
-from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT, is_summary_checkpoint
+from nanobot.session.image_attachments import replay_user_image_blocks
+from nanobot.session.location import SessionLocation
+from nanobot.session.message_content import message_text, text_history_blocks
+from nanobot.session.summary import (
+    RECOVERED_TOOL_BATCH,
+    SUMMARY_CONTINUATION_TEXT,
+    RecoveredToolBatch,
+    SessionSummaryCheckpoint,
+    is_summary_checkpoint,
+)
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionTypes
 from nanobot.utils.helpers import (
-    atomic_write_lines,
-    content_with_media_breadcrumbs,
-    ensure_dir,
     estimate_message_tokens,
     find_legal_message_start,
     recent_message_start_index,
-    safe_filename,
     strip_think,
 )
-from nanobot.utils.subagent_channel_display import scrub_subagent_announce_body
 
+if TYPE_CHECKING:
+    from nanobot.session.state import SessionState
+
+_T = TypeVar("_T")
 SESSION_CACHE_MAX_SIZE = 128
-_MESSAGE_TIME_PREFIX_RE = re.compile(r"^\[Message Time: [^\]]+\]\n?")
-_LOCAL_IMAGE_BREADCRUMB_RE = re.compile(r"^\[image: (?:/|~)[^\]]+\]\s*$")
-_TOOL_CALL_ECHO_RE = re.compile(r'^\s*(?:generate_image|message)\([^)]*\)\s*$')
 _SESSION_PREVIEW_MAX_CHARS = 120
-_SESSION_LIST_PREVIEW_MAX_RECORDS = 200
-_SESSION_LIST_PREVIEW_MAX_CHARS = 1_000_000
-_SESSION_DATA_ERRORS = (ValueError, TypeError, AttributeError, KeyError)
-_RUNTIME_CHECKPOINT_DATA_ERRORS = (OSError, *_SESSION_DATA_ERRORS)
-_PROVIDER_STATE_RECORD_TYPE = "provider_state"
-_PROVIDER_STATE_RECORD_PREFIX_RE = re.compile(
-    r'^\s*\{\s*"_type"\s*:\s*"provider_state"\s*(?:,|\})'
-)
-_RUNTIME_CHECKPOINT_KEY = "runtime_checkpoint"
-_RUNTIME_CHECKPOINT_VERSION = 1
-_RUNTIME_CHECKPOINT_SUFFIX = ".checkpoint.json"
-_FORK_VOLATILE_METADATA_KEYS = {
-    PARENT_SESSION_KEY,
-    SESSION_TYPE_KEY,
-    "goal_state",
-    "pending_user_turn",
-    "pending_user_followups",
-    "runtime_checkpoint",
-    "session_handle",
-    "webui_recovery",
-    "thread_goal",
-    "title",
-    "title_user_edited",
+EDIT_RECEIPT_KEY = "history_edit_receipt"
+GENERATION_HISTORY_KEYS = frozenset({
+    "_last_usage", "_archive_input_digest", "_stopped_at_iteration_limit", "webui_recovery",
+    "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
+})
+_FORK_IDENTITY_KEYS = {
+    PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "_compaction_route", "subagent_task",
 }
-_WORKSPACE_STATE_DIR = ".nanobot"
-_WORKSPACE_ID_FILE = "workspace-id"
-_WORKSPACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
-_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS = 30
-_SESSION_FILES_LOCK_FILENAME = ".session-files.lock"
-_COPY_CHUNK_SIZE = 1024 * 1024
-
-
-def _json_object(value: object) -> dict[str, Any]:
-    """Narrow a decoded JSON object while preserving its original values."""
-    if not isinstance(value, dict):
-        raise ValueError("session records must be JSON objects")
-    return cast(dict[str, Any], value)
-
-
-def _archive_offset(data: dict[str, Any]) -> int:
-    """Read the Memory archive watermark across the field-name migration."""
-    for key in ("last_archived", "last_consolidated"):
-        offset = cast(object, data.get(key))
-        if isinstance(offset, int) and not isinstance(offset, bool):
-            return offset
-    return 0
-
-
-def _is_provider_state_record_line(line: str) -> bool:
-    """Recognize the canonical private record without decoding its opaque payload."""
-    return _PROVIDER_STATE_RECORD_PREFIX_RE.match(line) is not None
-
-
-def _sanitize_assistant_replay_text(content: str) -> str:
-    """Remove internal replay artifacts that the model may have copied before.
-
-    These strings are useful as runtime/session metadata, but when they appear
-    in assistant examples they become demonstrations for the model to repeat.
-    """
-    content = _MESSAGE_TIME_PREFIX_RE.sub("", content, count=1)
-    lines = [
-        line
-        for line in content.splitlines()
-        if not _LOCAL_IMAGE_BREADCRUMB_RE.match(line)
-        and not _TOOL_CALL_ECHO_RE.match(line)
-    ]
-    return "\n".join(lines).strip()
 
 
 def _text_preview(content: object) -> str:
-    """Return compact display text for session lists."""
-    if isinstance(content, str):
-        text = content
-    elif isinstance(content, list):
-        parts: list[str] = []
-        for block in cast(list[object], content):
-            if isinstance(block, dict):
-                block_data = cast(dict[object, object], block)
-                if block_data.get("type") != "text":
-                    continue
-                value = block_data.get("text")
-                if isinstance(value, str):
-                    parts.append(value)
-        text = " ".join(parts)
-    else:
-        return ""
-    text = _sanitize_assistant_replay_text(text)
-    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", message_text(content)).strip()
     if len(text) > _SESSION_PREVIEW_MAX_CHARS:
         text = text[: _SESSION_PREVIEW_MAX_CHARS - 1].rstrip() + "…"
     return text
 
 
-def _message_preview_text(message: dict[str, Any]) -> str:
-    """Session list preview text; subagent inject blobs are shortened for display."""
+def message_preview_text(message: dict[str, Any]) -> str:
     message = public_history_message(message)
-    content = cast(object, message.get("content"))
-    if message.get("injected_event") == "subagent_result" and isinstance(content, str):
-        content = scrub_subagent_announce_body(content)
-    return _text_preview(content)
+    return _text_preview(cast(object, message.get("content")))
 
 
-def _metadata_title(metadata: object) -> str:
+def metadata_title(metadata: object) -> str:
     if not isinstance(metadata, dict):
         return ""
     metadata_data = cast(dict[object, object], metadata)
     title = metadata_data.get("title")
     if not isinstance(title, str):
         return ""
-    if metadata_data.get("title_user_edited") is True:
-        return title
     return strip_think(title)
 
 
 @dataclass(frozen=True)
 class SessionPolicy:
-    """Runtime rules that do not belong in durable session data."""
-
     persist: bool = True
     log_content: bool = True
     disabled_tools: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True)
+class SessionIdentity:
+    generation: str
+    policy: SessionPolicy
+
+
 @dataclass
 class Session:
-    """Message history, runtime state, and metadata for one agent session."""
-
-    key: str  # namespace:identity
+    key: str
     messages: list[dict[str, Any]] = field(default_factory=list)
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     metadata: dict[str, Any] = field(default_factory=dict)
-    # Keep the legacy storage name while persisted sessions and SDK callers migrate.
     last_consolidated: int = 0
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     policy: SessionPolicy = field(default_factory=SessionPolicy, repr=False, compare=False)
+
+    _baseline: Session | None = field(default=None, repr=False, compare=False)
+    _message_offset: int = field(default=0, repr=False, compare=False)
+    consumed_followup_ids: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
+    persisted: bool = field(default=False, repr=False, compare=False)
+    revision: int = field(default=0, repr=False, compare=False)
+    generation: str = field(default_factory=lambda: uuid4().hex, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(cast(object, self.metadata), dict):
             self.metadata = {}
         if not isinstance(cast(object, self.provider_state), ProviderConversationState):
             self.provider_state = None
-        # An out-of-range offset (corrupt metadata) would hide all history; reset it.
         last_consolidated = cast(object, self.last_consolidated)
         if (
             isinstance(last_consolidated, bool)
             or not isinstance(last_consolidated, int)
-            or not 0 <= last_consolidated <= len(self.messages)
+            or not self._message_offset <= last_consolidated <= self.total_message_count
         ):
-            self.last_consolidated = 0
+            self.last_consolidated = self._message_offset
+
+    @property
+    def message_offset(self) -> int:
+        return self._message_offset
+
+    @property
+    def total_message_count(self) -> int:
+        return self._message_offset + len(self.messages)
 
     @property
     def last_archived(self) -> int:
-        """End of the latest committed Memory checkpoint."""
         return self.last_consolidated
 
     @last_archived.setter
     def last_archived(self, value: int) -> None:
         self.last_consolidated = value
 
-    def add_message(self, role: str, content: str, **kwargs: Any) -> None:
-        """Add a message to the session."""
+    def add_message(self, role: str, content: str | list[_T], **kwargs: Any) -> None:
         msg = {
             "role": role,
             "content": content,
@@ -226,9 +150,11 @@ class Session:
         insert_at: int | None = None,
         last_active: datetime | None = None,
     ) -> None:
-        """Replace replay before a hidden boundary while preserving the transcript."""
-        boundary = len(self.messages) if insert_at is None else insert_at
-        self.messages.insert(boundary, {
+        boundary = self.total_message_count if insert_at is None else insert_at
+        local_boundary = boundary - self._message_offset
+        if not 0 <= local_boundary <= len(self.messages):
+            raise ValueError("summary checkpoint boundary is outside the loaded message window")
+        self.messages.insert(local_boundary, {
             "role": "user",
             "content": SUMMARY_CONTINUATION_TEXT,
             HIDDEN_HISTORY_META: True,
@@ -240,6 +166,11 @@ class Session:
         }
         self.last_archived = boundary
 
+    def replay_messages(self, *, end: int | None = None) -> list[dict[str, Any]]:
+        start = self.last_archived - self._message_offset
+        stop = None if end is None else end - self._message_offset
+        return self.messages[start:stop]
+
     def get_history(
         self,
         max_messages: int = 0,
@@ -247,15 +178,82 @@ class Session:
         max_tokens: int = 0,
         extend_to_user: bool = False,
         include_runtime_context: bool = True,
+        positions: list[int] | None = None,
     ) -> list[dict[str, Any]]:
-        """Return recent replayable messages for LLM input.
+        return self._history(
+            max_messages, max_tokens=max_tokens, extend_to_user=extend_to_user,
+            view="model" if include_runtime_context else "public", positions=positions,
+        )
 
-        A committed summary checkpoint replaces its old prefix with the stored
-        summary and resumes replay after its hidden boundary marker. The marker
-        is not a user request and must not resume an old task on the next turn.
-        A positive ``max_messages`` applies an additional caller-owned count limit.
-        """
-        replayable = self.messages[self.last_archived:]
+    def unfitted_tool_batch(self) -> int | None:
+        for index in range(len(self.messages) - 1, self.last_archived - self.message_offset - 1, -1):
+            row = self.messages[index]
+            if (row.get("role") != "assistant" or row.get("_command") or row.get("_recovery_interrupted")
+                    or row.get("_channel_delivery") or row.get("injected_event")):
+                continue
+            if row.get(RECOVERED_TOOL_BATCH) and row.get("tool_calls"):
+                return index
+            break
+        return None
+
+    def get_turn_history(
+        self, *, extend_to_user: bool, positions: list[int] | None = None,
+    ) -> tuple[list[dict[str, Any]], RecoveredToolBatch | None]:
+        history = self.get_history(extend_to_user=extend_to_user, positions=positions)
+        index = self.unfitted_tool_batch()
+        if index is not None:
+            calls = self.messages[index]["tool_calls"]
+            has_unarchived_prefix = any(
+                not m.get("_command") and not is_summary_checkpoint(m)
+                for m in self.messages[self.last_archived - self.message_offset : index]
+            )
+            for i in reversed(range(len(history))):
+                if history[i].get("tool_calls") is calls:
+                    boundary = i + 1 if has_unarchived_prefix else 1
+                    return history, RecoveredToolBatch(boundary, self.message_offset + index)
+        return history, None
+
+    def commit_history_summary(self, checkpoint: SessionSummaryCheckpoint, positions: list[int]) -> int:
+        batch = checkpoint.recovered_batch
+        index = checkpoint.transcript_boundary - 1
+        if batch and batch.transcript_boundary == checkpoint.transcript_boundary:
+            insert_at = batch.session_boundary
+        elif 0 <= index < len(positions):
+            insert_at = positions[index]
+        else:
+            raise ValueError("Summary boundary outside replayable history")
+        if batch:
+            self._mark_recovered_batch_fitted(batch, checkpoint.replacements)
+        self.commit_summary_checkpoint(checkpoint.summary, insert_at=insert_at)
+        return insert_at
+
+    def _mark_recovered_batch_fitted(self, batch: RecoveredToolBatch, replacements: Mapping[str, str] | None) -> None:
+        start = batch.session_boundary - self.message_offset
+        if not 0 <= start < len(self.messages) or not self.messages[start].get(RECOVERED_TOOL_BATCH):
+            raise ValueError("recovered tool batch no longer matches the summary boundary")
+        for index in range(start + 1, len(self.messages)):
+            row = self.messages[index]
+            if row.get("role") != "tool":
+                break
+            if replacements and (notice := replacements.get(row.get("tool_call_id", ""))):
+                self.messages[index] = {**row, "_replay_content": notice}
+        self.messages[start] = {**self.messages[start], RECOVERED_TOOL_BATCH: False}
+
+    def get_archive_history(self, end: int) -> tuple[list[dict[str, Any]], list[int]]:
+        positions: list[int] = []
+        return self._history(view="text", end=end, positions=positions), positions
+
+    def get_text_history(
+        self, *, include_runtime_context: bool = True,
+    ) -> list[dict[str, Any]]:
+        return self._history(view="text" if include_runtime_context else "public")
+
+    def _history(
+        self, max_messages: int = 0, *, max_tokens: int = 0, extend_to_user: bool = False,
+        view: Literal["model", "text", "public"], positions: list[int] | None = None, end: int | None = None,
+    ) -> list[dict[str, Any]]:
+        include_runtime_context = view != "public"
+        replayable = self.replay_messages(end=end)
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -266,23 +264,20 @@ class Session:
             )
         sliced = replayable[start_idx:]
 
-        # Avoid starting mid-turn when possible, except for proactive
-        # assistant deliveries that the user may be replying to.
         for i, message in enumerate(sliced):
-            if message.get("role") == "user":
+            if message.get("role") == "user" and not message.get("_command"):
                 start = i
                 if i > 0 and sliced[i - 1].get("_channel_delivery"):
                     start = i - 1
                 sliced = sliced[start:]
                 break
 
-        # Drop orphan tool results at the front.
         start = find_legal_message_start(sliced)
         if start:
             sliced = sliced[start:]
 
         out: list[dict[str, Any]] = []
-        for message in sliced:
+        for position, message in enumerate(sliced, self.last_archived + len(replayable) - len(sliced)):
             if message.get("_command") or is_summary_checkpoint(message):
                 continue
             has_persisted_runtime_context = isinstance(
@@ -293,18 +288,10 @@ class Session:
                 message = public_history_message(message)
             content = message.get("content", "")
             role = message.get("role")
-            if role == "assistant" and isinstance(content, str):
-                content = _sanitize_assistant_replay_text(content)
-            # Synthesize an ``[image: path]`` breadcrumb from the persisted
-            # ``media`` kwarg so LLM replay still sees *something* where the
-            # image used to be. Without this, an image-only user turn
-            # replays as an empty user message — the assistant's reply then
-            # looks like it's responding to nothing.
-            content = content_with_media_breadcrumbs(
-                role,
-                content,
-                message.get("media"),
-            )
+            if role == "tool":
+                content = message.get("_replay_content", content)
+            if role == "user" and view != "model" and isinstance(content, list):
+                content = text_history_blocks(cast(list[object], content))
             cli_apps = cast(object, message.get("cli_apps"))
             if (
                 include_runtime_context
@@ -335,11 +322,24 @@ class Session:
             if role == "assistant" and isinstance(content, str) and not content.strip():
                 if not any(key in message for key in ("tool_calls", "reasoning_content", "thinking_blocks")):
                     continue
+            if not out and isinstance(message.get(RECOVERED_TOOL_BATCH), bool) and message.get("tool_calls"):
+                out.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
+                if positions is not None:
+                    positions.append(position)
             entry: dict[str, Any] = {"role": message["role"], "content": content}
+            if view == "model" and role == "user" and isinstance(content, list):
+                entry["media"] = message.get("media")
+            if include_runtime_context and "input_id" in message and not is_hidden_history_message(message):
+                entry["_meta"] = {"input_id": message["input_id"]}
+            marker = message.get(HIDDEN_HISTORY_META)
+            if include_runtime_context and isinstance(marker, dict) and cast(dict[str, Any], marker).get("kind") == "internal_continuation":
+                entry[HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
             for key in ("tool_calls", "tool_call_id", "name", "reasoning_content", "thinking_blocks"):
                 if key in message:
                     entry[key] = message[key]
             out.append(entry)
+            if positions is not None:
+                positions.append(position)
 
         if max_tokens > 0 and out:
             kept: list[dict[str, Any]] = []
@@ -352,14 +352,10 @@ class Session:
                 used += tokens
             kept.reverse()
 
-            # Keep history aligned to the first visible user turn.
             first_user = next((i for i, m in enumerate(kept) if m.get("role") == "user"), None)
             if first_user is not None:
                 kept = kept[first_user:]
             else:
-                # Tight token budgets can otherwise leave assistant-only tails.
-                # If a user turn exists in the unsliced output, recover the
-                # nearest one even if it slightly exceeds the token budget.
                 recovered_user = next(
                     (i for i in range(len(out) - 1, -1, -1) if out[i].get("role") == "user"),
                     None,
@@ -367,20 +363,35 @@ class Session:
                 if recovered_user is not None:
                     kept = out[recovered_user:]
 
-            # And keep a legal tool-call boundary at the front.
             start = find_legal_message_start(kept)
             if start:
                 kept = kept[start:]
+            if positions is not None:
+                del positions[:len(out) - len(kept)]
             out = kept
+        if view == "model":
+            for entry in out:
+                content = entry["content"]
+                if entry["role"] == "user" and isinstance(content, list):
+                    media = entry.pop("media", None)
+                    entry["content"] = replay_user_image_blocks(
+                        cast(list[object], content), cast(list[str], media) if isinstance(media, list) else (),
+                    )
         return out
 
-    def clear(self) -> None:
-        """Clear all messages and reset session to initial state."""
-        self.messages = []
-        self.last_archived = 0
+    def invalidate_model_context(self) -> None:
         self.provider_state = None
+        self.metadata.pop("_last_usage", None)
+        self.metadata.pop("_archive_input_digest", None)
+
+    def clear(self) -> None:
+        self.messages = []
+        self._message_offset = 0
+        self.last_archived = 0
+        self.invalidate_model_context()
         self.updated_at = datetime.now()
         self.metadata.pop("_last_summary", None)
+        self.metadata.pop("_stopped_at_iteration_limit", None)
 
 class SessionPayload(TypedDict):
     key: str
@@ -397,6 +408,10 @@ class SessionMetadataPayload(TypedDict):
     metadata: dict[str, Any]
 
 
+class SessionHistoryPayload(SessionMetadataPayload):
+    generation: str
+
+
 class SessionInfo(TypedDict):
     key: str
     created_at: str
@@ -406,1478 +421,175 @@ class SessionInfo(TypedDict):
     path: str
 
 
-@dataclass(frozen=True)
-class _SessionFileSnapshot:
-    digest: str
-    size: int
-    mtime_ns: int
-    updated_at: float
-    device: int
-    inode: int
-
-
-@dataclass(frozen=True)
-class SessionRestoreResult:
-    restored: int
-    unchanged: int
-    conflicts: tuple[Path, ...]
-
-
-class SessionStore(Protocol):
-    def load(self, key: str) -> Session | None: ...
-
-    def save(self, session: Session, *, fsync: bool = False) -> None: ...
-
-    def delete(self, key: str) -> bool: ...
-
-    def read(self, key: str) -> SessionPayload | None: ...
-
-    def read_metadata(self, key: str) -> SessionMetadataPayload | None: ...
-
-    def update_metadata(
-        self,
-        key: str,
-        updates: dict[str, Any],
-        *,
-        fsync: bool = False,
-    ) -> bool: ...
-
-    def list_sessions(self) -> list[SessionInfo]: ...
-
-
-class JsonlSessionStore:
-    """JSONL implementation of session persistence."""
-
-    def __init__(self, workspace: Path, *, sessions_root: Path | None = None):
-        canonical_workspace = Path(workspace).expanduser().resolve(strict=False)
-        ensure_dir(canonical_workspace)
-        root = (
-            Path(sessions_root).expanduser().resolve(strict=False)
-            if sessions_root is not None
-            else get_runtime_subdir("sessions").resolve(strict=False)
-        )
-        if root == canonical_workspace or root.is_relative_to(canonical_workspace):
-            raise RuntimeError(
-                "session storage must be outside the agent workspace; "
-                "move --config outside --workspace or choose a nested workspace directory"
-            )
-        ensure_dir(root)
-        with suppress(OSError):
-            os.chmod(root, 0o700)
-        self.workspace = canonical_workspace
-        self._migration_lock = FileLock(
-            str(root / ".workspace-migration.lock"),
-            timeout=_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,
-        )
-        with self._migration_lock:
-            workspace_id = self._load_or_create_workspace_id(canonical_workspace, root)
-            workspace_id = self._claim_workspace_namespace(
-                root,
-                canonical_workspace,
-                workspace_id,
-            )
-            self.sessions_dir = ensure_dir(root / workspace_id)
-            self.legacy_sessions_dir = get_legacy_sessions_dir()
-            self._session_files_lock = FileLock(
-                str(self.sessions_dir / _SESSION_FILES_LOCK_FILENAME)
-            )
-            with self._session_files_lock:
-                self._migrate_from_workspace(canonical_workspace)
-
-    @contextmanager
-    def locked_session_files(self) -> Generator[Path, None, None]:
-        """Guard direct access to canonical session files in this directory."""
-        with self._session_files_lock:
-            yield self.sessions_dir
-
-    @staticmethod
-    def _fsync_directory(path: Path) -> None:
-        with suppress(PermissionError, NotImplementedError):
-            fd = os.open(path, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            except OSError as exc:
-                if exc.errno != errno.EINVAL:
-                    raise
-            finally:
-                os.close(fd)
-
-    @classmethod
-    def _write_text_atomic(cls, path: Path, content: str, *, mode: int = 0o600) -> None:
-        tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
-        try:
-            with open(tmp, "x", encoding="utf-8") as handle:
-                os.chmod(tmp, mode)
-                handle.write(content)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp, path)
-            cls._fsync_directory(path.parent)
-        finally:
-            tmp.unlink(missing_ok=True)
-
-    @classmethod
-    def _read_workspace_id(cls, marker: Path) -> str:
-        if marker.is_symlink():
-            raise RuntimeError(f"workspace identity marker must not be a symlink: {marker}")
-        value = marker.read_text(encoding="utf-8").strip()
-        if not _WORKSPACE_ID_RE.fullmatch(value):
-            raise RuntimeError(
-                f"workspace identity marker is invalid: {marker}; "
-                "restore its original 32-character identifier before starting nanobot"
-            )
-        return value
-
-    @staticmethod
-    def _workspace_id_path(workspace: Path) -> Path:
-        state_dir = workspace / _WORKSPACE_STATE_DIR
-        if state_dir.is_symlink():
-            raise RuntimeError(f"workspace state directory must not be a symlink: {state_dir}")
-        ensure_dir(state_dir)
-        return state_dir / _WORKSPACE_ID_FILE
-
-    @classmethod
-    def _find_workspace_namespace(cls, workspace: Path, root: Path) -> str | None:
-        """Recover an identity marker removed by cleanup at the same workspace path."""
-        matches: list[str] = []
-        for sessions_dir in root.iterdir():
-            if (
-                not _WORKSPACE_ID_RE.fullmatch(sessions_dir.name)
-                or sessions_dir.is_symlink()
-                or not sessions_dir.is_dir()
-            ):
-                continue
-            marker = sessions_dir / ".workspace"
-            if marker.is_symlink() or not marker.is_file():
-                continue
-            try:
-                recorded = Path(marker.read_text(encoding="utf-8").strip()).expanduser()
-                recorded = recorded.resolve(strict=False)
-                same_workspace = recorded == workspace or (
-                    recorded.exists() and recorded.samefile(workspace)
-                )
-            except (OSError, UnicodeError, ValueError):
-                continue
-            if same_workspace:
-                matches.append(sessions_dir.name)
-        if len(matches) > 1:
-            raise RuntimeError(
-                f"multiple session namespaces claim workspace {workspace}; "
-                "remove the stale namespace marker before starting nanobot"
-            )
-        return matches[0] if matches else None
-
-    @classmethod
-    def _load_or_create_workspace_id(cls, workspace: Path, root: Path) -> str:
-        marker = cls._workspace_id_path(workspace)
-        if marker.exists() or marker.is_symlink():
-            return cls._read_workspace_id(marker)
-
-        recovered = cls._find_workspace_namespace(workspace, root)
-        if recovered is not None:
-            cls._write_text_atomic(marker, f"{recovered}\n")
-            return recovered
-
-        workspace_id = secrets.token_hex(16)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        flags |= getattr(os, "O_NOFOLLOW", 0)
-        try:
-            fd = os.open(marker, flags, 0o600)
-        except FileExistsError:
-            return cls._read_workspace_id(marker)
-        try:
-            payload = f"{workspace_id}\n".encode("ascii")
-            view = memoryview(payload)
-            while view:
-                written = os.write(fd, view)
-                view = view[written:]
-            os.fsync(fd)
-        except BaseException:
-            with suppress(OSError):
-                marker.unlink()
-            raise
-        finally:
-            os.close(fd)
-        cls._fsync_directory(marker.parent)
-        return workspace_id
-
-    @classmethod
-    def _replace_workspace_id(cls, workspace: Path, workspace_id: str) -> None:
-        cls._write_text_atomic(cls._workspace_id_path(workspace), f"{workspace_id}\n")
-
-    @classmethod
-    def _write_workspace_marker(cls, sessions_dir: Path, workspace: Path) -> None:
-        cls._write_text_atomic(sessions_dir / ".workspace", f"{workspace}\n")
-
-    @classmethod
-    def _claim_workspace_namespace(
-        cls,
-        root: Path,
-        workspace: Path,
-        workspace_id: str,
-    ) -> str:
-        """Bind a stable workspace ID, rotating copied live workspaces apart."""
-        for _attempt in range(3):
-            sessions_dir = root / workspace_id
-            marker = sessions_dir / ".workspace"
-            if sessions_dir.is_symlink():
-                raise RuntimeError(f"session namespace must not be a symlink: {sessions_dir}")
-            if not sessions_dir.exists():
-                ensure_dir(sessions_dir)
-                cls._write_workspace_marker(sessions_dir, workspace)
-                return workspace_id
-            if marker.is_symlink():
-                raise RuntimeError(f"session workspace marker must not be a symlink: {marker}")
-            if not marker.exists():
-                if any(sessions_dir.iterdir()):
-                    raise RuntimeError(
-                        f"session namespace has data but no workspace marker: {sessions_dir}"
-                    )
-                cls._write_workspace_marker(sessions_dir, workspace)
-                return workspace_id
-
-            recorded_text = marker.read_text(encoding="utf-8").strip()
-            if not recorded_text:
-                raise RuntimeError(f"session workspace marker is empty: {marker}")
-            recorded = Path(recorded_text).expanduser().resolve(strict=False)
-            if recorded == workspace:
-                return workspace_id
-            try:
-                same_workspace = recorded.exists() and recorded.samefile(workspace)
-            except OSError:
-                same_workspace = False
-            if same_workspace:
-                cls._write_workspace_marker(sessions_dir, workspace)
-                return workspace_id
-            if not recorded.exists():
-                # The identity marker travelled with a renamed or moved workspace.
-                cls._write_workspace_marker(sessions_dir, workspace)
-                return workspace_id
-
-            # Both paths exist and are different: this is a copy, not a move.
-            workspace_id = secrets.token_hex(16)
-            cls._replace_workspace_id(workspace, workspace_id)
-
-        raise RuntimeError(f"could not allocate an isolated session namespace for {workspace}")
-
-    @staticmethod
-    def _session_file_snapshot(path: Path) -> _SessionFileSnapshot | None:
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            fd = os.open(path, flags)
-        except OSError:
-            return None
-        try:
-            before = os.fstat(fd)
-            if not stat.S_ISREG(before.st_mode):
-                return None
-            digest = hashlib.sha256()
-            saw_record = False
-            updated_at: float | None = None
-            with os.fdopen(fd, "rb", closefd=False) as handle:
-                for raw_line in handle:
-                    digest.update(raw_line)
-                    if not raw_line.strip():
-                        continue
-                    value: object = json.loads(raw_line.decode("utf-8"))
-                    data = _json_object(value)
-                    saw_record = True
-                    if data.get("_type") == "metadata":
-                        raw_updated_at = cast(object, data.get("updated_at"))
-                        if isinstance(raw_updated_at, str) and raw_updated_at:
-                            updated_at = datetime.fromisoformat(raw_updated_at).timestamp()
-            after = os.fstat(fd)
-            if (
-                not saw_record
-                or before.st_dev != after.st_dev
-                or before.st_ino != after.st_ino
-                or before.st_size != after.st_size
-                or before.st_mtime_ns != after.st_mtime_ns
-            ):
-                return None
-            return _SessionFileSnapshot(
-                digest=digest.hexdigest(),
-                size=after.st_size,
-                mtime_ns=after.st_mtime_ns,
-                updated_at=(updated_at if updated_at is not None else after.st_mtime_ns / 1e9),
-                device=after.st_dev,
-                inode=after.st_ino,
-            )
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError):
-            return None
-        finally:
-            os.close(fd)
-
-    @classmethod
-    def _prepare_copy(
-        cls,
-        src: Path,
-        dst_dir: Path,
-        snapshot: _SessionFileSnapshot,
-    ) -> Path:
-        tmp = dst_dir / f".{src.name}.{secrets.token_hex(8)}.tmp"
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        src_fd = os.open(src, flags)
-        try:
-            before = os.fstat(src_fd)
-            if (
-                before.st_dev != snapshot.device
-                or before.st_ino != snapshot.inode
-                or before.st_size != snapshot.size
-                or before.st_mtime_ns != snapshot.mtime_ns
-            ):
-                raise OSError("session source changed before migration")
-            digest = hashlib.sha256()
-            size = 0
-            with os.fdopen(src_fd, "rb", closefd=False) as source, open(tmp, "xb") as target:
-                os.chmod(tmp, 0o600)
-                while chunk := source.read(_COPY_CHUNK_SIZE):
-                    digest.update(chunk)
-                    size += len(chunk)
-                    target.write(chunk)
-                target.flush()
-                os.fsync(target.fileno())
-            after = os.fstat(src_fd)
-            if (
-                digest.hexdigest() != snapshot.digest
-                or size != snapshot.size
-                or after.st_dev != snapshot.device
-                or after.st_ino != snapshot.inode
-                or after.st_size != snapshot.size
-                or after.st_mtime_ns != snapshot.mtime_ns
-            ):
-                raise OSError("session source changed during migration")
-            return tmp
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
-        finally:
-            os.close(src_fd)
-
-    @classmethod
-    def _install_snapshot(
-        cls,
-        src: Path,
-        dst: Path,
-        snapshot: _SessionFileSnapshot,
-    ) -> None:
-        tmp = cls._prepare_copy(src, dst.parent, snapshot)
-        try:
-            os.replace(tmp, dst)
-            cls._fsync_directory(dst.parent)
-            installed = cls._session_file_snapshot(dst)
-            if installed is None or installed.digest != snapshot.digest:
-                raise OSError(f"session migration verification failed: {dst}")
-        finally:
-            tmp.unlink(missing_ok=True)
-
-    def _archive_conflict(
-        self,
-        src: Path,
-        snapshot: _SessionFileSnapshot,
-        label: str,
-    ) -> Path:
-        conflict_dir = ensure_dir(self.sessions_dir / ".migration-conflicts")
-        conflict = conflict_dir / (
-            f"{src.stem}.{label}.{snapshot.digest[:12]}.{secrets.token_hex(4)}.jsonl"
-        )
-        self._install_snapshot(src, conflict, snapshot)
-        return conflict
-
-    @classmethod
-    def _remove_migrated_source(
-        cls,
-        src: Path,
-        snapshot: _SessionFileSnapshot,
-    ) -> bool:
-        try:
-            current = src.stat(follow_symlinks=False)
-            if (
-                current.st_dev != snapshot.device
-                or current.st_ino != snapshot.inode
-                or current.st_size != snapshot.size
-                or current.st_mtime_ns != snapshot.mtime_ns
-            ):
-                return False
-            src.unlink()
-            cls._fsync_directory(src.parent)
-            return True
-        except OSError:
-            return False
-
-    def _migrate_from_workspace(self, workspace: Path) -> None:
-        """Durably copy legacy sessions out of the workspace, then remove the source."""
-        old_dir = workspace / "sessions"
-        if old_dir.is_symlink() or not old_dir.is_dir():
-            if old_dir.is_symlink():
-                logger.warning("Skipping symlinked legacy sessions directory: {}", old_dir)
-            return
-        for src in old_dir.glob("*.jsonl"):
-            if src.is_symlink() or not src.is_file():
-                logger.warning("Skipping unsafe legacy session file: {}", src)
-                continue
-            dst = self.sessions_dir / src.name
-            source_snapshot = self._session_file_snapshot(src)
-            if source_snapshot is None:
-                logger.warning("Skipping invalid or changing legacy session file: {}", src)
-                continue
-            try:
-                destination_snapshot = self._session_file_snapshot(dst) if dst.exists() else None
-                if dst.exists() and destination_snapshot is None:
-                    logger.warning(
-                        "Keeping legacy session because destination is invalid: {}",
-                        dst,
-                    )
-                    continue
-
-                if destination_snapshot is None:
-                    self._install_snapshot(src, dst, source_snapshot)
-                elif destination_snapshot.digest == source_snapshot.digest:
-                    pass
-                elif source_snapshot.updated_at > destination_snapshot.updated_at:
-                    archived = self._archive_conflict(dst, destination_snapshot, "destination")
-                    self._install_snapshot(src, dst, source_snapshot)
-                    logger.warning("Archived older session migration conflict at {}", archived)
-                else:
-                    archived = self._archive_conflict(src, source_snapshot, "workspace")
-                    logger.warning("Archived older session migration conflict at {}", archived)
-
-                installed = self._session_file_snapshot(dst)
-                if installed is None:
-                    raise OSError(f"session migration destination is unreadable: {dst}")
-                selected_digest = (
-                    source_snapshot.digest
-                    if destination_snapshot is None
-                    or source_snapshot.updated_at > destination_snapshot.updated_at
-                    else destination_snapshot.digest
-                )
-                if installed.digest != selected_digest:
-                    raise OSError(f"session migration selected unexpected data: {dst}")
-                if not self._remove_migrated_source(src, source_snapshot):
-                    logger.warning(
-                        "Session migrated but legacy source changed or could not be removed: {}",
-                        src,
-                    )
-            except OSError as exc:
-                logger.warning("Failed to migrate session {}: {}", src, exc)
-
-    def restore_to_workspace(self) -> SessionRestoreResult:
-        """Copy canonical sessions back for an explicit downgrade or rollback."""
-        restored = 0
-        unchanged = 0
-        conflicts: list[Path] = []
-        old_dir = self.workspace / "sessions"
-        if old_dir.is_symlink():
-            raise RuntimeError(f"refusing to restore into symlinked sessions directory: {old_dir}")
-        ensure_dir(old_dir)
-
-        with self._migration_lock, self._session_files_lock:
-            for src in self.sessions_dir.glob("*.jsonl"):
-                if self.session_key_from_path(src) is None:
-                    continue
-                source_snapshot = self._session_file_snapshot(src)
-                if source_snapshot is None:
-                    conflicts.append(src)
-                    continue
-                dst = old_dir / src.name
-                if dst.exists():
-                    destination_snapshot = self._session_file_snapshot(dst)
-                    if (
-                        destination_snapshot is not None
-                        and destination_snapshot.digest == source_snapshot.digest
-                    ):
-                        unchanged += 1
-                    else:
-                        conflicts.append(dst)
-                    continue
-                self._install_snapshot(src, dst, source_snapshot)
-                restored += 1
-        return SessionRestoreResult(
-            restored=restored,
-            unchanged=unchanged,
-            conflicts=tuple(conflicts),
-        )
-
-    @staticmethod
-    def safe_key(key: str) -> str:
-        return safe_filename(key.replace(":", "_"))
-
-    @staticmethod
-    def storage_key(key: str) -> str:
-        return base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
-
-    @staticmethod
-    def decode_storage_key(stem: str) -> str | None:
-        try:
-            padding = 4 - len(stem) % 4
-            if padding != 4:
-                stem += "=" * padding
-            return base64.urlsafe_b64decode(stem).decode("utf-8")
-        except _SESSION_DATA_ERRORS:
-            return None
-
-    @classmethod
-    def session_key_from_path(cls, path: Path) -> str | None:
-        key = cls.decode_storage_key(path.stem)
-        if key is None or cls.storage_key(key) != path.stem:
-            return None
-        return key
-
-    def get_session_path(self, key: str) -> Path:
-        return self.sessions_dir / f"{self.storage_key(key)}.jsonl"
-
-    def get_runtime_checkpoint_path(self, key: str) -> Path:
-        return self.sessions_dir / f"{self.storage_key(key)}{_RUNTIME_CHECKPOINT_SUFFIX}"
-
-    def get_legacy_lossy_path(self, key: str) -> Path:
-        return self.sessions_dir / f"{safe_filename(key.replace(':', '_'))}.jsonl"
-
-    def get_legacy_session_path(self, key: str) -> Path:
-        return self.legacy_sessions_dir / f"{self.safe_key(key)}.jsonl"
-
-    def load(self, key: str) -> Session | None:
-        with self._session_files_lock:
-            return self._load_unlocked(key)
-
-    def _load_unlocked(self, key: str) -> Session | None:
-        path = self.get_session_path(key)
-        if not path.exists():
-            return None
-
-        try:
-            messages: list[dict[str, Any]] = []
-            metadata: dict[str, Any] = {}
-            created_at: datetime | None = None
-            updated_at: datetime | None = None
-            last_consolidated = 0
-            provider_state: ProviderConversationState | None = None
-
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-
-                    raw_data: object = json.loads(line)
-                    data = _json_object(raw_data)
-
-                    record_type = data.get("_type")
-                    if record_type == "metadata":
-                        metadata_value = cast(object, data.get("metadata", {}))
-                        metadata = (
-                            cast(dict[str, Any], metadata_value)
-                            if isinstance(metadata_value, dict)
-                            else {}
-                        )
-                        created_at_value = cast(object, data.get("created_at"))
-                        updated_at_value = cast(object, data.get("updated_at"))
-                        created_at = (
-                            datetime.fromisoformat(created_at_value)
-                            if isinstance(created_at_value, str) and created_at_value
-                            else None
-                        )
-                        updated_at = (
-                            datetime.fromisoformat(updated_at_value)
-                            if isinstance(updated_at_value, str) and updated_at_value
-                            else None
-                        )
-                        last_consolidated = _archive_offset(data)
-                    elif record_type == _PROVIDER_STATE_RECORD_TYPE:
-                        provider_state = ProviderConversationState.from_private_record(
-                            data.get("state")
-                        )
-                    else:
-                        messages.append(data)
-
-            session = Session(
-                key=key,
-                messages=messages,
-                created_at=created_at or datetime.now(),
-                updated_at=updated_at or datetime.now(),
-                metadata=metadata,
-                last_consolidated=last_consolidated,
-                provider_state=provider_state,
-            )
-            self._overlay_runtime_checkpoint_unlocked(session, path)
-            return session
-        except _SESSION_DATA_ERRORS as e:
-            logger.warning("Failed to load session {}: {}", key, e)
-            repaired = self._repair_unlocked(key)
-            if repaired is not None:
-                logger.info(
-                    "Recovered session {} from corrupt file ({} messages)",
-                    key,
-                    len(repaired.messages),
-                )
-            return repaired
-
-    def repair(self, key: str, *, path: Path | None = None) -> Session | None:
-        with self._session_files_lock:
-            return self._repair_unlocked(key, path=path)
-
-    def _repair_unlocked(self, key: str, *, path: Path | None = None) -> Session | None:
-        if path is None:
-            path = self.get_session_path(key)
-        if not path.exists():
-            return None
-
-        try:
-            messages: list[dict[str, Any]] = []
-            metadata: dict[str, Any] = {}
-            created_at: datetime | None = None
-            updated_at: datetime | None = None
-            last_consolidated = 0
-            provider_state: ProviderConversationState | None = None
-            skipped = 0
-
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        raw_data: object = json.loads(line)
-                    except json.JSONDecodeError:
-                        skipped += 1
-                        continue
-                    if not isinstance(raw_data, dict):
-                        skipped += 1
-                        continue
-                    data = cast(dict[str, Any], raw_data)
-
-                    record_type = data.get("_type")
-                    if record_type == "metadata":
-                        metadata_value = cast(object, data.get("metadata", {}))
-                        metadata = (
-                            cast(dict[str, Any], metadata_value)
-                            if isinstance(metadata_value, dict)
-                            else {}
-                        )
-                        created_at_value = cast(object, data.get("created_at"))
-                        if isinstance(created_at_value, str) and created_at_value:
-                            with suppress(ValueError):
-                                created_at = datetime.fromisoformat(created_at_value)
-                        updated_at_value = cast(object, data.get("updated_at"))
-                        if isinstance(updated_at_value, str) and updated_at_value:
-                            with suppress(ValueError):
-                                updated_at = datetime.fromisoformat(updated_at_value)
-                        last_consolidated = _archive_offset(data)
-                    elif record_type == _PROVIDER_STATE_RECORD_TYPE:
-                        candidate = ProviderConversationState.from_private_record(
-                            data.get("state")
-                        )
-                        if candidate is None:
-                            skipped += 1
-                        else:
-                            provider_state = candidate
-                    else:
-                        messages.append(data)
-
-            if skipped:
-                logger.warning("Skipped {} corrupt lines in session {}", skipped, key)
-
-            if not messages and not metadata and provider_state is None:
-                return None
-
-            session = Session(
-                key=key,
-                messages=messages,
-                created_at=created_at or datetime.now(),
-                updated_at=updated_at or datetime.now(),
-                metadata=metadata,
-                last_consolidated=last_consolidated,
-                provider_state=provider_state,
-            )
-            self._overlay_runtime_checkpoint_unlocked(session, path)
-            return session
-        except _SESSION_DATA_ERRORS as e:
-            logger.warning("Repair failed for session {}: {}", key, e)
-            return None
-
-    @staticmethod
-    def session_payload(session: Session) -> SessionPayload:
-        return {
-            "key": session.key,
-            "created_at": session.created_at.isoformat(),
-            "updated_at": session.updated_at.isoformat(),
-            "metadata": session.metadata,
-            "messages": session.messages,
-        }
-
-    def save(self, session: Session, *, fsync: bool = False) -> None:
-        with self._session_files_lock:
-            self._save_unlocked(session, fsync=fsync)
-
-    def save_runtime_checkpoint(self, session: Session) -> None:
-        """Atomically persist only the volatile in-flight turn state.
-
-        A checkpoint is written several times during a tool-heavy turn. Keeping it
-        beside the append history avoids copying the full transcript at each safe
-        recovery boundary.
-        """
-        with self._session_files_lock:
-            path = self.get_session_path(session.key)
-            if not path.exists():
-                # A user turn normally creates the session first. Internal callers
-                # may checkpoint a fresh session, so establish the durable base once.
-                self._save_unlocked(session)
-                return
-
-            checkpoint = session.metadata.get(_RUNTIME_CHECKPOINT_KEY)
-            if not isinstance(checkpoint, dict):
-                self.get_runtime_checkpoint_path(session.key).unlink(missing_ok=True)
-                return
-
-            payload: dict[str, Any] = {
-                "version": _RUNTIME_CHECKPOINT_VERSION,
-                "session_key": session.key,
-                "base_updated_at": session.updated_at.isoformat(),
-                "base_message_count": len(session.messages),
-                "checkpoint": checkpoint,
-                "provider_state": (
-                    session.provider_state.to_private_record()
-                    if session.provider_state is not None
-                    else None
-                ),
-            }
-            target = self.get_runtime_checkpoint_path(session.key)
-            tmp = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
-            try:
-                with open(tmp, "x", encoding="utf-8") as handle:
-                    os.chmod(tmp, 0o600)
-                    json.dump(
-                        payload,
-                        handle,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    )
-                os.replace(tmp, target)
-            finally:
-                tmp.unlink(missing_ok=True)
-
-    def _overlay_runtime_checkpoint_unlocked(self, session: Session, main_path: Path) -> None:
-        checkpoint_path = self.get_runtime_checkpoint_path(session.key)
-        try:
-            checkpoint_stat = checkpoint_path.lstat()
-            if not stat.S_ISREG(checkpoint_stat.st_mode):
-                logger.warning(
-                    "Ignoring non-regular runtime checkpoint for session {}",
-                    session.key,
-                )
-                return
-            # A complete session save supersedes an older sidecar. This comparison
-            # closes the small crash window between replacing the JSONL and unlinking
-            # its previous checkpoint.
-            if main_path.stat().st_mtime_ns > checkpoint_stat.st_mtime_ns:
-                checkpoint_path.unlink(missing_ok=True)
-                return
-            raw = _json_object(json.loads(checkpoint_path.read_text(encoding="utf-8")))
-            if (
-                raw.get("version") != _RUNTIME_CHECKPOINT_VERSION
-                or raw.get("session_key") != session.key
-                or raw.get("base_updated_at") != session.updated_at.isoformat()
-                or raw.get("base_message_count") != len(session.messages)
-                or not isinstance(raw.get("checkpoint"), dict)
-            ):
-                checkpoint_path.unlink(missing_ok=True)
-                return
-            provider_record = raw.get("provider_state")
-            provider_state = (
-                None
-                if provider_record is None
-                else ProviderConversationState.from_private_record(provider_record)
-            )
-            if provider_record is not None and provider_state is None:
-                raise ValueError("invalid checkpoint provider state")
-            session.metadata[_RUNTIME_CHECKPOINT_KEY] = cast(
-                dict[str, Any], raw["checkpoint"]
-            )
-            session.provider_state = provider_state
-        except FileNotFoundError:
-            return
-        except _RUNTIME_CHECKPOINT_DATA_ERRORS as exc:
-            logger.warning(
-                "Ignoring invalid runtime checkpoint for session {}: {}",
-                session.key,
-                exc,
-            )
-            # Atomic writes mean a malformed target cannot become valid later.
-            # Remove it once so future loads do not repeatedly parse and log it.
-            with suppress(OSError):
-                if checkpoint_path.is_file() and not checkpoint_path.is_symlink():
-                    checkpoint_path.unlink()
-
-    def _save_unlocked(self, session: Session, *, fsync: bool = False) -> None:
-        path = self.get_session_path(session.key)
-        metadata_line = {
-            "_type": "metadata",
-            "key": session.key,
-            "created_at": session.created_at.isoformat(),
-            "updated_at": session.updated_at.isoformat(),
-            "metadata": session.metadata,
-            "last_archived": session.last_archived,
-            # Keep old nanobot releases able to read sessions written
-            # during the field-name migration.
-            "last_consolidated": session.last_consolidated,
-        }
-        lines = [json.dumps(metadata_line, ensure_ascii=False)]
-        if session.provider_state is not None:
-            provider_state_line = {
-                "_type": _PROVIDER_STATE_RECORD_TYPE,
-                "state": session.provider_state.to_private_record(),
-            }
-            lines.append(json.dumps(provider_state_line, ensure_ascii=False))
-        for msg in session.messages:
-            lines.append(json.dumps(msg, ensure_ascii=False))
-        # fsync=False keeps the historical session-save default: publish the
-        # file without file or directory fsync unless the caller opts in.
-        atomic_write_lines(path, lines, fsync=fsync)
-
-        # The full record now contains the authoritative checkpoint state (or
-        # its removal), so an older volatile overlay is no longer needed.
-        self.get_runtime_checkpoint_path(session.key).unlink(missing_ok=True)
-
-    def update_metadata(
-        self,
-        key: str,
-        updates: dict[str, Any],
-        *,
-        fsync: bool = False,
-    ) -> bool:
-        """Atomically replace only a session file's metadata record."""
-        with self._session_files_lock:
-            path = self.get_session_path(key)
-            if not path.exists():
-                return False
-            tmp_path = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
-            try:
-                with open(path, encoding="utf-8") as source:
-                    first_line = source.readline()
-                    data = _json_object(json.loads(first_line))
-                    if data.get("_type") != "metadata":
-                        return False
-                    raw_metadata = cast(object, data.get("metadata", {}))
-                    metadata = (
-                        dict(cast(dict[str, Any], raw_metadata))
-                        if isinstance(raw_metadata, dict)
-                        else {}
-                    )
-                    metadata.update(deepcopy(updates))
-                    data["metadata"] = metadata
-                    with open(tmp_path, "x", encoding="utf-8") as target:
-                        target.write(json.dumps(data, ensure_ascii=False) + "\n")
-                        shutil.copyfileobj(source, target)
-                        if fsync:
-                            target.flush()
-                            os.fsync(target.fileno())
-                os.replace(tmp_path, path)
-                if fsync:
-                    self._fsync_directory(path.parent)
-                return True
-            except _SESSION_DATA_ERRORS as exc:
-                logger.warning("Failed to update session metadata {}: {}", key, exc)
-                return False
-            finally:
-                tmp_path.unlink(missing_ok=True)
-
-    def delete(self, key: str) -> bool:
-        with self._session_files_lock:
-            return self._delete_unlocked(key)
-
-    def _delete_unlocked(self, key: str) -> bool:
-        paths = [
-            self.get_session_path(key),
-            self.get_runtime_checkpoint_path(key),
-            self.get_legacy_lossy_path(key),
-            self.get_legacy_session_path(key),
-        ]
-        deleted = False
-        for path in paths:
-            if not path.exists():
-                continue
-            try:
-                path.unlink()
-                deleted = True
-            except OSError as e:
-                logger.warning("Failed to delete session file {}: {}", path, e)
-        return deleted
-
-    def read(self, key: str) -> SessionPayload | None:
-        with self._session_files_lock:
-            return self._read_unlocked(key)
-
-    def _read_unlocked(self, key: str) -> SessionPayload | None:
-        path = self.get_session_path(key)
-        if not path.exists():
-            return None
-        try:
-            messages: list[dict[str, Any]] = []
-            metadata: dict[str, Any] = {}
-            created_at: str | None = None
-            updated_at: str | None = None
-            stored_key: str | None = None
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    raw_data: object = json.loads(line)
-                    data = _json_object(raw_data)
-                    record_type = data.get("_type")
-                    if record_type == "metadata":
-                        metadata_value = cast(object, data.get("metadata", {}))
-                        metadata = (
-                            cast(dict[str, Any], metadata_value)
-                            if isinstance(metadata_value, dict)
-                            else {}
-                        )
-                        created_at_value = cast(object, data.get("created_at"))
-                        updated_at_value = cast(object, data.get("updated_at"))
-                        stored_key_value = cast(object, data.get("key"))
-                        created_at = (
-                            created_at_value if isinstance(created_at_value, str) else None
-                        )
-                        updated_at = (
-                            updated_at_value if isinstance(updated_at_value, str) else None
-                        )
-                        stored_key = (
-                            stored_key_value if isinstance(stored_key_value, str) else None
-                        )
-                    elif record_type == _PROVIDER_STATE_RECORD_TYPE:
-                        continue
-                    else:
-                        messages.append(data)
-            return {
-                "key": stored_key or key,
-                "created_at": created_at,
-                "updated_at": updated_at,
-                "metadata": metadata,
-                "messages": messages,
-            }
-        except _SESSION_DATA_ERRORS as e:
-            logger.warning("Failed to read session {}: {}", key, e)
-            repaired = self._repair_unlocked(key, path=path)
-            if repaired is not None:
-                logger.info("Recovered read-only session view {} from corrupt file", key)
-                return self.session_payload(repaired)
-            return None
-
-    def read_metadata(self, key: str) -> SessionMetadataPayload | None:
-        with self._session_files_lock:
-            return self._read_metadata_unlocked(key)
-
-    def _read_metadata_unlocked(self, key: str) -> SessionMetadataPayload | None:
-        path = self.get_session_path(key)
-        if not path.exists():
-            return None
-        try:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    raw_data: object = json.loads(line)
-                    data = _json_object(raw_data)
-                    if data.get("_type") != "metadata":
-                        return None
-                    metadata_value = cast(object, data.get("metadata", {}))
-                    key_value = cast(object, data.get("key"))
-                    created_at_value = cast(object, data.get("created_at"))
-                    updated_at_value = cast(object, data.get("updated_at"))
-                    return {
-                        "key": key_value if isinstance(key_value, str) and key_value else key,
-                        "created_at": (
-                            created_at_value if isinstance(created_at_value, str) else None
-                        ),
-                        "updated_at": (
-                            updated_at_value if isinstance(updated_at_value, str) else None
-                        ),
-                        "metadata": (
-                            cast(dict[str, Any], metadata_value)
-                            if isinstance(metadata_value, dict)
-                            else {}
-                        ),
-                    }
-            return None
-        except _SESSION_DATA_ERRORS as e:
-            logger.warning("Failed to read session metadata {}: {}", key, e)
-            repaired = self._repair_unlocked(key, path=path)
-            if repaired is not None:
-                logger.info("Recovered read-only session metadata {} from corrupt file", key)
-                return {
-                    "key": repaired.key,
-                    "created_at": repaired.created_at.isoformat(),
-                    "updated_at": repaired.updated_at.isoformat(),
-                    "metadata": repaired.metadata,
-                }
-            return None
-
-    def list_sessions(self) -> list[SessionInfo]:
-        with self._session_files_lock:
-            return self._list_sessions_unlocked()
-
-    def _list_sessions_unlocked(self) -> list[SessionInfo]:
-        sessions: list[SessionInfo] = []
-
-        for path in self.sessions_dir.glob("*.jsonl"):
-            storage_key = self.session_key_from_path(path)
-            if storage_key is None:
-                continue
-            try:
-                with open(path, encoding="utf-8") as f:
-                    first_line = f.readline().strip()
-                    if first_line:
-                        raw_data: object = json.loads(first_line)
-                        data = _json_object(raw_data)
-                        if data.get("_type") == "metadata":
-                            key_value = cast(object, data.get("key"))
-                            key = (
-                                key_value
-                                if isinstance(key_value, str) and key_value
-                                else storage_key
-                            )
-                            metadata = cast(object, data.get("metadata", {}))
-                            title = _metadata_title(metadata)
-                            preview = ""
-                            fallback_preview = ""
-                            scanned_records = 0
-                            scanned_chars = 0
-                            for line in f:
-                                if not line.strip():
-                                    continue
-                                if _is_provider_state_record_line(line):
-                                    continue
-                                scanned_records += 1
-                                scanned_chars += len(line)
-                                if (
-                                    scanned_records > _SESSION_LIST_PREVIEW_MAX_RECORDS
-                                    or scanned_chars > _SESSION_LIST_PREVIEW_MAX_CHARS
-                                ):
-                                    break
-                                raw_item: object = json.loads(line)
-                                item = _json_object(raw_item)
-                                if item.get("_type") in {
-                                    "metadata",
-                                    _PROVIDER_STATE_RECORD_TYPE,
-                                }:
-                                    continue
-                                text = _message_preview_text(item)
-                                if not text:
-                                    continue
-                                if item.get("role") == "user":
-                                    preview = text
-                                    break
-                                if not fallback_preview and item.get("role") == "assistant":
-                                    fallback_preview = text
-                            preview = preview or fallback_preview
-                            fallback_time = datetime.fromtimestamp(path.stat().st_mtime).isoformat()
-                            created_at = cast(object, data.get("created_at"))
-                            updated_at = cast(object, data.get("updated_at"))
-                            sessions.append(
-                                {
-                                    "key": key,
-                                    "created_at": (
-                                        created_at
-                                        if isinstance(created_at, str) and created_at
-                                        else fallback_time
-                                    ),
-                                    "updated_at": (
-                                        updated_at
-                                        if isinstance(updated_at, str) and updated_at
-                                        else fallback_time
-                                    ),
-                                    "title": title,
-                                    "preview": preview,
-                                    "path": str(path),
-                                }
-                            )
-            except FileNotFoundError:
-                continue
-            except _SESSION_DATA_ERRORS:
-                repaired = self._repair_unlocked(storage_key, path=path)
-                if repaired is not None:
-                    sessions.append(
-                        {
-                            "key": repaired.key,
-                            "created_at": repaired.created_at.isoformat(),
-                            "updated_at": repaired.updated_at.isoformat(),
-                            "title": _metadata_title(repaired.metadata),
-                            "preview": next(
-                                (
-                                    text
-                                    for msg in repaired.messages
-                                    if (text := _message_preview_text(msg))
-                                ),
-                                "",
-                            ),
-                            "path": str(path),
-                        }
-                    )
-                continue
-        return sorted(sessions, key=lambda item: item["updated_at"], reverse=True)
+def history_prefix_boundary(source: Session, before_user_index: int) -> int | None:
+    if source.message_offset:
+        raise ValueError("history_prefix_boundary requires full session history")
+    if before_user_index < 0:
+        return None
+    user_index = 0
+    for position, message in enumerate(source.messages):
+        if message.get("role") == "user" and not is_hidden_history_message(message):
+            if user_index == before_user_index:
+                return position
+            user_index += 1
+    return len(source.messages) if user_index == before_user_index else None
+
+
+def fork_session(
+    source: Session, target_key: str, before_user_index: int,
+    *, exclude_metadata: frozenset[str] = frozenset(),
+) -> Session | None:
+    boundary = history_prefix_boundary(source, before_user_index)
+    if boundary is None:
+        return None
+    excluded = GENERATION_HISTORY_KEYS | _FORK_IDENTITY_KEYS | exclude_metadata
+    archived = source.last_archived
+    if archived > boundary:
+        archived = 0
+        excluded |= {"_last_summary"}
+    now = datetime.now()
+    return Session(
+        key=target_key, created_at=now, updated_at=now, last_consolidated=archived,
+        messages=[public_history_message(message) for message in source.messages[:boundary]],
+        metadata=deepcopy({k: v for k, v in source.metadata.items() if k not in excluded}),
+    )
 
 
 class SessionManager:
-    """Manage session identity, caching, retention, and persistence."""
-
     def __init__(
         self,
         workspace: Path,
         *,
-        store: SessionStore | None = None,
         sessions_root: Path | None = None,
     ):
+        from nanobot.session.sqlite_store import SqliteSessionStore
+
         self.workspace = workspace
-        self._jsonl_store = JsonlSessionStore(workspace, sessions_root=sessions_root)
-        self._store: SessionStore = store if store is not None else self._jsonl_store
-        self.sessions_dir = self._jsonl_store.sessions_dir
-        self.legacy_sessions_dir = self._jsonl_store.legacy_sessions_dir
-        self._cache: OrderedDict[str, Session] = OrderedDict()
-        # Preserve identity for sessions held by active callers without retaining idle ones.
-        self._overflow_cache: WeakValueDictionary[str, Session] = WeakValueDictionary()
-        self._max_cached_sessions = SESSION_CACHE_MAX_SIZE
+        self.location = SessionLocation(workspace, sessions_root=sessions_root)
+        self.sessions_dir = self.location.sessions_dir
+        self._store = SqliteSessionStore(self.sessions_dir)
+        self._store.initialize()
         self._delete_observer: Callable[[str], None] | None = None
         self.types = SessionTypes()
+        self._generation_exclusions: set[str] = set()
+        self._state: SessionState | None = None
 
-    def _remember(self, session: Session) -> None:
-        """Keep recent sessions strongly cached without duplicating live objects."""
-        self._overflow_cache.pop(session.key, None)
-        self._cache[session.key] = session
-        self._cache.move_to_end(session.key)
-        while len(self._cache) > self._max_cached_sessions:
-            key, evicted = self._cache.popitem(last=False)
-            self._overflow_cache[key] = evicted
+    def exclude_generation_metadata(self, keys: frozenset[str]) -> None:
+        self._generation_exclusions.update(keys)
 
-    def _cached(self, key: str) -> Session | None:
-        session = self._cache.get(key)
-        if session is not None:
-            self._cache.move_to_end(key)
-            return session
+    @property
+    def state(self) -> SessionState:
+        if self._state is None:
+            from nanobot.session.state import SessionState
 
-        session = self._overflow_cache.get(key)
-        if session is not None:
-            self._remember(session)
-        return session
+            self._state = SessionState(
+                self._store, on_delete=self._notify_delete, types=self.types,
+                generation_exclusions=self._generation_exclusions,
+            )
+        return self._state
 
-    def get_cached(self, key: str) -> Session | None:
-        """Return a cached session without creating or loading one from disk."""
-        return self._cached(key)
+    def _notify_delete(self, key: str) -> None:
+        if self._delete_observer is not None:
+            self._delete_observer(key)
+
+    def get_cached_metadata(self, key: str) -> dict[str, Any] | None:
+        return self._state.peek_metadata(key) if self._state is not None else None
 
     def set_delete_observer(self, observer: Callable[[str], None]) -> None:
-        """Observe explicit session deletion for process-local state cleanup."""
         self._delete_observer = observer
 
-    @staticmethod
-    def safe_key(key: str) -> str:
-        """Public helper used by HTTP handlers to map an arbitrary key to a stable filename stem."""
-        return JsonlSessionStore.safe_key(key)
-
-    @staticmethod
-    def _storage_key(key: str) -> str:
-        """Collision-resistant encoding for internal session storage filenames."""
-        return JsonlSessionStore.storage_key(key)
-
-    @staticmethod
-    def _decode_storage_key(stem: str) -> str | None:
-        """Reverse _storage_key(): decode a base64url (no-padding) stem back to the original key."""
-        return JsonlSessionStore.decode_storage_key(stem)
-
-    @staticmethod
-    def decode_storage_key(stem: str) -> str | None:
-        """Public decoder for components that inspect canonical session filenames."""
-        return SessionManager._decode_storage_key(stem)
-
-    @classmethod
-    def _session_key_from_path(cls, path: Path) -> str | None:
-        """Decode a session key only from a canonical collision-resistant filename."""
-        return JsonlSessionStore.session_key_from_path(path)
-
-    def _get_session_path(self, key: str) -> Path:
-        """Get the collision-resistant workspace path for a session."""
-        return self._jsonl_store.get_session_path(key)
-
-    def _get_runtime_checkpoint_path(self, key: str) -> Path:
-        """Get the private in-flight checkpoint path for a session."""
-        return self._jsonl_store.get_runtime_checkpoint_path(key)
-
-    def _get_legacy_lossy_path(self, key: str) -> Path:
-        """Previous workspace session path using lossy ':' to '_' replacement."""
-        return self._jsonl_store.get_legacy_lossy_path(key)
-
-    def _get_legacy_session_path(self, key: str) -> Path:
-        """Legacy global session path (~/.nanobot/sessions/)."""
-        return self._jsonl_store.get_legacy_session_path(key)
-
-    @contextmanager
-    def locked_session_files(self) -> Generator[Path, None, None]:
-        """Guard exceptional direct access to canonical JSONL files."""
-        with self._jsonl_store.locked_session_files() as sessions_dir:
-            yield sessions_dir
+    def _require_offline_mutation(self) -> None:
+        if self._state is not None and self._state.is_bound:
+            raise RuntimeError(
+                "synchronous session mutation is unavailable after the async owner starts"
+            )
 
     def get_or_create(self, key: str) -> Session:
-        """
-        Get an existing session or create a new one.
+        return self._store.load(key) or Session(key=key)
 
-        Args:
-            key: Session key (usually channel:chat_id).
+    def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
+        return self._store.list_child_session_metadata(parent_key)
 
-        Returns:
-            The session.
-        """
-        session = self._cached(key)
-        if session is not None:
-            return session
+    def is_private(self, key: str) -> bool:
+        meta = self.get_cached_metadata(key)
+        if meta is None:
+            payload = self.read_session_metadata(key)
+            meta = payload.get("metadata") if payload is not None else None
+        return isinstance(meta, dict) and not self.types.public_history(cast(dict[str, Any], meta))
 
-        session = self._load(key)
-        if session is None:
-            session = Session(key=key)
-
-        self._remember(session)
-        return session
-
-    def get_existing(self, key: str) -> Session | None:
-        """Load an existing session without creating a deleted conversation."""
-        session = self._cached(key) or self._load(key)
-        if session is not None:
-            self._remember(session)
-        return session
-
-    def child_session_keys(self, parent_key: str) -> list[str]:
-        """Find persisted and active children through their declared parent."""
-        return [key for key, parent in self._session_parents().items() if parent == parent_key]
-
-    def _session_parents(self) -> dict[str, str]:
-        keys = {row["key"] for row in self.list_sessions()}
-        cached = {**self._overflow_cache, **self._cache}
-        keys.update(cached)
-        parents: dict[str, str] = {}
-        for key in sorted(keys):
-            session = cached.get(key)
-            metadata = session.metadata if session is not None else (
-                (self.read_session_metadata(key) or {}).get("metadata", {})
-            )
-            parent = metadata.get(PARENT_SESSION_KEY)
-            if isinstance(parent, str):
-                parents[key] = parent
-        return parents
-
-    def get_or_create_transient(
-        self,
-        key: str,
-        *,
-        disabled_tools: Collection[str] = (),
-    ) -> Session:
-        """Return a fresh, non-persistent session without loading history."""
-        policy = SessionPolicy(
-            persist=False,
-            log_content=False,
-            disabled_tools=frozenset(disabled_tools),
-        )
-        session = self.get_cached(key)
-        if session is None or session.policy != policy:
-            session = Session(key=key, policy=policy)
-            self._remember(session)
-        return session
-
-    def _load(self, key: str) -> Session | None:
-        return self._store.load(key)
-
-    def _repair(self, key: str, *, path: Path | None = None) -> Session | None:
-        """Attempt to recover a session from a corrupt JSONL file."""
-        return self._jsonl_store.repair(key, path=path)
-
-    def save(self, session: Session, *, fsync: bool = False) -> None:
-        """Persist a session and retain it in the cache."""
-        if not session.policy.persist:
-            return
-
-        self._store.save(session, fsync=fsync)
-        self._remember(session)
-
-    def save_runtime_checkpoint(self, session: Session) -> None:
-        """Persist volatile recovery state without rewriting long history."""
-        if not session.policy.persist:
-            return
-        if self._store is self._jsonl_store:
-            self._jsonl_store.save_runtime_checkpoint(session)
-            self._remember(session)
-            return
-        # Third-party stores keep their existing all-or-nothing semantics until
-        # they opt into a dedicated checkpoint primitive.
-        self.save(session)
+    def save(self, session: Session) -> None:
+        self._require_offline_mutation()
+        if session.policy.persist:
+            self._store.save(session)
 
     def rename_model_preset(self, old_name: str, new_name: str) -> int:
-        """Rename a session-scoped model preset across durable and live sessions."""
+        if self._state is not None and self._state.is_bound:
+            loop = self._state.bound_loop
+            assert loop is not None
+            try:
+                running_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                running_loop = None
+            if running_loop is loop:
+                raise RuntimeError(
+                    "rename_model_preset must be awaited through SessionState on the owner loop"
+                )
+            future = asyncio.run_coroutine_threadsafe(
+                self._state.rename_model_preset(old_name, new_name),
+                loop,
+            )
+            return future.result(timeout=30)
         if old_name == new_name:
             return 0
+        self._require_offline_mutation()
 
-        cached = dict(self._overflow_cache.items())
-        cached.update(self._cache)
-        keys = set(cached)
-        keys.update(item["key"] for item in self._store.list_sessions())
+        return len(self._store.rename_model_preset(old_name, new_name))
 
-        changed: list[Session] = []
-        try:
-            for key in sorted(keys):
-                session = cached.get(key) or self._load(key)
-                if (
-                    session is None
-                    or session.metadata.get(SESSION_MODEL_PRESET_METADATA_KEY) != old_name
-                ):
-                    continue
-                session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = new_name
-                changed.append(session)
-                if session.policy.persist:
-                    self.save(session, fsync=True)
-                else:
-                    self._remember(session)
-        except BaseException:
-            for session in reversed(changed):
-                session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = old_name
-                try:
-                    if session.policy.persist:
-                        self.save(session, fsync=True)
-                    else:
-                        self._remember(session)
-                except Exception:
-                    logger.exception(
-                        "Failed to roll back model preset rename for session {}",
-                        session.key,
-                    )
-            raise
-        return len(changed)
+    def read_consistently(
+        self, operation: Callable[[], _T], *, cancelled: threading.Event | None = None,
+    ) -> _T:
+        return self._store.run_read(operation, cancelled=cancelled)
 
-    def flush_all(self) -> int:
-        """Re-save every cached session with fsync for durable shutdown.
+    def read_batch(self, operation: Callable[[], _T]) -> _T:
+        return self._store.run_read_batch(operation)
 
-        Returns the number of sessions flushed.  Errors on individual
-        sessions are logged but do not prevent other sessions from being
-        flushed.
-        """
-        flushed = 0
-        cached = dict(self._overflow_cache.items())
-        cached.update(self._cache)
-        for key, session in cached.items():
-            try:
-                self.save(session, fsync=True)
-                flushed += 1
-            except Exception:
-                logger.opt(exception=True).warning("Failed to flush session {}", key)
-        return flushed
+    def read_history_header(self, key: str) -> SessionHistoryPayload | None:
+        return self._store.read_history_header(key)
 
-    def invalidate(self, key: str) -> None:
-        """Remove a session from the in-memory cache."""
-        self._cache.pop(key, None)
-        self._overflow_cache.pop(key, None)
-
-    def delete_session(self, key: str) -> bool:
-        """Delete a session and its descendants, invalidating their cache entries."""
-        # Collect descendants before deletion; the common file lock also keeps
-        # handle allocation and child-session saves outside this boundary.
-        with self.locked_session_files():
-            children: dict[str, list[str]] = {}
-            for child, parent in self._session_parents().items():
-                children.setdefault(parent, []).append(child)
-            pending = [key]
-            collected: set[str] = set()
-            while pending:
-                current = pending.pop()
-                if current in collected:
-                    continue
-                collected.add(current)
-                pending.extend(children.get(current, ()))
-            deleted = False
-            for current in collected:
-                self.invalidate(current)
-                deleted = self._store.delete(current) or deleted
-                if self._delete_observer is not None:
-                    self._delete_observer(current)
-            return deleted
-
-    def restore_sessions_to_workspace(self) -> SessionRestoreResult:
-        """Restore session files to the pre-relocation path for an explicit rollback."""
-        return self._jsonl_store.restore_to_workspace()
-
-    def fork_session_before_user_index(
+    def project_session_messages(
         self,
-        source_key: str,
-        target_key: str,
-        before_user_index: int,
-    ) -> Session | None:
-        """Create *target_key* from *source_key* before a global user-message index.
+        key: str,
+        project: Callable[[SessionHistoryPayload, Iterator[tuple[int, dict[str, Any]]]], _T],
+    ) -> _T | None:
+        return self._store.project_session_messages(key, project)
 
-        ``before_user_index`` is zero-based over user messages in the full session:
-        ``0`` means "before the first user message", ``1`` means "before the
-        second user message", and so on. A value equal to the total user-message
-        count copies the full session prefix. WebUI assistant-reply forks pass
-        the next user index so the selected completed assistant turn is included.
-        """
-        if before_user_index < 0:
-            return None
-        source = self._cached(source_key) or self._load(source_key)
-        if source is None:
-            return None
-
-        copied: list[dict[str, Any]] = []
-        user_index = 0
-        found_target = False
-        for message in source.messages:
-            if message.get("role") == "user" and not is_hidden_history_message(message):
-                if user_index == before_user_index:
-                    found_target = True
-                    break
-                user_index += 1
-            copied.append(public_history_message(message))
-        if user_index == before_user_index:
-            found_target = True
-        if not found_target:
-            return None
-
-        metadata = deepcopy(source.metadata)
-        for key in _FORK_VOLATILE_METADATA_KEYS:
-            metadata.pop(key, None)
-
-        last_consolidated = min(source.last_archived, len(copied))
-        if source.last_archived > len(copied):
-            metadata.pop("_last_summary", None)
-            last_consolidated = 0
-
-        now = datetime.now()
-        target = Session(
-            key=target_key,
-            messages=copied,
-            created_at=now,
-            updated_at=now,
-            metadata=metadata,
-            last_consolidated=last_consolidated,
-        )
-        self.save(target, fsync=True)
-        return target
+    def project_session_handle_names(
+        self, project: Callable[[Iterator[tuple[str, object]]], _T],
+    ) -> _T:
+        return self._store.project_session_handle_names(project)
 
     def read_session_file(self, key: str) -> dict[str, Any] | None:
-        """Read a session without populating the cache."""
         return cast(dict[str, Any] | None, self._store.read(key))
 
     def read_session_snapshot(self, key: str) -> Session | None:
-        """Load a detached session snapshot without populating the runtime cache."""
         return self._store.load(key)
 
+    def read_session_version(self, key: str) -> tuple[str, int] | None:
+        return self._store.read_version(key)
+
     def read_session_metadata(self, key: str) -> dict[str, Any] | None:
-        """Read session metadata without loading the transcript."""
         return cast(dict[str, Any] | None, self._store.read_metadata(key))
 
     def update_session_metadata(
         self,
         key: str,
         updates: dict[str, Any],
-        *,
-        fsync: bool = False,
     ) -> bool:
-        """Atomically update metadata without replacing session history."""
-        updated = self._store.update_metadata(key, updates, fsync=fsync)
-        if updated and (session := self.get_cached(key)) is not None:
-            session.metadata.update(deepcopy(updates))
-        return updated
+        self._require_offline_mutation()
+        return self._store.update_metadata(key, updates)
+
+    def list_session_metadata(self) -> list[dict[str, Any]]:
+        return self._store.list_metadata()
 
     def list_sessions(self) -> list[dict[str, Any]]:
         return cast(list[dict[str, Any]], self._store.list_sessions())

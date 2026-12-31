@@ -1,5 +1,3 @@
-"""Install and manage OS-level gateway services."""
-
 from __future__ import annotations
 
 import os
@@ -19,8 +17,6 @@ ServiceManagerKind = Literal["auto", "systemd", "launchd"]
 
 @dataclass(frozen=True)
 class GatewayServiceOptions:
-    """Inputs used to render one system service."""
-
     start: GatewayStartOptions
     name: str = "nanobot-gateway"
     manager: ServiceManagerKind = "auto"
@@ -31,8 +27,6 @@ class GatewayServiceOptions:
 
 @dataclass(frozen=True)
 class GatewayServiceResult:
-    """Result from service install/uninstall operations."""
-
     ok: bool
     message: str
     manager: str
@@ -42,8 +36,6 @@ class GatewayServiceResult:
 
 
 class GatewayServiceInstaller:
-    """Render and install systemd user services or macOS LaunchAgents."""
-
     def __init__(
         self,
         *,
@@ -135,8 +127,9 @@ class GatewayServiceInstaller:
         label = _launchd_label(options.name)
         path = self.home / "Library" / "LaunchAgents" / f"{label}.plist"
         log_stem = _safe_service_name(options.name)
-        stdout_path = self.home / ".nanobot" / "logs" / f"{log_stem}.launchd.log"
-        stderr_path = self.home / ".nanobot" / "logs" / f"{log_stem}.launchd.err.log"
+        log_base = Path(options.start.home) if options.start.home else self.home / ".nanobot"
+        stdout_path = log_base / "logs" / f"{log_stem}.launchd.log"
+        stderr_path = log_base / "logs" / f"{log_stem}.launchd.err.log"
         payload = {
             "Label": label,
             "ProgramArguments": build_gateway_command(options.python_executable, options.start),
@@ -268,7 +261,8 @@ def _systemd_unit_content(
             "Type=simple",
             f"WorkingDirectory={_systemd_quote(str(working_directory))}",
             f"ExecStart={quoted_command}",
-            "Restart=always",
+            "Restart=on-failure",
+            "SuccessExitStatus=SIGTERM",
             "RestartSec=10",
             "Environment=PYTHONUNBUFFERED=1",
             "NoNewPrivileges=yes",

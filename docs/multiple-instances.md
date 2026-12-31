@@ -1,145 +1,72 @@
 # Multiple Instances
 
-Run multiple nanobot instances simultaneously with separate configs and runtime data. Use `--config` as the main entrypoint. Optionally pass `--workspace` during `onboard` when you want to initialize or update the saved workspace for a specific instance.
+Run separate nanobot instances whenever you want completely independent settings, chat bots, and long-term memory—for example, separating personal and work agents or isolating different clients.
+
+> [!NOTE]
+> Starting a new topic or picking a different project folder inside one instance does **not** separate long-term memory. Use separate instances when data must not mix.
+>
+> Separate instances separate nanobot data, not OS permissions. For mutually untrusted users, run them under separate OS accounts or containers and configure [tool restrictions](./configuration.md#security).
 
 ## Quick Start
 
-If you want each instance to have its own dedicated workspace from the start, pass both `--config` and `--workspace` during onboarding.
-
-**Initialize instances:**
+Choose a home directory for each independent bot. A home is an instance directory, not a Git worktree. Because `--home` takes a filesystem path (relative paths depend on your current working directory), use a stable path such as `~/.nanobot-work` and place `--home` before the command:
 
 ```bash
-# Create separate instance configs and workspaces
-nanobot onboard --config ~/.nanobot-telegram/config.json --workspace ~/.nanobot-telegram/workspace
-nanobot onboard --config ~/.nanobot-discord/config.json --workspace ~/.nanobot-discord/workspace
-nanobot onboard --config ~/.nanobot-feishu/config.json --workspace ~/.nanobot-feishu/workspace
+nanobot --home ~/.nanobot-personal webui
+nanobot --home ~/.nanobot-work webui
 ```
 
-**Configure each instance:**
-
-Edit `~/.nanobot-telegram/config.json`, `~/.nanobot-discord/config.json`, etc. with different channel settings. The workspace you passed during `onboard` is saved into each config as that instance's default workspace.
-
-**Run instances:**
+The first launch offers to set up that home. Run the same command again to open its running WebUI. Each gateway chooses its own available addresses, so you can start the second command in another terminal without changing the first bot. Use the same home for management:
 
 ```bash
-# Check one instance before starting it
-nanobot status --config ~/.nanobot-telegram/config.json
-
-# Instance A - Telegram bot
-nanobot gateway --config ~/.nanobot-telegram/config.json
-
-# Instance B - Discord bot
-nanobot gateway --config ~/.nanobot-discord/config.json
-
-# Instance C - Feishu bot with custom port
-nanobot gateway --config ~/.nanobot-feishu/config.json --port 18792
+nanobot --home ~/.nanobot-work gateway status
+nanobot --home ~/.nanobot-work gateway logs
+nanobot --home ~/.nanobot-work gateway stop
 ```
 
-## Path Resolution
+For a fixed address, add `webui --port 8766` or `webui --gateway-port 18791`. Each flag pins only its listener for that launch without rewriting `config.json`. If that port is busy the command fails rather than opening another bot. Without these flags, the gateway tries the configured ports first. If one is busy, its address can change after a restart; run the same `--home` command to open it again. Other chat channels still need their own credentials and, where applicable, ports.
 
-When using `--config`, nanobot derives its runtime data directory from the config file location. The workspace still comes from `agents.defaults.workspace` unless you override it with `--workspace`.
+## Where Each Instance Stores Data
 
-To open a CLI session against one of these instances locally:
+| Data | Location |
+|---|---|
+| Config | `<home>/config.json` (or explicit `--config`) |
+| Workspace (memory, skills, automations) | `<home>/workspace/` by default (or explicit `--workspace`) |
+| Default session store, media, logs, and CLI history | Inside `<home>/` |
+
+Verify which paths an instance will use at any time with:
 
 ```bash
-nanobot agent -c ~/.nanobot-telegram/config.json -m "Hello from Telegram instance"
-nanobot agent -c ~/.nanobot-discord/config.json -m "Hello from Discord instance"
-
-# Open the browser workbench for a specific instance
-nanobot webui -c ~/.nanobot-telegram/config.json
-
-# Optional one-off workspace override
-nanobot agent -c ~/.nanobot-telegram/config.json -w /tmp/nanobot-telegram-test
+nanobot --home ~/.nanobot-work status
 ```
 
-> Interactive `nanobot agent` and `nanobot webui` commands with the same `--config` and explicit `--workspace` selectors share one gateway instance. Different selectors produce isolated runtime state and processes. The one-shot and `--classic` agent paths remain direct local executions.
-
-| Component | Resolved From | Example |
-|-----------|---------------|---------|
-| **Config** | `--config` path | `~/.nanobot-A/config.json` |
-| **Workspace** | `--workspace` or config | `~/.nanobot-A/workspace/` |
-| **Sessions** | config directory + workspace ID | `~/.nanobot-A/sessions/<workspace-id>/` |
-| **Cron Jobs** | workspace directory | `~/.nanobot-A/workspace/cron/` |
-| **Media / runtime state** | config directory | `~/.nanobot-A/media/` |
-
-## How It Works
-
-- `--config` selects which config file to load
-- By default, the workspace comes from `agents.defaults.workspace` in that config
-- If you pass `--workspace`, it overrides the workspace from the config file
-
-## Minimal Setup
-
-1. Copy your base config into a new instance directory.
-2. Set a different `agents.defaults.workspace` for that instance.
-3. Start the instance with `--config`.
-
-Example config fragment:
-
-```json
-{
-  "agents": {
-    "defaults": {
-      "workspace": "~/.nanobot-telegram/workspace"
-    }
-  },
-  "channels": {
-    "telegram": {
-      "enabled": true,
-      "token": "YOUR_TELEGRAM_BOT_TOKEN"
-    }
-  },
-  "gateway": {
-    "host": "127.0.0.1",
-    "port": 18790
-  }
-}
-```
-
-The copied base config can keep using the same `modelPresets` and `agents.defaults.modelPreset`. If this instance needs a different model, add another preset and set `agents.defaults.modelPreset` to that preset name.
-
-Start separate instances:
+With `--home`, `--workspace` chooses where the agent works (including an existing Git worktree); `--config` chooses which settings it reads. Neither creates another gateway. Specify these paths once:
 
 ```bash
-nanobot status --config ~/.nanobot-telegram/config.json
-nanobot gateway --config ~/.nanobot-telegram/config.json
-nanobot gateway --config ~/.nanobot-discord/config.json
+nanobot --home ~/.nanobot-work webui --config ./settings/work.json --workspace ./my-project
+nanobot --home ~/.nanobot-work gateway stop
+nanobot --home ~/.nanobot-work webui
 ```
 
-Each gateway instance also exposes a lightweight HTTP health endpoint on `gateway.host:gateway.port`. By default, the gateway binds to `127.0.0.1`, so the endpoint stays local unless you explicitly set `gateway.host` to a public or LAN-facing address.
+The last command uses the same settings and project, even after a full stop. To change just one path, stop the gateway and pass the new `--config` or `--workspace` on the next launch. The other path stays as it was. If a remembered config has moved, pass its new location instead of setting up a new bot. To forget both overrides, stop the gateway and remove `<home>/gateway-selectors.json`; this does not delete the config or workspace. To run both configurations at once, give them separate homes and separate writable data.
 
-`GET /health` reports process liveness and WebSocket channel readiness:
+### Upgrading a home with custom paths
 
-- Returns `200 OK` when the WebSocket channel is disabled or running.
-- Returns `503 Service Unavailable` when the WebSocket channel is enabled but not running.
+Before upgrading, stop the old gateway with its original command or service manager. The new version does not look for gateways launched under the old naming scheme. Starting it while the old gateway is still running can leave two processes writing to the same data.
 
-The JSON response includes `status`, `process`, `ready`, and `websocket`.
-For example, with the WebSocket channel disabled:
+A home that used its own `config.json` and default workspace keeps its data in place. If you previously combined `--home` with a config **outside** the home, the old version stored instance data beside that config. Back up both directories while stopped. To keep that data, copy the required stores (including the complete session database and channel state) into the home before starting. Do not overwrite an existing store, copy running-process files from `run/`, or move a shared store out from under another bot. The config and custom workspace can stay where they are. There is no automatic data move.
 
-```json
-{"status":"ok","process":"alive","ready":true,"websocket":"disabled"}
-```
+### Existing scripts without `--home`
 
-Readiness currently reflects only the WebSocket channel. A successful response does not verify other chat channels, MCP servers, or model provider connectivity.
-
-Other paths return `404`.
-
-Override workspace for one-off runs when needed:
+Commands that select an instance using `--config` and `--workspace` without `--home` (or the default `~/.nanobot` without `--home`) keep the previous behavior: repeat those selectors for management commands and assign distinct ports yourself. If you run the default `~/.nanobot` instance alongside other homes and want automatic port selection for it too, pass `--home ~/.nanobot`:
 
 ```bash
-nanobot gateway --config ~/.nanobot-telegram/config.json --workspace /tmp/nanobot-telegram-test
+nanobot onboard --config ~/bots/work/config.json --workspace ~/work-agent
+nanobot webui --config ~/bots/work/config.json --port 8766 --gateway-port 18791
 ```
 
-## Common Use Cases
+Keep each instance's config file in its own directory and outside its workspace so sessions and runtime files stay cleanly separated.
 
-- Run separate bots for Telegram, Discord, Feishu, and other platforms
-- Keep testing and production instances isolated
-- Use different models or providers for different teams
-- Serve multiple tenants with separate configs and runtime data
+## Health Check
 
-## Notes
-
-- Each instance must use a different port if they run at the same time
-- Session data follows the active config directory; use a different workspace per instance to isolate memory, skills, and the stable session namespace ID
-- `--workspace` overrides the workspace defined in the config file
-- Cron jobs are stored in the active workspace; runtime media/state is derived from the config directory
+Each gateway exposes `GET /health` on `127.0.0.1:<gateway-port>` (`18790` by default), returning HTTP `200` when the gateway and WebSocket channel are ready (or `503` if WebSocket is enabled but not ready). See [CLI Reference: Gateway](./cli-reference.md#gateway) for service management commands.

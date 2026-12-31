@@ -1,5 +1,3 @@
-"""Install channel manifest dependencies for repository build and CI jobs."""
-
 from __future__ import annotations
 
 import sys
@@ -21,7 +19,6 @@ def ensure_repository_channel_dependencies(
     names: set[str],
     plugins: dict[str, ChannelPlugin],
 ) -> dict[str, str]:
-    """Batch repository dependency installs, then verify every channel independently."""
     requirements_by_name: dict[str, list[str]] = {}
     pending: dict[str, list[str]] = {}
     install_args: list[str] = []
@@ -71,7 +68,6 @@ def ensure_repository_channel_dependencies(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Install selected channel dependencies without changing channel configuration."""
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         print("Pass channel names or --all-channels.", file=sys.stderr)

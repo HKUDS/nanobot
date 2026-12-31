@@ -20,11 +20,10 @@
         }
       },
       "groupPolicy": {
-        "label": "Group behavior",
+        "label": "Group rules",
         "choices": {
-          "mention": "Mention only",
-          "open": "All messages",
-          "allowlist": "Allowlist"
+          "mention": "Mentions only",
+          "open": "All messages"
         }
       },
       "allowFrom": {
@@ -32,10 +31,10 @@
         "placeholder": "User IDs, comma separated"
       },
       "topicIsolation": {
-        "label": "Topic isolation",
+        "label": "Topic sessions",
         "choices": {
-          "true": "Separate session for each topic",
-          "false": "One shared session for the group"
+          "true": "Separate sessions",
+          "false": "Shared session"
         }
       },
       "name": {
@@ -54,7 +53,7 @@
         "label": "Done emoji"
       },
       "toolHintPrefix": {
-        "label": "Tool hint prefix"
+        "label": "Hint prefix"
       },
       "replyToMessage": {
         "label": "Reply to message",
@@ -73,6 +72,7 @@
     }
   },
   "custom": {
+    "addAssistant": "Add another assistant",
     "toggleAssistant": "{{name}} assistant",
     "configured": "Connected",
     "needsSetup": "Needs authorization",
@@ -82,6 +82,15 @@
     "waiting": "Waiting for authorization...",
     "connected": "Feishu is connected.",
     "stopped": "Connection stopped.",
-    "connecting": "Connecting..."
+    "expired": "This Feishu connection has expired. Start again.",
+    "failed": "Unable to connect Feishu. Try again.",
+    "connecting": "Connecting...",
+    "reauthorize": "Reauthorize",
+    "removeAssistant": "Remove",
+    "removeAssistantLabel": "Remove {{name}}",
+    "removeAssistantTitle": "Remove {{name}}?",
+    "removeAssistantDescription": "This will stop and remove this assistant along with its paired users. Other Feishu assistants will not be affected.",
+    "removeLastAssistantDescription": "This will stop the assistant and clear its Feishu credentials and paired users. You can authorize again later.",
+    "removeAssistantConfirm": "Remove assistant"
   }
 }

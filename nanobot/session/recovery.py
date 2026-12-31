@@ -1,37 +1,24 @@
-"""Durable, side-effect-safe recovery for interrupted WebUI turns.
-
-The coordinator owns restart policy.  Checkpoint materialization is a session
-operation shared with AgentLoop lifecycle boundaries, so transport code never
-has to guess whether an interrupted tool call is safe to replay.
-"""
-
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import json
+import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, TypedDict, cast
 from uuid import uuid4
 
 from loguru import logger
 
 from nanobot.bus.events import InboundMessage
-from nanobot.bus.outbound_events import (
-    RecoveryStateEvent,
-    SessionUpdatedEvent,
-    outbound_message_for_event,
-)
-from nanobot.bus.queue import MessageBus
-from nanobot.session import turn_continuation
-from nanobot.session.keys import UNIFIED_SESSION_KEY, last_channel_from_metadata
-from nanobot.session.manager import Session, SessionManager
-from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
-from nanobot.webui.session_identity import webui_chat_id, webui_session_key
+from nanobot.session.manager import Session
+from nanobot.session.message_metadata import persisted_message
+from nanobot.session.session_messages import session_message_envelope, session_message_input
+from nanobot.session.summary import RECOVERED_TOOL_BATCH
 
 RUNTIME_CHECKPOINT_KEY = "runtime_checkpoint"
 PENDING_USER_TURN_KEY = "pending_user_turn"
+REQUEST_ORIGIN_METADATA_KEY = "request_origin"
 RECOVERY_METADATA_KEY = "webui_recovery"
 RECOVERY_INBOUND_METADATA_KEY = "_webui_recovery_id"
 PENDING_FOLLOWUPS_KEY = "pending_user_followups"
@@ -40,23 +27,32 @@ PROVIDER_STATE_CHECKPOINT_VERSION_KEY = "provider_state_checkpoint_version"
 PROVIDER_STATE_CHECKPOINT_VERSION = "v1"
 
 _RECOVERY_STATUSES = frozenset({"resuming", "awaiting_user", "recovered", "failed"})
-_UNCERTAIN_TOOL_PHASES = frozenset({"awaiting_tools"})
-_KNOWN_CHECKPOINT_PHASES = frozenset(
-    {"final_response", "tools_completed", "awaiting_tools", "error"}
+UNCERTAIN_TOOL_PHASES = frozenset({"awaiting_tools"})
+KNOWN_CHECKPOINT_PHASES = frozenset(
+    {"model_input", "final_response", "tools_completed", "awaiting_tools", "error"}
 )
 
 
-class RecoveryActionError(ValueError):
-    """A stale or malformed recovery action from an authenticated WebUI."""
+class RequestOrigin(TypedDict):
+    message_id: str | None
+    turn_id: str
 
-    def __init__(self, message: str, *, status: int = 400) -> None:
-        super().__init__(message)
-        self.status = status
+
+def request_origin_from_metadata(metadata: Mapping[str, Any]) -> RequestOrigin | None:
+    value = metadata.get(REQUEST_ORIGIN_METADATA_KEY)
+    if not isinstance(value, dict):
+        return None
+    origin = cast(dict[str, object], value)
+    message_id = origin.get("message_id")
+    turn_id = origin.get("turn_id")
+    if message_id is not None and not isinstance(message_id, str):
+        return None
+    if not isinstance(turn_id, str) or not turn_id:
+        return None
+    return {"message_id": message_id, "turn_id": turn_id}
 
 
 class RecoveryAdmission(Protocol):
-    """Narrow AgentLoop boundary for explicit recovery validation."""
-
     async def admit(self, message: InboundMessage) -> bool: ...
 
     def register_recovery_task(self, session_key: str, task: asyncio.Task[Any]) -> None: ...
@@ -65,8 +61,7 @@ class RecoveryAdmission(Protocol):
 
 
 def record_pending_followup(session: Session, message: InboundMessage) -> str | None:
-    """Durably journal a WebUI follow-up before injecting it into a live turn."""
-    if message.channel != "websocket":
+    if message.channel != "websocket" and session_message_input(message) is None:
         return None
     try:
         metadata_value: object = json.loads(json.dumps(message.metadata))
@@ -91,30 +86,24 @@ def record_pending_followup(session: Session, message: InboundMessage) -> str | 
             "sender_id": message.sender_id,
             "chat_id": message.chat_id,
             "content": message.content,
+            "timestamp": message.timestamp.isoformat(),
             "media": list(message.media or []),
             "metadata": metadata,
         }
     )
-    # This journal is the recovery source of truth, not a mirror of the
-    # bounded in-memory injection queue.  A queued turn can receive more
-    # follow-ups than the live queue accepts; dropping older journal entries
-    # would make those acknowledged user messages unrecoverable after a
-    # gateway restart.  Entries are removed only once their user rows are
-    # committed by ``acknowledge_pending_followups``.
     session.metadata[PENDING_FOLLOWUPS_KEY] = records
     session.updated_at = datetime.now()
     return followup_id
 
 
 def pending_followups(session: Session) -> list[InboundMessage]:
-    """Decode still-unacknowledged follow-ups from durable session metadata."""
     messages: list[InboundMessage] = []
     for record in _pending_followup_records(session):
         followup_id = cast(object, record.get("id"))
         sender_id = cast(object, record.get("sender_id"))
         chat_id = cast(object, record.get("chat_id"))
         content = cast(object, record.get("content"))
-        metadata = cast(object, record.get("metadata"))
+        metadata_value = cast(object, record.get("metadata"))
         if (
             not isinstance(followup_id, str)
             or not followup_id
@@ -124,22 +113,29 @@ def pending_followups(session: Session) -> list[InboundMessage]:
             or not chat_id
         ):
             continue
-        if not isinstance(content, str) or not isinstance(metadata, dict):
+        if not isinstance(content, str) or not isinstance(metadata_value, dict):
             continue
+        metadata = cast(dict[str, Any], metadata_value)
         media_value = cast(object, record.get("media"))
         media = (
             [item for item in cast(list[object], media_value) if isinstance(item, str)]
             if isinstance(media_value, list)
             else []
         )
+        timestamp = record.get("timestamp")
+        received_at = datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else datetime.now()
+        envelope = session_message_envelope(metadata)
+        is_session_input = envelope is not None and envelope["target_session_key"] == session.key
         messages.append(
             InboundMessage(
-                channel="websocket",
+                channel="system" if is_session_input else "websocket",
+                input_role="user" if is_session_input else None,
                 sender_id=sender_id,
                 chat_id=chat_id,
                 content=content,
+                timestamp=received_at,
                 media=media,
-                metadata={**cast(dict[str, Any], metadata), PENDING_FOLLOWUP_ID_KEY: followup_id},
+                metadata={**metadata, PENDING_FOLLOWUP_ID_KEY: followup_id},
                 session_key_override=session.key,
                 require_existing_session=True,
             )
@@ -148,7 +144,6 @@ def pending_followups(session: Session) -> list[InboundMessage]:
 
 
 def acknowledge_pending_followups(session: Session, followup_ids: Iterable[str]) -> None:
-    """Remove journal entries whose user rows were committed to history."""
     acknowledged = set(followup_ids)
     if not acknowledged:
         return
@@ -184,7 +179,6 @@ def _checkpoint_tool_call_ids(
     *,
     result_rows: bool = False,
 ) -> list[str] | None:
-    """Validate checkpoint tool rows and return their stable IDs."""
     if not isinstance(value, list):
         return None
     ids: list[str] = []
@@ -211,13 +205,63 @@ def _checkpoint_tool_call_ids(
     return ids if len(ids) == len(set(ids)) else None
 
 
-def _runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
-    """Return whether a checkpoint is safe to offer for continuation.
+def _checkpoint_prefix_is_complete(value: object) -> bool:
+    if not isinstance(value, list):
+        return False
+    pending: set[str] = set()
+    for value_row in cast(list[object], value):
+        if not isinstance(value_row, dict):
+            return False
+        row = cast(dict[str, Any], value_row)
+        role = row.get("role")
+        if role == "tool":
+            call_id = row.get("tool_call_id")
+            if not isinstance(call_id, str) or call_id not in pending:
+                return False
+            pending.remove(call_id)
+        elif role in ("user", "assistant"):
+            if pending:
+                return False
+            if role == "assistant" and row.get("tool_calls") is not None:
+                ids = _checkpoint_tool_call_ids(row["tool_calls"])
+                if ids is None:
+                    return False
+                pending.update(ids)
+        else:
+            return False
+    return not pending
 
-    Restoration stays tolerant so Dismiss can always clear corrupt state.
-    Continue is stricter: silently dropping a malformed tool result could make
-    the model repeat an external side effect.
-    """
+
+def _portable_summary(checkpoint: Mapping[str, Any]) -> tuple[str, int] | None:
+    value: object = checkpoint.get("summary_checkpoint")
+    preceding: object = checkpoint.get("preceding_messages")
+    if not isinstance(value, dict) or not isinstance(preceding, list):
+        return None
+    data = cast(dict[str, object], value)
+    rows = cast(list[object], preceding)
+    text, offset = data.get("text"), data.get("preceding_offset")
+    if (
+        not isinstance(text, str) or not text.strip()
+        or type(offset) is not int or not -1 <= offset <= len(rows)
+        or not _checkpoint_prefix_is_complete(rows[:max(0, offset)])
+    ):
+        return None
+    return text, offset
+
+
+def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
+    if not _checkpoint_prefix_is_complete(checkpoint.get("preceding_messages", [])):
+        return False
+    if "summary_checkpoint" in checkpoint and _portable_summary(checkpoint) is None:
+        return False
+    if checkpoint.get("phase") == "model_input":
+        return (
+            checkpoint.get(PROVIDER_STATE_CHECKPOINT_VERSION_KEY)
+            == PROVIDER_STATE_CHECKPOINT_VERSION
+            and checkpoint.get("assistant_message") is None
+            and checkpoint.get("completed_tool_results") == []
+            and checkpoint.get("pending_tool_calls") == []
+        )
     assistant_value = cast(object, checkpoint.get("assistant_message"))
     if not isinstance(assistant_value, dict):
         return False
@@ -267,19 +311,10 @@ def _runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
             and len(assistant_call_ids) == len(completed_ids)
             and set(assistant_call_ids) == set(completed_ids)
         )
-    # Error checkpoints have no current producer contract. Treat legacy or
-    # future instances as review-only until their exact persisted shape is
-    # specified; guessing here could make a partial side effect repeat.
     return False
 
 
 def restore_runtime_checkpoint(session: Session) -> bool:
-    """Materialize the durable checkpoint exactly once and clear it.
-
-    Pending tool calls become explicit interrupted tool results.  They are
-    never executed here.  Provider-native state is retained only for the two
-    checkpoint shapes known to be synchronized with persisted history.
-    """
     checkpoint = cast(object, session.metadata.get(RUNTIME_CHECKPOINT_KEY))
     if not isinstance(checkpoint, dict):
         return False
@@ -290,13 +325,22 @@ def restore_runtime_checkpoint(session: Session) -> bool:
     completed = cast(list[object], completed_value) if isinstance(completed_value, list) else []
     pending = cast(list[object], pending_value) if isinstance(pending_value, list) else []
 
-    restored: list[dict[str, Any]] = []
+    preceding = data.get("preceding_messages", [])
+    restored = (
+        [dict(cast(dict[str, Any], row)) for row in cast(list[object], preceding) if isinstance(row, dict)]
+        if isinstance(preceding, list) else []
+    )
     if isinstance(assistant, dict):
         assistant_row = cast(dict[str, Any], assistant)
     else:
         assistant_row = {}
     if assistant_row.get("role") == "assistant":
         row = dict(assistant_row)
+        if data.get("phase") == "tools_completed" and any(
+            isinstance(result, dict) and cast(dict[str, object], result).get("name") == "read_file"
+            for result in completed
+        ):
+            row[RECOVERED_TOOL_BATCH] = True
         row.setdefault("timestamp", datetime.now().isoformat())
         restored.append(row)
     for value in completed:
@@ -327,21 +371,32 @@ def restore_runtime_checkpoint(session: Session) -> bool:
                 "role": "tool",
                 "tool_call_id": tool_call_id,
                 "name": name if isinstance(name, str) and name else "tool",
-                "content": "Error: Task interrupted before this tool finished.",
+                "content": "Error: Task interrupted; this tool's outcome is unknown. Check its effects before retrying.",
                 "timestamp": datetime.now().isoformat(),
                 "_recovery_interrupted": True,
             }
         )
 
+    restored = [persisted_message(message) for message in restored]
     overlap = 0
-    for size in range(min(len(session.messages), len(restored)), 0, -1):
-        if all(
-            _checkpoint_message_key(left) == _checkpoint_message_key(right)
-            for left, right in zip(session.messages[-size:], restored[:size])
-        ):
-            overlap = size
-            break
+    if "preceding_messages" not in data:
+        for size in range(min(len(session.messages), len(restored)), 0, -1):
+            if all(
+                _checkpoint_message_key(left) == _checkpoint_message_key(right)
+                for left, right in zip(session.messages[-size:], restored[:size])
+            ):
+                overlap = size
+                break
+    baseline_length = len(session.messages)
     session.messages.extend(restored[overlap:])
+    if (summary := _portable_summary(data)) is not None:
+        text, offset = summary
+        session.commit_summary_checkpoint(text, insert_at=session.message_offset + max(0, baseline_length + offset))
+    followup_ids = data.get("consumed_followup_ids", [])
+    if isinstance(followup_ids, list) and followup_ids:
+        session.consumed_followup_ids |= {
+            value for value in cast(list[object], followup_ids) if isinstance(value, str)
+        }
 
     assistant_data = cast(dict[str, Any], assistant) if isinstance(assistant, dict) else None
     synchronized = (
@@ -362,7 +417,8 @@ def restore_runtime_checkpoint(session: Session) -> bool:
         and assistant_data.get("role") == "assistant"
         and not data.get("pending_tool_calls")
     )
-    if not (synchronized and (exact_final or exact_tools)):
+    exact_input = phase == "model_input" and runtime_checkpoint_is_well_formed(data)
+    if not (synchronized and (exact_input or exact_final or exact_tools)):
         session.provider_state = None
 
     session.metadata.pop(PENDING_USER_TURN_KEY, None)
@@ -371,18 +427,15 @@ def restore_runtime_checkpoint(session: Session) -> bool:
     return True
 
 
-def _discard_runtime_checkpoint(session: Session) -> bool:
-    """Drop checkpoint state that cannot be projected into valid history."""
+def discard_runtime_checkpoint(session: Session) -> None:
     if RUNTIME_CHECKPOINT_KEY not in session.metadata:
-        return False
+        return
     session.metadata.pop(RUNTIME_CHECKPOINT_KEY, None)
     session.provider_state = None
     session.updated_at = datetime.now()
-    return True
 
 
 def restore_pending_interruption(session: Session, *, superseded: bool = False) -> bool:
-    """Close a persisted user-only turn without pretending it was answered."""
     if not session.metadata.get(PENDING_USER_TURN_KEY):
         return False
     if session.messages and session.messages[-1].get("role") == "user":
@@ -405,18 +458,13 @@ def restore_pending_interruption(session: Session, *, superseded: bool = False) 
     return True
 
 
-def append_recovery_interruption(session: Session, *, superseded: bool = False) -> None:
-    """Close a restored partial turn whose last durable row is not the user message."""
+def append_superseded_interruption(session: Session) -> None:
     if session.messages and session.messages[-1].get("_recovery_interrupted") is True:
         return
     session.messages.append(
         {
             "role": "assistant",
-            "content": (
-                "Task recovery was superseded by a newer message."
-                if superseded
-                else "Error: Task recovery was interrupted before completion."
-            ),
+            "content": "Task recovery was superseded by a newer message.",
             "timestamp": datetime.now().isoformat(),
             "_recovery_interrupted": True,
         }
@@ -425,8 +473,60 @@ def append_recovery_interruption(session: Session, *, superseded: bool = False) 
     session.updated_at = datetime.now()
 
 
+_RECOVERY_FAILURE_KINDS = frozenset({
+    "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
+    "context_window_exceeded", "unsupported_image", "image_request_rejected",
+    "empty_final_response", "empty_final_response_length",
+})
+_RECOVERY_DETAIL_MAX_CHARS = 240
+_SENSITIVE_RECOVERY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:basic|bearer|token)\s+[^\s,;\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)([?&](?:api_?key|key|token|access_token|secret|password|auth)=)[^&\s\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?[^\s,'\";]{6,}['\"]?"), r"\1=[redacted]"),
+    (re.compile(r"\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]+)\b"), "[redacted]"),
+    (re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
+)
+
+
+def public_recovery_failure_kind(value: object) -> str | None:
+    if isinstance(value, str) and value in _RECOVERY_FAILURE_KINDS:
+        return value
+    return None
+
+
+def sanitize_recovery_failure_provider(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:80]
+
+
+def sanitize_recovery_failure_model(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:160]
+
+
+def sanitize_recovery_failure_detail(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned or cleaned in _RECOVERY_FAILURE_KINDS:
+        return None
+    for pattern, replacement in _SENSITIVE_RECOVERY_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    if len(cleaned) > _RECOVERY_DETAIL_MAX_CHARS:
+        cleaned = cleaned[: _RECOVERY_DETAIL_MAX_CHARS - 1].rstrip() + "…"
+    return cleaned or None
+
+
 def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """Return a sanitized recovery state suitable for the WebSocket wire."""
     value = metadata.get(RECOVERY_METADATA_KEY) if metadata else None
     if not isinstance(value, dict):
         return None
@@ -445,496 +545,14 @@ def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str
     can_continue = state.get("can_continue")
     if isinstance(can_continue, bool):
         payload["can_continue"] = can_continue
+    if (failure_error_kind := public_recovery_failure_kind(state.get("failure_error_kind"))) is not None:
+        payload["failure_error_kind"] = failure_error_kind
+    if (failure_provider := sanitize_recovery_failure_provider(state.get("failure_provider"))) is not None:
+        payload["failure_provider"] = failure_provider
+    if (failure_model := sanitize_recovery_failure_model(state.get("failure_model"))) is not None:
+        payload["failure_model"] = failure_model
+    if (failure_detail := sanitize_recovery_failure_detail(state.get("failure_detail"))) is not None:
+        payload["failure_detail"] = failure_detail
+    if state.get("reply_preserved") is True:
+        payload["reply_preserved"] = True
     return payload
-
-
-@dataclasses.dataclass(slots=True)
-class RecoveryCoordinator:
-    """Classify, announce, and gate durable WebUI turn recovery."""
-
-    sessions: SessionManager
-    bus: MessageBus
-    unified_session: bool = False
-    _active_recovery_tasks: dict[str, asyncio.Task[Any]] = dataclasses.field(
-        default_factory=dict,
-        init=False,
-        repr=False,
-    )
-
-    def register_recovery_task(self, session_key: str, task: asyncio.Task[Any]) -> None:
-        """Track the task that owns an explicit recovery continuation."""
-        self._active_recovery_tasks[session_key] = task
-
-    def unregister_recovery_task(self, session_key: str, task: asyncio.Task[Any]) -> None:
-        """Drop a recovery task without removing a newer task for the same session."""
-        if self._active_recovery_tasks.get(session_key) is task:
-            self._active_recovery_tasks.pop(session_key, None)
-
-    async def _cancel_active_recovery(self, session_key: str) -> None:
-        """Stop an explicit continuation before accepting newer user input."""
-        task = self._active_recovery_tasks.get(session_key)
-        if task is None or task is asyncio.current_task() or task.done():
-            return
-        task.cancel()
-        # AgentLoop's cancellation path materializes any partial checkpoint and
-        # releases its pending queue. Wait for that ownership to be released
-        # before the newer message is routed.
-        await asyncio.gather(task, return_exceptions=True)
-
-    async def scan(self) -> None:
-        """Recover every interrupted WebUI session once at gateway startup."""
-        for key in self._recovery_candidates():
-            metadata_payload = self.sessions.read_session_metadata(key)
-            raw_metadata = metadata_payload.get("metadata") if metadata_payload else None
-            metadata = cast(dict[str, Any], raw_metadata) if isinstance(raw_metadata, dict) else {}
-            route = self._websocket_route_for(key, metadata)
-            if route is None:
-                continue
-            unfinished = self._has_unfinished_webui_transcript(key)
-            if not self._needs_recovery(metadata) and not unfinished:
-                continue
-            session = self.sessions.get_or_create(key)
-            try:
-                await self._recover_session(session, route[1])
-                await self._requeue_pending_followups(session)
-            except Exception:
-                logger.exception("failed to recover interrupted WebUI session {}", session.key)
-                state = recovery_state_from_metadata(session.metadata)
-                failed = self._set_state(
-                    session,
-                    status="failed",
-                    recovery_id=cast(str, state["recovery_id"]) if state else uuid4().hex,
-                    attempts=cast(int, state.get("attempts", 0)) if state else 0,
-                    reason="recovery_failed",
-                    can_continue=False,
-                )
-                self.sessions.save(session)
-                await self._publish(route[1], failed)
-
-    def _recovery_candidates(self) -> list[str]:
-        """Discover canonical and transcript-only WebUI sessions cheaply."""
-        candidates = dict.fromkeys(
-            key
-            for item in self.sessions.list_sessions()
-            if isinstance((key := item.get("key")), str)
-        )
-        try:
-            # Imported lazily because the sidebar index also projects recovery
-            # metadata.  The index is the owner of transcript-only discovery;
-            # duplicating its filename and migration rules here would drift.
-            from nanobot.webui.session_list_index import list_webui_sessions
-
-            for item in list_webui_sessions(self.sessions):
-                key = item.get("key")
-                if isinstance(key, str):
-                    candidates.setdefault(key, None)
-        except Exception:
-            # Canonical checkpoint recovery remains available even if the
-            # optional display-history index is corrupt or unavailable.
-            logger.exception("failed to discover transcript-only WebUI sessions")
-        return list(candidates)
-
-    @staticmethod
-    def _needs_recovery(metadata: Mapping[str, Any]) -> bool:
-        if metadata.get(PENDING_USER_TURN_KEY) is True:
-            return True
-        if isinstance(metadata.get(RUNTIME_CHECKPOINT_KEY), dict):
-            return True
-        followups = metadata.get(PENDING_FOLLOWUPS_KEY)
-        if isinstance(followups, list) and len(cast(list[object], followups)) > 0:
-            return True
-        state = recovery_state_from_metadata(metadata)
-        return bool(state and state["status"] in {"resuming", "awaiting_user", "failed"})
-
-    async def admit(self, message: InboundMessage) -> bool:
-        """Reject stale queued recoveries and let new user input supersede them."""
-        recovery_id = message.metadata.get(RECOVERY_INBOUND_METADATA_KEY)
-        if isinstance(recovery_id, str):
-            session = self.sessions.get_or_create(message.session_key)
-            state = recovery_state_from_metadata(session.metadata)
-            return bool(
-                state
-                and state["status"] == "resuming"
-                and state["recovery_id"] == recovery_id
-            )
-        if message.channel != "websocket":
-            return True
-        session = self.sessions.get_or_create(message.session_key)
-        state = recovery_state_from_metadata(session.metadata)
-        if state and state["status"] in {"resuming", "awaiting_user", "failed"}:
-            await self._cancel_active_recovery(message.session_key)
-            restore_runtime_checkpoint(session)
-            if not restore_pending_interruption(session, superseded=True):
-                append_recovery_interruption(session, superseded=True)
-            recovered = self._set_state(
-                session,
-                status="recovered",
-                recovery_id=cast(str, state["recovery_id"]),
-                attempts=cast(int, state.get("attempts", 0)),
-                reason="superseded",
-            )
-            self.sessions.save(session)
-            await self._publish(message.chat_id, recovered)
-        return True
-
-    async def turn_completed(self, session_key: str) -> None:
-        """Resolve a resuming state after the recovered turn commits."""
-        session = self.sessions.get_or_create(session_key)
-        state = recovery_state_from_metadata(session.metadata)
-        if not state or state["status"] != "resuming":
-            return
-        route = self._websocket_route(session)
-        if route is None:
-            return
-        recovered = self._set_state(
-            session,
-            status="recovered",
-            recovery_id=cast(str, state["recovery_id"]),
-            attempts=cast(int, state.get("attempts", 0)),
-            reason="continued",
-        )
-        self.sessions.save(session)
-        await self._publish(route[1], recovered)
-
-    async def handle_action(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Apply an authenticated continue/dismiss operation."""
-        chat_id = payload.get("chat_id")
-        recovery_id = payload.get("recovery_id")
-        if not isinstance(chat_id, str) or not chat_id:
-            raise RecoveryActionError("missing chat_id")
-        if not isinstance(recovery_id, str) or not recovery_id:
-            raise RecoveryActionError("missing recovery_id")
-        session = self.sessions.get_or_create(self._session_key(chat_id))
-        state = recovery_state_from_metadata(session.metadata)
-        if not state or state["recovery_id"] != recovery_id:
-            raise RecoveryActionError("recovery state is stale", status=409)
-
-        if action == "dismiss":
-            restore_runtime_checkpoint(session)
-            restore_pending_interruption(session)
-            next_state = self._set_state(
-                session,
-                status="recovered",
-                recovery_id=recovery_id,
-                attempts=cast(int, state.get("attempts", 0)),
-                reason="dismissed",
-            )
-            self.sessions.save(session)
-            await self._publish(chat_id, next_state)
-            return next_state
-        if action != "continue":
-            raise RecoveryActionError("unknown recovery action")
-        if state["status"] not in {"awaiting_user", "failed"}:
-            raise RecoveryActionError("recovery is not waiting for confirmation", status=409)
-        if state.get("can_continue") is False:
-            raise RecoveryActionError("recovery context is unavailable", status=409)
-        next_state = self._set_state(
-            session,
-            status="resuming",
-            recovery_id=recovery_id,
-            attempts=cast(int, state.get("attempts", 0)) + 1,
-            reason="user_confirmed",
-            resume_message_count=len(session.messages),
-        )
-        self.sessions.save(session)
-        await self._publish(chat_id, next_state)
-        await self._queue_continuation(session, chat_id, next_state)
-        return next_state
-
-    async def _recover_session(self, session: Session, chat_id: str) -> None:
-        checkpoint_value = cast(object, session.metadata.get(RUNTIME_CHECKPOINT_KEY))
-        checkpoint = (
-            cast(dict[str, Any], checkpoint_value)
-            if isinstance(checkpoint_value, dict)
-            else None
-        )
-        pending = session.metadata.get(PENDING_USER_TURN_KEY) is True
-        state = recovery_state_from_metadata(session.metadata)
-        if not pending and checkpoint is None:
-            if state and state["status"] == "resuming":
-                resume_count = self._resume_message_count(session)
-                if resume_count is not None and len(session.messages) > resume_count:
-                    next_state = self._set_state(
-                        session,
-                        status="recovered",
-                        recovery_id=cast(str, state["recovery_id"]),
-                        attempts=cast(int, state.get("attempts", 0)),
-                        reason="committed",
-                    )
-                else:
-                    next_state = self._set_state(
-                        session,
-                        status="awaiting_user",
-                        recovery_id=cast(str, state["recovery_id"]),
-                        attempts=cast(int, state.get("attempts", 1)),
-                        reason="loop_guard",
-                    )
-                self.sessions.save(session)
-                await self._publish(chat_id, next_state)
-            elif self._has_unfinished_webui_transcript(session.key):
-                # A normal last-client shutdown can materialize the checkpoint
-                # before the process exits.  In that path there is no pending
-                # marker left to classify, but the append-only transcript still
-                # contains an activity row without a turn_end.  Treat it as an
-                # interrupted turn instead of letting the UI resurrect it as a
-                # forever-running spinner.
-                can_continue = self._has_saved_continuation_context(session)
-                waiting = self._set_state(
-                    session,
-                    status="awaiting_user",
-                    recovery_id=uuid4().hex,
-                    attempts=0,
-                    reason=(
-                        "interrupted_with_saved_context"
-                        if can_continue
-                        else "interrupted_without_checkpoint"
-                    ),
-                    can_continue=can_continue,
-                )
-                self.sessions.save(session)
-                await self._publish(chat_id, waiting)
-            return
-        if state and state["status"] in {"awaiting_user", "failed"}:
-            await self._publish(chat_id, state)
-            return
-        if state and state["status"] == "resuming":
-            restore_runtime_checkpoint(session)
-            restore_pending_interruption(session)
-            waiting = self._set_state(
-                session,
-                status="awaiting_user",
-                recovery_id=cast(str, state["recovery_id"]),
-                attempts=cast(int, state.get("attempts", 1)),
-                reason="loop_guard",
-            )
-            self.sessions.save(session)
-            await self._publish(chat_id, waiting)
-            return
-
-        recovery_id = uuid4().hex
-        phase = checkpoint.get("phase") if checkpoint is not None else None
-        pending_calls = checkpoint.get("pending_tool_calls") if checkpoint is not None else None
-        if checkpoint is not None and phase not in _KNOWN_CHECKPOINT_PHASES:
-            _discard_runtime_checkpoint(session)
-            restore_pending_interruption(session)
-            waiting = self._set_state(
-                session,
-                status="awaiting_user",
-                recovery_id=recovery_id,
-                attempts=0,
-                reason="checkpoint_unknown",
-                can_continue=False,
-            )
-            self.sessions.save(session)
-            await self._publish(chat_id, waiting)
-            return
-        if checkpoint is not None and not _runtime_checkpoint_is_well_formed(checkpoint):
-            _discard_runtime_checkpoint(session)
-            restore_pending_interruption(session)
-            waiting = self._set_state(
-                session,
-                status="awaiting_user",
-                recovery_id=recovery_id,
-                attempts=0,
-                reason="checkpoint_invalid",
-                can_continue=False,
-            )
-            self.sessions.save(session)
-            await self._publish(chat_id, waiting)
-            return
-        if phase == "final_response":
-            restore_runtime_checkpoint(session)
-            recovered = self._set_state(
-                session,
-                status="recovered",
-                recovery_id=recovery_id,
-                attempts=0,
-                reason="answer_restored",
-            )
-            self.sessions.save(session)
-            await self._publish(chat_id, recovered)
-            return
-        if phase in _UNCERTAIN_TOOL_PHASES or pending_calls:
-            restore_runtime_checkpoint(session)
-            waiting = self._set_state(
-                session,
-                status="awaiting_user",
-                recovery_id=recovery_id,
-                attempts=0,
-                reason="tool_state_unknown",
-            )
-            self.sessions.save(session)
-            await self._publish(chat_id, waiting)
-            return
-        # A gateway restart is a lifecycle boundary.  Never enqueue model work
-        # implicitly: even a synchronized checkpoint may sit next to an
-        # external side effect that the user should review first.  The final
-        # answer path above only restores persisted output; it never executes.
-        restore_runtime_checkpoint(session)
-        waiting = self._set_state(
-            session,
-            status="awaiting_user",
-            recovery_id=recovery_id,
-            attempts=0,
-            reason="restart_requires_confirmation",
-        )
-        self.sessions.save(session)
-        await self._publish(chat_id, waiting)
-
-    async def _queue_continuation(
-        self,
-        session: Session,
-        chat_id: str,
-        state: Mapping[str, Any],
-    ) -> None:
-        recovery_id = cast(str, state["recovery_id"])
-        await self.bus.publish_inbound(
-            InboundMessage(
-                channel="websocket",
-                sender_id="system:recovery",
-                chat_id=chat_id,
-                content=(
-                    "Continue the interrupted request from the saved conversation context. "
-                    "Do not repeat completed work or mention the restart unless it affects the answer."
-                ),
-                metadata={
-                    "webui": True,
-                    "_wants_stream": True,
-                    WEBUI_TURN_METADATA_KEY: f"recovery:{recovery_id}",
-                    RECOVERY_INBOUND_METADATA_KEY: recovery_id,
-                    turn_continuation.INTERNAL_CONTINUATION_META: True,
-                    turn_continuation.SKIP_USER_PERSIST_META: True,
-                },
-                session_key_override=session.key,
-                require_existing_session=True,
-            )
-        )
-
-    async def _requeue_pending_followups(self, session: Session) -> None:
-        """Return durable live-turn follow-ups to the bus after a restart."""
-        for message in pending_followups(session):
-            await self.bus.publish_inbound(message)
-
-    @staticmethod
-    def _resume_message_count(session: Session) -> int | None:
-        raw_value = cast(object, session.metadata.get(RECOVERY_METADATA_KEY))
-        value = cast(dict[str, Any], raw_value) if isinstance(raw_value, dict) else None
-        if value is None:
-            return None
-        count = value.get("resume_message_count")
-        return count if isinstance(count, int) and count >= 0 else None
-
-    async def _publish(
-        self,
-        chat_id: str,
-        state: Mapping[str, Any],
-    ) -> None:
-        """Publish the recovery state and invalidate its sidebar projection."""
-        await self.bus.publish_outbound(
-            outbound_message_for_event(
-                channel="websocket",
-                chat_id=chat_id,
-                event=RecoveryStateEvent(
-                    status=cast(str, state["status"]),
-                    recovery_id=cast(str, state["recovery_id"]),
-                    reason=cast(str | None, state.get("reason")),
-                    attempts=cast(int, state.get("attempts", 0)),
-                    can_continue=cast(bool | None, state.get("can_continue")),
-                ),
-            )
-        )
-        await self.bus.publish_outbound(
-            outbound_message_for_event(
-                channel="websocket",
-                chat_id=chat_id,
-                event=SessionUpdatedEvent(scope="thread"),
-            )
-        )
-
-    @staticmethod
-    def _set_state(
-        session: Session,
-        *,
-        status: str,
-        recovery_id: str,
-        attempts: int,
-        reason: str,
-        resume_message_count: int | None = None,
-        can_continue: bool = True,
-    ) -> dict[str, Any]:
-        state = {
-            "status": status,
-            "recovery_id": recovery_id,
-            "attempts": max(0, attempts),
-            "reason": reason,
-            "updated_at": datetime.now().isoformat(),
-        }
-        if not can_continue:
-            state["can_continue"] = False
-        if resume_message_count is not None:
-            state["resume_message_count"] = max(0, resume_message_count)
-        session.metadata[RECOVERY_METADATA_KEY] = state
-        session.updated_at = datetime.now()
-        return state
-
-    def _session_key(self, chat_id: str) -> str:
-        return UNIFIED_SESSION_KEY if self.unified_session else webui_session_key(chat_id)
-
-    @staticmethod
-    def _has_unfinished_webui_transcript(session_key: str) -> bool:
-        """Detect a stale WebUI activity tail after an unclean gateway stop.
-
-        The transcript is intentionally consulted only as a last-resort signal:
-        a durable pending turn or runtime checkpoint always takes precedence.
-        This keeps browser disconnects harmless while preventing a materialized
-        partial turn from being presented as active forever after a restart.
-        """
-        try:
-            from nanobot.webui.transcript import has_unfinished_transcript_tail
-
-            return has_unfinished_transcript_tail(session_key)
-        except (OSError, ValueError, TypeError):
-            # Recovery must fail closed if the optional display transcript is
-            # corrupt or unavailable; the normal checkpoint path still applies.
-            return False
-
-    @staticmethod
-    def _has_saved_continuation_context(session: Session) -> bool:
-        """Whether an interrupted turn left model-visible context to continue from."""
-        last_user = next(
-            (
-                index
-                for index in range(len(session.messages) - 1, -1, -1)
-                if session.messages[index].get("role") == "user"
-            ),
-            None,
-        )
-        if last_user is None:
-            return False
-        tail = session.messages[last_user + 1 :]
-        return bool(tail) and (
-            tail[-1].get("role") == "tool"
-            or any(message.get("_recovery_interrupted") is True for message in tail)
-            or any(
-                message.get("role") == "assistant" and bool(message.get("tool_calls"))
-                for message in tail
-            )
-        )
-
-    @staticmethod
-    def _websocket_route(session: Session) -> tuple[str, str] | None:
-        return RecoveryCoordinator._websocket_route_for(session.key, session.metadata)
-
-    @staticmethod
-    def _websocket_route_for(
-        session_key: str,
-        metadata: Mapping[str, Any],
-    ) -> tuple[str, str] | None:
-        chat_id = webui_chat_id(session_key)
-        if chat_id is not None:
-            return ("websocket", chat_id)
-        if session_key == UNIFIED_SESSION_KEY:
-            route = last_channel_from_metadata(metadata)
-            if route and route[0] == "websocket":
-                return route
-        return None

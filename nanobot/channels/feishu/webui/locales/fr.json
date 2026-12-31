@@ -20,11 +20,10 @@
         }
       },
       "groupPolicy": {
-        "label": "Comportement en groupe",
+        "label": "Règles des groupes",
         "choices": {
           "mention": "Mentions uniquement",
-          "open": "Tous les messages",
-          "allowlist": "Liste d’autorisation"
+          "open": "Tous les messages"
         }
       },
       "allowFrom": {
@@ -32,10 +31,10 @@
         "placeholder": "ID utilisateur séparés par des virgules"
       },
       "topicIsolation": {
-        "label": "Isolation par sujet",
+        "label": "Sessions par sujet",
         "choices": {
-          "true": "Une session séparée par sujet",
-          "false": "Une session partagée pour le groupe"
+          "true": "Sessions séparées",
+          "false": "Session partagée"
         }
       },
       "name": {
@@ -54,25 +53,26 @@
         "label": "Terminé emoji"
       },
       "toolHintPrefix": {
-        "label": "Préfixe d'indice d'outil"
+        "label": "Préfixe d’indication"
       },
       "replyToMessage": {
         "label": "Répondre au message",
         "choices": {
-          "true": "Sur",
+          "true": "Activé",
           "false": "Désactivé"
         }
       },
       "streaming": {
         "label": "Diffusion en continu",
         "choices": {
-          "true": "Sur",
+          "true": "Activé",
           "false": "Désactivé"
         }
       }
     }
   },
   "custom": {
+    "addAssistant": "Ajouter un autre assistant",
     "toggleAssistant": "Activer l’assistant {{name}}",
     "configured": "Connecté",
     "needsSetup": "Autorisation requise",
@@ -82,6 +82,15 @@
     "waiting": "En attente d’autorisation...",
     "connected": "Feishu est connecté.",
     "stopped": "Connexion arrêtée.",
-    "connecting": "Connexion..."
+    "expired": "Cette connexion Feishu a expiré. Recommencez.",
+    "failed": "Impossible de connecter Feishu. Réessayez.",
+    "connecting": "Connexion...",
+    "reauthorize": "Réautoriser",
+    "removeAssistant": "Supprimer",
+    "removeAssistantLabel": "Supprimer {{name}}",
+    "removeAssistantTitle": "Supprimer {{name}} ?",
+    "removeAssistantDescription": "Cet assistant sera arrêté et supprimé ainsi que ses utilisateurs associés. Les autres assistants Feishu ne seront pas affectés.",
+    "removeLastAssistantDescription": "L'assistant sera arrêté et ses identifiants Feishu ainsi que ses utilisateurs associés seront effacés. Vous pourrez le réautoriser plus tard.",
+    "removeAssistantConfirm": "Supprimer l'assistant"
   }
 }

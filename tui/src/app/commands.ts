@@ -2,6 +2,30 @@ import type { TuiCommand } from "../menus/command-menu"
 
 export const LOCAL_COMMANDS: TuiCommand[] = [
   {
+    command: "/help",
+    title: "Help",
+    description: "Show available commands and keyboard shortcuts",
+    action: "help",
+  },
+  {
+    command: "/edit",
+    title: "Edit message",
+    description: "Select and edit an earlier message (Esc×2)",
+    action: "edit",
+  },
+  {
+    command: "/access",
+    title: "Workspace access",
+    description: "Switch between workspace and full local access (Shift+Tab)",
+    action: "access",
+  },
+  {
+    command: "/config",
+    title: "Configuration",
+    description: "Configure models, providers, channels, and settings",
+    action: "config",
+  },
+  {
     command: "/sessions",
     title: "Sessions",
     description: "Find and switch conversations",
@@ -24,6 +48,12 @@ export const LOCAL_COMMANDS: TuiCommand[] = [
     title: "Token usage",
     description: "Show context occupancy and recent model-call input tokens",
     action: "usage",
+  },
+  {
+    command: "/diagrams",
+    title: "Mermaid diagrams",
+    description: "View, zoom and copy diagrams in this conversation (Ctrl+G)",
+    action: "diagrams",
   },
   {
     command: "/diff",
