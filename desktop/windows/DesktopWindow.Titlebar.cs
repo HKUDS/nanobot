@@ -17,11 +17,7 @@ internal sealed partial class DesktopWindow
     private bool _customTitlebar = true;
     private bool _webThemeSynced;
     private bool _darkTheme;
-    private TrayStrings _strings = TrayStrings.For(null);
-
-    public event EventHandler<string>? LocaleChanged;
-
-    public void SetStrings(TrayStrings strings) => _strings = strings;
+    private bool? _lastMaximized;
 
     internal static bool IsSystemDarkTheme()
     {
@@ -65,22 +61,7 @@ internal sealed partial class DesktopWindow
 
     private void SetCustomTitlebar(bool enabled)
     {
-        if (IsDisposed)
-        {
-            return;
-        }
-
-        if (_webView.Region is not null)
-        {
-            _webView.Region = null;
-        }
-
-        if (Padding != Padding.Empty)
-        {
-            Padding = Padding.Empty;
-        }
-
-        if (_customTitlebar == enabled)
+        if (IsDisposed || _customTitlebar == enabled)
         {
             return;
         }
@@ -95,9 +76,11 @@ internal sealed partial class DesktopWindow
         SetWindowPos(Handle, 0, 0, 0, 0, 0, frameChanged);
     }
 
-    private void PostWindowState()
+    private void PostWindowState(bool requested = false)
     {
-        if (IsDisposed
+        var maximized = WindowState == FormWindowState.Maximized;
+        if (IsDisposed || !_supportsCaption
+            || (!requested && _lastMaximized == maximized)
             || WindowState == FormWindowState.Minimized
             || _webView.CoreWebView2 is not { } core
             || _allowedOrigin is not { } origin
@@ -107,68 +90,48 @@ internal sealed partial class DesktopWindow
             return;
         }
 
-        var maximized = WindowState == FormWindowState.Maximized;
+        _lastMaximized = maximized;
         core.PostWebMessageAsJson(
             maximized
                 ? "{\"nanobotWindowState\":{\"maximized\":true}}"
                 : "{\"nanobotWindowState\":{\"maximized\":false}}");
     }
 
-    private bool TryHandleWindowMessage(CoreWebView2WebMessageReceivedEventArgs args)
+    private void OnWindowMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
-        if (IsDisposed
+        if (IsDisposed || !_supportsCaption
             || _allowedOrigin is not { } origin
             || !Uri.TryCreate(args.Source, UriKind.Absolute, out var page)
             || !DesktopNavigationPolicy.HasSameOrigin(page, origin)
             || _webView.Source is not { } current
             || !DesktopNavigationPolicy.HasSameOrigin(current, origin))
         {
-            return false;
+            return;
         }
 
-        if (TitlebarLayout.ReadWindowAction(args.WebMessageAsJson) is { } action)
+        var action = TitlebarLayout.ReadWindowAction(args.WebMessageAsJson);
+        switch (action)
         {
-            switch (action)
-            {
-                case DesktopWindowAction.Minimize:
-                    WindowState = FormWindowState.Minimized;
-                    return true;
-                case DesktopWindowAction.ToggleMaximize:
-                    WindowState = WindowState == FormWindowState.Maximized
-                        ? FormWindowState.Normal
-                        : FormWindowState.Maximized;
-                    PostWindowState();
-                    return true;
-                case DesktopWindowAction.Close:
-                    if (IsHandleCreated)
-                    {
-                        BeginInvoke(Close);
-                    }
-                    else
-                    {
-                        Close();
-                    }
-                    return true;
-                case DesktopWindowAction.QueryState:
-                    PostWindowState();
-                    return true;
-            }
+            case DesktopWindowAction.Minimize:
+                WindowState = FormWindowState.Minimized;
+                break;
+            case DesktopWindowAction.ToggleMaximize:
+                WindowState = WindowState == FormWindowState.Maximized
+                    ? FormWindowState.Normal
+                    : FormWindowState.Maximized;
+                break;
+            case DesktopWindowAction.Close:
+                BeginInvoke(Close);
+                break;
+            case DesktopWindowAction.QueryState:
+                PostWindowState(requested: true);
+                break;
+            case DesktopWindowAction.DarkTheme:
+            case DesktopWindowAction.LightTheme:
+                _webThemeSynced = true;
+                ApplyTheme(action == DesktopWindowAction.DarkTheme);
+                break;
         }
-
-        if (TitlebarLayout.ReadWindowTheme(args.WebMessageAsJson) is { } dark)
-        {
-            _webThemeSynced = true;
-            ApplyTheme(dark);
-            return true;
-        }
-
-        if (TitlebarLayout.ReadWindowLocale(args.WebMessageAsJson) is { } locale)
-        {
-            LocaleChanged?.Invoke(this, locale);
-            return true;
-        }
-
-        return false;
     }
 
     protected override void WndProc(ref Message m)

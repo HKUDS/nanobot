@@ -53,7 +53,7 @@ internal sealed partial class DesktopWindow : Form
         var origin = new Uri(endpoints.WebUiUrl);
         if (_webView.CoreWebView2 is null || _navigationFailed)
         {
-            ShowStatus(_strings.WindowOpening);
+            ShowStatus("Opening nanobot…");
         }
         ShowAndActivate();
 
@@ -72,12 +72,12 @@ internal sealed partial class DesktopWindow : Form
         {
             Hide();
             throw new DesktopWindowUnavailableException(
-                _strings.WebViewMissingMessage,
+                "Nanobot needs the Microsoft Edge WebView2 Runtime to open its desktop window.",
                 ex);
         }
         catch
         {
-            if (_status.Visible) ShowStatus(_strings.WindowOpenRetry);
+            if (_status.Visible) ShowStatus("Could not open nanobot. Please retry from the tray.");
             throw;
         }
 
@@ -150,12 +150,12 @@ internal sealed partial class DesktopWindow : Form
             catch (NotImplementedException)
             {
                 // Older WebView2 runtimes keep the standard frame.
-                _supportsCaption = false;
                 SetCustomTitlebar(false);
             }
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.UserAgent += " nanobot-documents/1";
-            core.WebMessageReceived += OnWebMessageReceived;
+            core.WebMessageReceived += OnWindowMessage;
+            core.WebMessageReceived += OnDocumentRequest;
 #if !DEBUG
             core.Settings.AreDevToolsEnabled = false;
 #endif
@@ -189,22 +189,12 @@ internal sealed partial class DesktopWindow : Form
             core.ProcessFailed += (_, _) =>
             {
                 _navigationFailed = true;
-                ShowStatus(_strings.WindowViewStopped);
+                ShowStatus("Nanobot's desktop view stopped. Close and reopen this window to retry.");
             };
         }
 
         await core.Profile.SetPermissionStateAsync(
             CoreWebView2PermissionKind.Camera, origin.AbsoluteUri, CoreWebView2PermissionState.Deny);
-    }
-
-    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
-    {
-        if (TryHandleWindowMessage(args))
-        {
-            return;
-        }
-
-        OnDocumentRequest(sender, args);
     }
 
     private async void OnDocumentRequest(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -219,6 +209,7 @@ internal sealed partial class DesktopWindow : Form
             && _allowedOrigin == origin && _bootstrapFragment == fragment
             && _webView.Source?.AbsoluteUri == page.AbsoluteUri;
         if (!Current()) return;
+        var chinese = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
         _choosingDocument = true;
         try
         {
@@ -226,8 +217,8 @@ internal sealed partial class DesktopWindow : Form
             var document = await DesktopDocument.ResolveAsync(origin, fragment, ticket);
             var file = document.FilePath;
             if (!Current()) return;
-            var open = new TaskDialogButton(_strings.DocumentOpen) { Enabled = DesktopDocument.IsDocument(file) };
-            var reveal = new TaskDialogButton(_strings.DocumentReveal);
+            var open = new TaskDialogButton(chinese ? "打开" : "Open") { Enabled = DesktopDocument.IsDocument(file) };
+            var reveal = new TaskDialogButton(chinese ? "在文件资源管理器中显示" : "Show in File Explorer");
             var choice = TaskDialog.ShowDialog(this, new TaskDialogPage
             {
                 Caption = Text, Heading = Path.GetFileName(file), Text = Path.GetDirectoryName(file),
@@ -242,7 +233,7 @@ internal sealed partial class DesktopWindow : Form
         }
         catch (Exception)
         {
-            if (Current()) MessageBox.Show(this, _strings.DocumentUnavailable,
+            if (Current()) MessageBox.Show(this, chinese ? "无法打开文件。" : "Document unavailable.",
                 Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { _choosingDocument = false; }
@@ -278,7 +269,6 @@ internal sealed partial class DesktopWindow : Form
             SetCustomTitlebar(_supportsCaption);
             _status.Visible = false;
             _webView.Visible = true;
-            PostWindowState();
             return;
         }
 
@@ -288,8 +278,7 @@ internal sealed partial class DesktopWindow : Form
         }
 
         _navigationFailed = true;
-        SetCustomTitlebar(false);
-        ShowStatus(string.Format(_strings.WindowLoadFailedFormat, eventArgs.WebErrorStatus));
+        ShowStatus($"Nanobot could not load its local WebUI ({eventArgs.WebErrorStatus}).");
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)

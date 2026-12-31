@@ -30,15 +30,13 @@ export type DesktopWindowAction = "minimize" | "toggleMaximize" | "close";
 export interface DesktopWindowControlsBridge {
   perform(action: DesktopWindowAction): void;
   syncTheme(theme: "light" | "dark"): void;
-  syncLocale(locale: string): void;
   subscribeMaximized(listener: (maximized: boolean) => void): () => void;
 }
 
 type WebViewHostMessage =
   | { nanobotDocument: string }
   | { nanobotWindowControl: DesktopWindowAction | "queryState" }
-  | { nanobotWindowTheme: "light" | "dark" }
-  | { nanobotWindowLocale: string };
+  | { nanobotWindowTheme: "light" | "dark" };
 
 interface WebViewMessageEvent {
   data?: unknown;
@@ -118,15 +116,7 @@ export function localDocumentOpener() {
   }
 }
 
-function readMaximizedWindowState(payload: unknown): boolean | null {
-  let data = payload;
-  if (typeof data === "string") {
-    try {
-      data = JSON.parse(data);
-    } catch {
-      return null;
-    }
-  }
+function readMaximizedWindowState(data: unknown): boolean | null {
   if (!data || typeof data !== "object") return null;
   const state = (data as { nanobotWindowState?: unknown }).nanobotWindowState;
   if (!state || typeof state !== "object") return null;
@@ -146,9 +136,6 @@ export function desktopWindowControls(): DesktopWindowControlsBridge | null {
     },
     syncTheme(theme) {
       webview.postMessage({ nanobotWindowTheme: theme });
-    },
-    syncLocale(locale) {
-      if (locale) webview.postMessage({ nanobotWindowLocale: locale });
     },
     subscribeMaximized(listener) {
       const onMessage = (event: WebViewMessageEvent) => {

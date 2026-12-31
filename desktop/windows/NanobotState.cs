@@ -8,7 +8,6 @@ internal sealed class NanobotState
     public DateTimeOffset? LastSuccessfulStart { get; set; }
     public string? LastError { get; set; }
     public bool WindowCloseTipShown { get; set; }
-    public string? Locale { get; set; }
 
     public static NanobotState Load()
     {

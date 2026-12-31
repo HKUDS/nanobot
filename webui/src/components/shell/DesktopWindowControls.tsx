@@ -38,22 +38,16 @@ function DesktopWindowControlsCapsule({
   useEffect(() => {
     const root = document.documentElement;
     let lastTheme: "dark" | "light" | null = null;
-    let lastLocale: string | null = null;
     const sync = () => {
       const theme: "dark" | "light" = root.classList.contains("dark") ? "dark" : "light";
       if (theme !== lastTheme) {
         lastTheme = theme;
         controls.syncTheme(theme);
       }
-      const locale = root.lang.trim();
-      if (locale && locale !== lastLocale) {
-        lastLocale = locale;
-        controls.syncLocale(locale);
-      }
     };
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(root, { attributes: true, attributeFilter: ["class", "lang"] });
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
     return () => observer.disconnect();
   }, [controls]);
 

@@ -9,7 +9,6 @@
 
   <ItemGroup>
     <Compile Include="..\..\windows\TitlebarLayout.cs" Link="TitlebarLayout.cs" />
-    <Compile Include="..\..\windows\TrayStrings.cs" Link="TrayStrings.cs" />
     <Compile Include="..\..\windows\SingleInstance.cs" Link="SingleInstance.cs" />
     <Compile Include="..\..\windows\DesktopChannel.cs" Link="DesktopChannel.cs" />
     <Compile Include="..\..\windows\DesktopDocument.cs" Link="DesktopDocument.cs" />
