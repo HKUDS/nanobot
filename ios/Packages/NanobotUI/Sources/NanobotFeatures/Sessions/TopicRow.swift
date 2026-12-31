@@ -7,6 +7,8 @@ struct TopicRow<Actions: View>: View {
     let topic: Topic
     let isSelected: Bool
     let isSelecting: Bool
+    /// Beside a topic there's no room for "Waiting", since when, and the title.
+    var isNarrow = false
     let toggleSelection: () -> Void
     @ViewBuilder let actions: () -> Actions
 
@@ -85,7 +87,7 @@ struct TopicRow<Actions: View>: View {
         case .recovery:
             HStack(spacing: 5) {
                 Text("Waiting").fontWeight(.medium)
-                Text(TopicAge.text(since: topic.session.lastActivity))
+                if !isNarrow { Text(TopicAge.text(since: topic.session.lastActivity)) }
             }
             .font(.caption)
             .foregroundStyle(Palette.waiting)

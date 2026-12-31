@@ -71,6 +71,8 @@ struct WorkspaceView: View {
         NavigationSplitView {
             // Asked out here: inside the split view, a sidebar calls itself compact on an iPad too.
             SessionsView(workspace: workspace, isAlone: width == .compact, shown: opened, signOut: signOut)
+                // The system's 320 points leave a title only a few letters beside its age and actions.
+                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
                 // One scene behind every column, slower while a topic is open.
                 .themeScene(slow: shown != nil)
         } detail: {

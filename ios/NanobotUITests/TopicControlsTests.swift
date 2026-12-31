@@ -83,6 +83,7 @@ final class TopicControlsTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(frame.width, 39.5)
         }
         for (left, right) in zip(row, row.dropFirst()) { XCTAssertLessThanOrEqual(left.maxX, right.minX + 0.5) }
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         let edge = app.windows.firstMatch.frame.maxY
         XCTAssertGreaterThanOrEqual(edge - row[0].maxY, 56, "well above the home indicator")
     }

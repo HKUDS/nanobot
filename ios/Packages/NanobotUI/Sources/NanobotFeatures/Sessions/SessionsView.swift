@@ -145,6 +145,7 @@ struct SessionsView: View {
                 topic: topic,
                 isSelected: store.selection.contains(topic.key),
                 isSelecting: !store.selection.isEmpty,
+                isNarrow: !isAlone,
                 toggleSelection: { toggle(topic) }
             ) {
                 TopicActions(topic: topic, workspace: workspace, renaming: $renaming, pendingDelete: $pendingDelete) {

@@ -138,7 +138,8 @@ final class TopicListTests: XCTestCase {
 
     @MainActor
     private func openSettings() {
-        app.buttons["More"].tap()
+        // On an iPad, the topic beside the list has one as well.
+        app.buttons.matching(identifier: "More").firstMatch.tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Default"].waitForExistence(timeout: 3))
     }
