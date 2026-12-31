@@ -81,7 +81,9 @@ class AutoCompact:
             return
         now = datetime.now()
         active_keys = set(active_session_keys)
+        stale = set(self._retries)
         for key, updated_at in await self.sessions.state.list_session_activity():
+            stale.discard(key)
             if (
                 not key
                 or is_dream_session(key)
@@ -91,6 +93,7 @@ class AutoCompact:
             if key in active_keys or not self._is_expired(updated_at, now):
                 continue
             if not await self.sessions.state.has_unarchived_messages(key):
+                self._retries.pop(key, None)
                 continue
             session = await self.sessions.state.get_header(key)
             types = getattr(self.sessions, "types", None)
@@ -105,8 +108,11 @@ class AutoCompact:
                 continue
             self._archiving.add(key)
             schedule_background(self._archive(key, runtime=runtime))
+        for key in stale:
+            self._retries.pop(key, None)
 
     async def _archive(self, key: str, *, runtime: LLMRuntime) -> None:
+        target = None
         try:
             async with self._session_lock(key):
                 session = await self.sessions.state.get_header(key)
@@ -118,9 +124,6 @@ class AutoCompact:
                 ):
                     return
                 target = _retry_target(session, runtime)
-                previous, delay, _ = self._retries.get(key, (None, 0, 0.0))
-                delay = min(delay * 2, _MAX_RETRY_SECONDS) if previous == target else _INITIAL_RETRY_SECONDS
-                self._retries[key] = target, delay, monotonic() + delay
                 summary = await self.consolidator.compact_idle_session(
                     key,
                     runtime=runtime,
@@ -128,11 +131,17 @@ class AutoCompact:
                     reason="idle",
                 )
                 if summary is not None:
-                    del self._retries[key]
+                    self._retries.pop(key, None)
+                    return
         except Exception:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
             self._archiving.discard(key)
+
+        if target is not None:
+            previous, delay, _ = self._retries.get(key, (None, 0, 0.0))
+            delay = min(delay * 2, _MAX_RETRY_SECONDS) if previous == target else _INITIAL_RETRY_SECONDS
+            self._retries[key] = target, delay, monotonic() + delay
 
     async def prepare_session(
         self,

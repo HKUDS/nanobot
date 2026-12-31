@@ -737,10 +737,17 @@ class TestProactiveAutoCompact:
             _add_turns(session, 1)
             session.updated_at = datetime.now() - timedelta(minutes=20)
             loop.sessions.save(session)
-            compact = AsyncMock(return_value=None)
+
+            async def slow_failure(*args, **kwargs):
+                nonlocal now
+                now += 360
+                raise TimeoutError("provider timed out")
+
+            compact = AsyncMock(side_effect=slow_failure, return_value=None)
             loop.consolidator.compact_idle_session = compact
 
             await self._run_check_expired(loop)
+            compact.side_effect = None
             for attempts, delay in enumerate((300, 600, 1200, 2400, 3600, 3600), start=1):
                 now += delay - 1
                 await self._run_check_expired(loop)
@@ -758,6 +765,10 @@ class TestProactiveAutoCompact:
             now += 300
             await self._run_check_expired(loop)
             assert compact.await_count == 10
+
+            assert await loop.sessions.state.delete(session.key)
+            await self._run_check_expired(loop)
+            assert session.key not in loop.auto_compact._retries
 
     async def test_idle_retry_allows_changed_runtime(self, tmp_path, monkeypatch):
         monkeypatch.setattr("nanobot.agent.autocompact.monotonic", lambda: 0)
