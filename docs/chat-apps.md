@@ -100,6 +100,7 @@ If `nanobot channels status` does not show the channel as enabled, the config sn
 | **Wecom** | Bot ID + Bot Secret |
 | **Microsoft Teams** | App ID + App Password + public HTTPS endpoint |
 | **Signal** | signal-cli daemon + phone number |
+| **SimpleX Chat** | A running `simplex-chat` CLI |
 | **Linear** | Private OAuth app + public HTTPS callback and webhook URLs |
 
 </details>
@@ -1012,5 +1013,73 @@ nanobot gateway
 
 > [!TIP]
 > The channel automatically reconnects to the signal-cli daemon with exponential backoff if the connection drops. Markdown in bot replies is automatically converted to Signal text styles (bold, italic, code, etc.).
+
+</details>
+
+<details>
+<summary><b>SimpleX Chat</b></summary>
+
+[SimpleX Chat](https://simplex.chat) needs no phone number or platform account. You share a link, and that link is how people reach your nanobot. This channel supports text in direct messages and groups. It cannot send or receive files yet.
+
+**1. Start simplex-chat**
+
+Install the [SimpleX Chat CLI](https://github.com/simplex-chat/simplex-chat/blob/stable/docs/CLI.md), preferably on the machine that runs nanobot, then start it and leave it running:
+
+```bash
+simplex-chat -p 5225 --create-bot-display-name nanobot
+```
+
+`--create-bot-display-name` creates the profile on the first run. Leave it out if you already have one.
+
+If you use your own profile, contacts who message you will get a pairing code from nanobot.
+
+> [!WARNING]
+> The `simplex-chat` port has no password. Anyone who can reach it controls the SimpleX account, so never expose it to a network.
+
+If `simplex-chat` runs on another machine, reach it through an SSH tunnel and keep the default `wsUrl`:
+
+```bash
+ssh -N -L 5225:127.0.0.1:5225 user@server
+```
+
+**2. Configure**
+
+```json
+{
+  "channels": {
+    "simplex": {
+      "enabled": true,
+      "linkType": "one-time",
+      "groupPolicy": "mention"
+    }
+  }
+}
+```
+
+> - `linkType`: `"one-time"` (each link works for one person) or `"address"` (one reusable link; nanobot accepts contact requests automatically).
+> - `groupPolicy`: `"mention"` (reply when mentioned or replied to) or `"open"` (reply to every message from an approved member).
+> - `allowFrom`: Sender IDs that skip pairing. Leave it empty to approve people with pairing codes.
+> - `wsUrl`: Where `simplex-chat` listens (default `ws://127.0.0.1:5225`). Unencrypted connections to another machine are refused unless you set `allowInsecureRemoteWs`.
+
+**3. Run and connect**
+
+```bash
+nanobot gateway
+```
+
+In a second terminal, create a link and QR code:
+
+```bash
+nanobot channels login simplex
+```
+
+Open the link in the SimpleX app and send a message. nanobot replies with a pairing code to approve. A link only opens a chat; nobody can use the agent before you approve them.
+
+With `"linkType": "address"`, running the command again shows the same address. Add `--force` to replace it. People who are already connected stay connected.
+
+> [!TIP]
+> Create links while the gateway is running. Messages that arrive while it is stopped are delivered to the next program that connects to `simplex-chat`, which would otherwise be the `login` command.
+
+To use nanobot in a group, invite it from an approved contact. It ignores invitations from anyone else.
 
 </details>
