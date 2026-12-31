@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -55,7 +56,11 @@ class FakeSimplex:
             return {"type": "userContactLinkDeleted"}
         if name == "/_send" and command.startswith("/_send @99 "):
             return _error("contactNotFound")
-        return {"type": "newChatItems", "chatItems": []}
+        if name == "/_send" and "gone.txt\"}" in command:
+            return _error("fileNotFound")
+        if name == "/freceive":
+            return {"type": "rcvFileAccepted"}
+        return {"type": "newChatItems", "chatItems": [{"chatItem": {"meta": {"itemId": 77}}}]}
 
     async def handle(self, ws: ServerConnection) -> None:
         self._connections.append(ws)
@@ -89,7 +94,7 @@ def _error(kind: str) -> dict[str, Any]:
 
 def _message(
     text: str, *, item_id: int = 10, group: dict[str, Any] | None = None, content: str = "rcvMsgContent",
-    contact: dict[str, Any] = CONTACT, **item: Any,
+    contact: dict[str, Any] = CONTACT, kind: str = "text", **item: Any,
 ) -> dict[str, Any]:
     meta = {"itemId": item_id, "itemText": text, **item.pop("meta", {})}
     chat = (
@@ -99,7 +104,7 @@ def _message(
     direction = {"type": "groupRcv", "groupMember": group} if group is not None else {"type": "directRcv"}
     return {"chatInfo": chat, "chatItem": {
         "chatDir": direction, "meta": meta,
-        "content": {"type": content, "msgContent": {"type": "text", "text": text}}, **item,
+        "content": {"type": content, "msgContent": {"type": kind, "text": text}}, **item,
     }}
 
 
@@ -206,10 +211,140 @@ async def test_live_message_is_delivered_once_when_complete(field: str) -> None:
         assert [(await _next(channel)).content for _ in range(2)] == ["hello world", "next"]
 
 
-async def test_attachment_is_reported_instead_of_dropped() -> None:
+def _file(path: Path | None = None, **fields: Any) -> dict[str, Any]:
+    source = {"fileSource": {"filePath": str(path)}} if path else {}
+    return {"fileId": 5, "fileName": "a b.pdf", "fileSize": 9, **source, **fields}
+
+
+async def test_file_is_downloaded_before_the_message_reaches_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runtime_module, "get_media_dir", lambda _name: tmp_path)
     async with _running() as (channel, fake):
-        await fake.emit(_new(_message("", file={"fileName": "notes.pdf"})))
-        assert "notes.pdf" in (await _next(channel)).content
+        await fake.emit(_new(_message("read this", kind="file", file=_file())))
+        await _until(lambda: fake.sent("/freceive 5 encrypt=off "))
+        assert channel.bus.inbound_size == 0
+        path = Path(fake.sent("/freceive")[0].split("encrypt=off ")[1])
+        assert path.parent == tmp_path and path.name.endswith("_a b.pdf")
+
+        path.write_text("body")
+        done = _message("read this", kind="file", file=_file(path))
+        await fake.emit({"type": "rcvFileComplete", "chatItem": done})
+        message = await _next(channel)
+        assert message.content == f"read this\n[file: {path}]"
+        assert message.media == [str(path)]
+
+
+async def test_voice_message_is_transcribed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "voice.m4a"
+    path.write_bytes(b"audio")
+
+    async def transcribe(_self: Any, _path: Any) -> str:
+        return "call me"
+
+    monkeypatch.setattr(SimplexChannel, "transcribe_audio", transcribe)
+    async with _running() as (channel, fake):
+        await fake.emit({"type": "rcvFileComplete", "chatItem": _message("", kind="voice", file=_file(path))})
+        message = await _next(channel)
+        assert (message.content, message.media) == ("[transcription: call me]", [str(path)])
+
+
+async def test_unavailable_files_are_reported_to_the_agent() -> None:
+    async with _running() as (channel, fake):
+        await fake.emit(_new(_message("", kind="file", file=_file(fileSize=10**9))))
+        assert "a b.pdf - too large" in (await _next(channel)).content
+        assert not fake.sent("/freceive")
+        failed = _message("", kind="file", file=_file())
+        await fake.emit({"type": "rcvFileError", "chatItem_": failed})
+        assert "a b.pdf - download failed" in (await _next(channel)).content
+
+
+async def test_files_from_unapproved_senders_are_never_downloaded(tmp_path: Path) -> None:
+    path = tmp_path / "x.pdf"
+    path.write_text("body")
+    async with _running(allow_from=[]) as (channel, fake):
+        await fake.emit(_new(_message("", kind="file", file=_file())))
+        await _until(lambda: fake.sent("/_send @4 "))
+        done = _message("", kind="file", file=_file(path))
+        await fake.emit({"type": "rcvFileComplete", "chatItem": done})
+        await fake.emit(_new(_message("again", item_id=11)))
+        await _until(lambda: len(fake.sent("/_send @4 ")) == 2)
+        assert not fake.sent("/freceive")
+        assert channel.bus.inbound_size == 0
+
+
+async def test_images_and_files_are_sent_and_a_missing_file_is_reported(tmp_path: Path) -> None:
+    from PIL import Image
+
+    image, document = tmp_path / "photo.png", tmp_path / "notes.txt"
+    Image.effect_noise((1200, 900), 90).convert("RGB").save(image)
+    document.write_text("notes")
+    async with _running() as (channel, fake):
+        media = [str(image), str(document), str(tmp_path / "gone.txt")]
+        await channel.send(OutboundMessage("simplex", "@4", "here", media=media))
+        sent = [json.loads(command.split(" json ")[1])[0] for command in fake.sent("/_send @4 ")]
+        text, photo, file, missing, notice = sent
+        assert text["msgContent"]["text"] == "here"
+        assert photo["msgContent"]["type"] == "image" and photo["fileSource"] == {"filePath": str(image)}
+        assert len(json.dumps(photo)) < 15_000
+        assert file["msgContent"]["type"] == "file" and file["fileSource"] == {"filePath": str(document)}
+        assert missing["fileSource"] and "gone.txt could not be sent" in notice["msgContent"]["text"]
+
+
+async def test_reply_is_streamed_into_one_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runtime_module, "_STREAM_INTERVAL_S", 0)
+    async with _running() as (channel, fake):
+        await channel.send_delta("@4", "Hel", stream_id="s")
+        await channel.send_delta("@4", "lo", stream_id="s")
+        await channel.send_delta("@4", " world", stream_id="s", stream_end=True)
+        assert len(fake.sent("/_send @4 live=on json ")) == len(fake.sent("/_send")) == 1
+        live, final = fake.sent("/_update item @4 77 ")
+        assert " live=on json " in live and "Hello" in live
+        assert " live=on " not in final and "Hello world" in final
+
+
+async def test_finished_stream_survives_a_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runtime_module, "_STREAM_INTERVAL_S", 0)
+    async with _running() as (channel, fake):
+        await channel.send_delta("@4", "one ", stream_id="s")
+        client, channel._client = channel._client, None
+        await channel.send_delta("@4", "two ", stream_id="s")
+        with pytest.raises(ChannelNotReadyError):
+            await channel.send_delta("@4", "three", stream_id="s", stream_end=True)
+        channel._client = client
+        await channel.send_delta("@4", "three", stream_id="s", stream_end=True)
+        assert '"one two three"' in fake.sent("/_update")[-1]
+
+
+async def test_long_stream_continues_in_more_messages(monkeypatch: pytest.MonkeyPatch) -> None:
+    text = "word " * 6000
+    async with _running() as (channel, fake):
+        await channel.send_delta("@4", text, stream_id="s")
+        await channel.send_delta("@4", "", stream_id="s", stream_end=True)
+        commands = [fake.sent("/_update")[-1], *fake.sent("/_send @4 json ")]
+        contents = [json.loads(command.split(" json ")[1]) for command in commands]
+        texts = [(item[0] if isinstance(item, list) else item)["msgContent"]["text"] for item in contents]
+        assert " ".join(texts).split() == text.split()
+
+
+async def test_reaction_shows_until_the_reply_is_sent() -> None:
+    async with _running() as (channel, fake):
+        await fake.emit(_new(_message("hi")))
+        message = await _next(channel)
+        assert fake.sent('/_reaction @4 10 on {"type": "emoji", "emoji": "👍"}')
+        assert not fake.sent("/_reaction @4 10 off")
+        await channel.send(OutboundMessage("simplex", "@4", "hello", metadata=message.metadata))
+        assert len(fake.sent("/_reaction @4 10 off")) == 1
+
+
+async def test_replies_carry_quotes_in_both_directions() -> None:
+    async with _running(reply_to_message=True) as (channel, fake):
+        quoted = {"chatDir": {"type": "directSnd"}, "content": {"type": "text", "text": "42"}}
+        await fake.emit(_new(_message("why?", quotedItem=quoted)))
+        message = await _next(channel)
+        assert message.content == "[Reply to bot: 42]\nwhy?"
+        await channel.send(OutboundMessage("simplex", "@4", "because", metadata=message.metadata))
+        assert '"quotedItemId": 10' in fake.sent("/_send @4 ")[0]
 
 
 async def test_event_before_a_reply_does_not_block_the_command() -> None:
