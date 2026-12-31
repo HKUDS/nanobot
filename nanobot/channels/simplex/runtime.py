@@ -17,8 +17,9 @@ from pydantic import Field, model_validator
 
 from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent
+from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.simplex.client import SimplexClient, SimplexCommandError
 from nanobot.config.paths import get_media_dir
@@ -160,9 +161,17 @@ class SimplexChannel(BaseChannel):
         self._live_items: set[tuple[str, Any]] = set()
         self._reactions: set[tuple[str, str]] = set()
         self._stream_bufs: dict[str, _StreamBuf] = {}
+        self._tool_hints: dict[str, list[str]] = {}
 
     async def start(self) -> None:
         self._running = True
+        unsubscribe = self.bus.subscribe(self._on_turn_completed, TurnCompleted)
+        try:
+            await self._keep_connected()
+        finally:
+            unsubscribe()
+
+    async def _keep_connected(self) -> None:
         failures = 0
         while self._running:
             try:
@@ -174,6 +183,13 @@ class SimplexChannel(BaseChannel):
             if self._running:
                 await asyncio.sleep(_RETRY_DELAYS_S[min(failures, len(_RETRY_DELAYS_S) - 1)])
                 failures += 1
+
+    async def _on_turn_completed(self, event: TurnCompleted) -> None:
+        ctx = event.context
+        if ctx.channel == self.name:
+            await self.bus.publish_event(
+                TurnEndEvent(), channel=self.name, chat_id=ctx.chat_id, metadata=ctx.metadata,
+            )
 
     async def stop(self) -> None:
         self._running = False
@@ -359,12 +375,29 @@ class SimplexChannel(BaseChannel):
         self._require_client()
         if msg.chat_id[:1] not in ("@", "#") or not msg.chat_id[1:].isdigit():
             raise DeliveryRejectedError("invalid SimpleX chat ID")
-        if not isinstance(msg.event, ProgressEvent):
+        progress = msg.event if isinstance(msg.event, ProgressEvent) else None
+        if progress is None:
             await self._set_reaction(msg.chat_id, str(msg.metadata.get("message_id")), on=False)
         text = msg.content.strip()
+        if progress and progress.tool_hint and not msg.media:
+            if text:
+                self._tool_hints.setdefault(msg.chat_id, []).append(text)
+            return
+        # Empty progress events arrive between tool calls and must not split the group.
+        if progress is None or text or msg.media:
+            await self._flush_tool_hints(msg.chat_id)
         messages = [_text_message(chunk) for chunk in split_text(text)] if text else []
         messages += [await _media_message(path) for path in msg.media]
         await self._send_messages(msg.chat_id, messages, msg.metadata)
+
+    async def _flush_tool_hints(self, chat_id: str) -> None:
+        if not (hints := self._tool_hints.pop(chat_id, None)):
+            return
+        try:
+            await self._send_messages(chat_id, [_text_message(chunk) for chunk in split_text("\n".join(hints))], {})
+        except Exception as exc:
+            # Losing the hints must not stop the reply that follows them.
+            self.logger.warning("Could not send SimpleX tool hints: {}", exc)
 
     async def _send_messages(
         self, chat_id: str, messages: list[dict[str, Any]], metadata: dict[str, Any], *, started: bool = False,
@@ -420,6 +453,8 @@ class SimplexChannel(BaseChannel):
         merge_next: bool = False,
     ) -> None:
         metadata = metadata or {}
+        if delta.strip() or (stream_end and not resuming and not merge_next):
+            await self._flush_tool_hints(chat_id)
         buf = self._stream_bufs.get(chat_id)
         if buf is None or buf.stream_id != stream_id:
             buf = self._stream_bufs[chat_id] = _StreamBuf(stream_id)

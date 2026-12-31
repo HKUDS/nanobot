@@ -13,7 +13,9 @@ from websockets.asyncio.server import ServerConnection, serve
 
 from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
+from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
 from nanobot.channels.simplex import client as client_module
 from nanobot.channels.simplex import runtime as runtime_module
 from nanobot.channels.simplex.runtime import SimplexChannel, SimplexConfig, split_text
@@ -360,6 +362,27 @@ async def test_reaction_shows_until_the_reply_is_sent() -> None:
         assert not fake.sent("/_reaction @4 10 off")
         await channel.send(OutboundMessage("simplex", "@4", "hello", metadata=message.metadata))
         assert len(fake.sent("/_reaction @4 10 off")) == 1
+
+
+@pytest.mark.parametrize("ending", ["message", "stream", "turn_end"])
+async def test_tool_hints_are_grouped_into_one_message_before_the_reply(ending: str) -> None:
+    async with _running() as (channel, fake):
+        for hint in ("search DXY", "fetch example.com", "fetch example.org"):
+            await channel.send(OutboundMessage("simplex", "@4", hint, event=ProgressEvent(tool_hint=True)))
+            await channel.send(OutboundMessage("simplex", "@4", "", event=ProgressEvent()))
+        assert not fake.sent("/_send")
+        if ending == "message":
+            await channel.send(OutboundMessage("simplex", "@4", "107"))
+        elif ending == "stream":
+            await channel.send_delta("@4", "107", stream_id="s")
+        else:
+            await channel.bus.publish(TurnCompleted(RuntimeEventContext("simplex", "@4", "simplex:@4", {})))
+            message = await asyncio.wait_for(channel.bus.consume_outbound(), 5)
+            assert isinstance(message.event, TurnEndEvent)
+            await channel.send(message)
+        texts = [json.loads(command.split(" json ")[1])[0]["msgContent"]["text"] for command in fake.sent("/_send")]
+        hints = "search DXY\nfetch example.com\nfetch example.org"
+        assert texts == ([hints] if ending == "turn_end" else [hints, "107"])
 
 
 async def test_replies_carry_quotes_in_both_directions() -> None:
