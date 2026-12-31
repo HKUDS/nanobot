@@ -7,6 +7,7 @@ internal enum TrayStatus
     Stopped,
     Running,
     Busy,
+    ShutdownUnconfirmed,
     Error
 }
 
@@ -479,6 +480,7 @@ internal sealed class TrayAppContext : ApplicationContext
             TrayStatus.Starting => _strings.Starting,
             TrayStatus.SetupRequired => _strings.RuntimeSetupRequired,
             TrayStatus.Running => _strings.GatewayRunning,
+            TrayStatus.ShutdownUnconfirmed => _strings.ShutdownUnconfirmed,
             TrayStatus.Error => _strings.StatusCheckFailed,
             _ => _strings.GatewayStopped
         };
@@ -509,7 +511,7 @@ internal sealed class TrayAppContext : ApplicationContext
             TrayStatus.Running => _strings.GatewayRunning,
             TrayStatus.SetupRequired => _strings.TooltipSetupRequired,
             TrayStatus.Busy => _strings.TooltipWorking,
-            TrayStatus.Error => _strings.TooltipAttentionRequired,
+            TrayStatus.Error or TrayStatus.ShutdownUnconfirmed => _strings.TooltipAttentionRequired,
             _ => _strings.GatewayStopped
         };
         _notifyIcon.Text = TrayStrings.ClampNotifyIconText($"{DesktopChannel.DisplayName} - {tooltipStatus}");
@@ -582,8 +584,8 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             AppLog.Error("Gateway stop during exit failed.", ex);
             _busy = _quitting = false;
-            _status = TrayStatus.Error;
-            _customStatusText = _strings.ShutdownUnconfirmed;
+            _status = TrayStatus.ShutdownUnconfirmed;
+            _customStatusText = null;
             RefreshMenu();
             _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, _strings.ShutdownUnconfirmed, ToolTipIcon.Error);
             return;
