@@ -184,12 +184,24 @@ async def test_unknown_contact_gets_a_pairing_code_and_never_reaches_the_agent()
         assert channel.bus.inbound_size == 0
 
 
-async def test_recreated_contact_does_not_inherit_an_approval() -> None:
+async def test_recreated_contact_does_not_inherit_approval_or_history() -> None:
     async with _running() as (channel, fake):
+        await fake.emit(_new(_message("private", item_id=1)))
+        original = await _next(channel)
         other = {**CONTACT, "createdAt": "2027-01-01T00:00:00Z"}
         await fake.emit(_new(_message("hi", contact=other)))
         await _until(lambda: fake.sent("/_send @4 "))
         assert channel.bus.inbound_size == 0
+
+        channel.config.allow_from.append("contact:4:20270101000000")
+        await fake.emit(_new(
+            _message("hello", item_id=11, contact=other),
+            _message("again", item_id=12, contact=other),
+        ))
+        first, second = await _next(channel), await _next(channel)
+        assert original.chat_id == first.chat_id == "@4"
+        assert original.session_key != first.session_key
+        assert first.session_key == second.session_key
 
 
 async def test_group_policy_and_member_identity() -> None:
@@ -205,6 +217,7 @@ async def test_group_policy_and_member_identity() -> None:
         first, second = await _next(channel), await _next(channel)
         assert (first.content, first.chat_id, first.sender_id) == ("alice: @bot hey", "#2", ALICE)
         assert second.content == "alice: and?"
+        assert first.session_key == second.session_key == "simplex:#2"
         assert channel.bus.inbound_size == 0
         assert not fake.sent("/_send")
 
@@ -278,26 +291,47 @@ async def test_long_unicode_file_name_fits_the_file_system(
         assert len(path.name.encode()) <= 255
 
 
-async def test_voice_message_is_transcribed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_voice_message_is_transcribed_only_within_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     path = tmp_path / "voice.m4a"
-    path.write_bytes(b"audio")
+    limit = 20 * 1024 * 1024
+    with path.open("wb") as audio:
+        audio.truncate(limit)
+    transcribed: list[str] = []
 
-    async def transcribe(_self: Any, _path: Any) -> str:
+    async def transcribe(_self: Any, audio_path: str) -> str:
+        transcribed.append(audio_path)
         return "call me"
 
     monkeypatch.setattr(SimplexChannel, "transcribe_audio", transcribe)
     async with _running() as (channel, fake):
-        await fake.emit({"type": "rcvFileComplete", "chatItem": _message("", kind="voice", file=_file(path))})
+        voice = _file(path, fileName=path.name, fileSize=limit)
+        await fake.emit({"type": "rcvFileComplete", "chatItem": _message("", kind="voice", file=voice)})
         message = await _next(channel)
         assert (message.content, message.media) == ("[transcription: call me]", [str(path)])
 
+        # An auto-accepted file can arrive without a download request from nanobot.
+        with path.open("ab") as audio:
+            audio.write(b"x")
+        larger = _message("listen", item_id=11, kind="voice", file=voice)
+        await fake.emit({"type": "rcvFileComplete", "chatItem": larger})
+        message = await _next(channel)
+        assert (message.content, message.media) == ("listen\n[voice: voice.m4a - too large]", [])
+        assert transcribed == [str(path)]
 
-async def test_unavailable_files_are_reported_to_the_agent() -> None:
+
+async def test_unavailable_files_are_reported_to_the_agent(tmp_path: Path) -> None:
     async with _running() as (channel, fake):
         await fake.emit(_new(_message("", kind="file", file=_file(fileSize=10**9))))
         assert "a b.pdf - too large" in (await _next(channel)).content
         assert not fake.sent("/freceive")
-        failed = _message("", kind="file", file=_file())
+        # A late completion for the rejected file must not start another turn.
+        path = tmp_path / "a b.pdf"
+        path.touch()
+        late = _message("", kind="file", file=_file(path, fileSize=10**9))
+        await fake.emit({"type": "rcvFileComplete", "chatItem": late})
+        failed = _message("", item_id=11, kind="file", file=_file(fileId=6))
         await fake.emit({"type": "rcvFileError", "chatItem_": failed})
         assert "a b.pdf - download failed" in (await _next(channel)).content
 

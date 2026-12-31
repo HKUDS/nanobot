@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import stat
 import time
 from contextlib import suppress
 from dataclasses import dataclass
@@ -301,7 +302,12 @@ class SimplexChannel(BaseChannel):
         if allowed and file:
             kind = msg_content.get("type")
             kind = kind if kind in ("image", "video", "voice") else "file"
-            if download_ended:
+            if int(file.get("fileSize") or 0) > _MAX_ATTACHMENT_BYTES:
+                if download_ended:
+                    # The original offer already reported this file as too large.
+                    return
+                marker = f"[{kind}: {file.get('fileName')} - too large]"
+            elif download_ended:
                 marker, media = await self._received_file(kind, file)
             elif failure := await self._start_download(file):
                 marker = f"[{kind}: {file.get('fileName')} - {failure}]"
@@ -313,6 +319,7 @@ class SimplexChannel(BaseChannel):
         await self._handle_message(
             sender_id=sender_id,
             chat_id=chat_id,
+            session_key=None if is_group else f"{self.name}:{sender_id}",
             content="\n".join(part for part in (_reply_context(item), text, marker) if part),
             media=media,
             metadata={"message_id": str(item_id), "is_group": is_group},
@@ -320,8 +327,6 @@ class SimplexChannel(BaseChannel):
         )
 
     async def _start_download(self, file: dict[str, Any]) -> str | None:
-        if int(file.get("fileSize") or 0) > _MAX_ATTACHMENT_BYTES:
-            return "too large"
         name = safe_filename(str(file.get("fileName") or "attachment"))
         name = name.encode()[-200:].decode(errors="ignore")
         path = get_media_dir("simplex") / f"{uuid4().hex[:12]}_{name}"
@@ -337,8 +342,14 @@ class SimplexChannel(BaseChannel):
 
     async def _received_file(self, kind: str, file: dict[str, Any]) -> tuple[str, list[str]]:
         path = str(_record(file.get("fileSource")).get("filePath") or "")
-        if _record(file.get("fileStatus")).get("type") != "rcvComplete" or not Path(path).is_file():
+        try:
+            info = Path(path).stat() if _record(file.get("fileStatus")).get("type") == "rcvComplete" else None
+        except OSError:
+            info = None
+        if info is None or not stat.S_ISREG(info.st_mode):
             return f"[{kind}: {file.get('fileName')} - download failed]", []
+        if info.st_size > _MAX_ATTACHMENT_BYTES:
+            return f"[{kind}: {file.get('fileName')} - too large]", []
         if kind == "voice" and (transcription := await self.transcribe_audio(path)):
             return f"[transcription: {transcription}]", [path]
         return f"[{kind}: {path}]", [path]
