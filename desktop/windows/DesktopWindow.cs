@@ -13,6 +13,10 @@ internal sealed class DesktopWindowUnavailableException : Exception
 
 internal sealed partial class DesktopWindow : Form
 {
+    private TrayStrings _strings = TrayStrings.For(null);
+    public event EventHandler<string>? LocaleChanged;
+    public void SetStrings(TrayStrings strings) => _strings = strings;
+
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
     private readonly Label _status = new()
     {
@@ -53,7 +57,7 @@ internal sealed partial class DesktopWindow : Form
         var origin = new Uri(endpoints.WebUiUrl);
         if (_webView.CoreWebView2 is null || _navigationFailed)
         {
-            ShowStatus("Opening nanobot…");
+            ShowStatus(_strings.WindowOpening);
         }
         ShowAndActivate();
 
@@ -72,12 +76,12 @@ internal sealed partial class DesktopWindow : Form
         {
             Hide();
             throw new DesktopWindowUnavailableException(
-                "Nanobot needs the Microsoft Edge WebView2 Runtime to open its desktop window.",
+                _strings.WebViewMissingMessage,
                 ex);
         }
         catch
         {
-            if (_status.Visible) ShowStatus("Could not open nanobot. Please retry from the tray.");
+            if (_status.Visible) ShowStatus(_strings.WindowOpenRetry);
             throw;
         }
 
@@ -176,6 +180,17 @@ internal sealed partial class DesktopWindow : Form
                 if (eventArgs.IsUserInitiated)
                     await OpenExternalAsync(eventArgs.Uri);
             };
+            // The WebUI sets lang both during startup and on language changes.
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("""
+                if (window === window.top) {
+                    document.addEventListener('DOMContentLoaded', () => {
+                        const root = document.documentElement;
+                        const sync = () => chrome.webview.postMessage({ nanobotLocale: root.lang });
+                        new MutationObserver(sync).observe(root, { attributeFilter: ['lang'] });
+                        sync();
+                    }, { once: true });
+                }
+                """);
             core.PermissionRequested += (_, eventArgs) =>
             {
                 var staysLocal = _allowedOrigin is not null
@@ -189,7 +204,7 @@ internal sealed partial class DesktopWindow : Form
             core.ProcessFailed += (_, _) =>
             {
                 _navigationFailed = true;
-                ShowStatus("Nanobot's desktop view stopped. Close and reopen this window to retry.");
+                ShowStatus(_strings.WindowViewStopped);
             };
         }
 
@@ -203,13 +218,18 @@ internal sealed partial class DesktopWindow : Form
             !Uri.TryCreate(args.Source, UriKind.Absolute, out var page) ||
             !DesktopNavigationPolicy.HasSameOrigin(page, origin)) return;
 
+        if (TrayStrings.ReadLocale(args.WebMessageAsJson) is { } locale)
+        {
+            LocaleChanged?.Invoke(this, locale);
+            return;
+        }
+
         // Uri equality ignores fragment-only changes between chats.
         var fragment = _bootstrapFragment;
         bool Current() => !IsDisposed && Visible && _webView.Visible && !_navigationFailed && ActiveForm == this
             && _allowedOrigin == origin && _bootstrapFragment == fragment
             && _webView.Source?.AbsoluteUri == page.AbsoluteUri;
         if (!Current()) return;
-        var chinese = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
         _choosingDocument = true;
         try
         {
@@ -217,8 +237,8 @@ internal sealed partial class DesktopWindow : Form
             var document = await DesktopDocument.ResolveAsync(origin, fragment, ticket);
             var file = document.FilePath;
             if (!Current()) return;
-            var open = new TaskDialogButton(chinese ? "打开" : "Open") { Enabled = DesktopDocument.IsDocument(file) };
-            var reveal = new TaskDialogButton(chinese ? "在文件资源管理器中显示" : "Show in File Explorer");
+            var open = new TaskDialogButton(_strings.DocumentOpen) { Enabled = DesktopDocument.IsDocument(file) };
+            var reveal = new TaskDialogButton(_strings.DocumentReveal);
             var choice = TaskDialog.ShowDialog(this, new TaskDialogPage
             {
                 Caption = Text, Heading = Path.GetFileName(file), Text = Path.GetDirectoryName(file),
@@ -233,7 +253,7 @@ internal sealed partial class DesktopWindow : Form
         }
         catch (Exception)
         {
-            if (Current()) MessageBox.Show(this, chinese ? "无法打开文件。" : "Document unavailable.",
+            if (Current()) MessageBox.Show(this, _strings.DocumentUnavailable,
                 Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { _choosingDocument = false; }
@@ -278,7 +298,7 @@ internal sealed partial class DesktopWindow : Form
         }
 
         _navigationFailed = true;
-        ShowStatus($"Nanobot could not load its local WebUI ({eventArgs.WebErrorStatus}).");
+        ShowStatus(string.Format(_strings.WindowLoadFailedFormat, eventArgs.WebErrorStatus));
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)

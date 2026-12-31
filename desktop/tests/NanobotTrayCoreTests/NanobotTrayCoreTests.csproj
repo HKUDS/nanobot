@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\windows\TrayStrings.cs" Link="TrayStrings.cs" />
+    <EmbeddedResource Include="..\..\windows\Locales\*.json" LogicalName="Tray.%(Filename).json" WithCulture="false" />
     <Compile Include="..\..\windows\TitlebarLayout.cs" Link="TitlebarLayout.cs" />
     <Compile Include="..\..\windows\SingleInstance.cs" Link="SingleInstance.cs" />
     <Compile Include="..\..\windows\DesktopChannel.cs" Link="DesktopChannel.cs" />

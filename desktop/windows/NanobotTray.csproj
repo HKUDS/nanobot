@@ -27,6 +27,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Locales\*.json" LogicalName="Tray.%(Filename).json" WithCulture="false" />
     <InternalsVisibleTo Include="NanobotTraySmoke" />
     <PackageReference Include="Microsoft.Web.WebView2"
                       Version="$(WebView2Version)"
