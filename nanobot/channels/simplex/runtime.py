@@ -327,9 +327,9 @@ class SimplexChannel(BaseChannel):
         path = get_media_dir("simplex") / f"{uuid4().hex[:12]}_{name}"
         try:
             response = await self._require_client().command(f"/freceive {file.get('fileId')} encrypt=off {path}")
-        except SimplexCommandError as exc:
+        except (SimplexCommandError, ChannelNotReadyError, OSError) as exc:
             # simplex-chat started with --auto-accept-files is already downloading it.
-            if "fileAlreadyReceiving" in exc.kinds:
+            if isinstance(exc, SimplexCommandError) and "fileAlreadyReceiving" in exc.kinds:
                 return None
             self.logger.warning("Could not download a SimpleX file: {}", exc)
             return "download failed"

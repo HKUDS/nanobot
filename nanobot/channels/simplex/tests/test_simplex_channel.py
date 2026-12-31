@@ -300,6 +300,23 @@ async def test_unavailable_files_are_reported_to_the_agent() -> None:
         assert "a b.pdf - download failed" in (await _next(channel)).content
 
 
+async def test_message_survives_a_disconnect_before_its_download_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def disconnected(_command: str) -> dict[str, Any]:
+        raise ChannelNotReadyError("simplex-chat is not connected")
+
+    async with _running(react_emoji="") as (channel, fake):
+        monkeypatch.setattr(channel._client, "command", disconnected)
+        await fake.emit(_new(_message("read this", kind="file", file=_file())))
+        assert (await _next(channel)).content == "read this\n[file: a b.pdf - download failed]"
+
+
+async def test_group_member_whose_contact_was_deleted_is_identified_by_membership() -> None:
+    member = {"groupId": 2, "memberId": "bWVtYmVy", "memberContactId": 9, "localDisplayName": "bob"}
+    async with _running(group_policy="open", allow_from=["member:2:bWVtYmVy"]) as (channel, fake):
+        await fake.emit(_new(_message("hi", group=member)))
+        assert (await _next(channel)).sender_id == "member:2:bWVtYmVy"
+
+
 async def test_files_from_unapproved_senders_are_never_downloaded(tmp_path: Path) -> None:
     path = tmp_path / "x.pdf"
     path.write_text("body")
