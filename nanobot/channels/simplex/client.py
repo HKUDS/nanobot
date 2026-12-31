@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any, cast
 from uuid import uuid4
 
@@ -58,43 +58,42 @@ class SimplexClient:
 
     async def _read(self) -> None:
         try:
-            async for raw in self._ws:
-                try:
-                    payload: object = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(payload, dict):
-                    continue
-                frame = cast(dict[str, Any], payload)
-                response = frame.get("resp")
-                if not isinstance(response, dict):
-                    continue
-                corr_id = frame.get("corrId")
-                if not corr_id:
-                    self._events.put_nowait(cast(dict[str, Any], response))
-                elif (future := self._pending.pop(corr_id, None)) and not future.done():
-                    future.set_result(cast(dict[str, Any], response))
-        except ConnectionClosed:
-            pass
+            with suppress(ConnectionClosed):
+                async for raw in self._ws:
+                    self._on_frame(raw)
         finally:
             for future in self._pending.values():
                 if not future.done():
                     future.set_exception(ConnectionError("simplex-chat disconnected"))
-            self._pending.clear()
             self._events.put_nowait(None)
+
+    def _on_frame(self, raw: str | bytes) -> None:
+        try:
+            payload: object = json.loads(raw)
+        except ValueError:
+            return
+        frame = cast(dict[str, Any], payload) if isinstance(payload, dict) else {}
+        response = frame.get("resp")
+        if not isinstance(response, dict):
+            return
+        corr_id = frame.get("corrId")
+        if not corr_id:
+            self._events.put_nowait(cast(dict[str, Any], response))
+        elif (future := self._pending.get(corr_id)) and not future.done():
+            future.set_result(cast(dict[str, Any], response))
 
     async def command(self, command: str) -> dict[str, Any]:
         corr_id = uuid4().hex
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._pending[corr_id] = future
         try:
-            try:
+            async with asyncio.timeout(_COMMAND_TIMEOUT_S):
                 await self._ws.send(json.dumps({"corrId": corr_id, "cmd": command}, ensure_ascii=False))
-            except ConnectionClosed as exc:
-                raise ChannelNotReadyError("simplex-chat is not connected") from exc
-            response = await asyncio.wait_for(future, _COMMAND_TIMEOUT_S)
+                response = await future
+        except ConnectionClosed as exc:
+            raise ChannelNotReadyError("simplex-chat is not connected") from exc
         finally:
-            self._pending.pop(corr_id, None)
+            del self._pending[corr_id]
         if response.get("type") == "chatCmdError":
             raise SimplexCommandError(response)
         return response

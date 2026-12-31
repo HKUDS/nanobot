@@ -213,7 +213,8 @@ async def test_live_message_is_delivered_once_when_complete(field: str) -> None:
 
 def _file(path: Path | None = None, **fields: Any) -> dict[str, Any]:
     source = {"fileSource": {"filePath": str(path)}} if path else {}
-    return {"fileId": 5, "fileName": "a b.pdf", "fileSize": 9, **source, **fields}
+    status = {"type": "rcvComplete" if path else "rcvInvitation"}
+    return {"fileId": 5, "fileName": "a b.pdf", "fileSize": 9, "fileStatus": status, **source, **fields}
 
 
 async def test_file_is_downloaded_before_the_message_reaches_the_agent(
@@ -233,6 +234,18 @@ async def test_file_is_downloaded_before_the_message_reaches_the_agent(
         message = await _next(channel)
         assert message.content == f"read this\n[file: {path}]"
         assert message.media == [str(path)]
+
+
+async def test_long_unicode_file_name_fits_the_file_system(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runtime_module, "get_media_dir", lambda _name: tmp_path)
+    async with _running() as (_channel, fake):
+        await fake.emit(_new(_message("", kind="file", file=_file(fileName="报" * 90 + ".pdf"))))
+        await _until(lambda: fake.sent("/freceive 5 "))
+        path = Path(fake.sent("/freceive")[0].split("encrypt=off ")[1])
+        assert path.suffix == ".pdf"
+        assert len(path.name.encode()) <= 255
 
 
 async def test_voice_message_is_transcribed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -288,11 +301,11 @@ async def test_images_and_files_are_sent_and_a_missing_file_is_reported(tmp_path
         assert photo["msgContent"]["type"] == "image" and photo["fileSource"] == {"filePath": str(image)}
         assert len(json.dumps(photo)) < 15_000
         assert file["msgContent"]["type"] == "file" and file["fileSource"] == {"filePath": str(document)}
-        assert missing["fileSource"] and "gone.txt could not be sent" in notice["msgContent"]["text"]
+        assert missing["fileSource"] and "gone.txt - send failed" in notice["msgContent"]["text"]
 
 
 async def test_reply_is_streamed_into_one_message(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(runtime_module, "_STREAM_INTERVAL_S", 0)
+    monkeypatch.setattr(runtime_module, "_STREAM_EDIT_INTERVAL_S", 0)
     async with _running() as (channel, fake):
         await channel.send_delta("@4", "Hel", stream_id="s")
         await channel.send_delta("@4", "lo", stream_id="s")
@@ -304,7 +317,7 @@ async def test_reply_is_streamed_into_one_message(monkeypatch: pytest.MonkeyPatc
 
 
 async def test_finished_stream_survives_a_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(runtime_module, "_STREAM_INTERVAL_S", 0)
+    monkeypatch.setattr(runtime_module, "_STREAM_EDIT_INTERVAL_S", 0)
     async with _running() as (channel, fake):
         await channel.send_delta("@4", "one ", stream_id="s")
         client, channel._client = channel._client, None
