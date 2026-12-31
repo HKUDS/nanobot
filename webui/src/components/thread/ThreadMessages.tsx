@@ -892,7 +892,6 @@ function classifyMessageBlocks(units: DisplayUnit[], isStreaming: boolean, activ
     }
   });
   const currentTurnStartIndex = firstMatching < 0 ? latest : firstMatching;
-  let lastCompactionIndex: number | undefined;
   let lastUser: UIMessage | undefined;
   let lastReply: UIMessage | undefined;
   let groupStart = 0;
@@ -910,10 +909,7 @@ function classifyMessageBlocks(units: DisplayUnit[], isStreaming: boolean, activ
 
   for (let index = 0; index < units.length; index += 1) {
     const unit = units[index];
-    if (unit.type === "message" && unit.message.kind === "compaction") {
-      if (lastCompactionIndex !== undefined) result.suppressedUnitIndices.add(lastCompactionIndex);
-      lastCompactionIndex = index;
-    } else if (unit.type === "message") {
+    if (unit.type === "message" && unit.message.kind !== "compaction") {
       if (unit.message.role === "user") lastUser = unit.message;
       if (unit.message.role === "assistant") lastReply = unit.message;
     }

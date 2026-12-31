@@ -20,7 +20,7 @@ function makeSamples(prefix: string) {
   });
 }
 
-test("only the latest localized compaction is shown live and on replay across all supported locales", async ({ page }) => {
+test("all historical localized compaction boundaries stay visible live and on replay across all supported locales", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 900 });
   await page.addInitScript(() => {
@@ -67,30 +67,32 @@ test("only the latest localized compaction is shown live and on replay across al
       await setAppLanguage(locale);
     }, code);
 
+    const expectedTexts = [copy.succeeded];
+    await expect(notices).toHaveText(expectedTexts);
     if (localeIndex === 0) {
-      await expect(notices).toHaveText([copy.succeeded]);
       await expect(notices).not.toHaveAttribute("role", "status");
     }
 
     const samples = makeSamples(`loc-${localeIndex}`);
-    let latestText = copy.succeeded;
     for (const { reason, start, finish } of samples) {
       socket.send(JSON.stringify(start));
-      await expect(notices).toHaveText([copy.reasons[reason].started]);
-      await expect(notices).toHaveAttribute("aria-busy", "true");
-      const handle = await notices.elementHandle();
+      expectedTexts.push(copy.reasons[reason].started);
+      await expect(notices).toHaveText(expectedTexts);
+      const latest = notices.last();
+      await expect(latest).toHaveAttribute("aria-busy", "true");
+      const handle = await latest.elementHandle();
       socket.send(JSON.stringify(finish));
-      latestText = copy.reasons[reason][finish.phase];
-      await expect(notices).toHaveText([latestText]);
-      await expect(notices).toHaveAttribute("aria-busy", "false");
-      expect(await notices.evaluate((node, original) => node === original, handle)).toBe(true);
+      expectedTexts[expectedTexts.length - 1] = copy.reasons[reason][finish.phase];
+      await expect(notices).toHaveText(expectedTexts);
+      await expect(latest).toHaveAttribute("aria-busy", "false");
+      expect(await latest.evaluate((node, original) => node === original, handle)).toBe(true);
       history.push(start, finish);
     }
 
     await page.getByRole("button", { name: "Switch topic" }).click();
     await expect(notices).toHaveCount(0);
     await page.getByRole("button", { name: "Switch topic" }).click();
-    await expect(notices).toHaveText([latestText]);
+    await expect(notices).toHaveText(expectedTexts);
     await expect(page.locator('[data-context-compaction][role="status"]')).toHaveCount(0);
 
     if (reloadLocales.has(code)) {
@@ -98,14 +100,14 @@ test("only the latest localized compaction is shown live and on replay across al
       await page.reload();
       await chat.waitFor();
       await expect.poll(() => attached.has("answer-order")).toBe(true);
-      await expect(notices).toHaveText([latestText]);
+      await expect(notices).toHaveText(expectedTexts);
       await expect(page.locator('[data-context-compaction][role="status"]')).toHaveCount(0);
     }
 
     for (const theme of ["light", "dark"]) {
       await page.evaluate((value) => document.documentElement.classList.toggle("dark", value === "dark"), theme);
       expect(await page.locator("html").evaluate((node) => node.classList.contains("dark"))).toBe(theme === "dark");
-      await expect(notices).toHaveText([latestText]);
+      await expect(notices).toHaveText(expectedTexts);
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await notices.evaluateAll((nodes) => nodes.every((node) => {
@@ -116,6 +118,11 @@ test("only the latest localized compaction is shown live and on replay across al
     }
     await page.evaluate(() => document.documentElement.classList.remove("dark"));
     history = [legacy];
+    if (localeIndex < supportedLocales.length - 1) {
+      await page.getByRole("button", { name: "Switch topic" }).click();
+      await expect(notices).toHaveCount(0);
+      await page.getByRole("button", { name: "Switch topic" }).click();
+    }
   }
   expect(errors).toEqual([]);
 });

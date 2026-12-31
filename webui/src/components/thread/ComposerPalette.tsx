@@ -123,10 +123,11 @@ interface PaletteProps<T> extends SharedPaletteProps<T> {
   groupBy?: (item: T) => string;
   option: (item: T, selected: boolean) => Option;
   preview?: (item: T) => ReactNode;
+  footer?: ReactNode;
 }
 
 // Grouping must preserve the original indices used by keyboard selection and aria-activedescendant.
-function Palette<T>({ items, label, rowClass, groups, groupBy, option, preview,
+function Palette<T>({ items, label, rowClass, groups, groupBy, option, preview, footer,
   listboxId, selectedIndex, layout, isHero, onHover, onChoose }: PaletteProps<T>) {
   const index = Math.max(0, Math.min(selectedIndex, items.length - 1));
   const split = !!preview && !!items.length && layout.placement !== "beside";
@@ -180,7 +181,7 @@ function Palette<T>({ items, label, rowClass, groups, groupBy, option, preview,
       className={cn(
         floatingSurfaceElevationClassName,
         "composer-palette-surface z-30 overflow-hidden rounded-floating",
-        split ? "grid grid-cols-1 p-0 sm:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)] md:grid-cols-[minmax(0,18.5rem)_minmax(0,1fr)]" : "p-1.5",
+        split ? "grid grid-cols-1 p-0 sm:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)] md:grid-cols-[minmax(0,18.5rem)_minmax(0,1fr)]" : "flex flex-col p-1.5",
         layout.placement === "beside" ? "relative col-start-2 row-start-1 w-full" : cn(
           "absolute inset-x-0 mx-auto",
           layout.placement === "above" ? "bottom-full mb-2" : "top-full mt-2",
@@ -188,8 +189,8 @@ function Palette<T>({ items, label, rowClass, groups, groupBy, option, preview,
         ),
       )}
     >
-      <div ref={listRef} className={cn("min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain", split && "p-1.5")}
-        style={{ maxHeight: listMaxHeight }}>
+      <div ref={listRef} className={cn("min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain", split && "p-1.5")}
+        style={footer && !split ? undefined : { maxHeight: listMaxHeight }}>
         <Scrollbar compact />
         {(groups ?? [{ key: "", label }]).map(group => rows.has(group.key) && (
           <div key={group.key} role="group" aria-label={group.label} className={groups && "mt-1.5 first:mt-0"}>
@@ -198,6 +199,7 @@ function Palette<T>({ items, label, rowClass, groups, groupBy, option, preview,
           </div>
         ))}
       </div>
+      {!split && footer}
       {split && (
         <div aria-hidden data-palette-preview style={{ maxHeight: layout.maxHeight }}
           className="hidden min-w-0 flex-col overflow-hidden border-l border-border/55 bg-muted/[0.32] sm:flex dark:border-white/[0.06] dark:bg-black/[0.16]">
@@ -339,9 +341,18 @@ export function SkillPalette({ skills, ...props }: SharedPaletteProps<SkillPalet
     rowClass="min-h-[40px] flex-col items-stretch gap-0.5 py-2 sm:min-h-[36px] sm:py-1.5" />;
 }
 
-export function CliAppMentionPalette({ candidates, ...props }: SharedPaletteProps<MentionCandidate> & { candidates: MentionCandidate[] }) {
+export function CliAppMentionPalette({ candidates, truncatedCount = 0, ...props }: SharedPaletteProps<MentionCandidate> & { candidates: MentionCandidate[]; truncatedCount?: number }) {
   const { t } = useTranslation();
   const groups = (["session", "cli", "mcp"] as const).map(key => ({ key, label: t(`thread.composer.mentions.${key}Group`) }));
+  const footer = truncatedCount > 0 ? (
+    <div
+      data-testid="mention-palette-truncated-footer"
+      onMouseDown={event => event.preventDefault()}
+      className="shrink-0 border-t border-border/45 px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground/80 dark:border-white/[0.06]"
+    >
+      {t("thread.composer.mentions.moreHint", { count: truncatedCount })}
+    </div>
+  ) : undefined;
   function option(candidate: MentionCandidate, selected: boolean) {
     const { name, kind, displayName } = candidate;
     const color = kind === "session" ? candidate.mention.id ? sessionHandleColor(candidate.mention.id) : INLINE_TOKEN_HIGHLIGHT_COLOR : undefined;
@@ -369,7 +380,7 @@ export function CliAppMentionPalette({ candidates, ...props }: SharedPaletteProp
     };
   }
   return <Palette {...props} items={candidates} label={t("thread.composer.mentions.ariaLabel")} groups={groups}
-    groupBy={candidate => candidate.kind} option={option} rowClass="touch-target min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5" />;
+    groupBy={candidate => candidate.kind} option={option} footer={footer} rowClass="touch-target min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5" />;
 }
 
 function MentionCandidateLogo({ candidate, selected }: {

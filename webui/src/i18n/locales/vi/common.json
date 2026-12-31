@@ -441,7 +441,8 @@
     "closeAction": "Đóng trò chuyện tạm thời: {{title}}",
     "disconnectedToast": "Kết nối bị gián đoạn. Cuộc trò chuyện tạm thời được giữ ở chế độ chỉ đọc để bạn sao chép nội dung.",
     "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này.",
-    "closingToast": "Cuộc trò chuyện tạm thời sẽ được đóng"
+    "closingToast": "Cuộc trò chuyện tạm thời sẽ được đóng",
+    "badge": "Tạm thời"
   },
   "shortcuts": {
     "title": "Phím tắt",
@@ -2100,7 +2101,8 @@
         "disabled": "Đã tạm dừng",
         "local": "Đang chờ kích hoạt",
         "none": "Không có lần chạy tiếp theo"
-      }
+      },
+      "triggerNeedsAttention": "Tác vụ tự động của cuộc trò chuyện này (cần xử lý)"
     },
     "composer": {
       "placeholder": "Nhập / để xem lệnh, @ để chọn cuộc trò chuyện hoặc ứng dụng, $ để chọn kỹ năng",
@@ -2260,7 +2262,8 @@
         "cliTitle": "Ứng dụng CLI: {{name}}",
         "mcpTitle": "Máy chủ MCP: {{name}}",
         "sessionBadge": "Cuộc trò chuyện Nanobot",
-        "sessionDescription": "Tham chiếu @{{name}} như cuộc trò chuyện trước"
+        "sessionDescription": "Tham chiếu @{{name}} như cuộc trò chuyện trước",
+        "moreHint": "+{{count}} mục nữa, tiếp tục nhập để lọc"
       },
       "workspace": {
         "accessAria": "Chế độ truy cập không gian làm việc",
@@ -2634,7 +2637,9 @@
     "continue": "Tiếp tục",
     "providerLabel": "Nhà cung cấp",
     "modelLabel": "Mô hình",
-    "errorSummaryLabel": "Lỗi"
+    "errorSummaryLabel": "Lỗi",
+    "resuming": "Đang tiếp tục…",
+    "dismissing": "Đang bỏ qua…"
   },
   "diagram": {
     "graph": "Sơ đồ",
@@ -2813,7 +2818,8 @@
       "switchView": "Chuyển chế độ xem",
       "switchProject": "Chuyển dự án",
       "switchSession": "Chuyển phiên",
-      "archiveSession": "Lưu trữ phiên"
+      "archiveSession": "Lưu trữ phiên",
+      "moreSessionsInOverview": "+{{count}} mục nữa, xem tất cả trong Tổng quan"
     },
     "dialog": {
       "manual": "Dán đường dẫn",

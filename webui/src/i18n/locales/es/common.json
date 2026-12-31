@@ -441,7 +441,8 @@
     "closeAction": "Cerrar chat temporal: {{title}}",
     "disconnectedToast": "Conexión interrumpida. El chat temporal se mantiene en modo de solo lectura para que puedas copiar el contenido.",
     "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal.",
-    "closingToast": "El chat temporal se cerrará"
+    "closingToast": "El chat temporal se cerrará",
+    "badge": "Temporal"
   },
   "shortcuts": {
     "title": "Atajos de teclado",
@@ -2100,7 +2101,8 @@
         "disabled": "En pausa",
         "local": "Esperando activador",
         "none": "Sin próxima ejecución"
-      }
+      },
+      "triggerNeedsAttention": "Automatizaciones de este chat (requieren atención)"
     },
     "composer": {
       "placeholder": "Escribe / para ver comandos, @ para mencionar conversaciones o aplicaciones y $ para elegir habilidades",
@@ -2260,7 +2262,8 @@
         "cliTitle": "Aplicación CLI: {{name}}",
         "mcpTitle": "Servidor MCP: {{name}}",
         "sessionBadge": "Conversación de Nanobot",
-        "sessionDescription": "Referenciar @{{name}} como chat anterior"
+        "sessionDescription": "Referenciar @{{name}} como chat anterior",
+        "moreHint": "+{{count}} más, sigue escribiendo para filtrar"
       },
       "workspace": {
         "accessAria": "Modo de acceso al espacio de trabajo",
@@ -2634,7 +2637,9 @@
     "continue": "Continuar",
     "providerLabel": "Proveedor",
     "modelLabel": "Modelo",
-    "errorSummaryLabel": "Error"
+    "errorSummaryLabel": "Error",
+    "resuming": "Reanudando…",
+    "dismissing": "Descartando…"
   },
   "diagram": {
     "graph": "Diagrama",
@@ -2813,7 +2818,8 @@
       "switchView": "Cambiar de vista",
       "switchProject": "Cambiar de proyecto",
       "switchSession": "Cambiar de sesión",
-      "archiveSession": "Archivar sesión"
+      "archiveSession": "Archivar sesión",
+      "moreSessionsInOverview": "+{{count}} más, ver todo en Resumen"
     },
     "dialog": {
       "manual": "Pegar ruta",

@@ -1360,7 +1360,8 @@ describe("ThreadShell", () => {
       ["empty_final_response", "No final reply from the model"],
       ["empty_final_response_length", "Output limit reached before the final reply"],
     ] as const) {
-      const client = { ...makeClient(), requestMutation: vi.fn().mockResolvedValue({}) };
+      const requestMutation = vi.fn().mockResolvedValue({});
+      const client = { ...makeClient(), requestMutation };
       const chatId = "empty-final";
       const scene = (id: string) => wrap(client,
         <ThreadShell session={session(id)} title={id} composerActive={false} onToggleSidebar={() => {}} />);
@@ -1384,9 +1385,17 @@ describe("ThreadShell", () => {
       act(() => client._emitChat(chatId, { event: "attached", chat_id: chatId, recovery_state: recovery }));
       expect(screen.getByRole("alert")).toHaveTextContent(message);
       const action = errorKind === "empty_final_response" ? "dismiss" : "continue";
+      let resolveMutation!: () => void;
+      requestMutation.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveMutation = resolve; }));
       fireEvent.click(screen.getByRole("button", { name: action === "dismiss" ? "Dismiss" : "Continue" }));
       expect(client.requestMutation).toHaveBeenCalledWith(`recovery.${action}`, { chat_id: chatId, recovery_id: "recovery" });
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      const pendingAlert = screen.getByRole("alert");
+      expect(pendingAlert).toHaveAttribute("aria-busy", "true");
+      expect(pendingAlert).toHaveTextContent(action === "dismiss" ? "Dismissing..." : "Resuming...");
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled();
+      await act(async () => { resolveMutation(); });
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
       await resetThreadSubtest();
     }
   });

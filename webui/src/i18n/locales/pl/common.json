@@ -441,7 +441,8 @@
     "closeAction": "Zamknij czat tymczasowy: {{title}}",
     "disconnectedToast": "Połączenie przerwane. Czat tymczasowy pozostaje dostępny tylko do odczytu, aby można było skopiować jego treść.",
     "disconnectedPlaceholder": "Połączenie przerwane. Skopiuj potrzebną treść lub zamknij ten czat tymczasowy.",
-    "closingToast": "Czat tymczasowy zostanie zamknięty"
+    "closingToast": "Czat tymczasowy zostanie zamknięty",
+    "badge": "Tymczasowy"
   },
   "shortcuts": {
     "title": "Skróty klawiszowe",
@@ -2102,7 +2103,8 @@
         "disabled": "Wstrzymane",
         "local": "Oczekuje na wyzwolenie",
         "none": "Brak następnego uruchomienia"
-      }
+      },
+      "triggerNeedsAttention": "Automatyzacje tego czatu (wymagają uwagi)"
     },
     "composer": {
       "placeholder": "Wpisz / (polecenia), @ (czaty i aplikacje) lub $ (umiejętności)",
@@ -2247,7 +2249,8 @@
         "cliTitle": "Aplikacja CLI: {{name}}",
         "mcpTitle": "Serwer MCP: {{name}}",
         "sessionBadge": "Rozmowa nanobota",
-        "sessionDescription": "Odwołaj się do @{{name}} jako wcześniejszego czatu"
+        "sessionDescription": "Odwołaj się do @{{name}} jako wcześniejszego czatu",
+        "moreHint": "+{{count}} więcej, pisz dalej, aby przefiltrować"
       },
       "encoding": "Kodowanie",
       "remove": "Usuń załącznik",
@@ -2652,7 +2655,9 @@
     "continue": "Kontynuuj",
     "providerLabel": "Dostawca",
     "modelLabel": "Model",
-    "errorSummaryLabel": "Błąd"
+    "errorSummaryLabel": "Błąd",
+    "resuming": "Wznawianie…",
+    "dismissing": "Zamykanie…"
   },
   "diagram": {
     "graph": "Diagram",
@@ -2833,7 +2838,8 @@
       "switchView": "Zmień widok",
       "switchProject": "Zmień projekt",
       "switchSession": "Zmień sesję",
-      "archiveSession": "Zarchiwizuj sesję"
+      "archiveSession": "Zarchiwizuj sesję",
+      "moreSessionsInOverview": "+{{count}} więcej, zobacz wszystkie w Przeglądzie"
     },
     "dialog": {
       "manual": "Wklej ścieżkę",

@@ -441,7 +441,8 @@
     "closeAction": "Tutup obrolan sementara: {{title}}",
     "disconnectedToast": "Koneksi terputus. Obrolan sementara dipertahankan dalam mode baca-saja agar Anda dapat menyalin isinya.",
     "disconnectedPlaceholder": "Koneksi terputus. Salin konten yang dibutuhkan atau tutup obrolan sementara ini.",
-    "closingToast": "Obrolan sementara akan ditutup"
+    "closingToast": "Obrolan sementara akan ditutup",
+    "badge": "Sementara"
   },
   "shortcuts": {
     "title": "Pintasan keyboard",
@@ -2100,7 +2101,8 @@
         "disabled": "Dijeda",
         "local": "Menunggu pemicu",
         "none": "Tidak ada jadwal berikutnya"
-      }
+      },
+      "triggerNeedsAttention": "Otomasi untuk percakapan ini (perlu ditangani)"
     },
     "composer": {
       "placeholder": "Ketik / untuk melihat perintah, @ untuk memilih percakapan atau aplikasi, $ untuk memilih keterampilan",
@@ -2260,7 +2262,8 @@
         "cliTitle": "Aplikasi CLI: {{name}}",
         "mcpTitle": "Server MCP: {{name}}",
         "sessionBadge": "Percakapan Nanobot",
-        "sessionDescription": "Referensikan @{{name}} sebagai chat sebelumnya"
+        "sessionDescription": "Referensikan @{{name}} sebagai chat sebelumnya",
+        "moreHint": "+{{count}} lainnya, terus ketik untuk menyaring"
       },
       "workspace": {
         "accessAria": "Mode akses ruang kerja",
@@ -2634,7 +2637,9 @@
     "continue": "Lanjutkan",
     "providerLabel": "Penyedia",
     "modelLabel": "Model",
-    "errorSummaryLabel": "Kesalahan"
+    "errorSummaryLabel": "Kesalahan",
+    "resuming": "Melanjutkan…",
+    "dismissing": "Mengabaikan…"
   },
   "diagram": {
     "graph": "Diagram",
@@ -2813,7 +2818,8 @@
       "switchView": "Ganti tampilan",
       "switchProject": "Ganti proyek",
       "switchSession": "Ganti sesi",
-      "archiveSession": "Arsipkan sesi"
+      "archiveSession": "Arsipkan sesi",
+      "moreSessionsInOverview": "+{{count}} lainnya, lihat semua di Ringkasan"
     },
     "dialog": {
       "manual": "Tempel path",

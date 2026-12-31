@@ -441,7 +441,8 @@
     "closeAction": "Fermer la discussion temporaire : {{title}}",
     "disconnectedToast": "Connexion interrompue. La discussion temporaire reste en lecture seule afin que vous puissiez copier son contenu.",
     "disconnectedPlaceholder": "Connexion interrompue. Copiez le contenu souhaité ou fermez cette discussion temporaire.",
-    "closingToast": "La discussion temporaire va être fermée"
+    "closingToast": "La discussion temporaire va être fermée",
+    "badge": "Temporaire"
   },
   "shortcuts": {
     "title": "Raccourcis clavier",
@@ -2100,7 +2101,8 @@
         "disabled": "En pause",
         "local": "En attente du déclencheur",
         "none": "Aucune prochaine exécution"
-      }
+      },
+      "triggerNeedsAttention": "Automatisations de cette conversation (à traiter)"
     },
     "composer": {
       "placeholder": "Tapez / pour voir les commandes, @ pour les conversations ou les applis, $ pour les compétences",
@@ -2260,7 +2262,8 @@
         "cliTitle": "Application CLI : {{name}}",
         "mcpTitle": "Serveur MCP : {{name}}",
         "sessionBadge": "Conversation Nanobot",
-        "sessionDescription": "Référencer @{{name}} comme discussion précédente"
+        "sessionDescription": "Référencer @{{name}} comme discussion précédente",
+        "moreHint": "+{{count}} de plus, continuez à saisir pour filtrer"
       },
       "workspace": {
         "accessAria": "Mode d’accès à l’espace de travail",
@@ -2634,7 +2637,9 @@
     "continue": "Continuer",
     "providerLabel": "Fournisseur",
     "modelLabel": "Modèle",
-    "errorSummaryLabel": "Erreur"
+    "errorSummaryLabel": "Erreur",
+    "resuming": "Reprise en cours…",
+    "dismissing": "Fermeture en cours…"
   },
   "diagram": {
     "graph": "Diagramme",
@@ -2813,7 +2818,8 @@
       "switchView": "Changer de vue",
       "switchProject": "Changer de projet",
       "switchSession": "Changer de session",
-      "archiveSession": "Archiver la session"
+      "archiveSession": "Archiver la session",
+      "moreSessionsInOverview": "+{{count}} de plus, tout voir dans Vue d’ensemble"
     },
     "dialog": {
       "manual": "Coller un chemin",

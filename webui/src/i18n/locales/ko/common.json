@@ -441,7 +441,8 @@
     "closeAction": "임시 채팅 닫기: {{title}}",
     "disconnectedToast": "연결이 끊어졌습니다. 내용을 복사할 수 있도록 임시 채팅을 읽기 전용으로 유지했습니다.",
     "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요.",
-    "closingToast": "임시 채팅이 닫힙니다"
+    "closingToast": "임시 채팅이 닫힙니다",
+    "badge": "임시"
   },
   "shortcuts": {
     "title": "키보드 단축키",
@@ -2100,7 +2101,8 @@
         "disabled": "일시 중지됨",
         "local": "트리거 대기 중",
         "none": "다음 실행 없음"
-      }
+      },
+      "triggerNeedsAttention": "이 대화의 자동화(확인 필요)"
     },
     "composer": {
       "placeholder": "/로 명령어 보기, @로 대화나 앱 선택, $로 스킬 선택",
@@ -2260,7 +2262,8 @@
         "cliTitle": "CLI 앱: {{name}}",
         "mcpTitle": "MCP 서버: {{name}}",
         "sessionBadge": "Nanobot 대화",
-        "sessionDescription": "@{{name}}을 이전 채팅으로 참조"
+        "sessionDescription": "@{{name}}을 이전 채팅으로 참조",
+        "moreHint": "{{count}}개 더 있음, 계속 입력하여 필터링"
       },
       "workspace": {
         "accessAria": "작업공간 접근 모드",
@@ -2634,7 +2637,9 @@
     "continue": "계속",
     "providerLabel": "공급자",
     "modelLabel": "모델",
-    "errorSummaryLabel": "오류"
+    "errorSummaryLabel": "오류",
+    "resuming": "재개하는 중…",
+    "dismissing": "닫는 중…"
   },
   "diagram": {
     "graph": "다이어그램",
@@ -2813,7 +2818,8 @@
       "switchView": "보기 전환",
       "switchProject": "프로젝트 전환",
       "switchSession": "세션 전환",
-      "archiveSession": "세션 보관"
+      "archiveSession": "세션 보관",
+      "moreSessionsInOverview": "{{count}}개 더 있음, 개요에서 모두 보기"
     },
     "dialog": {
       "manual": "경로 붙여넣기",

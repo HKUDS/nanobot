@@ -441,7 +441,8 @@
     "closeAction": "Aizvērt pagaidu tērzēšanu: {{title}}",
     "disconnectedToast": "Savienojums pārtraukts. Pagaidu tērzēšana saglabāta tikai lasīšanas režīmā, lai varētu nokopēt saturu.",
     "disconnectedPlaceholder": "Savienojums pārtraukts. Nokopējiet nepieciešamo saturu vai aizveriet šo pagaidu tērzēšanu.",
-    "closingToast": "Pagaidu tērzēšana tiks aizvērta"
+    "closingToast": "Pagaidu tērzēšana tiks aizvērta",
+    "badge": "Pagaidu"
   },
   "shortcuts": {
     "title": "Īsinājumtaustiņi",
@@ -2101,7 +2102,8 @@
         "disabled": "Apturēta",
         "local": "Gaida trigeri",
         "none": "Nav nākamās palaišanas"
-      }
+      },
+      "triggerNeedsAttention": "Šīs tērzēšanas automatizācijas (nepieciešama uzmanība)"
     },
     "composer": {
       "placeholder": "Ierakstiet / komandām, @ sarunām vai lietotnēm, $ prasmēm",
@@ -2246,7 +2248,8 @@
         "cliTitle": "CLI lietotne: {{name}}",
         "mcpTitle": "MCP serveris: {{name}}",
         "sessionBadge": "Nanobot saruna",
-        "sessionDescription": "Atsaukties uz @{{name}} kā iepriekšējo sarunu"
+        "sessionDescription": "Atsaukties uz @{{name}} kā iepriekšējo sarunu",
+        "moreHint": "Vēl {{count}}, turpiniet rakstīt, lai filtrētu"
       },
       "encoding": "Kodē",
       "remove": "Noņemt pielikumu",
@@ -2643,7 +2646,9 @@
     "continue": "Turpināt",
     "providerLabel": "Pakalpojumu sniedzējs",
     "modelLabel": "Modelis",
-    "errorSummaryLabel": "Kļūda"
+    "errorSummaryLabel": "Kļūda",
+    "resuming": "Atsāk…",
+    "dismissing": "Noraida…"
   },
   "diagram": {
     "graph": "Diagramma",
@@ -2823,7 +2828,8 @@
       "switchView": "Mainīt skatu",
       "switchProject": "Mainīt projektu",
       "switchSession": "Mainīt sesiju",
-      "archiveSession": "Arhivēt sesiju"
+      "archiveSession": "Arhivēt sesiju",
+      "moreSessionsInOverview": "Vēl {{count}}, skatīt visas pārskatā"
     },
     "dialog": {
       "manual": "Ielīmēt ceļu",

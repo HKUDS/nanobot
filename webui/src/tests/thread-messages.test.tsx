@@ -1791,11 +1791,16 @@ describe("ThreadMessages", () => {
           compaction: { id: "new", reason: "idle", phase: "started" },
         },
       ]} />);
-      expect(screen.queryByText("Manual compaction complete")).not.toBeInTheDocument();
+      const olderNotice = screen.getByText("Manual compaction complete");
+      const forkDivider = screen.getByText("Forked from history");
       const prompt = screen.getByText("continue");
-      expect(screen.getByText("Forked from history").compareDocumentPosition(prompt)
+      const newerNotice = screen.getByText("Automatically compacting context after inactivity");
+      expect(olderNotice).toBeVisible();
+      expect(olderNotice.compareDocumentPosition(forkDivider)
         & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(prompt.compareDocumentPosition(screen.getByText("Automatically compacting context after inactivity"))
+      expect(forkDivider.compareDocumentPosition(prompt)
+        & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(prompt.compareDocumentPosition(newerNotice)
         & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
   });
