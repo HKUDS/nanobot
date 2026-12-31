@@ -625,6 +625,8 @@ class OpenAICompatProvider(LLMProvider):
         if self._spec and self._spec.strip_history_reasoning_content:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
+        # OpenAI's schema has no name on tool messages, and strict custom gateways reject it.
+        strip_tool_name = self._spec and (self._spec.name == "custom" or self._spec.is_named_custom)
         is_gemini = self._spec is not None and self._spec.name == "gemini"
         if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
@@ -661,6 +663,8 @@ class OpenAICompatProvider(LLMProvider):
             return map_id(value)
 
         for clean in sanitized:
+            if strip_tool_name and clean.get("role") == "tool":
+                clean.pop("name", None)
             tool_calls_value = cast(object, clean.get("tool_calls"))
             if isinstance(tool_calls_value, list):
                 normalized: list[Any] = []

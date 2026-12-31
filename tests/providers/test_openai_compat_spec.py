@@ -13,7 +13,13 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from nanobot.providers.base import ProviderCallContext
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
-from nanobot.providers.registry import ModelAPICapabilities, ProviderModelSpec, find_by_name
+from nanobot.providers.registry import (
+    ModelAPICapabilities,
+    ProviderModelSpec,
+    ProviderSpec,
+    create_dynamic_spec,
+    find_by_name,
+)
 
 
 def _fake_chat_response(content: str = "ok") -> ChatCompletion:
@@ -1205,6 +1211,17 @@ def test_message_sanitization_preserves_reasoning_commentary_and_tool_call_ids()
     assert tool_call_ids[0] == "ab1b45c2a"
     assert len(tool_call_ids) == len(set(tool_call_ids)) == 2
     assert tool_result_ids == tool_call_ids
+
+
+@pytest.mark.parametrize(("spec", "sent"), [
+    (find_by_name("custom"), False),
+    (create_dynamic_spec("my-gateway"), False),
+    (find_by_name("mistral"), True),
+])
+def test_tool_message_name_is_not_sent_to_custom_endpoints(spec: ProviderSpec, sent: bool) -> None:
+    tool = {"role": "tool", "tool_call_id": "call_1", "name": "exec", "content": "ok"}
+    [result] = OpenAICompatProvider(spec=spec)._sanitize_messages([tool])
+    assert ("name" in result) is sent
 
 
 def test_message_sanitization_normalizes_history_tool_arguments() -> None:
