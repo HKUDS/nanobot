@@ -2813,7 +2813,11 @@
       "switchView": "表示を切り替える",
       "switchProject": "プロジェクトを切り替える",
       "switchSession": "セッションを切り替える",
-      "archiveSession": "セッションをアーカイブ"
+      "archiveSession": "セッションをアーカイブ",
+      "windowControls": "ウィンドウ操作",
+      "minimizeWindow": "最小化",
+      "maximizeWindow": "最大化",
+      "restoreWindow": "元に戻す"
     },
     "dialog": {
       "manual": "パスを貼り付け",

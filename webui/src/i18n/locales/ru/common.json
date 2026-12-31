@@ -2833,7 +2833,11 @@
       "switchView": "Сменить вид",
       "switchProject": "Сменить проект",
       "switchSession": "Сменить чат",
-      "archiveSession": "Архивировать чат"
+      "archiveSession": "Архивировать чат",
+      "windowControls": "Управление окном",
+      "minimizeWindow": "Свернуть",
+      "maximizeWindow": "Развернуть",
+      "restoreWindow": "Свернуть в окно"
     },
     "dialog": {
       "manual": "Вставьте путь",

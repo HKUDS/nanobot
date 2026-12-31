@@ -2813,7 +2813,11 @@
       "switchView": "切換檢視",
       "switchProject": "切換專案",
       "switchSession": "切換對話",
-      "archiveSession": "封存對話"
+      "archiveSession": "封存對話",
+      "windowControls": "視窗控制",
+      "minimizeWindow": "最小化",
+      "maximizeWindow": "最大化",
+      "restoreWindow": "向下還原"
     },
     "dialog": {
       "manual": "貼上路徑",

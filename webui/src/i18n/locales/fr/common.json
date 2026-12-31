@@ -2813,7 +2813,11 @@
       "switchView": "Changer de vue",
       "switchProject": "Changer de projet",
       "switchSession": "Changer de session",
-      "archiveSession": "Archiver la session"
+      "archiveSession": "Archiver la session",
+      "windowControls": "Contrôles de fenêtre",
+      "minimizeWindow": "Réduire",
+      "maximizeWindow": "Agrandir",
+      "restoreWindow": "Restaurer"
     },
     "dialog": {
       "manual": "Coller un chemin",

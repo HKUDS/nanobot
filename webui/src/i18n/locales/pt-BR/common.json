@@ -2813,7 +2813,11 @@
       "switchView": "Alternar visualização",
       "switchProject": "Alternar projeto",
       "switchSession": "Alternar sessão",
-      "archiveSession": "Arquivar sessão"
+      "archiveSession": "Arquivar sessão",
+      "windowControls": "Controles da janela",
+      "minimizeWindow": "Minimizar",
+      "maximizeWindow": "Maximizar",
+      "restoreWindow": "Restaurar"
     },
     "dialog": {
       "manual": "Colar caminho",

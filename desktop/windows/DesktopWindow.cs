@@ -37,13 +37,14 @@ internal sealed partial class DesktopWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(800, 560);
         ClientSize = new Size(1280, 820);
-        BackColor = SystemColors.Window;
+        ApplyTheme(IsSystemDarkTheme());
 
         Controls.Add(_webView);
         Controls.Add(_status);
         _status.BringToFront();
 
         FormClosing += OnFormClosing;
+        SizeChanged += (_, _) => PostWindowState();
         _webView.NavigationCompleted += OnNavigationCompleted;
     }
 
@@ -142,18 +143,18 @@ internal sealed partial class DesktopWindow : Form
             try
             {
                 core.Settings.IsNonClientRegionSupportEnabled = true;
+                core.Settings.UserAgent += " nanobot-window-controls/1";
                 _supportsCaption = true;
-                _webView.VisibleChanged += UpdateTitlebar;
-                _webView.SizeChanged += UpdateTitlebar;
-                _webView.ZoomFactorChanged += UpdateTitlebar;
-                _webView.DpiChangedAfterParent += UpdateTitlebar;
+                SetCustomTitlebar(true);
             }
             catch (NotImplementedException)
             {
                 // Older WebView2 runtimes keep the standard frame.
+                SetCustomTitlebar(false);
             }
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.UserAgent += " nanobot-documents/1";
+            core.WebMessageReceived += OnWindowMessage;
             core.WebMessageReceived += OnDocumentRequest;
 #if !DEBUG
             core.Settings.AreDevToolsEnabled = false;
@@ -265,10 +266,9 @@ internal sealed partial class DesktopWindow : Form
         if (eventArgs.IsSuccess)
         {
             _navigationFailed = false;
-            _captionInset = 0;
+            SetCustomTitlebar(_supportsCaption);
             _status.Visible = false;
             _webView.Visible = true;
-            UpdateTitlebar(sender, eventArgs);
             return;
         }
 
@@ -295,7 +295,10 @@ internal sealed partial class DesktopWindow : Form
 
     private void ShowStatus(string text)
     {
-        SetOverlay(default);
+        if (_navigationFailed)
+        {
+            SetCustomTitlebar(false);
+        }
         _status.Text = text;
         _status.Visible = true;
         _status.BringToFront();
