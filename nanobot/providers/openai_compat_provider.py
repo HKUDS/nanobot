@@ -76,6 +76,7 @@ _ALLOWED_MSG_KEYS = frozenset({
     "role", "content", "tool_calls", "tool_call_id", "name",
     "reasoning_content", "extra_content",
 })
+_TOOL_RESULT_KEYS = frozenset({"role", "tool_call_id", "content"})
 _ALNUM = string.ascii_letters + string.digits
 
 _STANDARD_TC_KEYS = frozenset({"id", "type", "index", "function"})
@@ -614,7 +615,18 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         model: str | None = None,
     ) -> list[dict[str, Any]]:
-        sanitized = LLMProvider._sanitize_request_messages(messages, _ALLOWED_MSG_KEYS)
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        # Gemini's OpenAI endpoint can reject a function response without a name.
+        tool_keys = _TOOL_RESULT_KEYS | {"name"} if is_gemini else _TOOL_RESULT_KEYS
+        sanitized: list[dict[str, Any]] = []
+        for msg in messages:
+            role = msg.get("role")
+            keys = tool_keys if role == "tool" else _ALLOWED_MSG_KEYS
+            clean = {k: v for k, v in msg.items() if k in keys}
+            if role == "assistant":
+                clean.setdefault("content", None)
+            sanitized.append(clean)
+
         id_map: dict[str, str] = {}
         pending_tool_ids: dict[str, deque[str]] = {}
         force_string_content = False
@@ -625,9 +637,6 @@ class OpenAICompatProvider(LLMProvider):
         if self._spec and self._spec.strip_history_reasoning_content:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        # OpenAI's schema has no name on tool messages, and strict custom gateways reject it.
-        strip_tool_name = self._spec and (self._spec.name == "custom" or self._spec.is_named_custom)
-        is_gemini = self._spec is not None and self._spec.name == "gemini"
         if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
@@ -663,8 +672,6 @@ class OpenAICompatProvider(LLMProvider):
             return map_id(value)
 
         for clean in sanitized:
-            if strip_tool_name and clean.get("role") == "tool":
-                clean.pop("name", None)
             tool_calls_value = cast(object, clean.get("tool_calls"))
             if isinstance(tool_calls_value, list):
                 normalized: list[Any] = []
