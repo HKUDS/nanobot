@@ -509,6 +509,37 @@ describe("Settings system domains", () => {
     expect(screen.queryByRole("heading", { name: "Other" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Built-in" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Open details for cron" })).toBeVisible();
+    resetScenario();
+
+    const project = { ...skill, source: "project", available: true, description: "Project review" };
+    const shared = { ...project, name: "deploy", source: "shared", description: "Shared deployment" };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/webui/shared-skills?project_path=%2Fteam&session_key=websocket%3Achat") {
+        return jsonResponse({ skills: [project, shared] });
+      }
+      if (url === "/api/webui/shared-skills/project/pr-review?project_path=%2Fteam&session_key=websocket%3Achat") {
+        return jsonResponse({ ...project, raw_markdown: "Review team changes.",
+          requirements: { bins: [], env: [], missing_bins: [], missing_env: [] } });
+      }
+      return jsonResponse({ skills: [shared] });
+    }));
+    const catalog = (projectPath: string) => <ClientProvider client={{} as never} token="tok">
+      <SkillsCatalogSettings skills={[skill]} projectPath={projectPath} sessionKey="websocket:chat" />
+    </ClientProvider>;
+    const view = render(catalog("/team"));
+    expect(await screen.findByRole("heading", { name: "Project" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Shared" })).toBeVisible();
+    expect(screen.getByText("Review pull requests")).toBeVisible();
+    fireEvent.click(screen.getByText("Project review"));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(await sheet.findByText("Skill instructions"));
+    expect(sheet.getByText("Review team changes.")).toBeVisible();
+    expect(sheet.queryByRole("switch")).toBeNull();
+    expect(sheet.queryByRole("button", { name: "Delete" })).toBeNull();
+    view.rerender(catalog("/other"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("Shared deployment")).toBeVisible();
+    expect(screen.queryByText("Project review")).toBeNull();
   });
 
   it("reuses the automation list after a chat action but always rechecks editable settings", async () => {

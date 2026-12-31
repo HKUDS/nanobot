@@ -223,6 +223,7 @@ _SESSION_SUBAGENTS_RE = re.compile(r"^/api/sessions/([^/]+)/subagents$")
 _SESSION_DELETE_RE = re.compile(r"^/api/sessions/([^/]+)/delete$")
 _MEDIA_ROUTE_RE = re.compile(r"^/api/media/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$")
 _SKILL_DETAIL_RE = re.compile(r"^/api/webui/skills/([^/]+)$")
+_SHARED_SKILLS_RE = re.compile(r"^/api/webui/shared-skills(?:/(project|shared)/([^/]+))?$")
 
 
 def _decode_api_key(raw_key: str) -> str | None:
@@ -1731,6 +1732,9 @@ class GatewayHTTPHandler:
             return await self._handle_webui_skill_trends(request)
         if got == "/api/webui/skills":
             return await self._handle_webui_skills(request)
+        shared = _SHARED_SKILLS_RE.match(got)
+        if shared:
+            return await asyncio.to_thread(self._handle_shared_skills, request, shared[1], shared[2])
         m = _SKILL_DETAIL_RE.match(got)
         if m:
             return await self._handle_webui_skill_detail(request, m.group(1))
@@ -1807,6 +1811,28 @@ class GatewayHTTPHandler:
             await self._load_webui_skills(),
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
         )
+
+    def _handle_shared_skills(self, request: WsRequest, source: str | None, raw_name: str | None) -> Response:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        query = _parse_query(request.path)
+        session_key = _query_first(query, "session_key")
+        if session_key and not is_webui_session_key(session_key):
+            return _http_error(400, "invalid session key")
+        try:
+            project = self.workspaces.skill_project(_query_first(query, "project_path"), session_key)
+        except WorkspaceScopeError as exc:
+            return _http_error(exc.status, exc.message)
+        disabled = set(self.disabled_skills)
+        if raw_name is None:
+            payload = webui_skills_payload(self.skills_workspace_path, shared_project=project, disabled_skills=disabled)
+        else:
+            payload = webui_skill_detail_payload(
+                self.skills_workspace_path, unquote(raw_name), shared_project=project, source=source, disabled_skills=disabled,
+            )
+            if payload is None:
+                return _http_error(404, "skill not found")
+        return _http_json_response(payload, accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"))
 
     async def _handle_webui_skills_search(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):

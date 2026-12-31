@@ -56,6 +56,8 @@ interface SettingsPageProps extends Pick<ComponentProps<typeof AutomationsSettin
   onChangeTheme: (value: ThemePreference) => void;
   onBackToChat: () => void;
   skills?: SkillSummary[];
+  projectPath?: string;
+  sessionKey?: string;
   skillsLoading?: boolean;
   skillsError?: boolean;
   onStartAutomationChat?: ComponentProps<typeof AutomationsSettings>["onStartChat"];
@@ -385,7 +387,8 @@ export function SettingsPage(props: SettingsPageProps) {
           </div>
         );
       case "skills":
-        return <SkillsCatalogPage {...catalog.skills} skills={skills} loading={skillsLoading} error={skillsError} />;
+        return <SkillsCatalogPage {...catalog.skills} skills={skills} loading={skillsLoading} error={skillsError}
+          projectPath={props.projectPath} sessionKey={props.sessionKey} />;
     }
     if (!settings) return null;
     const usage = { initialUsage: settings.usage, timeZone: settings.agent.timezone };

@@ -17,7 +17,8 @@ import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Input } from "@/components/ui/input";
 import { LocalToastViewport, PersistentToast, useToast } from "@/components/ui/toast";
 import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-button";
-import { deleteSkill, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
+import { deleteSkill, fetchSharedSkills, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
+import { projectNameFromPath } from "@/lib/workspace";
 import { notifySkillsChanged, requestSkillsRefresh } from "@/lib/skill-events";
 import type { MarketplaceProvider, SkillDetail, SkillSummary } from "@/lib/types";
 import { Scrollbar } from "@/components/ui/scrollbar";
@@ -39,6 +40,8 @@ export function useSkillsCatalogSearch() {
 
 type SkillsCatalogProps = {
   skills: SkillSummary[];
+  projectPath?: string;
+  sessionKey?: string;
   loading?: boolean;
   error?: boolean;
 };
@@ -62,12 +65,35 @@ function skillKey(skill: SkillSummary) {
   return `${skill.source}:${skill.name}`;
 }
 
-export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, searchPending = false, toolbarSearch }: SkillsCatalogProps & {
+type CatalogPageProps = SkillsCatalogProps & {
   searchState: ReturnType<typeof useSkillsCatalogSearch>;
   searchPending?: boolean;
   toolbarSearch?: ComponentProps<typeof CatalogToolbar>["search"];
-}) {
+};
+
+export function SkillsCatalogPage(props: CatalogPageProps) {
+  const { projectPath, sessionKey } = props;
+  const scope = projectPath ? new URLSearchParams({
+    project_path: projectPath, ...(sessionKey && { session_key: sessionKey }),
+  }).toString() : "";
+  return <SkillsCatalog key={scope} {...props} scope={scope} />;
+}
+
+function SkillsCatalog({
+  skills: installed, loading = false, error = false, scope, projectPath, searchState, searchPending = false, toolbarSearch,
+}: CatalogPageProps & { scope: string }) {
   const { t } = useTranslation();
+  const { getToken } = useClient();
+  const [shared, setShared] = useState<SkillSummary[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!scope || loading || error) return;
+    setFailed(false);
+    return watchSkillRequest(fetchSharedSkills(getToken(), scope), payload => setShared(payload.skills), {
+      failed: () => setFailed(true),
+    });
+  }, [getToken, scope, installed, loading, error, retry]);
   const showToast = useToast();
   const [fallbackActionError, setFallbackActionError] = useState("");
   const reportActionError = useCallback((message: string) => {
@@ -80,24 +106,26 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
   const [marketplaceProvider, setMarketplaceProvider] = useState<MarketplaceProvider>("all");
   const [installedFilter, setInstalledFilter] = useState<SkillFilter>("all");
   const [pending, setPending] = useState<Record<string, SkillChange>>({});
-  const patchSkill = (name: string, change?: SkillChange) => setPending(previous => {
+  const patchSkill = (key: string, change?: SkillChange) => setPending(previous => {
     const next = { ...previous };
-    if (change === undefined) delete next[name];
-    else next[name] = change;
+    if (change === undefined) delete next[key];
+    else next[key] = change;
     return next;
   });
 
   const query = search.value.trim().toLowerCase();
   const skills: SkillSummary[] = [];
   const groups: Record<string, { label: string; skills: SkillSummary[] }> = {
+    project: { label: t("settings.skills.projectGroup"), skills: [] },
     workspace: { label: t("settings.skills.customGroup", { defaultValue: "Custom" }), skills: [] },
+    shared: { label: t("settings.skills.sharedGroup"), skills: [] },
     builtin: { label: t("settings.skills.builtinGroup", { defaultValue: "Built-in" }), skills: [] },
     other: { label: t("settings.skills.otherGroup", { defaultValue: "Other" }), skills: [] },
   };
   let disabledCount = 0;
   let matchCount = 0;
-  for (const original of confirmedSkills) {
-    const change = pending[original.name];
+  for (const original of view === "installed" ? installed.concat(shared) : installed) {
+    const change = pending[skillKey(original)];
     if (change === "remove") continue;
     const skill = typeof change === "boolean" ? { ...original, enabled: change } : original;
     skills.push(skill);
@@ -107,7 +135,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
     if (installedFilter !== "all" && status !== installedFilter) continue;
     if (query && !skill.name.toLowerCase().includes(query) && !skill.description.toLowerCase().includes(query)) continue;
     const { source } = skill;
-    groups[source === "workspace" || source === "builtin" ? source : "other"].skills.push(skill);
+    groups[Object.hasOwn(groups, source) ? source : "other"].skills.push(skill);
     matchCount++;
   }
 
@@ -154,6 +182,9 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
                       <div className="flex items-center gap-2 px-2 py-1.5">
                         <h2 className="text-[13px] font-medium leading-5 text-muted-foreground">{group.label}</h2>
                         <span className="text-[12px] leading-5 tabular-nums text-muted-foreground">{group.skills.length}</span>
+                        {key === "project" && projectPath && (
+                          <span className="ms-auto truncate text-[12px] text-muted-foreground" dir="auto">{projectNameFromPath(projectPath)}</span>
+                        )}
                       </div>
                       <div className="space-y-1">
                         {group.skills.map((skill) => (
@@ -185,13 +216,21 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
         </BlurMorph>
       </CatalogAnimatedBody>
 
+      {failed && view === "installed" && (
+        <LocalToastViewport surface="catalog">
+          <PersistentToast tone="error" message={t("settings.skills.catalogLoadFailed")}
+            action={{ label: t("settings.skills.retry"), run: () => setRetry(value => value + 1) }}
+            secondaryAction={{ label: t("common.dismiss"), run: () => setFailed(false) }} />
+        </LocalToastViewport>
+      )}
       <SkillError message={fallbackActionError} onDismiss={() => setFallbackActionError("")} />
       {selectedSkill && (
         <SkillDetailSheet
           key={skillKey(selectedSkill)}
           skill={selectedSkill}
-          preview={pending[selectedSkill.name]}
-          patchSkill={patchSkill}
+          scope={scope}
+          preview={pending[skillKey(selectedSkill)]}
+          patchSkill={change => patchSkill(skillKey(selectedSkill), change)}
           onReportError={reportActionError}
           onClose={() => setSelectedSkill(current => current === selectedSkill ? null : current)}
         />
@@ -279,10 +318,11 @@ function SkillPill({ label, tone = "muted" }: { label: string; tone?: keyof type
 
 const toggleRow = "flex min-h-16 items-center justify-between gap-3 border-y border-border/45 px-1 py-3.5";
 
-function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }: {
+function SkillDetailSheet({ skill, scope, preview, patchSkill, onReportError, onClose }: {
   skill: SkillSummary;
+  scope: string;
   preview?: SkillChange;
-  patchSkill: (name: string, change?: SkillChange) => void;
+  patchSkill: (change?: SkillChange) => void;
   onReportError: (message: string) => void;
   onClose: () => void;
 }) {
@@ -311,19 +351,22 @@ function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }
     setLoadFailed(false);
     setDeleteOpen(false);
     setDescriptionExpanded(false);
-    return watchSkillRequest(fetchSkillDetail(getToken(), skill.name), setDetail, {
+    return watchSkillRequest(fetchSkillDetail(getToken(), skill.name, skill.source, scope), setDetail, {
       failed: () => setLoadFailed(true),
       finished: () => setLoading(false),
     });
-  }, [getToken, refreshKey, skill]);
+  }, [getToken, refreshKey, skill, scope]);
 
   const active = detail ?? skill;
   const { name, source, description } = active;
   const enabled = typeof preview === "boolean" ? preview : active.enabled !== false;
-  const deletable = active.deletable ?? source === "workspace";
+  const external = source === "project" || source === "shared";
+  const deletable = !external && (active.deletable ?? source === "workspace");
   const busy = loading || preview !== undefined;
   const canDelete = deleteOpen && deletable && !busy && confirmation === name;
   const sourceLabel = source === "workspace" ? t("settings.skills.sourceWorkspace", { defaultValue: "Custom" })
+    : source === "project" ? t("settings.skills.sourceProject")
+    : source === "shared" ? t("settings.skills.sourceShared")
     : source === "builtin" ? t("settings.skills.sourceBuiltin", { defaultValue: "Built-in" }) : source;
   const descriptionExpandable = description.length > 240;
   const body = detail ? "loaded" : loading ? "loading" : loadFailed ? "failed" : "loaded";
@@ -335,7 +378,7 @@ function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }
       if (!canDelete) return;
       setDeleteOpen(false);
     }
-    patchSkill(name, change);
+    patchSkill(change);
     try {
       const payload = change === "remove"
         ? await deleteSkill(client, name)
@@ -353,7 +396,7 @@ function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }
         ? t("settings.skills.deleteFailed", { defaultValue: "Could not delete this skill." })
         : t("settings.skills.updateFailed", { defaultValue: "Could not update this skill." }));
     } finally {
-      patchSkill(name);
+      patchSkill();
     }
   };
 
@@ -429,9 +472,9 @@ function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }
               {body === "loading" ? (
                 <div className="mt-6">
                   <SkeletonStatus label={t("settings.skills.loadingDetail", { defaultValue: "Loading skill details..." })} className="space-y-5">
-                    <div data-skill-toggle-skeleton className={toggleRow}>
+                    {!external && <div data-skill-toggle-skeleton className={toggleRow}>
                       <div className="h-3 w-28 rounded bg-muted-foreground/20" /><ToggleButtonSkeleton />
-                    </div>
+                    </div>}
                     {!skill.available && enabled ? <div className="rounded-floating border border-border/45 p-4">
                       <div className="h-4 w-28 rounded bg-muted-foreground/20" /><div className="mt-3 h-3 w-4/5 rounded bg-muted-foreground/15" />
                       <div className="mt-3 h-9 w-24 rounded-full bg-muted-foreground/15" />
@@ -447,7 +490,7 @@ function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }
                 </div>
               ) : (
                 <div className="mt-6 space-y-5">
-                  <div className={toggleRow}>
+                  {!external && <div className={toggleRow}>
                     <p className="text-[13px] font-medium text-foreground">
                       {t("settings.skills.enabledControl", { defaultValue: "Use this skill" })}
                     </p>
@@ -459,7 +502,7 @@ function SkillDetailSheet({ skill, preview, patchSkill, onReportError, onClose }
                       disabled={busy}
                       onChange={() => void applyChange(!enabled)}
                     />
-                  </div>
+                  </div>}
 
                   <AnimatedPresencePanel open={enabled && Boolean(missing)}>
                     {detail && (

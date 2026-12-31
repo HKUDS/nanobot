@@ -445,6 +445,8 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                         onModelNameChange={onModelNameChange}
                         onSettingsChange={setSettingsSnapshot}
                         skills={skills}
+                        projectPath={overlay.activeWorkspaceScope?.project_path}
+                        sessionKey={session?.kind === "channel" || currentTemp ? undefined : session?.key}
                         skillsLoading={skillsLoading}
                         skillsError={skillsError}
                         onStartAutomationChat={onStartAutomationChat}
