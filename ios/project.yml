@@ -33,6 +33,7 @@ targets:
       - path: ../webui/src/assets
         buildPhase: resources
         includes:
+          - "film-grain.webp"
           - "paper-*.webp"
           - "sunset-*.webp"
         # The WebUI's dusk cloud banks stand in for its shader where WebGL is missing; the app's

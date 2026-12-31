@@ -12,6 +12,9 @@ public enum ThemeScene: Equatable, Sendable {
 
     /// How far down the screen the overview's first card starts, leaving the sky and Sunset's sun in view.
     public var horizon: Double { 0.3 }
+
+    /// How strongly the film grain shows. The veil over a topic halves it, as the WebUI does there.
+    var grain: Double { self == .paper ? 0.141375 : 0.125125 }
 }
 
 /// How a screen sees the scene behind it.
@@ -76,6 +79,7 @@ public struct SceneBackdrop: View {
                     case .sunset: SunsetScene(stage: stage)
                     }
                 }
+                if !calm { FilmGrain(opacity: scene.grain) }
             }
         }
         .onChange(of: rate, initial: true) { clock.setRate(rate) }
@@ -92,10 +96,27 @@ public struct SceneBackdrop: View {
         return slow ? 0.5 : 1
     }
 
+    private var calm: Bool { reduceTransparency || contrast == .increased }
+
     private var motion: SceneMotion? {
-        let calm = reduceTransparency || contrast == .increased
         guard !still, !reduceMotion, !calm, !lowPower else { return nil }
         return SceneMotion(clock: clock, slow: slow, paused: phase != .active)
+    }
+}
+
+/// The WebUI's fine grain over a scene, still while the scene moves.
+private struct FilmGrain: View {
+    let opacity: Double
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        // Close to one texture pixel for each of the screen's.
+        if let tile = ThemeArt.tile("film-grain", points: scale > 2.5 ? 144 : 192) {
+            Image(uiImage: tile)
+                .resizable(resizingMode: .tile)
+                .blendMode(.overlay)
+                .opacity(opacity)
+        }
     }
 }
 
