@@ -100,7 +100,7 @@ def _message(
 ) -> dict[str, Any]:
     meta = {"itemId": item_id, "itemText": text, **item.pop("meta", {})}
     chat = (
-        {"type": "group", "groupInfo": {"groupId": 2}} if group is not None
+        {"type": "group", "groupInfo": {"groupId": 2, "membership": {"memberProfile": {"displayName": "bot"}}}} if group is not None
         else {"type": "direct", "contact": contact}
     )
     direction = {"type": "groupRcv", "groupMember": group} if group is not None else {"type": "directRcv"}
@@ -209,6 +209,20 @@ async def test_group_policy_and_member_identity() -> None:
     async with _running(group_policy="open", allow_from=["member:2:c3RyYW5nZXI="]) as (channel, fake):
         await fake.emit(_new(_message("chatter", group=stranger)))
         assert (await _next(channel)).content == "eve: chatter"
+
+
+async def test_typed_mention_that_was_not_picked_from_the_list_still_counts() -> None:
+    def mention(name: str) -> list[dict[str, Any]]:
+        return [{"format": {"type": "mention", "memberName": name}, "text": f"@{name}"}, {"text": " hi"}]
+
+    alice = {"groupId": 2, "memberId": "bWVtYmVy", "memberContactId": 4, "localDisplayName": "alice"}
+    async with _running() as (channel, fake):
+        await fake.emit(_new(
+            _message("@carol hi", item_id=1, group=alice, formattedText=mention("carol")),
+            _message("@bot hi", item_id=2, group=alice, formattedText=mention("bot")),
+        ))
+        assert (await _next(channel)).content == "alice: @bot hi"
+        assert channel.bus.inbound_size == 0
 
 
 @pytest.mark.parametrize("field", ["chatItem", "chatItemUpdate"])

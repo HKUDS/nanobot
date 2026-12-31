@@ -138,9 +138,14 @@ async def _media_message(path: str) -> dict[str, Any]:
     return {"msgContent": content, "mentions": {}, "fileSource": {"filePath": path}}
 
 
-def _addresses_bot(item: dict[str, Any]) -> bool:
+def _addresses_bot(chat: dict[str, Any], item: dict[str, Any]) -> bool:
     quoted = _record(_record(item.get("quotedItem")).get("chatDir"))
-    return bool(_record(item.get("meta")).get("userMention")) or quoted.get("type") == "groupSnd"
+    if _record(item.get("meta")).get("userMention") or quoted.get("type") == "groupSnd":
+        return True
+    # userMention is only set when the sender picked the name from the app's list instead of typing it.
+    name = _record(_record(_record(chat.get("groupInfo")).get("membership")).get("memberProfile")).get("displayName")
+    formats = [_record(_record(part).get("format")) for part in cast(list[object], item.get("formattedText") or [])]
+    return any(part.get("type") == "mention" and part.get("memberName") == name for part in formats)
 
 
 class SimplexChannel(BaseChannel):
@@ -275,7 +280,7 @@ class SimplexChannel(BaseChannel):
         text = str(msg_content.get("text") or "").strip()
         is_group = chat_id.startswith("#")
         if not (text or file) or (
-            is_group and self.config.group_policy == "mention" and not _addresses_bot(item)
+            is_group and self.config.group_policy == "mention" and not _addresses_bot(chat, item)
         ):
             return
         if is_group:
