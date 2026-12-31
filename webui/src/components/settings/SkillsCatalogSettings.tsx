@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ComponentProps } from "react";
-import type { TFunction } from "i18next";
-import { Check, CircleAlert, KeyRound, PowerOff, RefreshCw, Terminal, Trash2 } from "@/icons";
+import { Check, CircleAlert, KeyRound, RefreshCw, Terminal, Trash2 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SkillConfirmation, SkillError, watchSkillRequest } from "./SkillsShared";
@@ -239,16 +238,27 @@ function SkillsCatalog({
   );
 }
 
-const tones = {
-  muted: { Icon: PowerOff, background: "bg-muted", color: "text-muted-foreground" },
-  success: { Icon: Check, background: "bg-emerald-500/10", color: "text-emerald-700 dark:text-emerald-300" },
-  warning: { Icon: CircleAlert, background: "bg-amber-500/10", color: "text-amber-700 dark:text-amber-300" },
-};
-
-function skillStatus(t: TFunction, enabled: boolean, available: boolean) {
-  if (!enabled) return { tone: "muted", label: t("settings.skills.statusDisabled", { defaultValue: "Disabled" }) } as const;
-  if (available) return { tone: "success", label: t("settings.skills.statusEnabled", { defaultValue: "Enabled" }) } as const;
-  return { tone: "warning", label: t("settings.skills.statusNeedsSetup", { defaultValue: "Needs setup" }) } as const;
+function SkillStatus({ skill, enabled = skill.enabled !== false, compact = false }: {
+  skill: SkillSummary;
+  enabled?: boolean;
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const needsSetup = enabled && !skill.available;
+  const label = !enabled ? t("settings.skills.statusDisabled")
+    : needsSetup ? t("settings.skills.statusNeedsSetup") : t("settings.skills.statusEnabled");
+  return (
+    <span title={needsSetup ? skill.unavailable_reason : undefined} className={cn(
+      "inline-flex items-center gap-1.5 text-caption text-muted-foreground",
+      compact && "shrink-0 justify-end whitespace-nowrap",
+      compact && !needsSetup && "hidden sm:inline-flex",
+    )}>
+      {needsSetup ? <CircleAlert aria-hidden className="size-3.5 text-[color:var(--inline-token-highlight)]" /> : (
+        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", enabled ? "bg-content-link" : "border border-current")} />
+      )}
+      {compact ? label : <BlurMorph contentKey={label} inline>{label}</BlurMorph>}
+    </span>
+  );
 }
 
 function SkillCatalogRow({ skill, query, onSelect }: {
@@ -257,9 +267,6 @@ function SkillCatalogRow({ skill, query, onSelect }: {
   onSelect: (skill: SkillSummary) => void;
 }) {
   const { t } = useTranslation();
-  const { tone, label } = skillStatus(t, skill.enabled !== false, skill.available);
-  const { Icon, color } = tones[tone];
-  const needsSetup = tone === "warning";
   return (
     <button
       type="button"
@@ -270,16 +277,9 @@ function SkillCatalogRow({ skill, query, onSelect }: {
         "transition-colors duration-150",
         "settings-hover",
         "focus-visible:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        tone === "muted" && "opacity-60",
+        skill.enabled === false && "opacity-60",
       )}
     >
-      <span
-        className={cn(
-          "h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/30 transition-colors duration-150",
-          "group-hover:bg-foreground/55 group-focus-visible:bg-foreground/55",
-        )}
-        aria-hidden
-      />
       <div className="min-w-0 flex-1">
         <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground">
           <SearchMark text={skill.name} query={query} />
@@ -288,31 +288,8 @@ function SkillCatalogRow({ skill, query, onSelect }: {
           <SearchMark text={skill.description} query={query} />
         </p>
       </div>
-      <span
-        title={needsSetup ? skill.unavailable_reason : undefined}
-        className={cn(
-          needsSetup
-            ? "inline-flex shrink-0 items-center justify-end gap-1 whitespace-nowrap text-[11px] font-medium sm:w-[92px]"
-            : "hidden w-[92px] shrink-0 items-center justify-end gap-1 text-[11px] font-medium sm:inline-flex",
-          color,
-        )}
-      >
-        <Icon className="h-3.5 w-3.5" aria-hidden />
-        {label}
-      </span>
+      <SkillStatus skill={skill} compact />
     </button>
-  );
-}
-
-function SkillPill({ label, tone = "muted" }: { label: string; tone?: keyof typeof tones }) {
-  const { background, color } = tones[tone];
-  return (
-    <span className={cn(
-      "inline-flex max-w-full items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-200",
-      background, color,
-    )}>
-      <BlurMorph contentKey={`${tone}:${label}`} inline>{label}</BlurMorph>
-    </span>
   );
 }
 
@@ -438,9 +415,9 @@ function SkillDetailSheet({ skill, scope, preview, patchSkill, onReportError, on
                 <SheetDescription className="sr-only">
                   {t("settings.skills.detailDescription", { name, defaultValue: "Details for {{name}}." })}
                 </SheetDescription>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
-                  <SkillPill label={sourceLabel} />
-                  <SkillPill {...skillStatus(t, enabled, active.available)} />
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+                  <span>{sourceLabel}</span>
+                  <SkillStatus skill={active} enabled={enabled} />
                 </div>
                 <div className="mt-3">
                   <ExpandableText
