@@ -206,6 +206,9 @@ class SimplexChannel(BaseChannel):
         return user_id
 
     async def _handle_event(self, event: dict[str, Any]) -> None:
+        # simplex-chat reports events for every profile in its database.
+        if _record(event.get("user")).get("userId", self._user_id) != self._user_id:
+            return
         event_type = event.get("type")
         if event_type == "newChatItems":
             for item in cast(list[object], event.get("chatItems") or []):

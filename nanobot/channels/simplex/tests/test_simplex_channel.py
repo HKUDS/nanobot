@@ -161,6 +161,18 @@ async def test_direct_message_reaches_the_bus_and_system_items_do_not() -> None:
         assert channel.bus.inbound_size == 0
 
 
+async def test_events_of_other_profiles_are_ignored() -> None:
+    async with _running(allow_from=["*"], link_type="address") as (channel, fake):
+        await fake.emit({**_new(_message("private")), "user": {"userId": 2}})
+        await fake.emit({
+            "type": "receivedContactRequest", "user": {"userId": 2}, "contactRequest": {"contactRequestId": 7},
+        })
+        await fake.emit({**_new(_message("hi", item_id=11)), "user": {"userId": 1}})
+        assert (await _next(channel)).content == "hi"
+        assert channel.bus.inbound_size == 0
+        assert not fake.sent("/_accept")
+
+
 async def test_unknown_contact_gets_a_pairing_code_and_never_reaches_the_agent() -> None:
     async with _running(allow_from=[]) as (channel, fake):
         await fake.emit(_new(_message("hi")))
