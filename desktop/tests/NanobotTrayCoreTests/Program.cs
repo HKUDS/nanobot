@@ -107,6 +107,9 @@ internal static class Program
                 """{"GatewayWasRunning":true,"LastError":"legacy"}""");
             var legacyState = NanobotState.Load();
             Require(legacyState.GatewayWasRunning, "existing desktop state must still load");
+            legacyState.Locale = "fr";
+            legacyState.SaveOrThrow();
+            Require(TrayStrings.For(NanobotState.Load().Locale).Code == "fr", "tray language must survive restart");
             Require(
                 !legacyState.WindowCloseTipShown,
                 "the additive close-tip flag must default to false for existing state");
