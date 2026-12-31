@@ -1,10 +1,3 @@
-"""Best-effort macOS Dock presence for local WebUI clients and gateways.
-
-The icon owns no gateway lease or user data. Open local sockets keep one helper
-alive; the OS closes them even when a launcher is killed. Everything executable
-comes from the current installation, never a download or generated shell script.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,10 +43,7 @@ def _private_directory(path: Path) -> None:
 
 
 def _directory(instance: Path, url: str) -> Path:
-    # Keep AF_UNIX paths short and isolate installations, instances and dev URLs.
-    # macOS AF_UNIX addresses are limited to 104 bytes. TMPDIR can be an arbitrary
-    # long path (including during isolated update acceptance); this directory is
-    # private, owner-checked and contains neither the URL nor user data.
+    # TMPDIR alone can exhaust the 104-byte sun_path buffer on macOS.
     root = Path("/tmp") / f"nanobot-dock-{os.getuid()}"
     _private_directory(root)
     origin = urlsplit(url)._replace(query="", fragment="").geturl()
@@ -125,24 +115,16 @@ def _attach(directory: Path, url: str) -> socket.socket:
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                         start_new_session=True,
                     )
-                    # Reap our child without making its lifetime depend on this thread.
                     threading.Thread(target=process.wait, daemon=True).start()
                     connection = _connect(address)
             if connection is None:
                 raise OSError("Dock helper did not start")
-            # Connecting to the inherited listener is immediate, but the helper
-            # loads AppKit before acknowledging readiness. A cold post-update
-            # launch can exceed the short socket-connect deadline. Keep this
-            # bounded off the gateway event loop, including concurrent joiners.
             connection.settimeout(_STARTUP_TIMEOUT)
-            # Credentials stay in the private local socket, never argv or a file.
             connection.sendall(url.encode("utf-8") + b"\n")
             if connection.recv(1) != b"1":
                 raise OSError("Dock helper did not become ready")
             return connection
         except BaseException:
-            # Ctrl-C can arrive during startup, before the context owns this socket.
-            # Clean up the new helper too, then propagate the original interruption.
             if connection is not None:
                 connection.close()
             if process is not None and process.poll() is None:
@@ -152,7 +134,6 @@ def _attach(directory: Path, url: str) -> socket.socket:
 
 @contextmanager
 def dock_icon(url: str, *, instance: Path, enabled: bool = True) -> Generator[None]:
-    """Show a shared icon while this WebUI launcher is attached; never own its service."""
     connection: socket.socket | None = None
     if enabled and _desktop_available():
         from nanobot.cli._macos_dock import is_local_browser_url
@@ -161,7 +142,6 @@ def dock_icon(url: str, *, instance: Path, enabled: bool = True) -> Generator[No
             if is_local_browser_url(url):
                 connection = _attach(_directory(instance, url), url)
         except (OSError, ValueError, TimeoutError) as exc:
-            # Do not include exception text: URL/installation details are private.
             logger.debug("Dock startup failure category: {}", type(exc).__name__)
             logger.warning("Dock icon unavailable; WebUI can still be used in your browser.")
     try:
@@ -172,7 +152,6 @@ def dock_icon(url: str, *, instance: Path, enabled: bool = True) -> Generator[No
 
 
 def request_gateway_icon(instance: Path, *, enabled: bool) -> None:
-    """Remember desktop intent, not a service lease, credential, or restart command."""
     if not _desktop_available():
         return
     from nanobot.utils.atomic_file import atomic_write_text
@@ -197,8 +176,6 @@ def _watch_gateway_icon(url: str, instance: Path, stopped: threading.Event) -> N
             if request != selected:
                 replacement = ExitStack()
                 if request.startswith("show:"):
-                    # Join before releasing our old connection, so reopening the
-                    # launcher cannot race the last-client cleanup of a live icon.
                     replacement.enter_context(dock_icon(url, instance=instance))
                 presence.close()
                 presence = replacement
@@ -209,12 +186,6 @@ def _watch_gateway_icon(url: str, instance: Path, stopped: threading.Event) -> N
 
 
 async def watch_gateway_icon(url: str, *, instance: Path, activated: asyncio.Event) -> None:
-    """Own optional Dock presence only after ordinary/protected startup is activated.
-
-    The persisted request lets an existing gateway observe a detached launcher and
-    lets the next gateway generation restore it. No updater or data format changes.
-    Quitting the icon is respected until another explicit request or service start.
-    """
     if not _desktop_available():
         return
     await activated.wait()
@@ -224,5 +195,4 @@ async def watch_gateway_icon(url: str, *, instance: Path, activated: asyncio.Eve
         await asyncio.shield(watcher)
     finally:
         stopped.set()
-        # Never leave a still-starting helper behind when the gateway is cancelled.
         await watcher

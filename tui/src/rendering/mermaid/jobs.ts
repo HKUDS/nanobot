@@ -36,7 +36,6 @@ async function readBounded(stream: ReadableStream<Uint8Array>, limit: number): P
   } finally { reader.releaseLock() }
 }
 
-/** One terminable child, retained only by visible diagrams or their viewer. */
 export class DiagramJobs {
   private queue: Job[] = []
   private active: { job: Job; timer: ReturnType<typeof setTimeout> } | null = null
@@ -152,7 +151,6 @@ export class DiagramJobs {
     catch (error) { this.stop(error instanceof Error ? error : new Error("Diagram worker failed")) }
     finally {
       child.stdin.end()
-      // Replacement admission includes exit plus both pipe collectors, even on failure.
       await Promise.allSettled([stdout, stderr, child.exited])
       if (this.process === process) {
         if (this.active) {

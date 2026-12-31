@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "개인 채팅 텍스트 답변을 Markdown으로 스트리밍"
+      },
       "ackMessage": {
         "label": "수신 확인 메시지"
       },

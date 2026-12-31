@@ -40,6 +40,7 @@ from nanobot.security.workspace_access import current_scope_allows_loopback, cur
 from nanobot.security.workspace_policy import is_path_within
 
 _IS_WINDOWS = sys.platform == "win32"
+_UNIX_EXEC_PATH = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
 
 
 _WORKSPACE_BOUNDARY_NOTE = (
@@ -117,8 +118,7 @@ def _exec_parameters(config: ExecToolConfig) -> dict[str, Any]:
 
 
 class ExecTool(Tool):
-    """Tool to execute shell commands."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
     config_key = "exec"
 
@@ -161,7 +161,6 @@ class ExecTool(Tool):
         allow_patterns: list[str] | None = None,
         restrict_to_workspace: bool = False,
         webui_allow_local_service_access: bool = True,
-        allow_local_preview_access: bool | None = None,
         sandbox: str = "",
         path_prepend: str = "",
         path_append: str = "",
@@ -187,29 +186,27 @@ class ExecTool(Tool):
         self.working_dir = working_dir
         self.sandbox = sandbox
         self.sandbox_launcher = sandbox_launcher
-        self.deny_patterns = (deny_patterns or []) + [
+        self.deny_patterns = tuple(deny_patterns or ())
+        self._restricted_deny_patterns = (
+            *self.deny_patterns,
             r"\brm\s+-[rf]{1,2}\b",
             r"\bdel\s+/[fq]\b",
             r"\brmdir\s+/s\b",
-            r"(?:^|[;&|]\s*)format(?!=)\b",
+            r"(?:^|[;&|]\s*)format\b(?!=|-(?:table|list|wide|custom|hex)(?=$|[\s;&|)]))",
             r"\b(mkfs|diskpart)\b",
             r"\bdd\s+if=",
             r">\s*/dev/sd",
             r"\b(shutdown|reboot|poweroff)\b",
             r":\(\)\s*\{.*\};\s*:",
-            # Block writes to nanobot internal state files (#2989).
-            # history.jsonl / .dream_cursor are managed by append_history();
-            # direct writes corrupt the cursor format and crash /dream.
+            # Direct writes can leave /dream with an invalid history cursor (#2989).
             r">>?\s*\S*(?:history\.jsonl|\.dream_cursor)",
             r"\btee\b[^|;&<>]*(?:history\.jsonl|\.dream_cursor)",
             r"\b(?:cp|mv)\b(?:\s+[^\s|;&<>]+)+\s+\S*(?:history\.jsonl|\.dream_cursor)",
             r"\bdd\b[^|;&<>]*\bof=\S*(?:history\.jsonl|\.dream_cursor)",
             r"\bsed\s+-i[^|;&<>]*(?:history\.jsonl|\.dream_cursor)",
-        ]
+        )
         self.allow_patterns = allow_patterns or []
         self.restrict_to_workspace = restrict_to_workspace
-        if allow_local_preview_access is not None:
-            webui_allow_local_service_access = allow_local_preview_access
         self.webui_allow_local_service_access = webui_allow_local_service_access
         self.path_prepend = path_prepend
         self.path_append = path_append
@@ -230,7 +227,6 @@ class ExecTool(Tool):
     def timeout(self) -> int:
         return self._exec_config.max_runtime
 
-    # Kernel device files safe as stdio redirect targets (#3599).
     _BENIGN_DEVICE_PATHS: frozenset[str] = frozenset({
         "/dev/null",
         "/dev/zero",
@@ -282,7 +278,6 @@ class ExecTool(Tool):
         return await self._execute_session(prepared, yield_time_ms, max_output_chars)
 
     async def execute_to_completion(self, command: str, working_dir: str) -> str:
-        """Return the complete result for a trusted user shell command, without an agent observer."""
         try:
             prepared = self._prepare_command(command, working_dir)
         except ValueError as exc:
@@ -327,8 +322,6 @@ class ExecTool(Tool):
                 result += "\nInitial wait ended; session remains active."
             return ToolResult.error(result) if poll.failed else result
         except Exception as exc:
-            # Only an OS rejection of the actual launcher is attributable here.
-            # A command's nonzero exit or stderr is not proof of a sandbox fault.
             code = "sandbox_start_failed" if (
                 isinstance(exc, OSError) and self.sandbox and not _IS_WINDOWS
                 and isinstance(prepared.command, list) and exc.filename == prepared.command[0]
@@ -369,11 +362,6 @@ class ExecTool(Tool):
             )
         else:
             cwd = workspace_root or os.getcwd()
-        # Prevent an LLM-supplied working_dir from escaping the configured
-        # workspace when restrict_to_workspace is enabled (#2826). Without
-        # this, a caller can pass working_dir="/etc" and then all absolute
-        # paths under /etc would pass the _guard_command check that anchors
-        # on cwd.
         if access.restrict_to_workspace and workspace_root:
             try:
                 requested = Path(cwd).expanduser().resolve()
@@ -389,14 +377,11 @@ class ExecTool(Tool):
                     + _WORKSPACE_BOUNDARY_NOTE
                 )
 
-        # Full access is an explicit trust decision. Keep the application-level
-        # command guard aligned with the selected access mode instead of
-        # continuing to block commands after workspace restriction is disabled.
-        if access.restrict_to_workspace:
+        if access.restrict_to_workspace or self.deny_patterns or self.allow_patterns:
             guard_error = self._guard_command(
                 shlex.join(command) if isinstance(command, list) else command,
                 cwd,
-                restrict_to_workspace=True,
+                restrict_to_workspace=access.restrict_to_workspace,
                 workspace_root=workspace_root,
             )
             if guard_error:
@@ -418,6 +403,12 @@ class ExecTool(Tool):
         if shell_error:
             return shell_error
 
+        if isinstance(command, str) and not _IS_WINDOWS and not login and "PATH" not in env:
+            if self.sandbox:
+                command = f"export PATH={_UNIX_EXEC_PATH}; {command}"
+            else:
+                env["PATH"] = _UNIX_EXEC_PATH
+
         if self.sandbox:
             if _IS_WINDOWS:
                 logger.warning(
@@ -425,8 +416,6 @@ class ExecTool(Tool):
                     self.sandbox,
                 )
             else:
-                # The host launches the sandbox, not a caller-selected shell.
-                # Shell selection, profiles and PATH setup run after confinement.
                 if isinstance(command, list):
                     payload = shlex.join(command)
                 else:
@@ -533,13 +522,6 @@ class ExecTool(Tool):
         return resolved, None
 
     def _build_env(self) -> dict[str, str]:
-        """Use platform defaults plus explicitly allowed environment keys.
-
-        Unix defaults include HOME, LANG, TERM and PYTHONUNBUFFERED; Windows
-        keeps a curated set of host variables. ``allowed_env_keys`` opts in to
-        forwarding additional values, including secrets. A requested login
-        shell may also load environment from the user's profile.
-        """
         if _IS_WINDOWS:
             sr = os.environ.get("SYSTEMROOT", r"C:\Windows")
             env = {
@@ -578,6 +560,23 @@ class ExecTool(Tool):
                 env[key] = val
         return env
 
+    def _guard_patterns(self, command: str, *, restricted: bool) -> str | None:
+        lower = command.lower()
+        if self.allow_patterns:
+            segments = self._split_shell_segments(lower)
+            if segments and all(
+                any(re.fullmatch(pattern, segment) for pattern in self.allow_patterns)
+                for segment in segments
+            ):
+                return None
+
+        deny_patterns = self._restricted_deny_patterns if restricted else self.deny_patterns
+        if any(re.search(pattern, lower) for pattern in deny_patterns):
+            return ToolResult.error("Error: Command blocked by deny pattern filter")
+        if self.allow_patterns:
+            return ToolResult.error("Error: Command blocked by allowlist filter (not in allowlist)")
+        return None
+
     def _guard_command(
         self,
         command: str,
@@ -586,38 +585,22 @@ class ExecTool(Tool):
         restrict_to_workspace: bool | None = None,
         workspace_root: str | None = None,
     ) -> str | None:
-        cmd = command.strip()
-        lower = cmd.lower()
-
-        # allow_patterns take priority over deny_patterns so that users can
-        # exempt specific commands (e.g. "rm -rf" inside a build directory)
-        # from the hardcoded deny list via configuration. A chained command is
-        # only explicitly allowed when every top-level shell segment matches.
-        segments = self._split_shell_segments(lower)
-        explicitly_allowed = bool(self.allow_patterns) and bool(segments) and all(
-            any(re.fullmatch(pattern, segment) for pattern in self.allow_patterns)
-            for segment in segments
-        )
-        if not explicitly_allowed:
-            for pattern in self.deny_patterns:
-                if re.search(pattern, lower):
-                    return ToolResult.error("Error: Command blocked by deny pattern filter")
-
-            if self.allow_patterns:
-                return ToolResult.error("Error: Command blocked by allowlist filter (not in allowlist)")
-
-        from nanobot.security.network import contains_internal_url
-        if contains_internal_url(
-            cmd,
-            allow_loopback=current_scope_allows_loopback(
-                enabled=self.webui_allow_local_service_access,
-            ),
-        ):
-            # The runner turns this marker into a non-retryable security hint.
-            return ToolResult.error("Error: Command blocked by safety guard (internal/private URL detected)")
-
         should_restrict = self.restrict_to_workspace if restrict_to_workspace is None else restrict_to_workspace
+        cmd = command.strip()
+        pattern_error = self._guard_patterns(cmd, restricted=should_restrict)
+        if pattern_error:
+            return pattern_error
+
         if should_restrict:
+            from nanobot.security.network import contains_internal_url
+            if contains_internal_url(
+                cmd,
+                allow_loopback=current_scope_allows_loopback(
+                    enabled=self.webui_allow_local_service_access,
+                ),
+            ):
+                return ToolResult.error("Error: Command blocked by safety guard (internal/private URL detected)")
+
             if "..\\" in cmd or "../" in cmd:
                 return ToolResult.error(
                     "Error: Command blocked by safety guard (path traversal detected)"
@@ -637,10 +620,7 @@ class ExecTool(Tool):
             for raw in self._extract_absolute_paths(cmd):
                 try:
                     expanded = os.path.expandvars(raw.strip())
-                    # Python's expanduser() intentionally does not implement
-                    # shell directory-stack forms. ``~+`` is the active cwd,
-                    # while ``~-`` and indexed forms can resolve outside it;
-                    # normalize the former and fail closed on the latter.
+                    # expanduser() doesn't understand shell directory stacks. ~- can point outside cwd.
                     if expanded == "~+":
                         p = cwd_path
                     elif expanded.startswith("~+/"):
@@ -661,9 +641,7 @@ class ExecTool(Tool):
                                 + _WORKSPACE_BOUNDARY_NOTE
                             )
                         p = home_path.resolve()
-                    # Match against the un-resolved path first.  On Linux,
-                    # /dev/stderr is a symlink to /proc/self/fd/2 and
-                    # ``Path.resolve()`` would mask the device-file intent.
+                    # On Linux, resolving /dev/stderr can follow /proc/self/fd/2 to a pipe.
                     if self._is_benign_device_path(expanded):
                         continue
                 except Exception:
@@ -691,7 +669,6 @@ class ExecTool(Tool):
 
     @staticmethod
     def _split_shell_segments(command: str) -> list[str]:
-        """Split shell commands on top-level chaining operators."""
         segments: list[str] = []
         current: list[str] = []
         quote: str | None = None
@@ -748,8 +725,6 @@ class ExecTool(Tool):
                 ):
                     current.append(ch)
                     operator_len = 1
-                # A newline separates commands just like ";" does, so a payload
-                # smuggled onto its own line must be checked on its own too.
                 elif ch in {";", "|", "\n", "\r"}:
                     operator_len = 1
 
@@ -771,27 +746,22 @@ class ExecTool(Tool):
 
     @classmethod
     def _is_benign_device_path(cls, path: str) -> bool:
-        """Return True for kernel device files that should never be workspace-blocked."""
         if path in cls._BENIGN_DEVICE_PATHS:
             return True
         return path.startswith("/dev/fd/")
 
     @staticmethod
     def _extract_absolute_paths(command: str) -> list[str]:
-        # Windows: match drive-root paths like `C:\` as well as `C:\path\to\file`, and UNC paths like `\\server\share`
-        # NOTE: `*` is required so `C:\` (nothing after the slash) is still extracted.
         win_paths = re.findall(
             r"(?<![A-Za-z])(?:[A-Za-z]:[^\s\"'|><;]*|\\\\[^\s\"'|><;]+(?:\\[^\s\"'|><;]+)*)",
             command
-        )
+        ) if _IS_WINDOWS else []
         try:
             lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&")
             lexer.whitespace_split = True
             lexer.commenters = ""
             tokens = list(lexer)
         except ValueError:
-            # Keep malformed quoting fail-closed. The shell will normally reject
-            # it too, but a conservative raw scan must not turn it into a bypass.
             tokens = [command]
 
         paths = [*win_paths]
@@ -810,16 +780,6 @@ class ExecTool(Tool):
 
     @staticmethod
     def _extract_posix_paths_from_token(token: str) -> list[str]:
-        """Extract local POSIX/home paths from one shell-decoded token.
-
-        ``shlex`` separates real grouping/redirection operators while preserving
-        parentheses and spaces that were quoted or escaped as part of a path.
-        Embedded scripts (for example ``sh -c \"cat /tmp/x\"``) still need a
-        small boundary scan. Colons are not general boundaries: treating them
-        as such misclassifies URLs, ``host:/remote`` and ``C:/Windows``. They
-        are considered only inside a syntactically valid assignment, where
-        shells expand each colon-delimited tilde component.
-        """
         paths: list[str] = []
         for match in re.finditer(
             r"file://(?:[^/\s\"']+)?(/[^\s\"'<>|;&]*)",
@@ -866,10 +826,6 @@ class ExecTool(Tool):
             )
             at_boundary = i == 0 or token[i - 1] in boundary_chars
             if is_home:
-                # A shell word beginning with ``~`` is a separate shlex token.
-                # Mid-token expansion is valid only after ``=`` or a colon in
-                # an assignment. This avoids PromQL/Loki ``=~`` and ``|~``
-                # match operators while covering PATH-like values.
                 at_boundary = i == 0 or assignment_component
             if not at_boundary and not parameter_default:
                 i += 1
@@ -879,10 +835,6 @@ class ExecTool(Tool):
                 r"(?:[^/:=\s]+@)?[^/:=\s]+:$",
                 word_prefix,
             ):
-                # HTTP-style URL path/query fragments and scp-style remote paths
-                # are not local filesystem references. ``file://`` paths were
-                # decoded above. Windows drive paths are already captured by the
-                # platform-specific expression above.
                 i += 1
                 continue
 
@@ -935,13 +887,11 @@ class ExecTool(Tool):
 
     def _active_sandbox_bind_roots(
         self,
-        workspace_root: Path | None = None,
+        workspace_root: Path,
     ) -> list[Path]:
         if self.sandbox not in ("bwrap", "seatbelt") or _IS_WINDOWS:
             return []
         roots = [*self.sandbox_ro_binds, *self.sandbox_rw_binds]
-        if workspace_root is None:
-            return roots
         return [
             root
             for root in roots

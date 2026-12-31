@@ -1,6 +1,6 @@
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom"
 import type { CssNode, ListItem, List } from "css-tree"
-// css-tree's split runtime exports avoid its Node-only syntax-data loader in compiled workers.
+// The css-tree barrel loads Node-only syntax data that breaks compiled workers.
 // @ts-expect-error The package types declare only the barrel entrypoint.
 import parseRuntime from "css-tree/parser"
 // @ts-expect-error The package types declare only the barrel entrypoint.
@@ -18,7 +18,6 @@ const elements = new Set([
   "text", "tspan", "title", "desc", "defs", "marker", "clipPath",
 ])
 
-// A closed image document for resvg, never HTML or an executable SVG surface.
 export function resolveDiagramSvg(svg: string, input: DiagramInput, family: string, mono: string): string {
   if (Buffer.byteLength(svg) > OUTPUT_LIMIT || /<!DOCTYPE|<!ENTITY|<\?/i.test(svg)) throw new Error("SVG policy")
   const document = new DOMParser({ errorHandler: () => { throw new Error("Invalid SVG") } }).parseFromString(svg, "image/svg+xml")

@@ -2,7 +2,6 @@ import asyncio
 import subprocess
 from typing import Literal
 
-import httpx
 import typer
 
 
@@ -34,6 +33,8 @@ def update(
     if plan:
         if dev or check or allow_downgrade:
             raise typer.BadParameter("Use --plan with --channel, without execution flags.")
+        import httpx
+
         from nanobot.update_plan import describe_plan, preview_release_update
 
         try:
@@ -70,8 +71,6 @@ def _saved_job(plan_id: str, previous_confirmation: str | None) -> None:
     from nanobot.update_service import UpdateRetryRequest
 
     try:
-        # The console bootstrap also owns this before importing application
-        # dependencies. Do not use this route to repair a mutated environment.
         with installation_access():
             job = read_update_job(plan_id)
             if previous_confirmation is not None:

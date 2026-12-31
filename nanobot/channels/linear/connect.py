@@ -33,15 +33,11 @@ class LinearConnectSession:
 
 
 class LinearConnectStore:
-    """Keep short-lived OAuth browser sessions in the gateway process."""
-
     def __init__(self) -> None:
         self._sessions: dict[str, LinearConnectSession] = {}
 
     @property
     def has_pending_work(self) -> bool:
-        # A deadline alone does not close the callback/webhook listener. Cached
-        # success, however, is retained only after releasing that listener.
         return any(session.server is not None for session in self._sessions.values())
 
     async def close(self) -> None:
@@ -184,8 +180,6 @@ class LinearConnectStore:
                 "organization_name": installation.organization_name,
                 "installations": _installation_payloads(session.state, session.config.client_id),
             }
-            # A browser may miss the first successful poll while switching tabs.
-            # Retain its result until the session expires, but release the callback listener.
             await self._release_listener(session)
             return dict(session.result)
 

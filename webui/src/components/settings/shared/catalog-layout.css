@@ -1,4 +1,3 @@
-/* Shared with the document's first paint; keep catalog geometry independent of loaded data. */
 .apps-catalog-layout, .catalog-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -212,10 +212,10 @@
     "kind": "メッセージエラーの種類"
   },
   "cluster": {
-    "title": "AgentActivityCluster · アクティビティ全体",
-    "description": "推論とツールの記録を実行中、完了、失敗の状態で確認できます。",
-    "options": "messages は reasoning と trace の投影を含みます。isTurnStreaming が活動状態を制御し、expanded は呼び出し元で制御できます。",
-    "state": "アクティビティの状態",
+    "title": "エージェント軌跡",
+    "description": "推論、並列サブエージェントの分岐と合流、コマンド、ファイル差分を含む分岐型トラジェクトリグラフを確認できます。",
+    "options": "messages は推論、ツールイベント、ファイル編集の投影を含みます。isTurnStreaming と outcome が実行や停止の状態を制御し、expanded は呼び出し元で制御できます。",
+    "state": "軌跡の状態",
     "error": "ファイルを読み取れませんでした。"
   },
   "search": {
@@ -307,24 +307,6 @@
     "cancelled": "サンプルホストの切り替えをキャンセルしました。",
     "selected": "プレビューのホスト：{{name}}"
   },
-  "chats": {
-    "title": "ChatList · チャット一覧",
-    "description": "チャットを選び、メニューから固定、アーカイブ、削除を試せます。",
-    "options": "呼び出し元が sessions、activeKey、固定・アーカイブのキーを提供します。操作コールバックがサンプル一覧を更新します。",
-    "state": "チャット一覧の状態",
-    "renamed": "名前を変更しました：{{name}}",
-    "selected": "選択したチャット：{{name}}",
-    "none": "なし"
-  },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · サイドバーのサイズ",
-    "description": "マウスやキーボードでサイドバーのサイズ変更、折りたたみ、展開を試せます。",
-    "options": "width と open は制御状態です。onResize がサイズと展開状態を更新し、onDraggingChange がドラッグ状態を通知します。",
-    "content": "サイドバーの内容",
-    "hint": "境界をドラッグするか、フォーカスして矢印キー、Home、End、Enter を使ってください。",
-    "collapsed": "折りたたみ済み",
-    "dragging": "ドラッグ中"
-  },
   "language": {
     "title": "LanguageSwitcher · 表示言語",
     "description": "ギャラリーと本番コンポーネントの表示言語を切り替えます。",
@@ -349,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · チャンネルヘルプ",
     "description": "実際のドロップダウン内でチャンネルのヘルプを表示します。",
-    "options": "内容はチャンネルの既存翻訳を使い、呼び出し元がメニューのコンテナを提供します。",
-    "open": "チャンネルヘルプを開く"
+    "options": "内容はチャンネルの既存翻訳を使い、呼び出し元がメニューのコンテナを提供します。"
   },
   "channel": {
     "title": "{{channel}} · チャンネル設定",

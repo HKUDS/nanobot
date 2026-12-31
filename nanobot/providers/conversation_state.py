@@ -17,7 +17,6 @@ _PROVIDER_STATE_BOUNDARY_META = "provider_state_boundary"
 
 
 def allows_conversation_message_merge(message: dict[str, Any]) -> bool:
-    """Return whether new same-role input may merge into *message*."""
     internal_meta = cast(object, message.get("_meta"))
     return not (
         isinstance(internal_meta, dict)
@@ -28,13 +27,6 @@ def allows_conversation_message_merge(message: dict[str, Any]) -> bool:
 
 
 class ProviderConversationStateController:
-    """Keep provider conversation-state semantics outside the agent runner.
-
-    The runner owns the tool loop and reports lifecycle events here. This
-    controller owns capability checks, transcript deltas, response projections,
-    retry transitions, and durable snapshots for provider-private state.
-    """
-
     def __init__(
         self,
         *,
@@ -63,7 +55,6 @@ class ProviderConversationStateController:
         *,
         context_window_tokens: int | None,
     ) -> ProviderCallContext | None:
-        """Return typed provider context for a request that does not resume state."""
         if context_window_tokens is None and self._session_id is None:
             return None
         return ProviderCallContext(
@@ -79,7 +70,6 @@ class ProviderConversationStateController:
         supplemental_messages: list[dict[str, Any]] | None = None,
         tool_definitions: list[dict[str, Any]] | None = None,
     ) -> int | None:
-        """Estimate resumed state plus the pending delta for the next request."""
         state = self.checkpoint(messages, model_messages=model_messages)
         if state is None:
             return None
@@ -103,7 +93,6 @@ class ProviderConversationStateController:
         return context_tokens + max(0, delta_tokens)
 
     def replace_transcript(self, messages: list[dict[str, Any]]) -> None:
-        """Discard append-only provider state after a transcript rewrite."""
         self._state = None
         self._boundary = len(messages)
         self._request_messages = []
@@ -116,7 +105,6 @@ class ProviderConversationStateController:
         model_messages: list[dict[str, Any]] | None = None,
         supplemental_messages: list[dict[str, Any]] | None = None,
     ) -> ProviderCallContext | None:
-        """Build context for the next request and remember its durable delta."""
         independent_context = self.independent_request_context(
             context_window_tokens=context_window_tokens,
         )
@@ -175,7 +163,6 @@ class ProviderConversationStateController:
         *,
         adopt_candidate_state: bool = True,
     ) -> None:
-        """Advance, preserve, or discard state after one provider response."""
         candidate = response.provider_state if adopt_candidate_state else None
         candidate_is_replayable = response.finish_reason in {
             "stop",
@@ -216,7 +203,6 @@ class ProviderConversationStateController:
         message: dict[str, Any],
         response: LLMResponse,
     ) -> dict[str, Any]:
-        """Mark a Chat projection already represented by provider output."""
         if response.provider_state is None:
             return message
         internal_meta = dict(message.get("_meta") or {})
@@ -230,7 +216,6 @@ class ProviderConversationStateController:
         *,
         model_messages: list[dict[str, Any]] | None = None,
     ) -> ProviderConversationState | None:
-        """Return a durable state snapshot without changing live state."""
         if self._state is None:
             return None
         durable_messages = self._messages_after_boundary(messages)
@@ -253,7 +238,6 @@ class ProviderConversationStateController:
         self,
         messages: list[dict[str, Any]],
     ) -> ProviderConversationState | None:
-        """Return the final durable state after all runner messages are known."""
         self._state = self.checkpoint(messages)
         return self._state
 
@@ -278,7 +262,6 @@ class ProviderConversationStateController:
     def _model_messages_after_boundary(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]] | None:
-        """Return the governed delta after the latest provider-owned boundary."""
         boundary = None
         for idx in range(len(messages) - 1, -1, -1):
             internal_meta = cast(object, messages[idx].get("_meta"))
@@ -308,7 +291,6 @@ class ProviderConversationStateController:
 
     @staticmethod
     def _seal_boundary(messages: list[dict[str, Any]]) -> None:
-        """Prevent later same-role injection merging across a state boundary."""
         if not messages:
             return
         internal_meta = dict(messages[-1].get("_meta") or {})

@@ -215,17 +215,6 @@
     "options": "message는 채팅 런타임이 투영한 UIMessage입니다. 데이터와 네트워크 작업은 렌더러 밖에서 처리합니다.",
     "state": "메시지 상태"
   },
-  "activity": {
-    "title": "에이전트 활동",
-    "description": "활동 기본 요소를 진행 중, 완료, 실패 시퀀스로 조합합니다.",
-    "options": "텍스트, 상태, 제어되는 확장 값을 전달합니다. 도구 실행은 gateway가 관리하며 이 컴포넌트는 투영된 상태를 렌더링합니다.",
-    "state": "활동 상태",
-    "working": "처리 중",
-    "details": "활동 세부 정보",
-    "collapse": "접기",
-    "readError": "파일을 읽을 수 없습니다",
-    "read": "소스 읽기"
-  },
   "files": {
     "title": "파일 편집",
     "description": "파일 참조, 변경된 줄 수, 펼칠 수 있는 차이입니다.",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "제공업체 아이콘",
     "description": "일반, 작은 크기, 채우기 크기와 선택기의 미설정 상태를 비교합니다.",
-    "options": "provider가 기존 아이콘을 선택하고 compact와 fill이 크기를 제어합니다. showBrandLogos=false는 내장 아이콘을 사용합니다.",
+    "options": "provider가 기존 아이콘을 선택하고 compact와 fill이 크기를 제어합니다.",
     "size": "아이콘 크기"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "{{name}} 추가됨",
     "signedIn": "미리보기 인증을 로그인 상태로 설정했습니다",
     "signedOut": "미리보기 인증을 로그아웃 상태로 설정했습니다",
-    "builtInIcons": "내장 아이콘 사용",
-    "brandIcons": "브랜드 아이콘 사용",
     "configured": "설정된 제공업체 수: {{count}}",
     "providerAdded": "제공업체를 추가했습니다"
   },
@@ -501,9 +488,7 @@
     "error": "버전 정보를 가져올 수 없습니다. 다시 시도하세요.",
     "state": "버전 상태",
     "selectedLink": "GitHub 링크를 선택했습니다",
-    "preferenceSaved": "예시 설정을 저장했습니다. 설치하거나 다시 시작하지 않습니다.",
-    "updateRequested": "업데이트 검토를 선택했습니다. 이 미리보기에서는 설치하거나 다시 시작하지 않습니다.",
-    "dismissed": "업데이트 알림을 닫았습니다"
+    "updateRequested": "업데이트 검토를 선택했습니다. 이 미리보기에서는 설치하거나 다시 시작하지 않습니다."
   },
   "appearance": {
     "title": "화면 환경설정",

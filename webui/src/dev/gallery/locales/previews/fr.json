@@ -212,10 +212,10 @@
     "kind": "Type d’erreur de message"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Activité complète",
-    "description": "Consultez le raisonnement et les traces d’outils en cours, terminés ou en échec.",
-    "options": "messages contient les projections reasoning et trace. isTurnStreaming contrôle l’activité ; expanded peut être contrôlé par l’appelant.",
-    "state": "État de l’activité",
+    "title": "Trajectoire de l’agent",
+    "description": "Explorez le graphe de trajectoire ramifié avec raisonnement, branches et fusions de sous-agents parallèles, commandes et diffs de fichiers.",
+    "options": "messages fournit les projections de raisonnement, d’événements d’outils et d’éditions de fichiers. isTurnStreaming et outcome contrôlent les états actifs ou arrêtés ; expanded peut être contrôlé par l’appelant.",
+    "state": "État de la trajectoire",
     "error": "Impossible de lire le fichier."
   },
   "search": {
@@ -307,24 +307,6 @@
     "cancelled": "Changement d’hôte d’exemple annulé.",
     "selected": "Hôte de l’aperçu : {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Liste des discussions",
-    "description": "Sélectionnez des discussions, puis essayez l’épinglage, l’archivage et la suppression.",
-    "options": "L’appelant fournit sessions, activeKey et les clés épinglées ou archivées. Les rappels modifient la liste d’exemple.",
-    "state": "État de la liste des discussions",
-    "renamed": "Nouveau nom : {{name}}",
-    "selected": "Discussion sélectionnée : {{name}}",
-    "none": "Aucune"
-  },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Taille de la barre latérale",
-    "description": "Redimensionnez, repliez et dépliez la barre latérale à la souris ou au clavier.",
-    "options": "width et open sont contrôlés. onResize actualise taille et ouverture ; onDraggingChange signale le glissement.",
-    "content": "Contenu de la barre latérale",
-    "hint": "Faites glisser la séparation, ou placez-y le focus puis utilisez les flèches, Début, Fin et Entrée.",
-    "collapsed": "Repliée",
-    "dragging": "Glissement en cours"
-  },
   "language": {
     "title": "LanguageSwitcher · Langue de l’interface",
     "description": "Changez la langue de la galerie et des composants de production.",
@@ -349,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Aide du canal",
     "description": "Consultez l’aide du canal dans le véritable menu déroulant.",
-    "options": "Le contenu utilise les traductions existantes du canal ; l’appelant fournit le conteneur du menu.",
-    "open": "Ouvrir l’aide du canal"
+    "options": "Le contenu utilise les traductions existantes du canal ; l’appelant fournit le conteneur du menu."
   },
   "channel": {
     "title": "{{channel}} · Configuration du canal",

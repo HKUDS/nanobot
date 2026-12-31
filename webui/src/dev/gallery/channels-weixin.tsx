@@ -40,7 +40,7 @@ function WeixinConnectPreview() {
     <StatePicker label={t("previews.weixinConnect.state")} value={mode}
       options={["starting", "scan", "verify", "verify-error", "connected", "expired", "failed", "cancelled", "error"]}
       onChange={setMode} />
-    <WeixinConnectFlowView connect={connect} busy={mode === "starting"} autoStart minimalPending
+    <WeixinConnectFlowView connect={connect} busy={mode === "starting"} autoStart
       error={mode === "error" ? t("previews.weixinConnect.error") : null}
       onStart={() => { setMode("scan"); setNotice("previews.weixinConnect.refreshed"); }}
       onCancel={() => setMode("cancelled")}
@@ -64,11 +64,14 @@ function WeixinPanelPreview() {
   const channelTx = channelTranslator(t, "weixin");
   const [mode, setMode] = useState<PanelState>("running");
   const [edited, setEdited] = useState(false);
+  const [enabled, setEnabled] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
+  const activeEnabled = mode !== "unconfigured" && enabled;
   const feature = {
     ...channelFeatures.weixin,
     configured: mode !== "unconfigured",
-    enabled: mode !== "unconfigured",
-    runtime_status: mode === "auth-expired" ? "failed" : mode === "unconfigured" ? "stopped" : "running",
+    enabled: activeEnabled,
+    runtime_status: mode === "auth-expired" ? "failed" : activeEnabled ? "running" : "stopped",
     runtime_error: mode === "auth-expired" ? WEIXIN_AUTH_EXPIRED_MESSAGE : undefined,
   };
   const setup = weixinSetupFields(feature, i18n.resolvedLanguage ?? i18n.language);
@@ -81,23 +84,37 @@ function WeixinPanelPreview() {
   }));
   const [connect, setConnect] = useState<ChannelConnectPayload>(scan);
   const runtimeError = mode === "auth-expired" ? channelTx("custom.expired", WEIXIN_AUTH_EXPIRED_MESSAGE) : undefined;
+  const showConnectFlow = mode === "unconfigured" || mode === "auth-expired" || reconnecting;
 
   return <>
     <StatePicker label={g("previews.weixinPanel.state")} value={mode}
       options={["unconfigured", "running", "auth-expired", "saving", "saved", "save-error"]}
-      onChange={(next) => { setMode(next); setEdited(false); }} />
-    <WeixinPanelView feature={feature} actionKey={null} showBrandLogos={false}
+      onChange={(next) => {
+        setMode(next);
+        setEdited(false);
+        setEnabled(next !== "unconfigured");
+        setReconnecting(false);
+        setConnect(scan);
+      }} />
+    <WeixinPanelView feature={feature} actionKey={null}
       primaryFields={primaryFields} advancedFields={advancedFields} fieldValues={values}
       configuredFields={new Set()} secretVisibilityKey="gallery-weixin" runtimeError={runtimeError}
       saving={mode === "saving" && !edited} saveState={mode === "saved" || edited ? "saved" : "idle"}
       saveError={mode === "save-error" && !edited ? g("previews.linearPanel.saveError") : null}
-      connectFlow={mode === "unconfigured" || mode === "auth-expired" ? <WeixinConnectFlowView
-        connect={connect} busy={false} error={null} autoStart minimalPending
+      enabled={activeEnabled}
+      connectFlow={showConnectFlow ? <WeixinConnectFlowView
+        connect={connect} busy={false} error={null} autoStart
         suppressSucceeded={mode === "auth-expired"}
-        onStart={() => setConnect(scan)} onCancel={() => setConnect({ ...scan, status: "cancelled" })}
+        onStart={() => setConnect(scan)}
+        onCancel={() => {
+          setConnect({ ...scan, status: "cancelled" });
+          if (reconnecting) setReconnecting(false);
+        }}
         onPoll={async () => connect} /> : null}
       onInstall={() => {}}
-      onFieldChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setEdited(true); }} />
+      onFieldChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setEdited(true); }}
+      onToggleEnabled={setEnabled}
+      onReconnect={() => { setConnect(scan); setReconnecting(true); }} />
   </>;
 }
 
@@ -109,5 +126,5 @@ export const weixinChannelExamples: ComponentExample[] = [
   { title: "previews.weixinConnect.title", files: ["nanobot/channels/weixin/webui/WeixinConnectFlowView.tsx"],
     Preview: WeixinConnectPreview, description: "previews.weixinConnect.description",
     options: "previews.weixinConnect.options",
-    code: '<WeixinConnectFlowView connect={connect} busy={busy} error={error} autoStart minimalPending onStart={start} onCancel={cancel} onPoll={verify} />' },
+    code: '<WeixinConnectFlowView connect={connect} busy={busy} error={error} autoStart onStart={start} onCancel={cancel} onPoll={verify} />' },
 ];

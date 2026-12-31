@@ -1,5 +1,3 @@
-"""Shared manual and scheduled Dream execution over a bounded history snapshot."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,6 +9,7 @@ from nanobot.agent.memory import MemoryStore
 
 if TYPE_CHECKING:
     from nanobot.agent.loop import AgentLoop
+    from nanobot.utils.llm_runtime import LLMRuntime
 
 
 @dataclass
@@ -22,12 +21,18 @@ class DreamResult:
 
 
 async def run_dream(loop: AgentLoop, *, commit_prefix: str) -> DreamResult:
-    """Run one Dream over the pending journal range, serializing writers."""
     store = loop.context.memory
     result = DreamResult()
 
     async def silent(*_args: Any, **_kwargs: Any) -> None:
         pass
+
+    async def log_admitted_runtime(admitted: LLMRuntime) -> None:
+        logger.info(
+            "Dream run using model={} (preset={})",
+            admitted.model,
+            admitted.model_preset or "default",
+        )
 
     async with store.dream_lock:
         try:
@@ -42,13 +47,14 @@ async def run_dream(loop: AgentLoop, *, commit_prefix: str) -> DreamResult:
                     tools=store.build_dream_tools(),
                     on_progress=silent,
                     runtime=loop.dream_runtime(),
+                    on_runtime_admitted=log_admitted_runtime,
                 )
                 if MemoryStore.dream_run_completed(response):
                     store.set_last_dream_cursor(last_cursor)
                 else:
                     result.error = MemoryStore.dream_incompletion_reason(response)
         except Exception as exc:
-            result.error = str(exc)
+            result.error = str(exc) or type(exc).__name__
             logger.exception("Dream failed")
         finally:
             try:

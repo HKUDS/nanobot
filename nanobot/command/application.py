@@ -1,5 +1,3 @@
-"""The standard application's composed command registrations and display catalog."""
-
 from __future__ import annotations
 
 from nanobot.command.builtin import CHAT_UI_COMMAND_REPLACEMENTS, register_core_commands
@@ -10,7 +8,6 @@ from nanobot.goal.command import register_goal_command
 
 
 def register_builtin_commands(router: CommandRouter) -> None:
-    """Register the standard application commands."""
     register_core_commands(router)
     register_goal_command(router)
 
@@ -29,12 +26,10 @@ def build_help_text(*, locale: object = None) -> str:
 
 
 def builtin_command_palette() -> list[dict[str, str | bool]]:
-    """Return structured command metadata for UI command palettes."""
     return [spec.as_dict() for spec in BUILTIN_COMMAND_SPECS if spec.command not in CHAT_UI_COMMAND_REPLACEMENTS]
 
 
 def builtin_command_starts_agent_turn(text: str) -> bool:
-    """Return whether WebUI ingress should expect a normal agent lifecycle."""
     normalized = normalize_command_text(text)
     command, separator, args = normalized.partition(" ")
     spec = next(

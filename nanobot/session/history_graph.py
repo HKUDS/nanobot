@@ -1,4 +1,3 @@
-"""Self-contained graph values for history facts; encoding runs in the storage worker."""
 from __future__ import annotations
 
 import base64
@@ -82,7 +81,6 @@ def encode_graph_fields(content: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class GraphDecoder:
-    """One projection owns validated shared entities, including changing snapshots."""
     def __init__(self) -> None:
         self.graphs: dict[str, ContextGraph | None] = {}
         self.nodes: dict[tuple[object, ...], ContextNode] = {}
@@ -162,7 +160,6 @@ class GraphDecoder:
         positions = cast(list[int], indices)
         edges = [self.edge(nodes[positions[i]]["path"], nodes[positions[i + 1]]["path"])
                  for i in range(0, len(positions), 2)]
-        # Do not trust a small declared logical size to bypass the replay byte budget.
         size = 23 + max(0, len(nodes) - 1) + max(0, len(edges) - 1)
         size += sum(self.sizes[id(node)] for node in nodes) + sum(self.sizes[id(edge)] for edge in edges)
         return {"nodes": nodes, "edges": edges} if size <= logical_bytes else None
@@ -258,7 +255,6 @@ def expand_graph_fields(content: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def graph_size_adjustment(content: Mapping[str, Any]) -> int:
-    """Retain the original replay byte budget despite storage compression."""
     graph: object = content.get("context_graph")
     parts = _parts_mapping(graph)
     values: list[object] = [parts.get(key) for key in ("stage", "system", "reads")] if parts is not None else [graph]
@@ -273,7 +269,7 @@ def graph_size_adjustment(content: Mapping[str, Any]) -> int:
             except ValueError:
                 continue
             if 0 <= size <= _MAX_BYTES:
-                adjustment += size - len(value) - 2  # ASCII encoding plus JSON quotes.
+                adjustment += size - len(value) - 2
     return adjustment
 
 

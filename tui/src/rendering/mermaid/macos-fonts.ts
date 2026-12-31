@@ -3,9 +3,7 @@ import { homedir } from "node:os"
 import { isAbsolute } from "node:path"
 import type { DiagramFont, DiagramInput } from "./types"
 
-// Resolve installed CJK faces with OpenType outlines that fontkit can read.
-// macOS 15 can map public PingFang names to private HVGL-only UI fonts instead.
-// No app automation, font download or development toolchain is used.
+// macOS 15 can resolve PingFang to private HVGL-only fonts whose outlines fontkit cannot read.
 const query = `
 ObjC.import("CoreText");
 JSON.stringify(["STHeitiSC-Light", "STHeitiSC-Medium"].map(function(name) {
@@ -23,7 +21,6 @@ function isFont(value: unknown): value is DiagramFont {
     && "postscriptName" in value && typeof value.postscriptName === "string" && value.postscriptName.length > 0
 }
 
-/** Called only in the diagram worker; getFonts caches the resolved faces. */
 export function macOSFonts(): NonNullable<DiagramInput["fonts"]> {
   try {
     const fonts: unknown = JSON.parse(execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", query], {

@@ -26,29 +26,27 @@ export interface RemoteProfile {
   connection_error?: string;
   health_check?: number;
   paired?: boolean;
-  /** Opaque grouping ID supplied only after the local backend verifies receipts. */
   instance_id?: string;
   revoke_command?: string;
   authorized_until?: number;
   compatibility?: HostCompatibility;
 }
 
-export interface RemoteProfileGroup {
+interface RemoteProfileGroup {
   id: string;
   profile: RemoteProfile;
   connections: RemoteProfile[];
 }
 
-/** One visible instance; keep every underlying grant available in details. */
 export function groupRemoteProfiles(profiles: RemoteProfile[], currentId: string | null): RemoteProfileGroup[] {
   const groups = new Map<string, RemoteProfile[]>();
   for (const profile of profiles) {
     const id = profile.instance_id || profile.id;
-    const group = groups.get(id) || [];
-    group.push(profile);
-    groups.set(id, group);
+    const group = groups.get(id);
+    if (group) group.push(profile);
+    else groups.set(id, [profile]);
   }
-  return [...groups].map(([id, connections]) => {
+  return Array.from(groups, ([id, connections]) => {
     const preferred = connections.find((item) => item.id === currentId)
       || connections.find((item) => item.connected)
       || [...connections].reverse().find((item) => item.authorized_until != null && item.authorized_until * 1000 > Date.now())
@@ -57,7 +55,6 @@ export function groupRemoteProfiles(profiles: RemoteProfile[], currentId: string
   });
 }
 
-/** Persistent setup problems need a repair path, not an endless Retry button. */
 export function needsRemoteSetup(code: string): boolean {
   return isCompatibilityError(code) || /^(pair_|host_key_|ssh_auth_failed$|ssh_agent_refused$|ssh_key_permissions$|ssh_config_|local_file_not_found$|local_webui_unavailable$|remote_auth_failed$|incompatible_gateway$|webui_disabled$|profile_not_found$)/.test(code);
 }
@@ -75,20 +72,13 @@ export interface SSHDiscovery {
   incomplete: boolean;
 }
 
-export interface RemoteConnection {
-  id: string;
-  name: string;
-  host: string;
+export interface RemoteConnection extends Pick<RemoteProfile, "id" | "name" | "host" | "config_path" | "view_id"> {
   hostname: string;
-  config_path: string;
   gateway_id: string;
-  view_id?: string;
   url: string;
 }
 
-export interface RemoteLocation {
-  config_path: string;
-  runtime_user: string;
+interface RemoteLocation extends Pick<RemoteProfile, "config_path" | "runtime_user"> {
   service: string;
 }
 
@@ -114,7 +104,6 @@ export function remoteAction<T>(
   return client.requestMutation<T>(`remote.${action}`, payload, action === "pick_file" ? 310_000 : 65_000);
 }
 
-/** Never let a server response navigate the shell to an arbitrary origin. */
 export function validateRemoteConnection(connection: RemoteConnection): RemoteConnection {
   const url = new URL(connection.url);
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port
@@ -127,18 +116,19 @@ export function validateRemoteConnection(connection: RemoteConnection): RemoteCo
 export type SelectedRemote = Pick<RemoteConnection, "id" | "name" | "hostname">;
 const SELECTED_REMOTE = "nanobot.remote-instance";
 const RECENT_REMOTES = "nanobot.recent-remote-instances";
+const REMOTE_ID = /^[a-f0-9-]{36}$/;
+const RECENT_LIMIT = 20;
 
-/** Only profile IDs are persisted, never connection URLs or credentials. */
 export function readRecentRemotes(): string[] {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(RECENT_REMOTES) || "[]");
     return Array.isArray(value) ? [...new Set(value.filter((id): id is string =>
-      typeof id === "string" && /^[a-f0-9-]{36}$/.test(id)))].slice(0, 20) : [];
+      typeof id === "string" && REMOTE_ID.test(id)))].slice(0, RECENT_LIMIT) : [];
   } catch { return []; }
 }
 
 export function rememberRecentRemote(id: string, previous: string[]): string[] {
-  const next = [id, ...previous.filter((item) => item !== id)].slice(0, 20);
+  const next = [id, ...previous.filter((item) => item !== id)].slice(0, RECENT_LIMIT);
   try { window.localStorage.setItem(RECENT_REMOTES, JSON.stringify(next)); }
   catch { /* Switching still works when browser storage is disabled. */ }
   return next;
@@ -146,10 +136,9 @@ export function rememberRecentRemote(id: string, previous: string[]): string[] {
 
 export function readSelectedRemote(): SelectedRemote | null {
   try {
-    // A remote WebUI embedded by another nanobot must not inherit a local host's selector.
     if (window.top !== window) return null;
     const value = JSON.parse(window.sessionStorage.getItem(SELECTED_REMOTE) || "null") as SelectedRemote | null;
-    return value && /^[a-f0-9-]{36}$/.test(value.id) && typeof value.name === "string"
+    return value && REMOTE_ID.test(value.id) && typeof value.name === "string"
       && typeof value.hostname === "string" ? value : null;
   } catch { return null; }
 }

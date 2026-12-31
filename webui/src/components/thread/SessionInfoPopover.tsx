@@ -15,11 +15,11 @@ interface SessionInfoPopoverProps {
 
 export function SessionInfoPopover({ client, sessionKey, token }: SessionInfoPopoverProps) {
   const [surfacesOpen, setSurfacesOpen] = useState(false);
-  const { jobs, loading, loadFailed, now } = useSessionAutomationJobs(surfacesOpen, token, sessionKey);
+  const jobs = useSessionAutomationJobs(surfacesOpen, token, sessionKey);
   const act = useCallback(async (action: AutomationAction, job: SessionAutomationJob) =>
     (await runAutomationAction(client, action, job.id)).jobs, [client]);
   const edit = useCallback(async (job: SessionAutomationJob, values: AutomationUpdatePayload) =>
     (await updateAutomation(client, job.id, values)).jobs, [client]);
-  return <SessionInfoPopoverView jobs={jobs} loading={loading} loadFailed={loadFailed} now={now}
+  return <SessionInfoPopoverView {...jobs}
     onAction={act} onEdit={edit} onSurfacesOpenChange={setSurfacesOpen} calendarHref="#/automations" />;
 }

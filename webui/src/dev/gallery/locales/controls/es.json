@@ -215,17 +215,6 @@
     "options": "message es un UIMessage proyectado por el entorno de ejecución del chat. Los datos y las acciones de red quedan fuera del renderizador.",
     "state": "Estado del mensaje"
   },
-  "activity": {
-    "title": "Actividad del agente",
-    "description": "Primitivas de actividad combinadas en una secuencia en curso, terminada o fallida.",
-    "options": "Pasa texto, estado y expansión controlada. La pasarela ejecuta las herramientas; estos componentes renderizan su estado proyectado.",
-    "state": "Estado de actividad",
-    "working": "Procesando",
-    "details": "Detalles de actividad",
-    "collapse": "Plegar",
-    "readError": "No se pudo leer el archivo",
-    "read": "Leer código fuente"
-  },
   "files": {
     "title": "Cambios en archivos",
     "description": "Referencias de archivos, recuentos de líneas modificadas y diferencias desplegables.",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "Iconos de proveedores",
     "description": "Compara los tamaños normal, compacto y de relleno, y el estado sin configurar del selector.",
-    "options": "provider selecciona un icono existente; compact y fill controlan el tamaño. showBrandLogos=false usa iconos integrados.",
+    "options": "provider selecciona un icono existente; compact y fill controlan el tamaño.",
     "size": "Tamaño del icono"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "Se añadió {{name}}",
     "signedIn": "Autorización de vista previa configurada con sesión iniciada",
     "signedOut": "Autorización de vista previa configurada sin sesión",
-    "builtInIcons": "Usar iconos integrados",
-    "brandIcons": "Usar iconos de marca",
     "configured": "Proveedores configurados: {{count}}",
     "providerAdded": "Proveedor añadido"
   },
@@ -501,9 +488,7 @@
     "error": "No se pudo obtener la versión. Inténtalo de nuevo.",
     "state": "Estado de versión",
     "selectedLink": "Enlace de GitHub seleccionado",
-    "preferenceSaved": "Preferencia de ejemplo guardada; no se instalará ni reiniciará nada.",
-    "updateRequested": "Revisión de la actualización seleccionada; esta vista previa no instala ni reinicia nada.",
-    "dismissed": "Aviso de actualización ocultado"
+    "updateRequested": "Revisión de la actualización seleccionada; esta vista previa no instala ni reinicia nada."
   },
   "appearance": {
     "title": "Preferencias de apariencia",

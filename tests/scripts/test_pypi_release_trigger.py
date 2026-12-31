@@ -85,11 +85,13 @@ def test_publishing_a_stable_release_stages_the_accepted_files(shell_env):
     assert trigger["on"]["release"]["types"] == ["published"]
     job = trigger["jobs"]["release"]
     assert "!github.event.release.prerelease" in job["if"]
+    assert "!startsWith(github.event.release.tag_name, 'desktop-v')" in job["if"]
     assert trigger["permissions"] == {}
     assert run(job["steps"][0], {**shell_env, "RELEASE_TAG": "v1.2.3"}).returncode == 0
     publisher = workflow("publish-pypi.yml")
     assert publisher["on"]["workflow_run"]["workflows"] == ["Validate published release for PyPI"]
     guard = publisher["jobs"]["verify"]["if"]
+    assert "!startsWith(github.event.workflow_run.head_branch, 'desktop-v')" in guard
     assert all(value in guard for value in ("refs/heads/main", "conclusion == 'success'", "event == 'release'",
                                             "head_repository.full_name", ".github/workflows/trigger-pypi.yml"))
     result = run(release_step(), shell_env)

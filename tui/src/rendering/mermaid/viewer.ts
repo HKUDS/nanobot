@@ -9,7 +9,6 @@ import { diagramFrame } from "./geometry"
 import { diagramLayoutKey, type DiagramLayoutLease } from "./cache"
 import type { DiagramImage, DiagramLayout } from "./types"
 
-/** A read-only overlay: opening it never edits the composer or transcript scroll. */
 export class DiagramViewer {
   readonly root: BoxRenderable
   private readonly header: TextRenderable
@@ -135,7 +134,7 @@ export class DiagramViewer {
   private load(force = false): void {
     const item = this.items[this.selected]
     this.revision++
-    const reuse = !force && item === this.item && this.layout === item?.renderedLayout && this.picture
+    const reuse = !force && item === this.item && this.layout === item.renderedLayout && this.picture
     if (!reuse) {
       this.releaseImage()
       this.item = item ?? null
@@ -227,7 +226,6 @@ export class DiagramViewer {
     }).finally(() => {
       if (this.request !== request) return
       this.request = null
-      // At most one frame in flight. Rapid keys replace demand, not the process or queue.
       this.paint()
     })
   }

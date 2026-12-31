@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "Tampilkan balasan teks pribadi secara bertahap dalam Markdown"
+      },
       "ackMessage": {
         "label": "Pesan penerimaan"
       },

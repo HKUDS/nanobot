@@ -1,147 +1,63 @@
-import * as React from "react";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
-import { cva, type VariantProps } from "class-variance-authority";
+import { forwardRef } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
-import { modalOverlayClassName, sidePanelSurfaceClassName } from "./floating-surface";
+import { layerAnimation, layerFade, layerReducedMotion, modalOverlayClassName, sidePanelSurfaceClassName } from "./floating-surface";
+import { layerPart, ModalViewport } from "./layer-parts";
 
-const Sheet = DialogPrimitive.Root;
-const SheetTrigger = DialogPrimitive.Trigger;
-const SheetPortal = DialogPrimitive.Portal;
+export const Sheet = Dialog.Root;
+export const SheetTrigger = Dialog.Trigger;
+export const SheetTitle = layerPart(Dialog.Title, "select-none text-lg font-semibold text-foreground");
+export const SheetDescription = layerPart(Dialog.Description, "text-sm text-muted-foreground");
 
-const SheetOverlay = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      "fixed inset-0 z-50 bg-black/40",
-      "data-[state=open]:animate-in data-[state=closed]:animate-out",
-      "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      "motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
-      className,
-    )}
-    {...props}
-  />
-));
-SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
+const sheetSides = {
+  top: "fixed liquid-glass-modal inset-x-0 top-0 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
+  bottom: "relative bottom-0 mt-auto w-full overflow-y-auto overscroll-contain liquid-glass-modal data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+  left: cn("fixed inset-y-2 left-2 w-3/4 max-w-[calc(100vw-1rem)] sm:max-w-sm", sidePanelSurfaceClassName,
+    "data-[state=closed]:slide-out-to-left-4 data-[state=open]:slide-in-from-left-4"),
+  right: cn("fixed inset-y-2 right-2 w-3/4 max-w-[calc(100vw-1rem)] sm:max-w-sm", sidePanelSurfaceClassName,
+    "data-[state=closed]:slide-out-to-right-4 data-[state=open]:slide-in-from-right-4"),
+};
 
-const sheetVariants = cva(
-  "fixed z-50 flex flex-col gap-4 bg-background outline-none ease-out",
-  {
-    variants: {
-      side: {
-        top: cn(
-          "inset-x-0 top-0",
-          "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-        ),
-        bottom: cn(
-          "inset-x-0 bottom-0",
-          "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
-        ),
-        left: cn(
-          "inset-y-2 left-2 w-3/4 max-w-[calc(100vw-1rem)] sm:max-w-sm",
-          sidePanelSurfaceClassName,
-          "data-[state=closed]:slide-out-to-left-4 data-[state=open]:slide-in-from-left-4",
-        ),
-        right: cn(
-          "inset-y-2 right-2 w-3/4 max-w-[calc(100vw-1rem)] sm:max-w-sm",
-          sidePanelSurfaceClassName,
-          "data-[state=closed]:slide-out-to-right-4 data-[state=open]:slide-in-from-right-4",
-        ),
-      },
-    },
-    defaultVariants: {
-      side: "right",
-    },
-  },
-);
-
-interface SheetContentProps
-  extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>,
-    VariantProps<typeof sheetVariants> {
+interface SheetContentProps extends Dialog.DialogContentProps {
+  side?: keyof typeof sheetSides | null;
   closeButtonClassName?: string;
-  showCloseButton?: boolean;
-  overlayClassName?: string;
 }
 
-const SheetContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  SheetContentProps
->((
-  {
-    side = "right",
-    className,
-    children,
-    closeButtonClassName,
-    showCloseButton = true,
-    overlayClassName,
-    ...props
-  },
-  ref,
-) => {
+export const SheetContent = forwardRef<HTMLDivElement, SheetContentProps>(({
+  side = "right", className, children, closeButtonClassName, style, ...props
+}, ref) => {
   const { t } = useTranslation();
-  const surfaceRef = useOverlaySurfaceRef("dialog", ref);
-  return (
-    <SheetPortal>
-      <SheetOverlay className={cn((side === "right" || side === "left") && modalOverlayClassName, overlayClassName)} />
-      <DialogPrimitive.Content
-        ref={surfaceRef}
-        className={cn(
-          sheetVariants({ side }),
-          "data-[state=open]:animate-in data-[state=closed]:animate-out",
-          "data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 duration-200 motion-reduce:transition-none",
-          "motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
-          className,
-        )}
-        {...props}
-      >
-        {children}
-        {showCloseButton ? (
-          <DialogPrimitive.Close
-            className={cn(
-              "absolute right-2 top-2 grid size-10 place-items-center rounded-full opacity-70 ring-offset-background transition-opacity",
-              "hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              "disabled:pointer-events-none",
-              closeButtonClassName,
-            )}
-          >
-            <X className="h-4 w-4" />
-            <span className="sr-only">{t("common.close")}</span>
-          </DialogPrimitive.Close>
-        ) : null}
-      </DialogPrimitive.Content>
-    </SheetPortal>
+  const surface = useOverlaySurfaceRef("dialog", ref);
+  const bottom = side === "bottom";
+  const overlay = <Dialog.Overlay className={cn(
+    "fixed inset-0 z-50 bg-black/40", layerAnimation, layerFade, layerReducedMotion,
+    (side === "right" || side === "left") && modalOverlayClassName,
+  )} />;
+  const content = (
+    <Dialog.Content {...props} ref={bottom ? undefined : surface}
+      style={bottom ? { maxHeight: "min(85dvh, var(--app-viewport-height, 100dvh))", ...style } : style}
+      className={cn(
+        "z-50 flex flex-col gap-4 text-foreground outline-none ease-out", side && sheetSides[side], layerAnimation,
+        layerFade, "duration-200 motion-reduce:transition-none", layerReducedMotion, className,
+      )}>
+      {children}
+      <Dialog.Close className={cn(
+        "icon-action absolute end-2 top-2 grid size-10 place-items-center rounded-full opacity-70 ring-offset-background transition-[opacity,scale] duration-150 motion-reduce:transition-none",
+        "hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none",
+        closeButtonClassName,
+      )}>
+        <X className="h-4 w-4" />
+        <span className="sr-only">{t("common.close")}</span>
+      </Dialog.Close>
+    </Dialog.Content>
   );
+  return <Dialog.Portal>{bottom
+    ? <ModalViewport bottom overlay={overlay} ref={surface}>{content}</ModalViewport>
+    : <>{overlay}{content}</>}
+  </Dialog.Portal>;
 });
-SheetContent.displayName = DialogPrimitive.Content.displayName;
-
-const SheetTitle = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    className={cn("text-lg font-semibold text-foreground", className)}
-    {...props}
-  />
-));
-SheetTitle.displayName = DialogPrimitive.Title.displayName;
-
-const SheetDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
-    {...props}
-  />
-));
-SheetDescription.displayName = DialogPrimitive.Description.displayName;
-
-export { Sheet, SheetTrigger, SheetContent, SheetDescription, SheetTitle };
+SheetContent.displayName = Dialog.Content.displayName;

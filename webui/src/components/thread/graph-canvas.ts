@@ -13,22 +13,23 @@ export function readGraphPalette(element: HTMLElement): GraphPalette {
     const values = color.match(/[\d.]+/g)?.map(Number) ?? [];
     return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0];
   };
-  return { background: parse(style.backgroundColor), muted: parse(style.color), foreground: getComputedStyle(element.parentElement!).color, font: `10px ${style.fontFamily}`, labels: new Map() };
+  return { background: parse(style.backgroundColor), muted: parse(style.color), foreground: getComputedStyle(element.parentElement!).color, font: `12px ${style.fontFamily}`, labels: new Map() };
 }
 
-export function fitGraphLabel(name: string, measure: (text: string) => number, maxWidth = 128): string {
-  if (measure(name) <= maxWidth) return name;
+const MAX_GRAPH_LABEL_WIDTH = 128;
+
+export function fitGraphLabel(name: string, measure: (text: string) => number): string {
+  if (measure(name) <= MAX_GRAPH_LABEL_WIDTH) return name;
   const characters = Array.from(name);
   let start = 0, end = characters.length;
   while (start < end) {
     const middle = Math.ceil((start + end) / 2);
-    if (measure(`${characters.slice(0, middle).join("")}…`) <= maxWidth) start = middle;
+    if (measure(`${characters.slice(0, middle).join("")}…`) <= MAX_GRAPH_LABEL_WIDTH) start = middle;
     else end = middle - 1;
   }
   return `${characters.slice(0, start).join("")}…`;
 }
 
-/** One bitmap paint; neither force ticks nor camera movement mutate per-node DOM. */
 export function paintGraph(context: CanvasRenderingContext2D, frame: GraphPresentation, positions: ReadonlyMap<string, GraphPosition>,
   view: GraphCamera, palette: GraphPalette, highlighted: string | null, focused: string | null,
   width: number, height: number, pixelRatio: number, discovered: ReadonlySet<string>) {
@@ -77,7 +78,6 @@ export function paintGraph(context: CanvasRenderingContext2D, frame: GraphPresen
       context.beginPath(); context.roundRect(x - 22, y - 22, 44, 44, 4); context.stroke();
       context.lineWidth = 1;
     }
-    // Introduce newly loaded files for one second, then fade to the usual zoom visibility.
     const labelOpacity = node.path === highlighted ? 1 : Math.max(0, Math.min(1, (view.k - 1) / 3.75), Math.min(1, node.labelRemaining / 600));
     if (labelOpacity > 0) {
       context.globalAlpha = alpha * labelOpacity;

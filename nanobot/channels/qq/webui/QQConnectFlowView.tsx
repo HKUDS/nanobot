@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Check } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
@@ -16,9 +16,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+} from "@/components/ui/motion-primitives";
 import type { ChannelRuntimeStatus } from "@/lib/types";
 
-export type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
+type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
   configured?: boolean;
   appId?: string;
   runtimeStatus?: ChannelRuntimeStatus;
@@ -36,6 +40,8 @@ export function useQQConnectLabels(): ChannelQrConnectLabels {
     waiting: tx("custom.waiting", "Waiting for scan…"),
     connected: tx("custom.connected", "Binding complete"),
     stopped: tx("custom.stopped", "Cancelled"),
+    expired: tx("custom.expired", "QR code expired"),
+    failed: tx("custom.failed", "Binding failed"),
     connecting: tx("custom.connecting", "Preparing QR code…"),
     scanAgain: tx("custom.rebind", "Rebind bot"),
     connect: tx("custom.bind", "Bind QQ bot"),
@@ -51,9 +57,18 @@ export function QQConnectFlowView({
   const [rebindOpen, setRebindOpen] = useState(false);
   const rebindTrigger = useRef<HTMLElement | null>(null);
   const pending = props.connect?.status === "pending";
-  const pollFailed = pending && props.errorAction === "poll" && Boolean(props.error);
+  const errorDetail = props.error?.trim() ?? "";
+  const pollFailed = pending && props.errorAction === "poll" && Boolean(errorDetail);
   const retrying = props.connect?.retrying || pollFailed;
-  const needsRetry = props.connect?.status === "failed" || Boolean(props.error);
+  const needsRetry = props.connect?.status === "failed" || Boolean(errorDetail);
+  const errorSummary = props.errorAction === "cancel"
+    ? tx("custom.cancelFailed", "Could not cancel")
+    : tx("custom.failed", "Binding failed");
+  const resolvedError = pollFailed || !errorDetail
+    ? null
+    : errorDetail === errorSummary
+      ? errorSummary
+      : `${errorSummary}: ${errorDetail}`;
   const idleLabel = needsRetry ? tx("custom.retry", "Retry")
     : props.connect?.status === "expired" ? tx("custom.refresh", "Refresh QR code")
       : configured ? labels.scanAgain : labels.connect;
@@ -65,23 +80,29 @@ export function QQConnectFlowView({
   ) : null;
 
   return <div className="space-y-3">
-    {configured ? (
+    <AnimatedPresencePanel open={Boolean(configured)}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="flex items-center gap-2 text-ui-heading">
-            <Check className="h-4 w-4 text-emerald-700 dark:text-emerald-200" aria-hidden />
+            <BlurMorph contentKey={configured ? "configured" : "idle"} variant="icon">
+              <Check className="h-4 w-4 text-emerald-700 dark:text-emerald-200" aria-hidden />
+            </BlurMorph>
             {tx("custom.configured", "Configured")}
           </p>
           {appId ? <p className="break-all text-caption text-muted-foreground">
             {tx("setup.fields.appId.label", "App ID")}: <code>{appId}</code>
           </p> : null}
         </div>
-        {runtimeLabel ? <ChannelStatusBadge status={runtimeStatus}>{runtimeLabel}</ChannelStatusBadge> : null}
+        {runtimeLabel ? (
+          <BlurMorph contentKey={`${runtimeStatus ?? "none"}:${runtimeLabel}`}>
+            <ChannelStatusBadge status={runtimeStatus}>{runtimeLabel}</ChannelStatusBadge>
+          </BlurMorph>
+        ) : null}
       </div>
-    ) : null}
+    </AnimatedPresencePanel>
     <ChannelQrConnectFlowView {...props}
       onStart={() => {
-        if (configured) {
+        if (configured && !pending) {
           rebindTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setRebindOpen(true);
         } else {
@@ -91,8 +112,7 @@ export function QQConnectFlowView({
       labels={{ ...labels, waiting: retrying
         ? tx("custom.retrying", "Retrying…") : labels.waiting }}
       idleLabel={idleLabel}
-      error={pollFailed || !props.error ? null : props.errorAction === "cancel"
-        ? tx("custom.cancelFailed", "Could not cancel") : tx("custom.failed", "Binding failed")}
+      error={resolvedError}
       suppressSucceeded={configured}
       resolveMessage={(payload) => {
         switch (payload.status) {

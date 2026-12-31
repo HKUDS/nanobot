@@ -1,10 +1,3 @@
-"""A browser origin with local capabilities, not reusable remote credentials.
-
-The private SSH listener is never published. This proxy drains its requests
-before releasing that listener; a process reclaiming the public browser port
-after shutdown can receive only capabilities from an already-dead proxy.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,18 +26,19 @@ from nanobot.channels.websocket.attachment_policy import (
     UPLOAD_REQUEST_TIMEOUT_SECONDS,
 )
 from nanobot.webui.client_contract import assess_webui_contract, compatibility_error
+from nanobot.webui.http_utils import read_bounded_json_body
+from nanobot.webui.link_preview import LINK_PREVIEW_PATH, read_preview_request
 from nanobot.webui.local_client_assets import LocalClientAssets
 from nanobot.webui.remote_ssh import (
     RemoteError,
     Tunnel,
     _listen,  # pyright: ignore[reportPrivateUsage]
 )
+from nanobot.webui.session_search import SEARCH_BODY_BYTES, SESSION_SEARCH_PATH
 
 _MAX_BYTES = 64 * 1024 * 1024
 _MAX_CAPABILITIES = 10000
 _MEDIA_PATH = r"/api/media/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]+"
-# Consume absolute URLs unchanged before matching gateway-relative media paths.
-# An external site's similarly named route is not this proxy's capability.
 _MEDIA = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^\s<>\"'`()]+|"
                     rf"(?<![A-Za-z0-9_/%:.~-])(?P<media>{_MEDIA_PATH})")
 _REQUEST_HEADERS = {"accept", "accept-language", "content-type", "range", "if-range"}
@@ -62,8 +56,6 @@ class _Grant:
 
 
 class RemoteProxy:
-    """Owns the public listener, local credentials and a private SSH transport."""
-
     def __init__(self, tunnel: Tunnel, secret: str, gateway_id: str, issue_path: str) -> None:
         self.tunnel = tunnel
         self.secret = secrets.token_urlsafe(32)
@@ -71,8 +63,6 @@ class RemoteProxy:
         self._remote_secret = secret
         self._gateway_id = gateway_id
         self._issue_path = issue_path.rstrip("/") or ""
-        # Reload caches are scoped to WS pathname. A fresh process must not
-        # reuse cached transcripts containing a previous proxy's media grants.
         self._ws_path = "/remote-session/" + secrets.token_urlsafe(18)
         self._api: dict[str, _Grant] = {}
         self._ws: dict[str, _Grant] = {}
@@ -152,8 +142,6 @@ class RemoteProxy:
         await self.tunnel.close()
 
     def _credential(self, request: web.Request, *, bootstrap: bool = False) -> str:
-        # Decode query names once. Reject duplicates and mixed aliases rather
-        # than allowing the client and upstream to disagree about precedence.
         auth = request.headers.getall("Authorization", [])
         issue = request.headers.getall("X-Nanobot-Auth", [])
         query = request.rel_url.query.getall("token", [])
@@ -186,8 +174,6 @@ class RemoteProxy:
         assert task is not None
         self._tasks.add(task)
         try:
-            # The upstream gateway uses the raw path (not unquoted path) for
-            # routing. Keep it intact and do not normalize escaped separators.
             path = request.rel_url.raw_path.rstrip("/") or "/"
             if path == self._issue_path:
                 raise web.HTTPForbidden()
@@ -212,7 +198,6 @@ class RemoteProxy:
                 return self.assets.response(request)
             return await self._http(request, path)
         except (httpx.HTTPError, WebSocketException, OSError, ValueError):
-            # Never reflect upstream URLs, credentials or raw exception text.
             raise web.HTTPBadGateway(text="Remote connection unavailable") from None
         finally:
             self._tasks.discard(task)
@@ -264,7 +249,6 @@ class RemoteProxy:
                 or not isinstance(data.get("api_token"), str) or not data["api_token"]):
             raise ValueError("incompatible bootstrap")
         token, api_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-        # Count elapsed upstream time against the remote token's TTL.
         self._ws[token] = _Grant(data["token"], now + ttl, ws_path)
         self._api[api_token] = _Grant(data["api_token"], now + ttl)
         result = {key: data[key] for key in (
@@ -285,9 +269,6 @@ class RemoteProxy:
         if existing:
             self._media_cache.move_to_end(remote)
             return existing
-        # Authenticated encryption hides the remote bearer URL without retaining
-        # an unbounded mapping. Eviction only changes future URL spelling: every
-        # previously issued URL still works for this proxy's lifetime.
         local = "/api/media/local/" + self._media_cipher.encrypt(remote.encode()).decode()
         if len(self._media_cache) >= _MAX_CAPABILITIES:
             self._media_cache.popitem(last=False)
@@ -326,19 +307,20 @@ class RemoteProxy:
         elif path.startswith("/api/"):
             grant = self._grant(self._credential(request), self._api)
             headers["Authorization"] = "Bearer " + grant.remote
-        # HTTP API responses are read-only. WebUI writes travel over
-        # its authenticated multiplex WebSocket, not an arbitrary HTTP relay.
-        if request.method not in {"GET", "HEAD"}:
+        content = None
+        if request.method == "POST" and request.raw_path == LINK_PREVIEW_PATH:
+            content = await read_preview_request(request)
+        elif request.method == "POST" and request.raw_path == SESSION_SEARCH_PATH:
+            content = await read_bounded_json_body(request, SEARCH_BODY_BYTES)
+        elif request.method not in {"GET", "HEAD"}:
             raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
         async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
-            async with client.stream(request.method, self._upstream(str(url)), headers=headers) as upstream:
+            async with client.stream(request.method, self._upstream(str(url)), headers=headers, content=content) as upstream:
                 if upstream.is_redirect:
                     raise web.HTTPBadGateway(text="Unexpected remote redirect")
                 outgoing = {key: value for key, value in upstream.headers.items()
                             if key.lower() in _RESPONSE_HEADERS}
                 outgoing["Cache-Control"] = "no-store"
-                # Remote documents/media are data, never executable client code.
-                # Keep them sandboxed even if a host omits or relaxes its headers.
                 outgoing["X-Content-Type-Options"] = "nosniff"
                 outgoing["Content-Security-Policy"] = (
                     "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:"
@@ -376,8 +358,6 @@ class RemoteProxy:
         headers["Content-Length"] = str(size)
         if "X-Attachment-Name" in request.headers:
             headers["X-Attachment-Name"] = request.headers["X-Attachment-Name"]
-        # Only this connection-scoped upload route accepts HTTP writes. Stream
-        # the declared bytes without decoding or buffering the browser's file.
         async def upload_body():
             iterator = aiter(request.content.iter_chunked(64 * 1024))
             while True:
@@ -407,10 +387,9 @@ class RemoteProxy:
                 })
 
     async def _websocket(self, request: web.Request, grant: _Grant) -> web.WebSocketResponse:
-        # An already-connected socket fixes the upstream and disables all WS
-        # redirects. Its HTTP authority still matches the browser's origin.
         upstream_socket = socket.socket()
         upstream_socket.setblocking(False)
+        upstream = None
         try:
             await asyncio.wait_for(asyncio.get_running_loop().sock_connect(
                 upstream_socket, ("127.0.0.1", self.tunnel.port),
@@ -464,7 +443,8 @@ class RemoteProxy:
                     await browser.close()
                 return browser
         finally:
-            # connect owns the socket after handoff; close is also safe if
-            # cancellation occurred before the protocol took ownership.
-            with contextlib.suppress(OSError):
-                upstream_socket.close()
+            if upstream is None:
+                with contextlib.suppress(OSError):
+                    upstream_socket.close()
+            elif not upstream.transport.is_closing():
+                upstream.transport.abort()

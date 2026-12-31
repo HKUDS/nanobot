@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 SESSION_TYPE_KEY = "session_type"
 PARENT_SESSION_KEY = "parent_session_key"
+PRESET_DRAFT_METADATA_KEY = "_webui_preset_draft"
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,8 +19,6 @@ CONVERSATION = SessionType("conversation", needs_handle=True, public_history=Tru
 
 
 class SessionTypes:
-    """Consume declarations from session owners without importing those owners."""
-
     def __init__(self) -> None:
         self._types: dict[str, SessionType] = {CONVERSATION.name: CONVERSATION}
 
@@ -30,8 +29,6 @@ class SessionTypes:
         self._types[session_type.name] = session_type
 
     def resolve(self, metadata: Mapping[str, object]) -> SessionType | None:
-        # Legacy sessions are ordinary conversations. Explicit unknown kinds
-        # remain private until their owner registers the access contract.
         name = metadata.get(SESSION_TYPE_KEY, CONVERSATION.name)
         return self._types.get(name) if isinstance(name, str) else None
 

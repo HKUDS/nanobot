@@ -8,7 +8,10 @@ permissions: {}
 
 jobs:
   release:
-    if: github.repository == 'HKUDS/nanobot' && !github.event.release.prerelease
+    # Desktop installers use desktop-v* tags, not Python package versions.
+    if: >-
+      github.repository == 'HKUDS/nanobot' && !github.event.release.prerelease &&
+      !startsWith(github.event.release.tag_name, 'desktop-v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

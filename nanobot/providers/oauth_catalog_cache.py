@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -15,12 +16,16 @@ CatalogSource = Literal["remote", "cache", "stale", "fallback"]
 CatalogErrorKind = Literal["auth_required", "unavailable"]
 
 
+def catalog_account_key(account_id: object) -> str:
+    value = account_id if isinstance(account_id, str) else ""
+    return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
+
+
 class OAuthCatalogAuthRequiredError(RuntimeError):
-    """The provider's credentials are missing or were explicitly rejected."""
+    pass
 
 
 def oauth_catalog_auth_rejected(status: int, payload: object = None) -> bool:
-    """Classify only explicit credential failures, never arbitrary response text."""
     if status == 401:
         return True
     if status not in {400, 403} or not isinstance(payload, dict):
@@ -50,8 +55,6 @@ def _catalog_error_kind(exc: Exception) -> CatalogErrorKind:
 
 @dataclass(frozen=True, slots=True)
 class OAuthModelCatalogSnapshot:
-    """One usable catalog view, including where it came from."""
-
     models: tuple[ProviderModelSpec, ...]
     source: CatalogSource
     fetched_at: float
@@ -79,8 +82,6 @@ class _FailureEntry:
 
 
 class OAuthModelCatalog:
-    """Cache one provider's discovery behind a small failure-tolerant interface."""
-
     def __init__(
         self,
         *,
@@ -114,7 +115,6 @@ class OAuthModelCatalog:
     def get(
         self, *, cache_key: str, proxy: str | None = None, refresh: bool = False,
     ) -> OAuthModelCatalogSnapshot:
-        """Reuse cached discovery unless explicitly refreshed, retaining fallback models."""
         with self._condition:
             generation = self._generation
             if not refresh:
@@ -165,7 +165,6 @@ class OAuthModelCatalog:
         return result
 
     def invalidate(self) -> None:
-        """Drop cached work and prevent an older identity refresh from being stored."""
         with self._condition:
             self._generation += 1
             self._entries.clear()
@@ -173,7 +172,6 @@ class OAuthModelCatalog:
             self._condition.notify_all()
 
     def peek(self, *, cache_key: str) -> OAuthModelCatalogSnapshot | None:
-        """Read the last successful metadata for this identity without discovery."""
         with self._condition:
             entry = self._entries.get(cache_key)
             return entry.snapshot if entry is not None else None

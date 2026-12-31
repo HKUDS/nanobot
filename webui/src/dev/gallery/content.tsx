@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { AutomationDeletionProvider } from "@/components/AutomationDeletion";
+import { ToastProvider } from "@/components/ui/toast";
 import { FilePreviewPanelView, type FilePreviewPanelState } from "@/components/FilePreviewPanelView";
 import { SessionInfoPopoverView } from "@/components/thread/SessionInfoPopoverView";
 import { SubagentThreadView } from "@/components/thread/SubagentThreadView";
@@ -25,7 +27,8 @@ function FilePreview() {
       onChange={(next) => { setMode(next); setImageOpen(false); }} />
     <div className="flex h-[32rem] flex-col overflow-hidden rounded-control border">
       <FilePreviewPanelView key={path} path={path} state={state} imageOpen={imageOpen} onImageOpenChange={setImageOpen}
-        onImageError={() => { setMode("error"); setImageOpen(false); }} />
+        onImageError={() => { setMode("error"); setImageOpen(false); }}
+        onRetry={() => setMode("markdown")} />
     </div>
   </div>;
 }
@@ -65,7 +68,7 @@ function SessionPreview() {
   }}>
     <StatePicker label={t("previews.session.state")} value={mode} options={["ready", "loading", "error", "empty", "action_error"]}
       onChange={(next) => { setMode(next); setJobs(exampleJobs(now)); setAction(null); }} />
-    <SessionInfoPopoverView jobs={mode === "ready" || mode === "action_error" ? displayJobs(jobs) : []} loading={mode === "loading"} loadFailed={mode === "error"} now={now}
+    <ToastProvider><AutomationDeletionProvider><SessionInfoPopoverView jobs={mode === "ready" || mode === "action_error" ? displayJobs(jobs) : []} loading={mode === "loading"} loadFailed={mode === "error"} now={now}
       onOpenCalendar={() => setAction({ key: "previews.session.openedCalendar" })}
       onAction={(operation, job) => {
         if (mode === "action_error") return Promise.reject(new Error(t("previews.session.actionError")));
@@ -73,7 +76,7 @@ function SessionPreview() {
           : operation === "run" ? { ...item, state: { ...item.state, pending: true } }
             : { ...item, enabled: operation === "enable" });
         setJobs(next); setAction({ key: `previews.session.${operation}`, name: job.name }); return Promise.resolve(displayJobs(next));
-      }} onEdit={saveJob} />
+      }} onEdit={saveJob} /></AutomationDeletionProvider></ToastProvider>
     <p role="status" className="text-sm text-muted-foreground">{action ? t(action.key, { name: action.name }) : t("previews.session.hint")}</p>
   </div>;
 }

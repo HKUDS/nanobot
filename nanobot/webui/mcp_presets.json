@@ -107,14 +107,14 @@
     "display_name": "Parallel Search",
     "category": "web",
     "description": "Search the web and fetch relevant page content through Parallel's hosted MCP server.",
-    "docs_url": "https://docs.parallel.ai/integrations/mcp/search-mcp",
+    "docs_url": "https://docs.parallel.ai/integrations/mcp/quickstart#tool-selection",
     "transport": "streamableHttp",
     "install_supported": true,
     "brand_domain": "parallel.ai",
     "brand_color": "#111827",
     "server": {
       "type": "streamableHttp",
-      "url": "https://search.parallel.ai/mcp",
+      "url": "https://mcp.parallel.ai/mcp?tools=web_search,web_fetch",
       "tool_timeout": 60,
       "enabled_tools": [
         "web_search",
@@ -327,6 +327,24 @@
     },
     "requires": "Linear account",
     "note": "Connects securely in your browser with Linear OAuth."
+  },
+  {
+    "name": "cloudflare",
+    "display_name": "Cloudflare",
+    "category": "api",
+    "description": "Manage DNS, Workers, R2 and other Cloudflare resources.",
+    "docs_url": "https://github.com/cloudflare/mcp",
+    "transport": "streamableHttp",
+    "install_supported": true,
+    "brand_domain": "cloudflare.com",
+    "brand_color": "#F38020",
+    "server": {
+      "type": "streamableHttp",
+      "auth": "oauth",
+      "url": "https://mcp.cloudflare.com/mcp",
+      "tool_timeout": 60
+    },
+    "requires": "Cloudflare account"
   },
   {
     "name": "github",

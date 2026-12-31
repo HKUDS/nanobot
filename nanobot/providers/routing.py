@@ -14,12 +14,6 @@ from nanobot.providers.request_overrides import (
 
 @dataclass(frozen=True)
 class ProviderRoute:
-    """Validated connection and adapter choice, without constructing a client.
-
-    ``model_api`` carries configured overrides; ``None`` preserves automatic
-    model discovery and the adapter's request-time defaults.
-    """
-
     model: str
     provider_name: str
     provider_config: ProviderConfig | None
@@ -41,9 +35,6 @@ def _provider_spec_for_config(
         and provider_config.api_base.rstrip("/").lower()
         != spec.default_api_base.rstrip("/").lower()
     ):
-        # Before OrcaRouter became a built-in provider, this name was valid for a
-        # dynamic custom provider. Preserve that provider's model-prefix behavior
-        # when an existing config points the name at a different endpoint.
         spec = None
     if spec is None and provider_config is not None:
         if not provider_config.api_base:
@@ -61,7 +52,6 @@ def resolve_model_api(
     provider_config: ProviderConfig | None,
     preset_api: ModelAPIConfig | None,
 ) -> ModelAPICapabilities | None:
-    """Apply the connection's API ceiling and default to a model declaration."""
     connection_api = None
     if provider_config is not None and provider_config.api is not None:
         if not spec.provider_api_configurable:
@@ -71,7 +61,6 @@ def resolve_model_api(
     if preset_api is not None:
         api = preset_api.to_capabilities()
         spec.validate_model_api(api)
-        # Built-in OpenAI declares defaults; custom endpoints declare an API ceiling.
         if connection_api is not None and spec.is_direct:
             unsupported = set(api.supported_apis) - set(connection_api.supported_apis)
             if unsupported:
@@ -81,7 +70,6 @@ def resolve_model_api(
         return api
     if connection_api is None:
         return None
-    # Selecting a default adapter does not authorize fallback across API families.
     if connection_api.preferred_api == "anthropic_messages":
         return ModelAPICapabilities(("anthropic_messages",), "anthropic_messages")
     supported: tuple[RequestAPI, ...] = tuple(
@@ -96,7 +84,6 @@ def resolve_provider_route(
     preset: ModelPresetConfig,
     model: str | None = None,
 ) -> ProviderRoute:
-    """Resolve and validate provider configuration without constructing a client."""
     if model is not None:
         preset = isolate_request_overrides(
             preset.model_copy(update={"model": model}),
@@ -166,7 +153,6 @@ def resolve_provider_route(
 def resolve_automatic_model_api(
     config: Config, *, preset: ModelPresetConfig,
 ) -> tuple[str, ProviderAPI]:
-    """Preview the default request API without live requests or circuit-breaker state."""
     setup = resolve_provider_route(config, preset=preset.model_copy(update={"api": None}))
     if setup.model_api is not None:
         return setup.provider_name, setup.model_api.preferred_api
@@ -199,7 +185,6 @@ def validate_provider_setup(
     preset: ModelPresetConfig | None = None,
     model: str | None = None,
 ) -> None:
-    """Validate local provider/model settings without loading a provider client."""
     resolved = preset if preset is not None else config.resolve_preset(preset_name)
     resolve_provider_route(
         config,

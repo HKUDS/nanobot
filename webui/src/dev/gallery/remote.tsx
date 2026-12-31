@@ -43,21 +43,23 @@ const preview: PairConnectionPreview = {
   fingerprint: "SHA256:gallery-example-fingerprint", authorized_until: Date.UTC(2026, 10, 1) / 1000,
   revoke_command: "nanobot remote revoke gallery-authorization",
 };
-type PairStory = "invite" | "copied" | "manual" | "confirm" | "existing" | "saved_retry" | "waiting" | "expired";
+type PairStory = "invite" | "copied" | "manual" | "returned" | "confirm" | "existing" | "saved_retry" | "waiting" | "expired";
 
 function pairState(story: PairStory): QuickPairSetupState {
   return {
-    request: story === "waiting" ? null : {
+    request: story === "waiting" ? null : story === "returned" ? {
+      id: "gallery-invitation", command: "", expires: 0,
+    } : {
       id: "gallery-invitation", command: "nanobot remote pair nbpr1.gallery-example", expires: Date.now() / 1000 + (story === "expired" ? -60 : 600),
     },
     preview: story === "confirm" || story === "saved_retry" ? preview : story === "existing" ? {
       ...preview, existing_connection: { id: "gallery-host", name: "团队主机", connected: true },
     } : null,
-    code: ["manual", "confirm", "existing", "saved_retry"].includes(story) ? "nbpc1.gallery-example" : "",
+    code: ["manual", "returned", "confirm", "existing", "saved_retry"].includes(story) ? "nbpc1.gallery-example" : "",
     saved: story === "saved_retry", busy: false, busyVisible: story === "waiting",
     error: story === "saved_retry" ? "remote.errors.ssh_connection_closed" : "",
     status: story === "waiting" ? "connecting" : "open", copied: story === "copied", expired: story === "expired",
-    manual: ["manual", "confirm", "existing", "saved_retry"].includes(story), panel: null, returned: false,
+    manual: ["manual", "confirm", "existing", "saved_retry"].includes(story), panel: null, returned: story === "returned",
   };
 }
 
@@ -68,7 +70,7 @@ function QuickPairPreview() {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
   return <div className="space-y-4">
-    <StatePicker label={t("previews.quickPair.state")} value={story} options={["invite", "copied", "manual", "confirm", "existing", "saved_retry", "waiting", "expired"]}
+    <StatePicker label={t("previews.quickPair.state")} value={story} options={["invite", "copied", "manual", "returned", "confirm", "existing", "saved_retry", "waiting", "expired"]}
       onChange={(next) => { setStory(next); setState(pairState(next)); setFeedback(""); }} />
     <Button variant="outline" onClick={() => setOpen(true)}>{t("previews.quickPair.open")}</Button>
     <Dialog open={open} onOpenChange={setOpen}>

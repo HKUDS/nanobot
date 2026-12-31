@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "Mã thông báo API",
-        "placeholder": "Trong WhatsApp, mở Cài đặt → Tác nhân, tạo tác nhân, rồi sao chép khóa từ trò chuyện của tác nhân → Thông tin trò chuyện → Khóa API."
+        "placeholder": "Dán khóa API của tác nhân",
+        "description": "Trong WhatsApp, mở Cài đặt → Tác nhân, tạo tác nhân, rồi sao chép khóa từ trò chuyện của tác nhân → Thông tin trò chuyện → Khóa API."
       },
       "allowFrom": {
         "label": "Người gửi được phép",

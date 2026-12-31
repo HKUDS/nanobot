@@ -13,7 +13,6 @@ async function readMetrics(elements: Locator) {
 
 async function metrics(element: Locator): Promise<Awaited<ReturnType<typeof readMetrics>>[number]> {
   let value: Awaited<ReturnType<typeof readMetrics>>[number] | undefined;
-  // Streamdown may replace a paragraph while settling its first render.
   await expect.poll(async () => {
     [value] = await readMetrics(element);
     return value !== undefined && Number.isFinite(value.size) && Number.isFinite(value.line);
@@ -21,136 +20,225 @@ async function metrics(element: Locator): Promise<Awaited<ReturnType<typeof read
   return value!;
 }
 
-for (const narrow of [false, true]) {
-  test(`reading hierarchy and stable controls: ${narrow ? "narrow" : "desktop"}`, async ({ page }, info) => {
-    await page.setViewportSize(narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
-    await page.addInitScript(() => {
-      localStorage.setItem("nanobot.locale", "zh-CN");
-      localStorage.setItem("nanobot-webui.theme", "light");
-    });
-    await page.goto("/browser/fixture.html?case=typography");
-    const group = page.getByRole("radiogroup", { name: "阅读字号", exact: true });
-    await expect(group.getByRole("radio", { name: "阅读字号：标准", exact: true })).toBeChecked();
-    await expect(group.getByRole("radio")).toHaveCount(3);
-    const stable = await metrics(page.locator(".settings-row").first().locator(".text-control-label"));
-    const tables = page.getByTestId("markdown-data-table");
-    const formulaTable = tables.last();
-    await expect(tables).toHaveCount(2);
-    await expect(formulaTable.locator(".katex")).toHaveCount(7);
-    await page.evaluate(() => document.fonts.ready);
-    expect(await page.evaluate(() => Array.from(document.fonts).some((font) => font.family === "Open Sans" && font.status === "loaded"))).toBe(true);
-    const observations = [];
-    for (const [size, label, bodySize] of [
-      ["small", "阅读字号：小", 15],
-      ["standard", "阅读字号：标准", 16],
-      ["large", "阅读字号：大", 18],
-    ] as const) {
-      await group.getByRole("radio", { name: label, exact: true }).click();
-      await expect(page.locator("html")).toHaveAttribute("data-reading-text-size", size);
-      const paragraph = page.locator('section[aria-label="Reading preview"] .markdown-content p').first();
-      await expect(paragraph).toHaveCSS("font-size", `${bodySize}px`);
-      const body = await metrics(paragraph);
-      expect(body.size).toBe(bodySize);
-      expect(body.line).toBeCloseTo(bodySize * 1.6);
-      expect(body.weight).toBe("400");
-      expect(body.family).toContain("Open Sans");
-      expect((await metrics(page.locator("[data-user-text-bubble] p"))).size).toBe(bodySize);
-      for (const selector of ["blockquote", "ol > li", ".task-list-item"]) {
-        expect((await metrics(page.locator(`.markdown-content ${selector}`).first())).size).toBe(bodySize);
-      }
-      for (const [selector, ratio] of [["h1", 2], ["h2", 1.5], ["h3", 1.25], ["h4", 1.125]] as const) {
-        const heading = await metrics(page.locator(`.markdown-content ${selector}`));
-        expect(heading.size).toBeCloseTo(bodySize * ratio);
-        expect(heading.weight).toBe("600");
-      }
-      for (const selector of ["table", "th", "td"]) {
-        expect((await metrics(page.locator(`.markdown-content ${selector}`).first())).size).toBeCloseTo(bodySize * 0.875);
-      }
-      // Wide tables scroll within their wrapper instead of squeezing words into single letters.
-      const textTable = tables.first();
-      await expect(textTable).toHaveCSS("overflow-x", "auto");
-      await textTable.evaluate(node => { node.scrollLeft = node.scrollWidth; });
-      expect(await textTable.evaluate(node => {
-        const bounds = node.getBoundingClientRect();
-        const lastCell = node.querySelector("tbody td:last-child")!.getBoundingClientRect();
-        return lastCell.right <= bounds.right + 1 && lastCell.right > bounds.left;
-      })).toBe(true);
-      await textTable.evaluate(node => { node.scrollLeft = 0; });
-      await expect.poll(() => formulaTable.locator(".katex-html > .base").evaluateAll((nodes) => nodes.every((node) => {
-        const formula = node.getBoundingClientRect();
-        const cell = node.closest("th, td")!;
-        const bounds = cell.getBoundingClientRect();
-        const style = getComputedStyle(cell);
-        return formula.width > 0
-          && formula.left >= bounds.left + parseFloat(style.paddingLeft) - 1
-          && formula.right <= bounds.right - parseFloat(style.paddingRight) + 1;
-      }))).toBe(true);
-      if (narrow) {
-        expect(await formulaTable.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
-        await formulaTable.evaluate(node => { node.scrollLeft = node.scrollWidth; });
-        await expect.poll(() => formulaTable.evaluate((node) => {
-          const bounds = node.getBoundingClientRect();
-          const lastCell = node.querySelector("tbody td:last-child")!.getBoundingClientRect();
-          return lastCell.left >= bounds.left - 1 && lastCell.right <= bounds.right + 1;
-        })).toBe(true);
-        await formulaTable.evaluate(node => { node.scrollLeft = 0; });
-      }
-      expect((await metrics(page.locator(".code-content pre"))).size).toBeCloseTo(bodySize * 0.875);
-      expect((await metrics(page.locator(".markdown-inline-code"))).size).toBeCloseTo(bodySize * 0.875);
-      expect((await metrics(page.locator("textarea"))).size).toBe(Math.max(16, bodySize));
-      expect(await metrics(page.locator(".settings-row").first().locator(".text-control-label"))).toEqual(stable);
-      const targets = await group.getByRole("radio").evaluateAll((nodes) => nodes.map((node) => {
-        const { width, height } = node.getBoundingClientRect();
-        return { width, height };
-      }));
-      // Fine-pointer presets are circular; the separate touch test protects 44px hit targets.
-      for (const target of targets) {
-        expect(target.width).toBeGreaterThanOrEqual(36);
-        expect(target.width).toBe(target.height);
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      observations.push({ size, body, targets });
-      await page.locator(".markdown-content h1").evaluate(node => node.scrollIntoView({ block: "start" }));
-      await page.screenshot({ path: info.outputPath(`${size}.png`) });
-    }
-    await info.attach("text-metrics", { body: JSON.stringify(observations, null, 2), contentType: "application/json" });
-    await page.getByRole("button", { name: "复制代码", exact: true }).click();
-    await expect(page.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
-    await page.locator("summary").click();
-    await expect(page.getByText("这里的正文与折叠标题也应保持协调，不因字号变化发生裁切。")).toBeVisible();
-  });
-}
+test("reading hierarchy, control selection, keyboard persistence, and stress layout", async ({ context }) => {
+  test.setTimeout(120_000);
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__typoSeed")) {
+          sessionStorage.setItem("__typoSeed", "1");
+          localStorage.clear();
+          localStorage.setItem("nanobot.locale", "zh-CN");
+          localStorage.setItem("nanobot-webui.theme", "light");
+        }
+      });
+      await page.goto("/browser/fixture.html?case=typography");
+      const group = page.getByRole("radiogroup", { name: "阅读字号", exact: true });
+      await expect(group.getByRole("radio", { name: "阅读字号：标准", exact: true })).toBeChecked();
+      await expect(group.getByRole("radio")).toHaveCount(3);
+      const stable = await metrics(page.locator(".settings-row").first().locator(".text-control-label"));
+      const tables = page.getByTestId("markdown-data-table");
+      const formulaTable = tables.last();
+      await expect(tables).toHaveCount(2);
+      await expect(formulaTable.locator(".katex")).toHaveCount(7);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => Array.from(document.fonts).some((font) => font.family === "Open Sans" && font.status === "loaded"))).toBe(true);
 
-test("keyboard, tooltip, persistence and unchanged preferences", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("nanobot.locale", "en");
-    if (!localStorage.getItem("nanobot-webui.settings-preferences")) {
-      localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
-        schemaVersion: 1, codeWrap: false, brandLogos: false, activityMode: "expanded", notificationSound: true,
-      }));
+      for (const narrow of [false, true]) {
+        await page.setViewportSize(narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
+        for (const [size, label, bodySize] of [
+          ["small", "阅读字号：小", 15],
+          ["standard", "阅读字号：标准", 16],
+          ["large", "阅读字号：大", 18],
+        ] as const) {
+          await group.getByRole("radio", { name: label, exact: true }).click();
+          await expect(page.locator("html")).toHaveAttribute("data-reading-text-size", size);
+          const paragraph = page.locator('section[aria-label="Reading preview"] .markdown-content p').first();
+          await expect(paragraph).toHaveCSS("font-size", `${bodySize}px`);
+          const body = await metrics(paragraph);
+          expect(body.size).toBe(bodySize);
+          expect(body.line).toBeCloseTo(bodySize * 1.6);
+          expect(body.weight).toBe("400");
+          expect(body.family).toContain("Open Sans");
+          expect((await metrics(page.locator("[data-user-message-body]"))).size).toBe(bodySize);
+          for (const selector of ["blockquote", "ol > li", ".task-list-item"]) {
+            expect((await metrics(page.locator(`.markdown-content ${selector}`).first())).size).toBe(bodySize);
+          }
+          for (const [selector, ratio] of [["h1", 2], ["h2", 1.5], ["h3", 1.25], ["h4", 1.125]] as const) {
+            const heading = await metrics(page.locator(`.markdown-content ${selector}`));
+            expect(heading.size).toBeCloseTo(bodySize * ratio);
+            expect(heading.weight).toBe("600");
+          }
+          for (const selector of ["table", "th", "td"]) {
+            expect((await metrics(page.locator(`.markdown-content ${selector}`).first())).size).toBeCloseTo(bodySize * 0.875);
+          }
+          const textTable = tables.first();
+          await expect(textTable).toHaveCSS("overflow-x", "auto");
+          await textTable.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+          expect(await textTable.evaluate(node => {
+            const bounds = node.getBoundingClientRect();
+            const lastCell = node.querySelector("tbody td:last-child")!.getBoundingClientRect();
+            return lastCell.right <= bounds.right + 1 && lastCell.right > bounds.left;
+          })).toBe(true);
+          await textTable.evaluate(node => { node.scrollLeft = 0; });
+          await expect.poll(() => formulaTable.locator(".katex-html > .base").evaluateAll((nodes) => nodes.every((node) => {
+            const formula = node.getBoundingClientRect();
+            const cell = node.closest("th, td")!;
+            const bounds = cell.getBoundingClientRect();
+            const style = getComputedStyle(cell);
+            return formula.width > 0
+              && formula.left >= bounds.left + parseFloat(style.paddingLeft) - 1
+              && formula.right <= bounds.right - parseFloat(style.paddingRight) + 1;
+          }))).toBe(true);
+          if (narrow) {
+            expect(await formulaTable.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+            await formulaTable.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+            await expect.poll(() => formulaTable.evaluate((node) => {
+              const bounds = node.getBoundingClientRect();
+              const lastCell = node.querySelector("tbody td:last-child")!.getBoundingClientRect();
+              return lastCell.left >= bounds.left - 1 && lastCell.right <= bounds.right + 1;
+            })).toBe(true);
+            await formulaTable.evaluate(node => { node.scrollLeft = 0; });
+          }
+          expect((await metrics(page.locator(".code-content pre"))).size).toBeCloseTo(bodySize * 0.875);
+          expect((await metrics(page.locator(".markdown-inline-code"))).size).toBeCloseTo(bodySize * 0.875);
+          expect((await metrics(page.locator("textarea"))).size).toBe(Math.max(16, bodySize));
+          expect(await metrics(page.locator(".settings-row").first().locator(".text-control-label"))).toEqual(stable);
+          const targets = await group.getByRole("radio").evaluateAll((nodes) => nodes.map((node) => {
+            const { width, height } = node.getBoundingClientRect();
+            return { width, height };
+          }));
+          for (const target of targets) {
+            expect(target.width).toBeGreaterThanOrEqual(36);
+            expect(target.width).toBe(target.height);
+          }
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        }
+        if (!narrow) {
+          await page.getByRole("button", { name: "复制代码", exact: true }).click();
+          await expect(page.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
+        }
+        await page.locator("summary").click();
+        await expect(page.getByText("这里的正文与折叠标题也应保持协调，不因字号变化发生裁切。")).toBeVisible();
+        if (!narrow) {
+          await page.locator("summary").click();
+          await expect(page.getByText("这里的正文与折叠标题也应保持协调，不因字号变化发生裁切。")).toBeHidden();
+        }
+      }
+    } finally {
+      await page.close();
     }
-  });
-  await page.goto("/browser/fixture.html?case=typography");
-  const standard = page.getByRole("radio", { name: "Standard reading text", exact: true });
-  await standard.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Standard reading text");
-  expect(await standard.evaluate(node => node.matches(":focus-visible"))).toBe(true);
-  await page.keyboard.press("ArrowRight");
-  const large = page.getByRole("radio", { name: "Large reading text", exact: true });
-  await expect(large).toBeFocused();
-  await expect(large).toBeChecked();
-  await expect(page.locator(".markdown-content p").first()).toHaveCSS("line-height", `${18 * 1.6}px`);
-  await page.reload();
-  await expect(page.getByRole("radio", { name: "Large reading text", exact: true })).toBeChecked();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!))).toMatchObject({
-    readingTextSize: "large", codeWrap: false, brandLogos: false, activityMode: "expanded", notificationSound: true,
-  });
+  }
+
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__typoSelectSeed")) {
+          sessionStorage.setItem("__typoSelectSeed", "1");
+          localStorage.clear();
+          localStorage.setItem("nanobot.locale", "en");
+        }
+      });
+      await page.goto("/browser/fixture.html?case=typography");
+      const selection = () => page.evaluate(() => window.getSelection()?.toString());
+
+      await expect(page.locator("label").filter({ hasText: "Custom" })).toHaveCSS("user-select", "none");
+      const expanded = page.getByRole("button", { name: "Expanded", exact: true });
+      await expanded.dblclick();
+      await expect(expanded).toHaveAttribute("aria-pressed", "true");
+      expect(await selection()).toBe("");
+
+      await page.locator("code.markdown-inline-code").filter({ hasText: /^readingTextSize$/ }).dblclick();
+      expect(await selection()).toMatch(/^readingTextSize ?$/);
+
+      const composer = page.getByRole("textbox", { name: "Message input" });
+      await composer.fill("editable draft");
+      await composer.press("Shift+Home");
+      await composer.press("Backspace");
+      await expect(composer).toHaveValue("");
+    } finally {
+      await page.close();
+    }
+  }
+
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__typoPersistSeed")) {
+          sessionStorage.setItem("__typoPersistSeed", "1");
+          localStorage.clear();
+          localStorage.setItem("nanobot.locale", "en");
+          localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
+            schemaVersion: 1, codeWrap: false, activityMode: "expanded", notificationSound: true,
+          }));
+        }
+      });
+      await page.goto("/browser/fixture.html?case=typography");
+      const standard = page.getByRole("radio", { name: "Standard reading text", exact: true });
+      await standard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(standard).toBeFocused();
+      await expect(page.getByRole("tooltip")).toHaveText("Standard reading text");
+      expect(await standard.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+      await page.keyboard.press("ArrowRight");
+      const large = page.getByRole("radio", { name: "Large reading text", exact: true });
+      await expect(large).toBeFocused();
+      await expect(large).toBeChecked();
+      await expect(page.locator(".markdown-content p").first()).toHaveCSS("line-height", `${18 * 1.6}px`);
+      await page.reload();
+      await expect(page.getByRole("radio", { name: "Large reading text", exact: true })).toBeChecked();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!))).toMatchObject({
+        readingTextSize: "large", codeWrap: false, activityMode: "expanded", notificationSound: true,
+      });
+    } finally {
+      await page.close();
+    }
+  }
+
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__typoStressSeed")) {
+          sessionStorage.setItem("__typoStressSeed", "1");
+          localStorage.clear();
+          localStorage.setItem("nanobot.locale", "en");
+          localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({ schemaVersion: 1, readingTextSize: "large" }));
+        }
+      });
+      await page.goto("/browser/fixture.html?case=typography&stress");
+      const lastItem = page.getByText("第 30 项：中文与 English 混排的长列表内容，保持自然换行和清楚的编号。", { exact: true });
+      await lastItem.click();
+      await expect(lastItem).toBeVisible();
+      await expect(lastItem).toHaveCSS("font-size", "18px");
+      const pre = page.locator(".code-content pre").last();
+      await expect(pre).toContainText('const item79 = "第 80 行 — readable code";');
+      await expect(pre).toHaveCSS("font-size", "15.75px");
+      const finalLine = pre.getByText('"第 80 行 — readable code"', { exact: true });
+      await finalLine.click();
+      await expect(finalLine).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.getByRole("button", { name: "Copy code", exact: true }).last().click();
+      await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+      const input = page.getByRole("textbox", { name: "Message input", exact: true });
+      await input.fill("读完长内容后仍然可以发送。Still usable.");
+      await page.getByRole("button", { name: "Send message", exact: true }).click();
+      await expect(page.locator("[data-user-text-bubble]").last()).toContainText("Still usable.");
+    } finally {
+      await page.close();
+    }
+  }
 });
 
-test("touch composer keeps literal mention metrics and a safe editable minimum", async ({ browser, baseURL }, info) => {
-  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  try {
-    const page = await context.newPage();
+test.describe("touch composer typography", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("touch composer keeps literal mention metrics and a safe editable minimum", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
     await page.goto("/browser/fixture.html?case=typography");
     const readingGroup = page.getByRole("radiogroup", { name: "Reading text size", exact: true });
@@ -182,7 +270,6 @@ test("touch composer keeps literal mention metrics and a safe editable minimum",
       await expect(input).toHaveCSS("font-size", `${fontSize}px`);
       await input.focus();
       await expect(overlay).toContainText("@typography");
-      // Sample both layers together; preference updates must not split the comparison.
       const [decoration, text] = await readMetrics(layers);
       expect(text.size).toBe(fontSize);
       expect(decoration).toEqual(text);
@@ -206,37 +293,126 @@ test("touch composer keeps literal mention metrics and a safe editable minimum",
     await page.keyboard.press("End");
     await page.keyboard.type("追加文字");
     await expect(input).toHaveValue(/最后一行。追加文字$/);
-    await page.screenshot({ path: info.outputPath("touch-mention-caret.png") });
     await page.getByRole("button", { name: "Send message", exact: true }).click();
     await expect(page.locator("[data-user-text-bubble]").last()).toContainText("最后一行。追加文字");
-  } finally {
-    await context.close();
-  }
+  });
 });
 
+test("reading typography prose measure, heading proximity, settled text-wrap, and calibrated fallback metrics", async ({ context }) => {
+  test.setTimeout(120_000);
+  const loadedPage = await context.newPage();
+  const fallbackPage = await context.newPage();
+  try {
+    for (const page of [loadedPage, fallbackPage]) {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.addInitScript(() => {
+        localStorage.clear();
+        localStorage.setItem("nanobot.locale", "zh-CN");
+        localStorage.setItem("nanobot-webui.theme", "light");
+      });
+    }
+    await fallbackPage.route("**/*.woff2", (route) => route.abort());
 
-test("large narrow reading keeps long lists and code reachable", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => {
-    localStorage.setItem("nanobot.locale", "en");
-    localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({ schemaVersion: 1, readingTextSize: "large" }));
-  });
-  await page.goto("/browser/fixture.html?case=typography&stress");
-  const lastItem = page.getByText("第 30 项：中文与 English 混排的长列表内容，保持自然换行和清楚的编号。", { exact: true });
-  await lastItem.click();
-  await expect(lastItem).toBeVisible();
-  await expect(lastItem).toHaveCSS("font-size", "18px");
-  const pre = page.locator(".code-content pre").last();
-  await expect(pre).toContainText('const item79 = "第 80 行 — readable code";');
-  await expect(pre).toHaveCSS("font-size", "15.75px");
-  const finalLine = pre.getByText('"第 80 行 — readable code"', { exact: true });
-  await finalLine.click();
-  await expect(finalLine).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole("button", { name: "Copy code", exact: true }).last().click();
-  await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
-  const input = page.getByRole("textbox", { name: "Message input", exact: true });
-  await input.fill("读完长内容后仍然可以发送。Still usable.");
-  await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(page.locator("[data-user-text-bubble]").last()).toContainText("Still usable.");
+    await loadedPage.goto("/browser/fixture.html?case=typography");
+    const preview = loadedPage.locator('section[aria-label="Reading preview"] .markdown-content');
+    const firstParagraph = preview.locator("> p").first();
+    await expect(firstParagraph).toBeVisible();
+    await expect(preview.locator(".katex")).toHaveCount(7);
+    await loadedPage.evaluate(() => document.fonts.ready);
+
+    const bodyStyle = await firstParagraph.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        family: style.fontFamily,
+        textWrap: style.getPropertyValue("text-wrap"),
+        width: node.getBoundingClientRect().width,
+      };
+    });
+    expect(bodyStyle.family).toContain("Open Sans");
+    expect(bodyStyle.family).toContain("Open Sans Fallback");
+    expect(bodyStyle.family).toContain("PingFang SC");
+    expect(bodyStyle.family).toContain("Noto Sans SC");
+    expect(bodyStyle.family).toContain("Microsoft YaHei");
+    expect(bodyStyle.textWrap).toBe("pretty");
+
+    // Streaming prose stays greedy-wrapped to prevent line bounces during reveal.
+    const streamingWrap = await preview.evaluate((node) => {
+      node.classList.add("markdown-streaming");
+      const wrap = getComputedStyle(node.querySelector("p")!).getPropertyValue("text-wrap");
+      node.classList.remove("markdown-streaming");
+      return wrap;
+    });
+    expect(streamingWrap).toBe("wrap");
+
+    // Two-tier editorial measure: 42 * reading-size for prose vs full column for tables/code.
+    expect(bodyStyle.width).toBeGreaterThanOrEqual(670);
+    expect(bodyStyle.width).toBeLessThanOrEqual(674);
+    const tableWidth = await preview.getByTestId("markdown-data-table").first().evaluate((node) => node.getBoundingClientRect().width);
+    const codeWidth = await preview.locator(".code-content").first().evaluate((node) => node.getBoundingClientRect().width);
+    expect(tableWidth).toBeGreaterThanOrEqual(750);
+    expect(codeWidth).toBeGreaterThanOrEqual(750);
+
+    // Heading optical tracking, tighter display leading, and proximity ("上宽下紧").
+    for (const selector of ["h1", "h2"] as const) {
+      const heading = await preview.locator(selector).first().evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          size: parseFloat(style.fontSize),
+          line: parseFloat(style.lineHeight),
+          letterSpacing: parseFloat(style.letterSpacing),
+        };
+      });
+      expect(heading.letterSpacing).toBeLessThan(0);
+      expect(heading.line / heading.size).toBeLessThanOrEqual(1.26);
+    }
+
+    for (const selector of ["h2", "h3", "h4"] as const) {
+      const gaps = await preview.locator(selector).first().evaluate((node) => {
+        const prev = node.previousElementSibling!.getBoundingClientRect();
+        const curr = node.getBoundingClientRect();
+        const next = node.nextElementSibling!.getBoundingClientRect();
+        return { above: curr.top - prev.bottom, below: next.top - curr.bottom };
+      });
+      expect(gaps.above).toBeGreaterThan(0);
+      expect(gaps.below).toBeGreaterThan(0);
+      expect(gaps.above / gaps.below).toBeGreaterThanOrEqual(2.5);
+    }
+
+    // Prose measure scales up proportionally at large reading size (42 * 18 = 756px).
+    await loadedPage.getByRole("radio", { name: "阅读字号：大", exact: true }).click();
+    await expect(loadedPage.locator("html")).toHaveAttribute("data-reading-text-size", "large");
+    const largeWidth = await firstParagraph.evaluate((node) => node.getBoundingClientRect().width);
+    expect(largeWidth).toBeGreaterThanOrEqual(754);
+    expect(largeWidth).toBeLessThanOrEqual(760);
+    await loadedPage.getByRole("radio", { name: "阅读字号：标准", exact: true }).click();
+    await expect(loadedPage.locator("html")).toHaveAttribute("data-reading-text-size", "standard");
+
+    // Appearance controls group by proximity without redundant inner top dividers.
+    await expect(loadedPage.locator('.appearance-reading-controls [data-settings-target="appearance:streaming-text"]')).toHaveCSS("border-top-width", "0px");
+    await expect(loadedPage.locator('.appearance-reading-controls [data-settings-target="appearance:code-wrap"]')).toHaveCSS("border-top-width", "0px");
+    await expect(loadedPage.locator(".appearance-reading-preview")).toHaveCSS("border-top-width", "1px");
+
+    // Calibrated Open Sans Fallback keeps paragraph line count and height aligned before webfont swap.
+    await fallbackPage.goto("/browser/fixture.html?case=typography");
+    await expect(fallbackPage.locator('section[aria-label="Reading preview"] .markdown-content > p').first()).toBeVisible();
+    await fallbackPage.evaluate(() => document.fonts.ready);
+    const measureParagraphs = async (page: typeof loadedPage) =>
+      page.locator('section[aria-label="Reading preview"] .markdown-content > p').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const rect = node.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(node).lineHeight);
+          return { height: rect.height, lines: Math.round(rect.height / line) };
+        }),
+      );
+    const loadedMetrics = await measureParagraphs(loadedPage);
+    const fallbackMetrics = await measureParagraphs(fallbackPage);
+    expect(fallbackMetrics).toHaveLength(loadedMetrics.length);
+    for (let index = 0; index < loadedMetrics.length; index += 1) {
+      expect(fallbackMetrics[index].lines).toBe(loadedMetrics[index].lines);
+      expect(Math.abs(fallbackMetrics[index].height - loadedMetrics[index].height)).toBeLessThanOrEqual(4);
+    }
+  } finally {
+    await loadedPage.close();
+    await fallbackPage.close();
+  }
 });

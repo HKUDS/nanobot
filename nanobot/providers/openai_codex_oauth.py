@@ -1,4 +1,3 @@
-# oauth-cli-kit does not publish type stubs.
 # pyright: reportMissingTypeStubs=false
 
 from __future__ import annotations
@@ -24,16 +23,14 @@ _TOKEN_EXCHANGE_STATUS = re.compile(r"Token exchange failed:\s*(\d{3})\b")
 
 
 class OpenAICodexOAuthError(RuntimeError):
-    """An actionable Codex OAuth failure that contains no credential material."""
+    pass
 
 
 class OpenAICodexOAuthInputError(OpenAICodexOAuthError):
-    """A recoverable error in a callback URL pasted by the user."""
+    pass
 
 
 class _LoginTokenStorage(FileTokenStorage):
-    """Use the SDK's public storage seam to exclude cancelled/expired writes."""
-
     def __init__(self, cancelled: threading.Event, lock: threading.Lock, deadline: float) -> None:
         super().__init__(token_filename=OPENAI_CODEX_PROVIDER.token_filename)
         self._cancelled = cancelled
@@ -48,8 +45,6 @@ class _LoginTokenStorage(FileTokenStorage):
 
 
 class OpenAICodexOAuthLoginFlow:
-    """Expose oauth-cli-kit's blocking prompt as a two-stage WebUI flow."""
-
     def __init__(
         self,
         *,
@@ -88,7 +83,6 @@ class OpenAICodexOAuthLoginFlow:
         return self._thread.is_alive()
 
     def wait_closed(self) -> None:
-        """Join the worker, including the SDK's token exchange and cleanup."""
         if self._thread.ident is not None:
             self._thread.join()
 
@@ -118,7 +112,6 @@ class OpenAICodexOAuthLoginFlow:
         raise error
 
     def complete(self, callback_url: str | None = None) -> OAuthToken | None:
-        """Submit a full callback URL, or return ``None`` while waiting for one."""
         if self._result.done():
             return self._result.result()
         if self.expired:
@@ -153,7 +146,6 @@ class OpenAICodexOAuthLoginFlow:
         return self._result.result() if self._result.done() else None
 
     def cancel(self) -> None:
-        """Unblock an abandoned interactive login."""
         self._fail(OpenAICodexOAuthError("OpenAI Codex sign-in was cancelled."))
 
     def _run(self) -> None:
@@ -214,34 +206,6 @@ class OpenAICodexOAuthLoginFlow:
             with suppress(queue.Full):
                 self._callback_input.put_nowait("")
         self._ready.set()
-
-
-def start_openai_codex_oauth_login(
-    *,
-    proxy: str | None = None,
-    timeout_s: float = 600,
-    open_browser: bool = True,
-) -> OpenAICodexOAuthLoginFlow:
-    """Start a non-blocking wrapper around oauth-cli-kit's Codex login."""
-    flow = OpenAICodexOAuthLoginFlow(
-        proxy=proxy,
-        timeout_s=timeout_s,
-        open_browser=open_browser,
-    )
-    try:
-        return flow.start()
-    except BaseException:
-        flow.cancel()
-        flow.wait_closed()
-        raise
-
-
-def complete_openai_codex_oauth_login(
-    flow: OpenAICodexOAuthLoginFlow,
-    callback_url: str | None = None,
-) -> OAuthToken | None:
-    """Complete a pending Codex login from a full callback URL."""
-    return flow.complete(callback_url)
 
 
 def _validate_callback_url(raw: str) -> tuple[str, bool]:

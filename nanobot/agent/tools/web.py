@@ -33,8 +33,8 @@ from nanobot.agent.tools.web_config import (
 from nanobot.execution.http import RedirectLimitError, open_redirected_get
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
+    ProxyRoutes,
     UnsafeURLRequestError,
-    httpx_env_proxy_mounts,
     validate_url_target,
 )
 from nanobot.utils.helpers import build_image_content_blocks
@@ -45,15 +45,11 @@ _BOCHA_SEARCH_API_URL = "https://api.bochaai.com/v1/web-search"
 _KEENABLE_SEARCH_API_URL = "https://api.keenable.ai/v1/search"
 _ANYSEARCH_SEARCH_API_URL = "https://api.anysearch.com/v1/search"
 _DEEPSEEK_SEARCH_API_URL = "https://api.deepseek.com/v1/tools/search"
-# The Search API accepts 1-128 Unicode characters per query and 1-50 results.
-_DEEPSEEK_MAX_QUERY_CHARS = 128
+_DEEPSEEK_MAX_QUERY_CHARS = 10_000
 _DEEPSEEK_MAX_RESULTS = 50
-# `summary` is documented at 600-800 characters but real responses have been
-# observed near 4,500, so each result is capped like Exa/Jina's content cap.
-# Ten uncapped summaries would otherwise cost roughly 10k tokens per call.
+# DeepSeek summaries have reached ~4,500 characters despite the documented 600–800.
 _DEEPSEEK_MAX_SUMMARY_CHARS = 500
 _DEEPSEEK_ERROR_DETAIL_MAX_CHARS = 300
-# One retry after a transient status; this does not coordinate account-wide QPS.
 _DEEPSEEK_RETRY_DELAY_S = 1.0
 _VOLCENGINE_SEARCH_API_URL = "https://open.feedcoopapi.com/search_api/web_search"
 _VOLCENGINE_TRAFFIC_TAG = "nanobot"
@@ -61,9 +57,6 @@ _VOLCENGINE_TIME_RANGES = {"OneDay", "OneWeek", "OneMonth", "OneYear"}
 _VOLCENGINE_DATE_RANGE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$")
 
 
-# Single source of truth for selectable search providers (CLI wizard + WebUI).
-# "credential" describes what each provider needs: none / api_key / base_url /
-# optional_api_key.
 SEARCH_PROVIDER_OPTIONS: tuple[dict[str, str], ...] = (
     {"name": "duckduckgo", "label": "DuckDuckGo", "credential": "none"},
     {"name": "brave", "label": "Brave Search", "credential": "api_key"},
@@ -94,7 +87,6 @@ def _normalize(text: str) -> str:
 
 
 def _validate_url(url: str) -> tuple[bool, str]:
-    """Validate the configured endpoint's syntax without resolving DNS."""
     try:
         p = urlparse(url)
         if p.scheme not in ('http', 'https'):
@@ -112,7 +104,6 @@ def _redirect_error(url: str, error: UnsafeURLRequestError | RedirectLimitError)
 
 
 def _image_content_type(content_type: str) -> str | None:
-    # Media types are case-insensitive; parameter values retain their case.
     media_type, separator, parameters = content_type.partition(";")
     media_type = media_type.strip().lower()
     return media_type + separator + parameters if media_type.startswith("image/") else None
@@ -132,11 +123,6 @@ def _web_fetch_text_result(
     }, ensure_ascii=False)
 
 
-# Forwarding a URL to the remote Jina reader discloses it to a third party, so
-# URLs that embed credential material (userinfo, signed-URL parameters, token
-# or key query values) must never leave the machine. Matching is by parameter
-# name: over-matching only costs the local readability fallback, while
-# under-matching leaks a secret.
 _CREDENTIAL_QUERY_PARAMS = frozenset({
     "access_token", "api-key", "api-token", "apikey", "api_key", "api_token",
     "auth", "authorization", "client_assertion", "client_secret", "code",
@@ -155,9 +141,7 @@ def _url_carries_credentials(url: str) -> bool:
         return True
     if parsed.username is not None or parsed.password is not None:
         return True
-    # Some frameworks still accept semicolons as query separators. Treating
-    # them as separators here may over-match a value, but the safe consequence
-    # is only using the local extractor instead of disclosing a credential.
+    # Some servers also split on semicolons, so a credential can hide inside a parsed value.
     query = parsed.query.replace(";", "&")
     for name, _value in parse_qsl(query, keep_blank_values=True):
         lowered = name.strip().lower()
@@ -199,6 +183,15 @@ def _format_results(query: str, items: list[dict[str, Any]], n: int) -> str:
     return "\n".join(lines)
 
 
+def _search_failure(label: str, exc: Exception) -> ToolResult:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status == 429:
+            return ToolResult.error(f"Error: {label} search rate limited. Try again later or reduce search frequency.")
+        return ToolResult.error(f"Error: {label} search failed ({status}): {exc}")
+    return ToolResult.error(f"Error: {label} search failed: {exc}")
+
+
 def _deepseek_is_retryable(status_code: int) -> bool:
     return status_code in {408, 429} or status_code >= 500
 
@@ -208,12 +201,6 @@ def _deepseek_text(value: object) -> str:
 
 
 def _deepseek_error_detail(response: httpx.Response) -> str:
-    """Read ``error.message`` from the OpenAI-compatible error envelope.
-
-    Returns plain text: the message is tag-stripped and whitespace-collapsed
-    because the upstream body is untrusted and is echoed into the model
-    context. Nothing from the request headers is logged or returned.
-    """
     try:
         payload: object = response.json()
     except Exception:
@@ -230,8 +217,6 @@ def _deepseek_error_detail(response: httpx.Response) -> str:
 
 
 def _normalize_volcengine_time_range(value: Any) -> str | None:
-    if value is None:
-        return None
     time_range = str(value).strip()
     if not time_range:
         return None
@@ -243,9 +228,7 @@ def _normalize_volcengine_time_range(value: Any) -> str | None:
     )
 
 
-def _normalize_volcengine_auth_level(value: Any) -> int | None:
-    if value is None:
-        return None
+def _normalize_volcengine_auth_level(value: Any) -> int:
     try:
         auth_level = int(value)
     except (TypeError, ValueError) as exc:
@@ -275,11 +258,10 @@ def _normalize_volcengine_auth_level(value: Any) -> int | None:
     )
 )
 class WebSearchTool(Tool):
-    """Search the web using configured provider."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
-    name = "web_search"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
-    description = (  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
+    name = "web_search"  # pyright: ignore[reportAssignmentType]
+    description = (  # pyright: ignore[reportAssignmentType]
         "Search the web for titles, URLs, and snippets. "
         "Use web_fetch to read a specific page."
     )
@@ -300,7 +282,7 @@ class WebSearchTool(Tool):
         if ctx.provider_snapshot_loader is not None:
             def _load_search_config() -> WebSearchConfig:
                 from nanobot.config.loader import load_config, resolve_config_env_vars
-                return resolve_config_env_vars(load_config()).tools.web.search
+                return resolve_config_env_vars(load_config().tools.web.search)
             config_loader = _load_search_config
         return cls(
             config=ctx.config.web.search,
@@ -329,49 +311,21 @@ class WebSearchTool(Tool):
         except Exception:
             logger.opt(exception=tool_log_content_allowed()).error("Failed to refresh web search config")
 
+    def _api_key(self, provider: str) -> str:
+        if provider == "volcengine":
+            return self.config.api_key or os.getenv("VOLCENGINE_SEARCH_API_KEY") or os.getenv("WEB_SEARCH_API_KEY", "")
+        return self.config.api_key or os.getenv(f"{provider.upper()}_API_KEY", "")
+
+    def _searxng_base(self) -> str:
+        return (self.config.base_url or os.getenv("SEARXNG_BASE_URL", "")).strip()
+
     def _effective_provider(self) -> str:
         self._refresh_config()
         provider = self.config.provider.strip().lower() or "brave"
-        if provider == "duckduckgo":
+        if provider == "searxng" and not self._searxng_base():
             return "duckduckgo"
-        if provider == "brave":
-            api_key = self.config.api_key or os.environ.get("BRAVE_API_KEY", "")
-            return "brave" if api_key else "duckduckgo"
-        if provider == "tavily":
-            api_key = self.config.api_key or os.environ.get("TAVILY_API_KEY", "")
-            return "tavily" if api_key else "duckduckgo"
-        if provider == "searxng":
-            base_url = (self.config.base_url or os.environ.get("SEARXNG_BASE_URL", "")).strip()
-            return "searxng" if base_url else "duckduckgo"
-        if provider == "jina":
-            api_key = self.config.api_key or os.environ.get("JINA_API_KEY", "")
-            return "jina" if api_key else "duckduckgo"
-        if provider == "kagi":
-            api_key = self.config.api_key or os.environ.get("KAGI_API_KEY", "")
-            return "kagi" if api_key else "duckduckgo"
-        if provider == "exa":
-            api_key = self.config.api_key or os.environ.get("EXA_API_KEY", "")
-            return "exa" if api_key else "duckduckgo"
-        if provider == "olostep":
-            api_key = self.config.api_key or os.environ.get("OLOSTEP_API_KEY", "")
-            return "olostep" if api_key else "duckduckgo"
-        if provider == "bocha":
-            api_key = self.config.api_key or os.environ.get("BOCHA_API_KEY", "")
-            return "bocha" if api_key else "duckduckgo"
-        if provider == "volcengine":
-            api_key = (
-                self.config.api_key
-                or os.environ.get("VOLCENGINE_SEARCH_API_KEY", "")
-                or os.environ.get("WEB_SEARCH_API_KEY", "")
-            )
-            return "volcengine" if api_key else "duckduckgo"
-        if provider == "keenable":
-            return "keenable"
-        if provider == "anysearch":
-            return "anysearch"
-        if provider == "serper":
-            api_key = self.config.api_key or os.environ.get("SERPER_API_KEY", "")
-            return "serper" if api_key else "duckduckgo"
+        if provider in {"brave", "tavily", "jina", "kagi", "exa", "olostep", "bocha", "volcengine", "serper"}:
+            return provider if self._api_key(provider) else "duckduckgo"
         return provider
 
     @property
@@ -380,7 +334,6 @@ class WebSearchTool(Tool):
 
     @property
     def exclusive(self) -> bool:
-        """DuckDuckGo searches are serialized because ddgs is not concurrency-safe."""
         return self._effective_provider() == "duckduckgo"
 
     async def execute(
@@ -396,8 +349,6 @@ class WebSearchTool(Tool):
         provider = self.config.provider.strip().lower() or "brave"
         n = int(min(max(count or self.config.max_results, 1), 10))
 
-        if provider == "olostep":
-            return await self._search_olostep(query, n)
         if provider == "volcengine":
             return await self._search_volcengine(
                 query,
@@ -406,42 +357,33 @@ class WebSearchTool(Tool):
                 auth_level=kwargs.get("authLevel", kwargs.get("auth_level", auth_level)),
                 query_rewrite=kwargs.get("queryRewrite", kwargs.get("query_rewrite", query_rewrite)),
             )
-        if provider == "duckduckgo":
-            return await self._search_duckduckgo(query, n)
-        elif provider == "tavily":
-            return await self._search_tavily(query, n)
-        elif provider == "searxng":
-            return await self._search_searxng(query, n)
-        elif provider == "jina":
-            return await self._search_jina(query, n)
-        elif provider == "brave":
-            return await self._search_brave(query, n)
-        elif provider == "kagi":
-            return await self._search_kagi(query, n)
-        elif provider == "exa":
-            return await self._search_exa(query, n)
-        elif provider == "bocha":
-            return await self._search_bocha(
-                query,
-                n,
-                freshness=kwargs.get("freshness", "noLimit"),
-            )
-        elif provider == "keenable":
-            return await self._search_keenable(query, n)
-        elif provider == "anysearch":
-            return await self._search_anysearch(query, n)
-        elif provider == "deepseek":
-            return await self._search_deepseek(query, n)
-        elif provider == "serper":
-            return await self._search_serper(query, n)
-        else:
+        if provider == "bocha":
+            return await self._search_bocha(query, n, freshness=kwargs.get("freshness", "noLimit"))
+        search = {
+            "olostep": self._search_olostep,
+            "duckduckgo": self._search_duckduckgo,
+            "tavily": self._search_tavily,
+            "searxng": self._search_searxng,
+            "jina": self._search_jina,
+            "brave": self._search_brave,
+            "kagi": self._search_kagi,
+            "exa": self._search_exa,
+            "keenable": self._search_keenable,
+            "anysearch": self._search_anysearch,
+            "deepseek": self._search_deepseek,
+            "serper": self._search_serper,
+        }.get(provider)
+        if search is None:
             return ToolResult.error(f"Error: unknown search provider '{provider}'")
+        return await search(query, n)
+
+    def _search_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=ProxyRoutes(self.proxy).transport())
 
     async def _search_olostep(self, query: str, n: int) -> str:
         try:
-            from olostep import (  # pyright: ignore[reportMissingImports, reportMissingTypeStubs]
+            from olostep import (  # pyright: ignore[reportMissingImports]
                 AsyncOlostep,  # pyright: ignore[reportUnknownVariableType]
-                Olostep_BaseError,  # pyright: ignore[reportAttributeAccessIssue, reportUnknownVariableType]
             )
         except ImportError:
             return ToolResult.error(
@@ -449,28 +391,24 @@ class WebSearchTool(Tool):
                 "Run `nanobot plugins enable olostep`."
             )
         async_olostep = cast(Any, AsyncOlostep)
-        olostep_base_error = cast(type[Exception], Olostep_BaseError)
-        api_key = self.config.api_key or os.environ.get("OLOSTEP_API_KEY", "")
+        api_key = self._api_key("olostep")
         if not api_key:
             logger.warning("OLOSTEP_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
         try:
             async with async_olostep(api_key=api_key) as client:
-                if self.proxy:
-                    transport = getattr(client, "_transport", None)
-                    http_client = getattr(transport, "_client", None)
-                    if transport is not None and isinstance(http_client, httpx.AsyncClient):
-                        await http_client.aclose()
-                        transport._client = httpx.AsyncClient(  # type: ignore[attr-defined]
-                            proxy=self.proxy,
-                            headers=dict(http_client.headers),
-                            timeout=http_client.timeout,
-                            limits=httpx.Limits(
-                                max_keepalive_connections=100,
-                                max_connections=200,
-                            ),
+                transport = getattr(client, "_transport", None)
+                http_client = getattr(transport, "_client", None)
+                if transport is not None and isinstance(http_client, httpx.AsyncClient):
+                    await http_client.aclose()
+                    transport._client = httpx.AsyncClient(
+                        headers=dict(http_client.headers),
+                        timeout=http_client.timeout,
+                        transport=ProxyRoutes(self.proxy).transport(
+                            limits=httpx.Limits(max_keepalive_connections=100, max_connections=200),
                             http2=True,
-                        )
+                        ),
+                    )
                 result: Any = await client.answers.create(task=query)
 
             sources = cast(list[Any], getattr(result, "sources", None) or [])
@@ -494,13 +432,11 @@ class WebSearchTool(Tool):
             answer_text = getattr(result, "answer", "") or ""
             items = [{"title": answer_text or "Olostep answer", "url": "", "content": "\n".join(source_lines)}]
             return _format_results(query, items, n)
-        except olostep_base_error as e:
-            return ToolResult.error(f"Error: Olostep search error: {type(e).__name__}: {e}")
         except Exception as e:
             return ToolResult.error(f"Error: Olostep search error: {type(e).__name__}: {e}")
 
     async def _search_brave(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("BRAVE_API_KEY", "")
+        api_key = self._api_key("brave")
         if not api_key:
             logger.warning("BRAVE_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -510,14 +446,14 @@ class WebSearchTool(Tool):
                 "X-Subscription-Token": api_key,
                 "User-Agent": self.user_agent,
             }
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
+            async with self._search_client() as client:
                 r: httpx.Response | None = None
                 for attempt in range(2):
                     r = await client.get(
                         "https://api.search.brave.com/res/v1/web/search",
                         params={"q": query, "count": n},
                         headers=headers,
-                        timeout=10.0,
+                        timeout=float(self.config.timeout),
                     )
                     if r.status_code != 429:
                         break
@@ -541,64 +477,54 @@ class WebSearchTool(Tool):
         except Exception as e:
             return ToolResult.error(f"Error: {e}")
 
+    async def _post_search_json(self, url: str, headers: dict[str, str], body: dict[str, Any]) -> Any:
+        async with self._search_client() as client:
+            response = await client.post(url, headers=headers, json=body, timeout=float(self.config.timeout))
+            response.raise_for_status()
+        return response.json()
+
     async def _search_tavily(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("TAVILY_API_KEY", "")
+        api_key = self._api_key("tavily")
         if not api_key:
             logger.warning("TAVILY_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    "https://api.tavily.com/search",
-                    headers={"Authorization": f"Bearer {api_key}", "User-Agent": self.user_agent},
-                    json={"query": query, "max_results": n},
-                    timeout=15.0,
-                )
-                r.raise_for_status()
-            return _format_results(query, r.json().get("results", []), n)
+            data = await self._post_search_json(
+                "https://api.tavily.com/search", {"Authorization": f"Bearer {api_key}", "User-Agent": self.user_agent},
+                {"query": query, "max_results": n},
+            )
+            return _format_results(query, data.get("results", []), n)
         except Exception as e:
             return ToolResult.error(f"Error: {e}")
 
     async def _search_keenable(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("KEENABLE_API_KEY", "")
+        api_key = self._api_key("keenable")
         headers = {
             "Content-Type": "application/json",
             "User-Agent": self.user_agent,
             "X-Keenable-Title": "nanobot",
         }
-        # Without a key, the token-less /public endpoint serves the free tier.
         url = _KEENABLE_SEARCH_API_URL
         if api_key:
             headers["X-API-Key"] = api_key
         else:
             url += "/public"
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    url,
-                    headers=headers,
-                    json={"query": query},
-                    timeout=float(self.config.timeout),
-                )
-                r.raise_for_status()
+            data = await self._post_search_json(url, headers, {"query": query})
             items = [
                 {
                     "title": x.get("title", ""),
                     "url": x.get("url", ""),
                     "content": x.get("snippet") or x.get("description", ""),
                 }
-                for x in r.json().get("results", [])
+                for x in data.get("results", [])
             ]
             return _format_results(query, items, n)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429:
-                return ToolResult.error("Error: Keenable search rate limited. Try again later or reduce search frequency.")
-            return ToolResult.error(f"Error: Keenable search failed ({e.response.status_code}): {e}")
         except Exception as e:
-            return ToolResult.error(f"Error: Keenable search failed: {e}")
+            return _search_failure("Keenable", e)
 
     async def _search_searxng(self, query: str, n: int) -> str:
-        base_url = (self.config.base_url or os.environ.get("SEARXNG_BASE_URL", "")).strip()
+        base_url = self._searxng_base()
         if not base_url:
             logger.warning("SEARXNG_BASE_URL not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -607,12 +533,12 @@ class WebSearchTool(Tool):
         if not is_valid:
             return ToolResult.error(f"Error: invalid SearXNG URL: {error_msg}")
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
+            async with self._search_client() as client:
                 r = await client.get(
                     endpoint,
                     params={"q": query, "format": "json"},
                     headers={"User-Agent": self.user_agent},
-                    timeout=10.0,
+                    timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
             return _format_results(query, r.json().get("results", []), n)
@@ -620,7 +546,7 @@ class WebSearchTool(Tool):
             return ToolResult.error(f"Error: {e}")
 
     async def _search_jina(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("JINA_API_KEY", "")
+        api_key = self._api_key("jina")
         if not api_key:
             logger.warning("JINA_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -631,11 +557,11 @@ class WebSearchTool(Tool):
                 "User-Agent": self.user_agent,
             }
             encoded_query = quote(query, safe="")
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
+            async with self._search_client() as client:
                 r = await client.get(
                     f"https://s.jina.ai/{encoded_query}",
                     headers=headers,
-                    timeout=15.0,
+                    timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
             data = r.json().get("data", [])[:n]
@@ -652,29 +578,25 @@ class WebSearchTool(Tool):
             return await self._search_duckduckgo(query, n)
 
     async def _search_kagi(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("KAGI_API_KEY", "")
+        api_key = self._api_key("kagi")
         if not api_key:
             logger.warning("KAGI_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    "https://kagi.com/api/v1/search",
-                    json={"query": query, "limit": n},
-                    headers={"Authorization": f"Bearer {api_key}", "User-Agent": self.user_agent},
-                    timeout=10.0,
-                )
-                r.raise_for_status()
+            data = await self._post_search_json(
+                "https://kagi.com/api/v1/search", {"Authorization": f"Bearer {api_key}", "User-Agent": self.user_agent},
+                {"query": query, "limit": n},
+            )
             items = [
                 {"title": d.get("title", ""), "url": d.get("url", ""), "content": d.get("snippet", "")}
-                for d in r.json().get("data", {}).get("search", [])
+                for d in data.get("data", {}).get("search", [])
             ]
             return _format_results(query, items, n)
         except Exception as e:
             return ToolResult.error(f"Error: {e}")
 
     async def _search_exa(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("EXA_API_KEY", "")
+        api_key = self._api_key("exa")
         if not api_key:
             logger.warning("EXA_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -689,15 +611,7 @@ class WebSearchTool(Tool):
                 "numResults": n,
                 "contents": {"highlights": True},
             }
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    "https://api.exa.ai/search",
-                    headers=headers,
-                    json=body,
-                    timeout=float(self.config.timeout),
-                )
-                r.raise_for_status()
-            data = cast(dict[str, Any], r.json())
+            data = await self._post_search_json("https://api.exa.ai/search", headers, body)
             items: list[dict[str, Any]] = []
             for result_value in cast(list[object], data.get("results", [])):
                 if not isinstance(result_value, dict):
@@ -722,15 +636,11 @@ class WebSearchTool(Tool):
                     }
                 )
             return _format_results(query, items, n)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429:
-                return ToolResult.error("Error: Exa search rate limited. Try again later or reduce search frequency.")
-            return ToolResult.error(f"Error: Exa search failed ({e.response.status_code}): {e}")
         except Exception as e:
-            return ToolResult.error(f"Error: Exa search failed: {e}")
+            return _search_failure("Exa", e)
 
     async def _search_serper(self, query: str, n: int) -> str:
-        api_key = self.config.api_key or os.environ.get("SERPER_API_KEY", "")
+        api_key = self._api_key("serper")
         if not api_key:
             logger.warning("SERPER_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -740,15 +650,7 @@ class WebSearchTool(Tool):
                 "Content-Type": "application/json",
                 "User-Agent": self.user_agent,
             }
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    "https://google.serper.dev/search",
-                    headers=headers,
-                    json={"q": query, "num": n},
-                    timeout=float(self.config.timeout),
-                )
-                r.raise_for_status()
-            data = cast(dict[str, Any], r.json())
+            data = await self._post_search_json("https://google.serper.dev/search", headers, {"q": query, "num": n})
             organic = cast(list[object], data.get("organic", []))
             items: list[dict[str, Any]] = [
                 {
@@ -761,21 +663,11 @@ class WebSearchTool(Tool):
                 for result in (cast(dict[str, Any], result_value),)
             ]
             return _format_results(query, items, n)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429:
-                return ToolResult.error("Error: Serper search rate limited. Try again later or reduce search frequency.")
-            return ToolResult.error(f"Error: Serper search failed ({e.response.status_code}): {e}")
         except Exception as e:
-            return ToolResult.error(f"Error: Serper search failed: {e}")
+            return _search_failure("Serper", e)
 
     async def _search_anysearch(self, query: str, n: int) -> str:
-        """Search via AnySearch (https://anysearch.com).
-
-        An API key is optional: without one the request uses AnySearch's
-        anonymous quota with lower rate limits, so the provider works out of
-        the box.
-        """
-        api_key = self.config.api_key or os.environ.get("ANYSEARCH_API_KEY", "")
+        api_key = self._api_key("anysearch")
         headers = {
             "Content-Type": "application/json",
             "User-Agent": self.user_agent,
@@ -784,15 +676,8 @@ class WebSearchTool(Tool):
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    _ANYSEARCH_SEARCH_API_URL,
-                    headers=headers,
-                    json={"query": query, "max_results": n},
-                    timeout=float(self.config.timeout),
-                )
-                r.raise_for_status()
-            data = cast(dict[str, Any], r.json().get("data", {}))
+            payload = await self._post_search_json(_ANYSEARCH_SEARCH_API_URL, headers, {"query": query, "max_results": n})
+            data = cast(dict[str, Any], payload.get("data", {}))
             results = cast(list[object], data.get("results", []))
             items: list[dict[str, Any]] = [
                 {
@@ -805,12 +690,8 @@ class WebSearchTool(Tool):
                 for result in (cast(dict[str, Any], result_value),)
             ]
             return _format_results(query, items, n)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429:
-                return ToolResult.error("Error: AnySearch search rate limited. Try again later or reduce search frequency.")
-            return ToolResult.error(f"Error: AnySearch search failed ({e.response.status_code}): {e}")
         except Exception as e:
-            return ToolResult.error(f"Error: AnySearch search failed: {e}")
+            return _search_failure("AnySearch", e)
 
     async def _search_deepseek(self, query: str, n: int) -> str:
         api_key = self.config.api_key
@@ -831,7 +712,6 @@ class WebSearchTool(Tool):
         payload = {
             "query": normalized_query,
             "count": min(max(n, 1), _DEEPSEEK_MAX_RESULTS),
-            # Keep full page bodies out of the model's context; summaries suffice.
             "need_content": False,
         }
         headers = {
@@ -840,7 +720,7 @@ class WebSearchTool(Tool):
             "User-Agent": self.user_agent,
         }
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
+            async with self._search_client() as client:
                 r: httpx.Response | None = None
                 for attempt in range(2):
                     r = await client.post(
@@ -880,8 +760,6 @@ class WebSearchTool(Tool):
                         "Retry later."
                     )
                 if not r.is_success:
-                    # Matches raise_for_status() semantics used by the other
-                    # providers: non-2xx, including 3xx, is a failure.
                     detail = _deepseek_error_detail(r)
                     suffix = f": {detail}" if detail else ""
                     return ToolResult.error(
@@ -910,9 +788,6 @@ class WebSearchTool(Tool):
                 if not isinstance(result_value, dict):
                     continue
                 result = cast(dict[str, Any], result_value)
-                # Prefer the long summary written for models; snippet is a
-                # frontend-oriented short abstract. Both are stripped, so a
-                # whitespace-only summary falls through to the snippet.
                 content = _deepseek_text(result.get("summary")) or _deepseek_text(
                     result.get("snippet")
                 )
@@ -948,11 +823,7 @@ class WebSearchTool(Tool):
         auth_level: int | None = None,
         query_rewrite: bool | None = None,
     ) -> str:
-        api_key = (
-            self.config.api_key
-            or os.environ.get("VOLCENGINE_SEARCH_API_KEY", "")
-            or os.environ.get("WEB_SEARCH_API_KEY", "")
-        )
+        api_key = self._api_key("volcengine")
         if not api_key:
             logger.warning("VOLCENGINE_SEARCH_API_KEY/WEB_SEARCH_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -983,21 +854,9 @@ class WebSearchTool(Tool):
             "X-Traffic-Tag": _VOLCENGINE_TRAFFIC_TAG,
         }
         try:
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
-                r = await client.post(
-                    _VOLCENGINE_SEARCH_API_URL,
-                    headers=headers,
-                    json=body,
-                    timeout=float(self.config.timeout),
-                )
-                r.raise_for_status()
-            data = cast(dict[str, Any], r.json())
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429:
-                return ToolResult.error("Error: Volcengine search rate limited. Try again later or reduce search frequency.")
-            return ToolResult.error(f"Error: Volcengine search failed ({e.response.status_code}): {e}")
+            data = await self._post_search_json(_VOLCENGINE_SEARCH_API_URL, headers, body)
         except Exception as e:
-            return ToolResult.error(f"Error: Volcengine search failed: {e}")
+            return _search_failure("Volcengine", e)
 
         response_metadata = cast(
             dict[str, Any],
@@ -1060,13 +919,17 @@ class WebSearchTool(Tool):
 
     async def _search_duckduckgo(self, query: str, n: int) -> str:
         try:
-            # DDGS.text performs synchronous requests; run it in a thread to avoid blocking the loop.
             from ddgs import DDGS  # pyright: ignore[reportUnknownVariableType]
 
             ddgs_type = cast(Any, DDGS)
-            ddgs = ddgs_type(timeout=10, proxy=self.proxy)
+            routes = ProxyRoutes(self.proxy or os.getenv("DDGS_PROXY"))
+            proxy = routes.proxy_for("https://html.duckduckgo.com/html/")
+            ddgs = ddgs_type(timeout=self.config.timeout, proxy=proxy)
+            if proxy is None and os.getenv("DDGS_PROXY"):
+                ddgs._proxy = None
+            options = {"backend": "duckduckgo"} if routes.exclusions else {}
             raw = await asyncio.wait_for(
-                asyncio.to_thread(ddgs.text, query, max_results=n),
+                asyncio.to_thread(ddgs.text, query, max_results=n, **options),
                 timeout=self.config.timeout,
             )
             raw_items = cast(list[dict[str, Any]], raw)
@@ -1100,7 +963,7 @@ class WebSearchTool(Tool):
             return ToolResult.error(f"Error: DuckDuckGo search failed ({e})")
 
     async def _search_bocha(self, query: str, n: int, freshness: str = "noLimit") -> str:
-        api_key = self.config.api_key or os.environ.get("BOCHA_API_KEY", "")
+        api_key = self._api_key("bocha")
         if not api_key:
             logger.warning("BOCHA_API_KEY not set, falling back to DuckDuckGo")
             return await self._search_duckduckgo(query, n)
@@ -1117,7 +980,7 @@ class WebSearchTool(Tool):
                 "summary": True,
                 "count": n,
             }
-            async with httpx.AsyncClient(proxy=self.proxy) as client:
+            async with self._search_client() as client:
                 r = await client.post(
                     _BOCHA_SEARCH_API_URL,
                     headers=headers,
@@ -1167,11 +1030,10 @@ class WebSearchTool(Tool):
     )
 )
 class WebFetchTool(Tool):
-    """Fetch and extract content from a URL."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
-    name = "web_fetch"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
-    description = (  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
+    name = "web_fetch"  # pyright: ignore[reportAssignmentType]
+    description = (  # pyright: ignore[reportAssignmentType]
         "Fetch a URL as readable markdown/text. "
         "May fail on login-walled or JavaScript-heavy pages."
     )
@@ -1214,12 +1076,10 @@ class WebFetchTool(Tool):
         url = url.strip(" \t\r\n`\"'")
         extract_mode = kwargs.pop("extractMode", extract_mode)
         max_chars = int(kwargs.pop("maxChars", max_chars) or self.max_chars)
-        is_valid, error_msg = validate_url_target(url)
+        is_valid, error_msg = self._check_target(url, ProxyRoutes(self.proxy))
         if not is_valid:
             return ToolResult.error(json.dumps({"error": f"URL validation failed: {error_msg}", "url": url}, ensure_ascii=False))
 
-        # Detect and fetch images directly to avoid Jina's textual image captioning.
-        # Only a completed local preflight supplies a redirect chain to Jina.
         redirect_chain: tuple[str, ...] = ()
         try:
             async with self._open_page(url, timeout=15.0) as (r, chain):
@@ -1242,20 +1102,22 @@ class WebFetchTool(Tool):
             result = await self._fetch_readability(url, extract_mode, max_chars)
         return result
 
+    @staticmethod
+    def _check_target(url: str, routes: ProxyRoutes) -> tuple[bool, str]:
+        return validate_url_target(url, trust_remote_dns=routes.proxy_for(url) is not None)
+
     @asynccontextmanager
     async def _open_page(
         self, url: str, *, timeout: float,
     ) -> AsyncGenerator[tuple[httpx.Response, tuple[str, ...]]]:
-        proxy = self.proxy or None
+        routes = ProxyRoutes(self.proxy)
         async with (
             httpx.AsyncClient(
-                proxy=proxy,
                 timeout=timeout,
                 headers={"User-Agent": self.user_agent},
-                transport=None if proxy else PinnedDNSAsyncTransport(),
-                mounts=None if proxy else httpx_env_proxy_mounts(),
+                transport=routes.transport(PinnedDNSAsyncTransport()),
             ) as client,
-            open_redirected_get(client, url, check_target=validate_url_target) as page,
+            open_redirected_get(client, url, check_target=lambda target: self._check_target(target, routes)) as page,
         ):
             yield page
 
@@ -1269,16 +1131,17 @@ class WebFetchTool(Tool):
                 _redact_url_for_log(url),
             )
             return None
-        # httpx already drops the fragment when building the request; strip it
-        # explicitly so client-side-only data (OAuth implicit flows put tokens
-        # there) stays out of this path even if the transport changes.
+        # OAuth fragments can contain tokens that must not become part of the extractor URL.
         forwarded_url = url.split("#", 1)[0]
         try:
             headers = {"Accept": "application/json", "User-Agent": self.user_agent}
             jina_key = os.environ.get("JINA_API_KEY", "")
             if jina_key:
                 headers["Authorization"] = f"Bearer {jina_key}"
-            async with httpx.AsyncClient(proxy=self.proxy, timeout=20.0) as client:
+            async with httpx.AsyncClient(
+                timeout=20.0,
+                transport=ProxyRoutes(self.proxy).transport(),
+            ) as client:
                 r = await client.get(f"https://r.jina.ai/{forwarded_url}", headers=headers)
                 if r.status_code == 429:
                     logger.debug("Jina Reader rate limited, falling back to readability")

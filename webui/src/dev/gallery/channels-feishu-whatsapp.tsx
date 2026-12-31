@@ -74,11 +74,13 @@ function assistantSnapshots(state: AssistantState): NanobotChannelInstanceInfo[]
   }] : [first];
 }
 
-function AssistantAuthorizationPreview({ idleLabel }: FeishuConnectOptions) {
+function AssistantAuthorizationPreview({ idleLabel, scanAgainLabel, renderActions }: FeishuConnectOptions) {
   const [state, setState] = useState<ConnectState>("idle");
   const connect = connectSnapshot(state);
   return <FeishuConnectFlowView
     idleLabel={idleLabel}
+    scanAgainLabel={scanAgainLabel}
+    renderActions={renderActions}
     connect={connect}
     busy={false}
     error={null}
@@ -109,7 +111,6 @@ function FeishuAssistantsPreview() {
     <FeishuAssistantsPanelView
       key={state}
       feature={feature}
-      showBrandLogos={false}
       onToggleInstance={(instance, enabled) => {
         setInstances((current) => current.map((item) => item.id === instance.id ? {
           ...item, enabled, runtime_status: enabled ? "running" : "stopped",
@@ -122,6 +123,14 @@ function FeishuAssistantsPreview() {
           configured_fields: [...new Set([...item.configured_fields, ...Object.keys(values)])],
         } : item));
         setAction({ kind: "saved", name: instance.display_name?.trim() || instance.name.trim() || instance.id, amount: Object.keys(values).length });
+      }}
+      onRemoveInstance={(instance) => {
+        setInstances((current) => current.length > 1
+          ? current.filter((item) => item.id !== instance.id)
+          : current.map((item) => item.id === instance.id ? {
+              ...item, enabled: false, configured: false, runtime_status: "stopped", configured_fields: [],
+            } : item));
+        setAction({ kind: "off", name: instance.display_name?.trim() || instance.name.trim() || instance.id });
       }}
       renderConnectFlow={(options) => <AssistantAuthorizationPreview {...options} />}
     />
@@ -143,7 +152,7 @@ export const feishuWhatsAppChannelExamples: ComponentExample[] = [
     files: ["nanobot/channels/feishu/webui/FeishuAssistantsPanelView.tsx", "webui/src/components/settings/channels/ChannelInstancesPanelView.tsx"],
     description: "previews.feishuAssistants.description",
     options: "previews.feishuAssistants.options",
-    code: "<FeishuAssistantsPanelView feature={feature} showBrandLogos={false} onToggleInstance={toggle} onSaveInstance={save} renderConnectFlow={renderAuthorization} />",
+    code: "<FeishuAssistantsPanelView feature={feature} onToggleInstance={toggle} onSaveInstance={save} renderConnectFlow={renderAuthorization} />",
     Preview: FeishuAssistantsPreview,
   },
   {

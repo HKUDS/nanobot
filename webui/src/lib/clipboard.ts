@@ -5,36 +5,23 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
       return true;
     }
   } catch {
-    // Fall through to the legacy path for browsers/WebViews where the
-    // Clipboard API exists but rejects outside a secure context.
+    // Some WebViews expose the Clipboard API but reject writes outside secure contexts.
   }
 
-  return copyTextWithTextarea(text);
-}
-
-function copyTextWithTextarea(text: string): boolean {
-  if (typeof document.execCommand !== "function") {
-    return false;
-  }
-
+  if (typeof document.execCommand !== "function") return false;
   const textarea = document.createElement("textarea");
   textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "-9999px";
-  textarea.style.left = "-9999px";
-  textarea.style.opacity = "0";
-
+  textarea.readOnly = true;
+  textarea.style.cssText = "position: fixed; top: -9999px; left: -9999px; opacity: 0";
   document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  textarea.setSelectionRange(0, textarea.value.length);
-
   try {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
     return document.execCommand("copy");
   } catch {
     return false;
   } finally {
-    document.body.removeChild(textarea);
+    textarea.remove();
   }
 }

@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "Hiển thị dần phản hồi văn bản trong tin nhắn riêng bằng Markdown"
+      },
       "ackMessage": {
         "label": "Tin nhắn xác nhận nhận"
       },

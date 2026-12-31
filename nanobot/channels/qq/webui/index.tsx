@@ -9,7 +9,6 @@ const QQConnectFlow = lazy(() =>
 
 export default {
   ConnectFlow: QQConnectFlow,
-  canConnectBeforeConfigured: true,
   presentation: {
     logoUrl: "/brand/channels/qq.svg",
     displayName: "QQ",
@@ -24,6 +23,7 @@ export default {
         { key: "channels.qq.secret", section: "credentials" },
         { key: "channels.qq.allowFrom", section: "access" },
         { key: "channels.qq.msgFormat", section: "behavior" },
+        { key: "channels.qq.streaming", section: "behavior" },
         { key: "channels.qq.ackMessage", section: "behavior" },
         { key: "channels.qq.showCompactionNotices", section: "behavior" },
         { key: "channels.qq.mediaDir", section: "advanced" },

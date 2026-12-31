@@ -27,7 +27,6 @@ class SessionMessageEnvelope(TypedDict):
 def session_message_envelope(
     metadata: Mapping[str, Any] | None,
 ) -> SessionMessageEnvelope | None:
-    """Read a validated envelope from request or persisted-message metadata."""
     if not isinstance(metadata, Mapping):
         return None
     raw = metadata.get(SESSION_MESSAGE_METADATA_KEY)
@@ -81,7 +80,6 @@ def session_message_input(message: InboundMessage) -> SessionMessageEnvelope | N
 
 
 def session_message_public_metadata(envelope: SessionMessageEnvelope) -> dict[str, Any]:
-    """Return stable provenance without private routing identifiers."""
     source = session_handle_for_name(envelope["source_session_key"], envelope["source_handle"])
     return {"message_id": envelope["message_id"], "session": source.public_payload()}
 

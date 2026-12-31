@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { TextRenderable } from "@opentui/core"
+import { createTestRenderer } from "@opentui/core/testing"
 
-import { insertMention, mentionOptions, mentionQuery } from "./mention-menu"
+import { MentionMenu, insertMention, mentionOptions, mentionQuery } from "./mention-menu"
 import type { MentionCandidate } from "../client"
 
 const candidates: MentionCandidate[] = [
@@ -16,27 +18,21 @@ const candidates: MentionCandidate[] = [
 ]
 
 describe("mention projection", () => {
-  test("finds and replaces only the mention under the cursor", () => {
+  test("queries, inserts, disambiguates aliases, and projects mentions onto gateway metadata lanes", () => {
     const value = "ask @lu about this"
     const query = mentionQuery(value, 7)
     expect(query).toEqual({ query: "lu", start: 4, end: 7 })
-    const completed = insertMention(value, candidates[2]!, query!).value
-    expect(completed).toBe("ask @luma about this")
-  })
+    expect(insertMention(value, candidates[2]!, query!).value).toBe("ask @luma about this")
 
-  test("keeps namespaced completion aliases separate from gateway capability ids", () => {
-    const options = mentionOptions("use @github-2", [{
+    const aliased = mentionOptions("use @github-2", [{
       kind: "mcp",
       name: "github-2",
       targetName: "github",
       displayName: "GitHub MCP",
       description: "MCP server",
     }])
+    expect(aliased.mcpPresets).toEqual([{ name: "github" }])
 
-    expect(options.mcpPresets).toEqual([{ name: "github" }])
-  })
-
-  test("does not mix a canonical session with colliding tool completion aliases", () => {
     const colliding: MentionCandidate[] = [
       candidates[2]!,
       { kind: "cli", name: "luma-2", targetName: "luma", displayName: "Luma CLI", description: "CLI" },
@@ -52,9 +48,7 @@ describe("mention projection", () => {
       mcpPresets: [{ name: "luma" }],
       sessionMentions: [],
     })
-  })
 
-  test("maps visible mentions onto the gateway metadata lanes", () => {
     expect(mentionOptions("Use @github with @linear and @luma", candidates)).toEqual({
       cliApps: [{ name: "github" }],
       mcpPresets: [{ name: "linear" }],
@@ -65,5 +59,30 @@ describe("mention projection", () => {
         title: "Release plan",
       }],
     })
+  })
+
+  test("selects clicked mention rows via onSelect", async () => {
+    const setup = await createTestRenderer({ width: 72, height: 16, screenMode: "alternate-screen" })
+    try {
+      const picked: MentionCandidate[] = []
+      const menu = new MentionMenu(setup.renderer, {
+        text: "#FFFFFF",
+        muted: "#999999",
+        border: "#555555",
+      }, (candidate) => {
+        picked.push(candidate)
+      })
+      setup.renderer.root.add(menu.root)
+      menu.show(candidates, "", 6)
+      await setup.renderOnce()
+
+      const rows = menu.root.getChildren() as TextRenderable[]
+      const linear = rows.find((row) => row.plainText.includes("@linear"))
+      if (!linear) throw new Error("@linear row was not rendered")
+      await setup.mockMouse.click(linear.x + 2, linear.y)
+      expect(picked).toEqual([candidates[1]!])
+    } finally {
+      if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+    }
   })
 })

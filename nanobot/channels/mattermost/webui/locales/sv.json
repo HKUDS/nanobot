@@ -1,0 +1,112 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Mattermost",
+    "officialLabel": "Öppna botguide för Mattermost",
+    "fields": {
+      "serverUrl": {
+        "label": "Server-URL",
+        "placeholder": "https://mattermost.example.com"
+      },
+      "token": {
+        "label": "Bot-token",
+        "placeholder": "Bot-token för Mattermost"
+      },
+      "teamId": {
+        "label": "Team-ID",
+        "placeholder": "Valfritt team-ID"
+      },
+      "groupPolicy": {
+        "label": "Kanalregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "groupPolicyInThread": {
+        "label": "Trådregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden (inget omnämnande krävs)",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n, kommaseparerade"
+      },
+      "allowFromMatchMode": {
+        "label": "Användarmatchning",
+        "choices": {
+          "email": "E-post",
+          "id": "Användar-ID",
+          "username": "Användarnamn"
+        }
+      },
+      "groupAllowFrom": {
+        "label": "Tillåtna kanaler"
+      },
+      "replyInThread": {
+        "label": "Trådsvar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "includeThreadContext": {
+        "label": "Trådkontext",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "threadContextLimit": {
+        "label": "Kontextgräns"
+      },
+      "streaming": {
+        "label": "Strömning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "reactEmoji": {
+        "label": "Emoji för läst"
+      },
+      "doneEmoji": {
+        "label": "Emoji för klart"
+      },
+      "sendProgress": {
+        "label": "Skicka förlopp",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "sendToolHints": {
+        "label": "Verktygsnotiser",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "dm_enabled": {
+        "label": "Aktivera direktmeddelanden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "dm_policy": {
+        "label": "Direktmeddelandeåtkomst",
+        "choices": {
+          "allowlist": "Tillåtelselista",
+          "open": "Öppen"
+        }
+      },
+      "dm_allowFrom": {
+        "label": "Tillåtna DM-användare"
+      }
+    }
+  }
+}

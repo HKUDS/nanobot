@@ -212,10 +212,10 @@
     "kind": "Loại lỗi tin nhắn"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Hoạt động đầy đủ",
-    "description": "Xem suy luận và bản ghi công cụ khi đang chạy, hoàn tất hoặc thất bại.",
-    "options": "messages chứa phần chiếu reasoning và trace. isTurnStreaming điều khiển hoạt động; bên gọi có thể điều khiển expanded.",
-    "state": "Trạng thái hoạt động",
+    "title": "Lộ trình tác nhân",
+    "description": "Khám phá đồ thị lộ trình phân nhánh gồm suy luận, tách và hợp nhất tác nhân con song song, lệnh thực thi và diff tệp.",
+    "options": "messages cung cấp phần chiếu suy luận, sự kiện công cụ và chỉnh sửa tệp. isTurnStreaming và outcome điều khiển trạng thái đang chạy hoặc đã dừng; bên gọi có thể điều khiển expanded.",
+    "state": "Trạng thái lộ trình",
     "error": "Không thể đọc tệp."
   },
   "search": {
@@ -307,24 +307,6 @@
     "cancelled": "Đã hủy chuyển máy chủ ví dụ.",
     "selected": "Máy chủ xem trước: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Danh sách trò chuyện",
-    "description": "Chọn cuộc trò chuyện và thử ghim, lưu trữ hoặc xóa từ menu.",
-    "options": "Bên gọi cung cấp sessions, activeKey và khóa đã ghim hoặc lưu trữ. Hàm gọi lại thao tác cập nhật danh sách ví dụ.",
-    "state": "Trạng thái danh sách trò chuyện",
-    "renamed": "Đã đổi tên: {{name}}",
-    "selected": "Cuộc trò chuyện đã chọn: {{name}}",
-    "none": "Không có"
-  },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Kích thước thanh bên",
-    "description": "Đổi kích thước, thu gọn và mở rộng thanh bên bằng chuột hoặc bàn phím.",
-    "options": "width và open là trạng thái được điều khiển. onResize cập nhật kích thước và mở rộng; onDraggingChange thông báo trạng thái kéo.",
-    "content": "Nội dung thanh bên",
-    "hint": "Kéo đường phân cách, hoặc đưa tiêu điểm vào đó rồi dùng phím mũi tên, Home, End và Enter.",
-    "collapsed": "Đã thu gọn",
-    "dragging": "Đang kéo"
-  },
   "language": {
     "title": "LanguageSwitcher · Ngôn ngữ giao diện",
     "description": "Đổi ngôn ngữ của thư viện và các thành phần thực.",
@@ -349,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Trợ giúp kênh",
     "description": "Xem trợ giúp kênh trong menu thả xuống thực.",
-    "options": "Nội dung dùng bản dịch sẵn có của kênh; bên gọi cung cấp thành phần bao menu.",
-    "open": "Mở trợ giúp kênh"
+    "options": "Nội dung dùng bản dịch sẵn có của kênh; bên gọi cung cấp thành phần bao menu."
   },
   "channel": {
     "title": "{{channel}} · Thiết lập kênh",

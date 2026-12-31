@@ -12,8 +12,7 @@
         "label": "Regras de grupo",
         "choices": {
           "mention": "Somente menções",
-          "open": "Todas as mensagens",
-          "allowlist": "Lista de permissão"
+          "open": "Todas as mensagens"
         }
       },
       "useProxy": {
@@ -28,6 +27,8 @@
     "waiting": "Aguardando o WhatsApp…",
     "connected": "O WhatsApp está conectado.",
     "stopped": "A tentativa de conexão parou. Inicie novamente para obter outro código.",
+    "expired": "Este login do WhatsApp expirou. Comece novamente.",
+    "failed": "Não foi possível conectar o WhatsApp. Tente novamente.",
     "connecting": "Conectando…",
     "scanAgain": "Vincular outra conta",
     "connect": "Vincular WhatsApp"

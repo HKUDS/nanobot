@@ -1,5 +1,3 @@
-"""Explicit unsupported-feature errors at the Responses transport boundary."""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,6 @@ RESPONSES_FEATURES = (
 
 
 def response_error_details(exc: Exception) -> tuple[object, object]:
-    """Read SDK error metadata without treating local exceptions as API errors."""
     response = getattr(exc, "response", None)
     status = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
     body = (
@@ -28,7 +25,6 @@ def response_error_details(exc: Exception) -> tuple[object, object]:
 def is_unsupported_feature_error(
     status: object, body: object, features: tuple[str, ...],
 ) -> bool:
-    """Require rejection of a named feature, not an invalid value or incidental mention."""
     if status not in (400, 404, 422):
         return False
     if isinstance(body, str):

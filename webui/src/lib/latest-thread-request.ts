@@ -1,7 +1,6 @@
 import { fetchWebuiThread } from "./api";
 import type { NanobotClient } from "./nanobot-client";
 import type { WebuiThreadPersistedPayload } from "./types";
-import { webuiThreadCache } from "./webui-thread-cache";
 
 interface LatestThreadRequest {
   cached: WebuiThreadPersistedPayload | undefined;
@@ -19,18 +18,18 @@ function abortedRequest(): DOMException {
   return new DOMException("The request was aborted", "AbortError");
 }
 
-/** Share only the canonical latest 40-event page within one authenticated host. */
 export function fetchLatestWebuiThread(
   client: NanobotClient,
   token: string,
   key: string,
+  chatId: string | null,
   signal?: AbortSignal,
 ): Promise<WebuiThreadPersistedPayload | null> {
   if (signal?.aborted) return Promise.reject(abortedRequest());
   const requests = requestsByClient.get(client) ?? new Map<string, LatestThreadRequest>();
   requestsByClient.set(client, requests);
   const requestKey = JSON.stringify([token, key]);
-  const cached = webuiThreadCache.get(key);
+  const cached = client.threadCache.get(key);
   let request = requests.get(requestKey);
   if (!request || !request.shareable || request.controller.signal.aborted || request.cached !== cached) {
     const controller = new AbortController();
@@ -51,16 +50,16 @@ export function fetchLatestWebuiThread(
     requests.set(requestKey, request);
     const current = request;
     const unsubscribeStatus = client.onStatus((status) => {
-      // Recovery must not join a read started before or during an outage.
       if (status !== "open") current.shareable = false;
     });
-    const unsubscribeSessionUpdate = client.onSessionUpdate((chatId, scope) => {
-      if (key === `websocket:${chatId}` && scope !== "metadata") {
+    const ownsChat = (id: string) => chatId === null ? client.sessionKeyForChat(id) === key : id === chatId;
+    const unsubscribeSessionUpdate = client.onSessionUpdate((updatedChatId, scope) => {
+      if (scope !== "metadata" && scope !== "subagents" && ownsChat(updatedChatId)) {
         current.controller.abort(INVALIDATED_THREAD_READ);
       }
     });
-    const unsubscribeRunCompletion = client.onRunCompletion((chatId) => {
-      if (key === `websocket:${chatId}`) current.controller.abort(INVALIDATED_THREAD_READ);
+    const unsubscribeRunCompletion = client.onRunCompletion((completedChatId) => {
+      if (ownsChat(completedChatId)) current.controller.abort(INVALIDATED_THREAD_READ);
     });
     const finish = () => {
       if (current.settled) return;
@@ -89,9 +88,7 @@ export function fetchLatestWebuiThread(
     const abort = () => {
       release();
       if (current.controller.signal.reason === INVALIDATED_THREAD_READ) {
-        // Replace the stale page after the current notification finishes so
-        // all surviving consumers can join one read of its updated thread.
-        resolve(Promise.resolve().then(() => fetchLatestWebuiThread(client, token, key, signal)));
+        resolve(Promise.resolve().then(() => fetchLatestWebuiThread(client, token, key, chatId, signal)));
         return;
       }
       reject(abortedRequest());

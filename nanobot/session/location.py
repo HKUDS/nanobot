@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import errno
 import os
 import re
@@ -11,10 +10,7 @@ from pathlib import Path
 from filelock import FileLock
 
 from nanobot.config.paths import get_runtime_subdir
-from nanobot.utils.helpers import (
-    ensure_dir,
-    safe_filename,
-)
+from nanobot.utils.helpers import ensure_dir
 
 _WORKSPACE_STATE_DIR = ".nanobot"
 _WORKSPACE_ID_FILE = "workspace-id"
@@ -39,12 +35,11 @@ class SessionLocation:
         ensure_dir(root)
         with suppress(OSError):
             os.chmod(root, 0o700)
-        self.workspace = canonical_workspace
-        self._migration_lock = FileLock(
+        migration_lock = FileLock(
             str(root / ".workspace-migration.lock"),
             timeout=_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,
         )
-        with self._migration_lock:
+        with migration_lock:
             workspace_id = self._load_or_create_workspace_id(canonical_workspace, root)
             workspace_id = self._claim_workspace_namespace(
                 root,
@@ -55,7 +50,6 @@ class SessionLocation:
 
     @staticmethod
     def fsync_directory(path: Path) -> None:
-        """Persist storage directory entries where directory fsync is supported."""
         with suppress(PermissionError, NotImplementedError):
             fd = os.open(path, os.O_RDONLY)
             try:
@@ -67,11 +61,11 @@ class SessionLocation:
                 os.close(fd)
 
     @classmethod
-    def _write_text_atomic(cls, path: Path, content: str, *, mode: int = 0o600) -> None:
+    def _write_text_atomic(cls, path: Path, content: str) -> None:
         tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
         try:
             with open(tmp, "x", encoding="utf-8") as handle:
-                os.chmod(tmp, mode)
+                os.chmod(tmp, 0o600)
                 handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -102,7 +96,6 @@ class SessionLocation:
 
     @classmethod
     def _find_workspace_namespace(cls, workspace: Path, root: Path) -> str | None:
-        """Recover an identity marker removed by cleanup at the same workspace path."""
         matches: list[str] = []
         for sessions_dir in root.iterdir():
             if (
@@ -180,7 +173,6 @@ class SessionLocation:
         workspace: Path,
         workspace_id: str,
     ) -> str:
-        """Bind a stable workspace ID, rotating copied live workspaces apart."""
         for _attempt in range(3):
             sessions_dir = root / workspace_id
             marker = sessions_dir / ".workspace"
@@ -214,37 +206,10 @@ class SessionLocation:
                 cls._write_workspace_marker(sessions_dir, workspace)
                 return workspace_id
             if not recorded.exists():
-                # The identity marker travelled with a renamed or moved workspace.
                 cls._write_workspace_marker(sessions_dir, workspace)
                 return workspace_id
 
-            # Both paths exist and are different: this is a copy, not a move.
             workspace_id = secrets.token_hex(16)
             cls._replace_workspace_id(workspace, workspace_id)
 
         raise RuntimeError(f"could not allocate an isolated session namespace for {workspace}")
-
-    @staticmethod
-    def safe_key(key: str) -> str:
-        return safe_filename(key.replace(":", "_"))
-
-    @staticmethod
-    def storage_key(key: str) -> str:
-        return base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
-
-    @staticmethod
-    def decode_storage_key(stem: str) -> str | None:
-        try:
-            padding = 4 - len(stem) % 4
-            if padding != 4:
-                stem += "=" * padding
-            return base64.urlsafe_b64decode(stem).decode("utf-8")
-        except (ValueError, TypeError, AttributeError, KeyError):
-            return None
-
-    @classmethod
-    def session_key_from_path(cls, path: Path) -> str | None:
-        key = cls.decode_storage_key(path.stem)
-        if key is None or cls.storage_key(key) != path.stem:
-            return None
-        return key

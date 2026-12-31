@@ -1,5 +1,3 @@
-"""Bounded activity summaries and their unaugmented, replayable detail."""
-
 from __future__ import annotations
 
 import json
@@ -94,18 +92,18 @@ def tool_trace_lines_from_events(events: Any) -> list[str]:
     return lines
 
 
-def _truncate_utf8(value: str, max_bytes: int) -> str:
+def _truncate_utf8(value: str) -> str:
     encoded = value.encode("utf-8")
-    if len(encoded) <= max_bytes:
+    if len(encoded) <= 240:
         return value
-    return encoded[: max_bytes - 3].decode("utf-8", errors="ignore") + "…"
+    return encoded[:237].decode("utf-8", errors="ignore") + "…"
 
 
 def _trace_summary(line: str) -> str:
     if len(line.encode("utf-8")) <= 512:
         return line
     match = _TRACE_CALL_NAME_RE.match(line.strip())
-    return f"{_truncate_utf8(match.group(1), 240)}(…)" if match else _truncate_utf8(line, 240)
+    return f"{_truncate_utf8(match.group(1))}(…)" if match else _truncate_utf8(line)
 
 
 class TraceProjection(NamedTuple):
@@ -180,8 +178,6 @@ def index_trace_projection(
         trace_count = 0
 
     for index, record in enumerate(lines):
-        # Usage belongs to the turn, not the activity body. It must not split
-        # one deferred tool group into many eagerly loaded fragments.
         if record.get("event") == "model_request":
             continue
         is_activity = (

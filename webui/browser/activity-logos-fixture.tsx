@@ -13,15 +13,15 @@ const preset: McpPresetInfo = {
   name: "linear", display_name: "Linear", category: "productivity", description: "Preview app",
   docs_url: "https://linear.app", transport: "streamableHttp", requires: "", note: "",
   install_supported: true, installed: true, configured: true, available: true, status: "configured",
-  logo_url: "https://icons.duckduckgo.com/ip3/linear.app.ico", brand_color: "#6D5DF6",
+  icons: [{ src: "https://activity.example/mark.svg", mimeType: "image/svg+xml" }],
   required_fields: [], connection_summary: "Preview only",
 };
 
-function messages(phase: "start" | "end" | "error"): UIMessage[] {
+function messages(phase: "start" | "end" | "error", preview = false): UIMessage[] {
   const toolEvents = [
     { name: "mcp_linear_get_workspace", args: {} },
     { name: "run_cli_app", args: { name: "blender", args: ["--background", "scene.blend"], json: true } },
-  ].map(({ name, args }) => ({ phase, call_id: `${phase}-${name}`, name, arguments: args,
+  ].slice(0, preview ? 1 : 2).map(({ name, args }) => ({ phase, call_id: `${phase}-${name}`, name, arguments: args,
     ...(phase === "error" ? { error: "Preview failure" } : {}) }));
   const traces = toolEvents.map(event => formatToolCallTrace(event)!);
   return [{
@@ -39,13 +39,15 @@ export function ActivityLogosFixture({ parameters }: { parameters: URLSearchPara
       <h1>Activity logo preview</h1>
       <button onClick={() => setDark(value => !value)}>Toggle theme</button>
     </header>
+    <AgentActivityCluster messages={messages("start", true)} isTurnStreaming hasBodyBelow={false}
+      startedAtMs={Date.now() - 31_000} mcpPresets={[preset]} />
     {(["end", "start", "error"] as const).map((phase) => (
       <section key={phase} aria-label={phase} className="space-y-2">
         <h2 className="text-xs text-muted-foreground">{phase === "start" ? "Running" : phase === "end" ? "Completed" : "Failed"}</h2>
         <AgentActivityCluster messages={messages(phase)} isTurnStreaming={phase === "start"}
           hasBodyBelow={false} expanded
           cliApps={[fallback ? { ...cliApp, logo_url: null } : cliApp]}
-          mcpPresets={[fallback ? { ...preset, logo_url: "/browser/missing-activity-logo.svg" } : preset]} />
+          mcpPresets={[fallback ? { ...preset, icons: [{ src: "https://activity.example/missing.svg" }] } : preset]} />
       </section>
     ))}
   </main>;

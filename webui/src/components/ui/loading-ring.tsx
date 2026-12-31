@@ -1,8 +1,9 @@
+import "./loading-ring.css";
+
 import type { SVGProps } from "react";
 
 function synchronizeRing(element: SVGCircleElement | null) {
   if (!element) return;
-  // Align the first frame and animations restarted by a live motion preference change.
   for (const animation of element.getAnimations()) animation.startTime = 0;
 }
 

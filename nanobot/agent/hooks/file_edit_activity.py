@@ -15,6 +15,7 @@ from nanobot.providers.base import ToolCallRequest
 from nanobot.utils.file_edit_events import (
     FileEditResult,
     FileEditTracker,
+    TurnFileEditBaselines,
     build_file_edit_end_event,
     build_file_edit_error_event,
     build_file_edit_start_event,
@@ -23,8 +24,6 @@ from nanobot.utils.file_edit_events import (
 
 
 class FileEditActivityHook(AgentHook):
-    """Translate file-editing tool lifecycle events into WebUI progress events."""
-
     def __init__(
         self,
         *,
@@ -34,6 +33,7 @@ class FileEditActivityHook(AgentHook):
         super().__init__()
         self._publish = events.publish if events.accepts(FileEditEvent) else None
         self._workspace = workspace
+        self._baselines = TurnFileEditBaselines()
         self._trackers_by_call: dict[str, list[FileEditTracker]] = {}
 
     async def before_iteration(self, context: AgentHookContext) -> None:
@@ -76,7 +76,7 @@ class FileEditActivityHook(AgentHook):
         if trackers:
             diffs = result.file_diffs if isinstance(result, FileEditResult) else {}
             await self._emit([
-                build_file_edit_end_event(tracker, diff=diffs.pop(tracker.path, None))
+                build_file_edit_end_event(tracker, diff=diffs.pop(tracker.path, None), baselines=self._baselines)
                 for tracker in trackers
             ])
             self._trackers_by_call.pop(key, None)
@@ -125,7 +125,6 @@ class FileEditActivityHook(AgentHook):
 
 
 def create_file_edit_activity_hook(context: AgentTurnHookContext) -> AgentHook | None:
-    """Create the default file-edit observer for one agent turn."""
     if not context.events.accepts(FileEditEvent):
         return None
     return FileEditActivityHook(

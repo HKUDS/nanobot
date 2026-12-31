@@ -215,17 +215,6 @@
     "options": "message はチャット実行環境が投影する UIMessage です。データ操作とネットワーク処理はレンダラーの外側で行います。",
     "state": "メッセージの状態"
   },
-  "activity": {
-    "title": "エージェントの活動",
-    "description": "活動の基本要素を、処理中・完了・失敗のシーケンスに組み合わせます。",
-    "options": "テキスト、状態、制御された展開値を渡します。ツールの実行は gateway が管理し、これらのコンポーネントはその投影状態を描画します。",
-    "state": "活動の状態",
-    "working": "処理中",
-    "details": "活動の詳細",
-    "collapse": "折りたたむ",
-    "readError": "ファイルを読み取れませんでした",
-    "read": "ソースを読む"
-  },
   "files": {
     "title": "ファイルの変更",
     "description": "ファイル参照、変更行数、展開可能な差分。",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "プロバイダーアイコン",
     "description": "通常・コンパクト・全体表示のサイズと、選択欄の未設定状態を比較します。",
-    "options": "provider は既存のアイコンを選び、compact と fill はサイズを制御します。showBrandLogos=false は組み込みアイコンを使います。",
+    "options": "provider は既存のアイコンを選び、compact と fill はサイズを制御します。",
     "size": "アイコンのサイズ"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "{{name}} を追加しました",
     "signedIn": "プレビューの認証をログイン済みにしました",
     "signedOut": "プレビューの認証を未ログインにしました",
-    "builtInIcons": "組み込みアイコンを使う",
-    "brandIcons": "ブランドアイコンを使う",
     "configured": "設定済みプロバイダー数：{{count}}",
     "providerAdded": "プロバイダーを追加しました"
   },
@@ -501,9 +488,7 @@
     "error": "バージョン情報を取得できませんでした。再試行してください。",
     "state": "バージョンの状態",
     "selectedLink": "GitHub リンクを選択しました",
-    "preferenceSaved": "サンプル設定を保存しました。インストールや再起動は行いません。",
-    "updateRequested": "更新の確認を選択しました。このプレビューではインストールや再起動は行いません。",
-    "dismissed": "更新通知を閉じました"
+    "updateRequested": "更新の確認を選択しました。このプレビューではインストールや再起動は行いません。"
   },
   "appearance": {
     "title": "表示設定",

@@ -30,8 +30,6 @@ def _session_metadata(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class WebuiSessionAccess:
-    """Validate and normalize session references selected in the WebUI."""
-
     def __init__(self, sessions: SessionManager) -> None:
         self._sessions = sessions
         self._handles = SessionHandleResolver(sessions)

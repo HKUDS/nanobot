@@ -19,11 +19,6 @@ app = typer.Typer(help="Pair this server with a local nanobot. No public WebUI o
 
 
 def _default_host() -> str:
-    """Suggest this server's address from the SSH session or instance metadata.
-
-    Outbound-IP lookup services can return a shared NAT/proxy, not this server.
-    Only the recognized cloud's fixed public-address metadata field is queried.
-    """
     fields = os.environ.get("SSH_CONNECTION", "").split()
     try:
         address = ipaddress.ip_address(fields[2]) if len(fields) == 4 else None
@@ -35,13 +30,6 @@ def _default_host() -> str:
 
 
 def _tencent_public_host() -> str:
-    """Read one non-secret field on Tencent instances; never probe other clouds.
-
-    This is an operator-run setup command, not an agent HTTP tool. Keep metadata
-    access fixed and local: no arbitrary URLs, redirects, proxies or credentials.
-    A literal link-local endpoint avoids DNS/proxy delays on non-cloud networks.
-    Unsupported installations and unavailable metadata keep the manual fallback.
-    """
     try:
         if sys.platform != "linux" or Path("/sys/class/dmi/id/sys_vendor").read_text().strip() != "Tencent Cloud":
             return ""
@@ -133,9 +121,6 @@ def _choose_ssh_user() -> str:
 def _pair_as_administrator(request: str, config: Path, host: str, ssh_user: str, port: int) -> NoReturn:
     typer.echo("\nnanobot's configuration is protected by another server account.")
     typer.echo(f"Config: {config}\nAdministrator access is needed to continue. File permissions will not change.")
-    # Keep the installed environment (resolving a venv Python symlink loses it).
-    # Isolated mode excludes CWD/PYTHONPATH; never forward the caller's environment
-    # with sudo -E or re-evaluate a shell command supplied in the invitation.
     command = [str(Path(sys.executable).absolute()), "-I", "-m", "nanobot", "remote", "pair",
                request, "--config", str(config), "--port", str(port)]
     for option, value in (("--host", host or _default_host()),
@@ -164,7 +149,7 @@ def pair(
     request: str = typer.Argument(help="Public pairing request copied from your local WebUI"),
     host: str = typer.Option("", help="Public IP or hostname of this server, reachable from your computer"),
     ssh_user: str = typer.Option("", help="Existing non-root SSH login account"),
-    port: int = typer.Option(22, min=1, max=65535, help="Existing SSH port; not changed"),
+    port: int = typer.Option(22, ge=1, le=65535, help="Existing SSH port; not changed"),
     config: Path | None = typer.Option(None, help="Existing nanobot config; discovered if omitted"),
 ) -> None:
     """Run in your server terminal, then open the returned link on your computer."""
@@ -178,6 +163,12 @@ def pair(
 
         invitation = read_request(request)
         host_key = " ".join(Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()[:2])
+        if config is None:
+            from nanobot.cli.runtime_config import resolve_launch_selectors
+
+            remembered_config, _ = resolve_launch_selectors(None, None)
+            if remembered_config is not None:
+                config = Path(remembered_config)
         if config is None:
             from nanobot.webui.remote_discovery import (
                 _LOCATE,  # pyright: ignore[reportPrivateUsage]
@@ -217,7 +208,6 @@ def pair(
         if not typer.confirm("Authorize this computer?", default=False):
             typer.echo("Cancelled. No device was authorized. Run the pairing command again when ready.")
             return
-        # Check the service is running before granting access; no credential is sent.
         import socket
 
         with socket.create_connection(("127.0.0.1", details["port"]), timeout=5):

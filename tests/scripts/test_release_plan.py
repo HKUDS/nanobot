@@ -63,11 +63,25 @@ def test_notes_follow_release_line_and_skip_preview_version_commits(history):
     assert "Changes since v0.4.1.dev1" in preview
     assert "Fix startup" in preview and "Fix delivery" not in preview
     assert "Prepare preview" not in preview
-    # A newer tag from another development line must not select unrelated history.
     git(root, "checkout", "--detach", "-q", "v0.4.0")
     git(root, "commit", "--allow-empty", "-qm", "Other line")
     git(root, "tag", "v0.4.2")
     assert previous_tag(root, source, "0.5.0") == "v0.4.0"
+
+
+def test_stable_handoff_uses_the_announcement_from_the_selected_commit(history):
+    root, before = history
+    notes = root / "docs/releases/0.4.1.md"
+    notes.parent.mkdir(parents=True)
+    notes.write_text("# A feature release\n\nUpgrade instructions.\n")
+    git(root, "add", "docs")
+    git(root, "commit", "-qm", "Prepare the announcement")
+    source = git(root, "rev-parse", "HEAD")
+    expected = notes.read_text()
+    notes.write_text("Uncommitted changes must not ship.\n")
+    assert render_notes(root, source=source, version="0.4.1") == expected
+    assert "Changes since v0.4.0" in render_notes(root, source=before, version="0.4.1")
+    assert "Changes since v0.4.1.dev1" in render_notes(root, source=source, version="0.4.1.dev2")
 
 
 def test_manual_stable_and_preview_keep_existing_channel_and_sequence(history, monkeypatch):

@@ -52,7 +52,7 @@ export function SkeletonFixture({ surface, loading }: { surface: string; loading
       mcpOAuthCallbackUrl="" mcpOAuthCompleting={false} mcpOAuthCallbackError={null}
       cliMessage={null} cliError={null} cliFocusName={null} mcpMessage={null} mcpError={null}
       mcpFieldValues={{}} customMcpForm={DEFAULT_CUSTOM_MCP_FORM} mcpConfigImport=""
-      showBrandLogos={false} requiresRestartPending={false}
+      requiresRestartPending={false}
       onQueryChange={noop} onFilterChange={noop} onCliAction={noop} onMcpAction={noop}
       onMcpOAuthConnect={noop} onMcpOAuthCancel={noop} onMcpOAuthOpen={noop}
       onMcpOAuthCallbackUrlChange={noop} onMcpOAuthComplete={noop} onDismissStatus={noop}
@@ -62,7 +62,7 @@ export function SkeletonFixture({ surface, loading }: { surface: string; loading
       <CatalogSearch type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("settings.channels.search")} />
       <ChannelsSettings query={query}
         token="fixture" nanobotFeatures={loading ? null : { features: names.map((name, index) => ({ ...feature, name: `channel-${index}`, display_name: name })), enabled_count: 6, requires_restart: false }}
-        loading={loading} actionKey={null} showBrandLogos={false} error={null} requiresRestartPending={false}
+        loading={loading} actionKey={null} error={null} restartReasons={[]}
         onAction={noop} onFeaturesUpdate={noop} onDismissStatus={noop}
       />
     </div> : surface === "skills" ? <SkillsCatalogSettings loading={loading} skills={loading ? [] : names.map((name) => ({
@@ -76,7 +76,7 @@ export function SkeletonFixture({ surface, loading }: { surface: string; loading
       : surface === "models" || surface === "models-compact" ? <ModelIdPicker token="fixture"
         settings={{ ...settings, providers: settings.providers.map((provider) => provider.name === "openai" ? { ...provider, model_catalog: "official" } : provider) }}
         provider={surface === "models-compact" ? "openai" : "anthropic"}
-        value={model} showProviderLogos={false} onChange={setModel} />
+        value={model} onChange={setModel} />
       : surface === "tools" ? <McpManagementDialog
         preset={{ ...preset, tool_names: loading ? [] : names.map((_, index) => `read_project_${index}`), tool_count: loading ? 0 : 6 }}
         values={{}} actionKey={loading ? "test:docs" : null} statusLabel="Connected" statusTone="success" tab="tools"

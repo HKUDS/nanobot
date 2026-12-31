@@ -117,9 +117,7 @@ def main() -> None:
                     "apiKey": "smoke-provider-key", "apiBase": "http://127.0.0.1:9/v1",
                 }
                 saved["agents"]["defaults"].update(provider="custom", model="smoke-model")
-                # Simulate the persisted block from the previous Compose deployment.
                 saved["api"] = {"host": "0.0.0.0", "apiKey": "${RETIRED_SERVE_TOKEN}"}
-                # Use the mounted owner to write the legacy config on Linux.
                 subprocess.run([
                     *compose, "exec", "-T", "--user", "1000:1000", "nanobot-gateway", "python", "-c",
                     "import sys; from pathlib import Path; "
@@ -144,7 +142,6 @@ def main() -> None:
                 raise
             finally:
                 subprocess.run([*compose, "down", "--volumes"], check=True)
-                # The non-root container owns the bind mount on Linux.
                 if os.name != "nt":
                     subprocess.run([
                         "docker", "run", "--rm", "--entrypoint", "chown",

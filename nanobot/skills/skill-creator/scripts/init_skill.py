@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""
-Skill Initializer - Creates a new skill from template
-
-Usage:
-    init_skill.py <skill-name> --path <path> [--resources scripts,references,assets] [--examples]
-
-Examples:
-    init_skill.py my-new-skill --path skills/public
-    init_skill.py my-new-skill --path skills/public --resources scripts,references
-    init_skill.py my-api-helper --path skills/private --resources scripts --examples
-    init_skill.py custom-skill --path /custom/location
-"""
-
 import argparse
 import re
 import sys
@@ -192,7 +179,6 @@ Note: This is a text placeholder. Actual assets can be any file type.
 
 
 def normalize_skill_name(skill_name: str) -> str:
-    """Normalize a skill name to lowercase hyphen-case."""
     normalized = skill_name.strip().lower()
     normalized = re.sub(r"[^a-z0-9]+", "-", normalized)
     normalized = normalized.strip("-")
@@ -201,7 +187,6 @@ def normalize_skill_name(skill_name: str) -> str:
 
 
 def title_case_skill_name(skill_name: str) -> str:
-    """Convert hyphenated skill name to Title Case for display."""
     return " ".join(word.capitalize() for word in skill_name.split("-"))
 
 
@@ -264,18 +249,6 @@ def init_skill(
     resources: list[str],
     include_examples: bool,
 ) -> Path | None:
-    """
-    Initialize a new skill directory with template SKILL.md.
-
-    Args:
-        skill_name: Name of the skill
-        path: Path where the skill directory should be created
-        resources: Resource directories to create
-        include_examples: Whether to create example files in resource directories
-
-    Returns:
-        Path to created skill directory, or None if error
-    """
     skill_dir = Path(path).resolve() / skill_name
 
     if skill_dir.exists():

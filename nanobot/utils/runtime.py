@@ -7,44 +7,19 @@ from typing import Any, cast
 from loguru import logger
 
 from nanobot.utils.helpers import stringify_text_blocks
+from nanobot.utils.prompt_templates import render_template
 
 _MAX_REPEAT_EXTERNAL_LOOKUPS = 2
 
-# Third same-target workspace violation in a turn escalates to "stop retrying".
 _MAX_REPEAT_WORKSPACE_VIOLATIONS = 2
 _LENGTH_RECOVERY_TAIL_CHARS = 64
-
-EMPTY_FINAL_RESPONSE_MESSAGE = (
-    "I completed the tool steps but couldn't produce a final answer. "
-    "Please try again or narrow the task."
-)
-
-FINALIZATION_RETRY_PROMPT = (
-    "Please provide your response to the user based on the conversation above."
-)
-
-BUDGET_EXHAUSTED_FINALIZATION_PROMPT = (
-    "The tool-call budget for this turn is exhausted. Based only on the "
-    "conversation and tool results above, provide a concise final response to "
-    "the user. Do not call or request tools. Do not claim the task is complete "
-    "unless the evidence above clearly shows it is complete. State what was "
-    "done, what remains, and the best next step if anything is incomplete."
-)
-
-LENGTH_RECOVERY_PROMPT = (
-    "The previous assistant response was cut off. Continue the same response from its "
-    "exact endpoint. Output only new continuation text in the same language and style. "
-    "Do not acknowledge this instruction, restart the response, repeat its title or any "
-    "existing text, recap, or apologize."
-)
+_LENGTH_RECOVERY_TEMPLATE = "agent/length_recovery.md"
 
 def empty_tool_result_message(tool_name: str) -> str:
-    """Short prompt-safe marker for tools that completed without visible output."""
     return f"({tool_name} completed with no output)"
 
 
 def ensure_nonempty_tool_result(tool_name: str, content: Any) -> Any:
-    """Replace semantically empty tool results with a short marker string."""
     if content is None:
         return empty_tool_result_message(tool_name)
     if isinstance(content, str) and not content.strip():
@@ -59,44 +34,116 @@ def ensure_nonempty_tool_result(tool_name: str, content: Any) -> Any:
 
 
 def is_blank_text(content: str | None) -> bool:
-    """True when *content* is missing or only whitespace."""
     return content is None or not content.strip()
 
 
 def build_finalization_retry_message() -> dict[str, str]:
-    """A short no-tools-allowed prompt for final answer recovery."""
-    return {"role": "user", "content": FINALIZATION_RETRY_PROMPT}
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="finalization_retry",
+            strip=True,
+        ),
+    }
 
 
 def build_budget_exhausted_finalization_message() -> dict[str, str]:
-    """Prompt the model for a no-tools final response after budget exhaustion."""
-    return {"role": "user", "content": BUDGET_EXHAUSTED_FINALIZATION_PROMPT}
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="budget_exhausted_finalization",
+            strip=True,
+        ),
+    }
 
 
-def build_length_recovery_message(content: str) -> dict[str, str]:
-    """Prompt the model to continue after hitting output token limit."""
+def build_length_recovery_message(
+    content: str,
+    *,
+    brief_reasoning: bool = False,
+) -> dict[str, str]:
     tail = content[-_LENGTH_RECOVERY_TAIL_CHARS:]
-    prompt = (
-        f"{LENGTH_RECOVERY_PROMPT}\n\n"
-        "The following tail was already delivered to the user. Treat it as immutable "
-        "context and do not output it again:\n"
-        "<already_delivered_tail>\n"
-        f"{tail}\n"
-        "</already_delivered_tail>\n"
-        "Begin with the text that belongs immediately after this tail."
-    )
-    return {"role": "user", "content": prompt}
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="text",
+            tail=tail,
+            brief_reasoning=brief_reasoning,
+            strip=True,
+        ),
+    }
+
+
+def build_empty_length_recovery_message() -> dict[str, str]:
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="empty",
+            strip=True,
+        ),
+    }
+
+
+def build_truncated_tool_call_recovery_message(
+    tool_names: list[str],
+    *,
+    partial_content: str = "",
+) -> dict[str, str]:
+    unique_names = list(dict.fromkeys(name.strip() for name in tool_names if name and name.strip()))
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="truncated_tool_call",
+            tool_names=unique_names,
+            has_partial_content=not is_blank_text(partial_content),
+            strip=True,
+        ),
+    }
+
+
+def lower_reasoning_effort(effort: str | None) -> str | None:
+    normalized = effort.strip().lower() if isinstance(effort, str) else ""
+    if normalized in {"none", "minimal", "minimum", "low"}:
+        return effort
+    return "low"
+
+
+def repeated_command_notice(
+    messages: list[dict[str, Any]], events: list[dict[str, str]],
+) -> str | None:
+    steps = 3
+    if len(events) < steps or len(messages) < 2 * steps or messages[-1].get("name") != "exec":
+        return None
+
+    previous = None
+    for i in range(-steps, 0):
+        request, result = messages[2 * i], messages[2 * i + 1]
+        if events[i]["status"] != "ok" or result.get("name") != "exec":
+            return None
+        if request.get("content") or request.get("reasoning_content") or request.get("thinking_blocks"):
+            return None
+        calls = request.get("tool_calls") or ()
+        if len(calls) != 1:
+            return None
+        current = calls[0]["function"], result["content"]
+        if previous is not None and previous != current:
+            return None
+        previous = current
+    return render_template("agent/repeated_command.md", strip=True)
 
 
 def external_lookup_signature(tool_name: str, arguments: Any) -> str | None:
-    """Stable signature for repeated external lookups we want to throttle."""
     if not isinstance(arguments, dict):
         return None
     arguments = cast(dict[str, Any], arguments)
     if tool_name == "web_fetch":
         url = str(arguments.get("url") or "").strip()
         if url:
-            # URL paths and query values can identify different resources by case.
             return f"web_fetch:{url}"
     if tool_name == "web_search":
         query = str(arguments.get("query") or arguments.get("search_term") or "").strip()
@@ -110,7 +157,6 @@ def repeated_external_lookup_error(
     arguments: Any,
     seen_counts: dict[str, int],
 ) -> str | None:
-    """Block repeated external lookups after a small retry budget."""
     signature = external_lookup_signature(tool_name, arguments)
     if signature is None:
         return None
@@ -129,8 +175,6 @@ def repeated_external_lookup_error(
     )
 
 
-# Workspace-boundary violations are soft errors, with per-target throttling.
-
 _OUTSIDE_PATH_PATTERN = re.compile(r"(?:^|[\s|>'\"])((?:/[^\s\"'>;|<]+)|(?:~[^\s\"'>;|<]+))")
 
 
@@ -138,7 +182,6 @@ def workspace_violation_signature(
     tool_name: str,
     arguments: Any,
 ) -> str | None:
-    """Return a stable cross-tool signature for the outside-workspace target."""
     if not isinstance(arguments, dict):
         return None
     arguments = cast(dict[str, Any], arguments)
@@ -173,7 +216,6 @@ def repeated_workspace_violation_error(
     arguments: Any,
     seen_counts: dict[str, int],
 ) -> str | None:
-    """Return an escalated error after repeated bypass attempts."""
     signature = workspace_violation_signature(tool_name, arguments)
     if signature is None:
         return None
@@ -186,7 +228,7 @@ def repeated_workspace_violation_error(
         signature[:160],
         count,
     )
-    target = signature.split("violation:", 1)[1] if "violation:" in signature else signature
+    target = signature.removeprefix("violation:")
     return (
         "Error: refusing repeated workspace-bypass attempts.\n"
         f"You have tried to access '{target}' (or an equivalent path) "

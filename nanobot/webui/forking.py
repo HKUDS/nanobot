@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 from loguru import logger
 
 from nanobot.session.manager import SessionManager
-from nanobot.session.webui_turns import clean_generated_title
+from nanobot.utils.helpers import strip_think
 from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_session_key
+from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS
 from nanobot.webui.transcript import session_display_facts
 
 if TYPE_CHECKING:
@@ -45,13 +46,16 @@ async def create_webui_chat_fork(
     before_user_index: int,
     title: str | None = None,
 ) -> tuple[str, str] | None:
-    """Return ``(chat_id, session_key)`` for a new fork, or ``None`` for bad input."""
     new_id = str(uuid.uuid4())
     source_key = webui_session_key(source_chat_id)
+    if await session_manager.state.is_private(source_key):
+        return None
     target_key = webui_session_key(new_id)
+    label = " ".join(strip_think(title or "").split())
     forked = await session_manager.state.fork(
         source_key, target_key, before_user_index,
-        title=clean_generated_title(title), history_projection=session_display_facts,
+        title=label if len(label) <= WEBUI_TITLE_MAX_CHARS else label[: WEBUI_TITLE_MAX_CHARS - 1].rstrip() + "…",
+        history_projection=session_display_facts,
     )
     if forked is None:
         return None
@@ -65,12 +69,6 @@ async def handle_webui_fork_chat(
     *,
     request_id: str | None = None,
 ) -> None:
-    """Handle the WebUI ``fork_chat`` websocket command.
-
-    ``websocket.py`` owns the transport. This module owns WebUI fork semantics:
-    validate the request, clone session/transcript state, attach the new chat,
-    and hydrate the client.
-    """
     request_fields = {"request_id": request_id} if request_id is not None else {}
     source_chat_id = envelope.get("source_chat_id")
     raw_index = envelope.get("before_user_index")

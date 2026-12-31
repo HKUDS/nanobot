@@ -1,9 +1,12 @@
+import { DelegationIcon } from "@/icons";
+
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 export default {
   presentation: {
     displayName: "Microsoft Teams",
+    icon: DelegationIcon,
     initials: "MS",
     color: "#6264A7",
     setup: {

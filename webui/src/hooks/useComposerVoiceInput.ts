@@ -1,128 +1,116 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { useToast } from "@/components/ui/toast";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
+import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import { useVoiceRecorder, type VoiceRecorderErrorKey } from "@/hooks/useVoiceRecorder";
+import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 
 const VOICE_SHORTCUT_CODE = "KeyD";
-const VOICE_SHORTCUT_ARIA = "Control+Shift+D";
-type VoiceShortcutPlatform = "apple" | "chromeos" | "linux" | "other" | "windows";
-
-function isVoiceShortcutDown(event: KeyboardEvent): boolean {
-  return (
-    event.code === VOICE_SHORTCUT_CODE
-    && event.ctrlKey
-    && event.shiftKey
-    && !event.altKey
-    && !event.metaKey
-  );
-}
-
-function isVoiceShortcutRelease(event: KeyboardEvent): boolean {
-  return (
-    event.code === VOICE_SHORTCUT_CODE
-    || event.key === "Control"
-    || event.key === "Shift"
-  );
-}
-
-function getVoiceShortcutPlatform(): VoiceShortcutPlatform {
-  if (typeof navigator === "undefined") return "other";
-  const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
-    .userAgentData;
-  const platform = [
-    userAgentData?.platform,
-    navigator.platform,
-    navigator.userAgent,
-  ].filter(Boolean).join(" ").toLowerCase();
-  const isIpadPretendingToBeMac =
-    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-  if (isIpadPretendingToBeMac || /mac|iphone|ipad|ipod/.test(platform)) return "apple";
-  if (/win/.test(platform)) return "windows";
-  if (/cros/.test(platform)) return "chromeos";
-  if (/linux|x11|android/.test(platform)) return "linux";
-  return "other";
-}
+const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 function getVoiceShortcutLabel(): string {
-  switch (getVoiceShortcutPlatform()) {
-    case "apple":
-      return "⌃⇧D";
-    case "chromeos":
-    case "linux":
-    case "windows":
-    case "other":
-      return "Ctrl ⇧ D";
+  if (typeof navigator !== "undefined") {
+    const { userAgentData } = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const hints = [userAgentData?.platform, navigator.platform, navigator.userAgent];
+    if (/mac|iphone|ipad|ipod/i.test(hints.join(" "))) return "⌃⇧D";
   }
+  return "Ctrl ⇧ D";
 }
 
-type VoiceInputOptions = Pick<Parameters<typeof useVoiceRecorder>[0],
-  "disabled" | "onTranscribeAudio" | "onTranscript" | "wantsWav">;
+function visible(el: Element) {
+  return !el.closest('[hidden], [aria-hidden="true"], [inert], .hidden');
+}
 
-/** Owns press/shortcut recording and how the composer presents voice setup errors. */
-export function useComposerVoiceInput({ disabled, onTranscribeAudio, onTranscript, wantsWav }: VoiceInputOptions) {
-  const { t } = useTranslation();
-  const showToast = useToast();
-  const [voiceSetupError, setVoiceSetupError] = useState<VoiceRecorderErrorKey | null>(null);
-  const [shortcutLabel] = useState(getVoiceShortcutLabel);
-  const voiceShortcutDownRef = useRef(false);
-  const clearVoiceSetupError = useCallback(() => setVoiceSetupError(null), []);
-  const setVoiceError = useCallback((key: VoiceRecorderErrorKey) => {
-    // Setup blockers carry instructions users may need to keep in view while fixing them.
-    if (key === "insecureContext" || key === "permission" || key === "notConfigured") {
-      setVoiceSetupError(key);
-      return;
+function activeContainer(el: Element) {
+  return !!el.closest('[data-active-composer]:not([data-active-composer="false"])');
+}
+
+function isActiveVoiceShortcutTarget(host?: HTMLElement | null): boolean {
+  const doc = host?.ownerDocument ?? document;
+  if (host && (!doc.contains(host) || !visible(host))) return false;
+  if (!host?.closest(DIALOG)) {
+    if (hasOpenDialogSurface()) return false;
+    for (const dialog of doc.querySelectorAll<HTMLElement>(DIALOG)) {
+      if (dialog.dataset.state !== "closed" && visible(dialog)) return false;
     }
-    showToast?.({ message: t(`thread.composer.voiceErrors.${key}`), tone: "error", dedupeKey: "voice-input" });
-  }, [showToast, t]);
-  const voiceRecorder = useVoiceRecorder({
-    disabled,
-    onClearError: clearVoiceSetupError,
-    onError: setVoiceError,
-    onTranscript,
-    onTranscribeAudio,
-    wantsWav,
-  });
+  }
+  if (!host) return true;
+  const forms = Array.from(doc.querySelectorAll(".thread-composer-form")).filter(visible);
+  if (forms.length <= 1) return true;
+  const focused = forms.find(form => form.contains(doc.activeElement));
+  if (focused) return focused === host;
+  return activeContainer(host) || (!forms.some(activeContainer) && forms[0] === host);
+}
+
+type VoiceInputOptions = Omit<Parameters<typeof useVoiceRecorder>[0], "onError"> & {
+  hostRef?: RefObject<HTMLElement | null>;
+  scopeKey?: string | null;
+};
+
+export function useComposerVoiceInput({ hostRef, scopeKey, ...options }: VoiceInputOptions) {
+  const { t } = useTranslation();
+  const beginVoiceError = useToastAttempt(scopeKey ?? null);
+  const threadVisible = useThreadVisibility();
+  const [shortcutLabel] = useState(getVoiceShortcutLabel);
+  const shortcutDown = useRef(false);
+  const onError = useCallback((key: VoiceRecorderErrorKey) => {
+    beginVoiceError().show?.({ message: t(`thread.composer.voiceErrors.${key}`), tone: "error", dedupeKey: "voice-input" });
+  }, [beginVoiceError, t]);
+  const recorder = useVoiceRecorder({ ...options, onError });
+  const { beginShortcutHold, cancelRecording, endShortcutHold, state } = recorder;
+  const { disabled, onTranscribeAudio } = options;
+  const cancel = useCallback(() => {
+    shortcutDown.current = false;
+    cancelRecording();
+  }, [cancelRecording]);
+
+  const previousScope = useRef(scopeKey);
+  useEffect(() => {
+    if (!threadVisible || previousScope.current !== scopeKey) cancel();
+    previousScope.current = scopeKey;
+  }, [cancel, scopeKey, threadVisible]);
 
   useEffect(() => {
     if (!onTranscribeAudio) return;
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (!isVoiceShortcutDown(event) || event.repeat || voiceShortcutDownRef.current) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape" && (state !== "idle" || shortcutDown.current)) {
+        if (event.isComposing || event.keyCode === 229 || hasOpenDialogSurface()) return;
+        event.preventDefault();
+        cancel();
+        return;
+      }
+      if (event.code !== VOICE_SHORTCUT_CODE || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+      if (event.repeat || shortcutDown.current || disabled || !threadVisible || !isActiveVoiceShortcutTarget(hostRef?.current)) return;
       event.preventDefault();
-      voiceShortcutDownRef.current = true;
-      voiceRecorder.beginShortcutHold();
+      shortcutDown.current = true;
+      beginShortcutHold();
     }
 
-    function onKeyUp(event: KeyboardEvent): void {
-      if (!voiceShortcutDownRef.current || !isVoiceShortcutRelease(event)) return;
-      event.preventDefault();
-      voiceShortcutDownRef.current = false;
-      voiceRecorder.endShortcutHold();
-    }
-
-    function onWindowBlur(): void {
-      if (!voiceShortcutDownRef.current) return;
-      voiceShortcutDownRef.current = false;
-      voiceRecorder.endShortcutHold();
+    function release(event: KeyboardEvent | FocusEvent) {
+      if (!shortcutDown.current) return;
+      if ("code" in event) {
+        if (event.code !== VOICE_SHORTCUT_CODE && event.key !== "Control" && event.key !== "Shift") return;
+        event.preventDefault();
+      }
+      shortcutDown.current = false;
+      endShortcutHold();
     }
 
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", release);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", release);
     };
-  }, [onTranscribeAudio, voiceRecorder.beginShortcutHold, voiceRecorder.endShortcutHold]);
+  }, [beginShortcutHold, cancel, disabled, endShortcutHold, hostRef, onTranscribeAudio, state, threadVisible]);
 
   return {
-    recorder: voiceRecorder,
-    setupError: voiceSetupError,
-    clearSetupError: clearVoiceSetupError,
+    recorder,
     shortcutLabel,
-    shortcutAria: VOICE_SHORTCUT_ARIA,
-    // Includes the interval while the shortcut is held and permission is still pending.
-    canSendQueuedPrompt: () => voiceRecorder.state === "idle" && !voiceShortcutDownRef.current,
+    shortcutAria: "Control+Shift+D",
+    canSendQueuedPrompt: () => state === "idle" && !shortcutDown.current,
   };
 }

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import Any, Protocol, cast
 
 from loguru import logger as default_logger
 
-from nanobot.agent.subagent import SubagentControlError
 from nanobot.providers.base import LLMUsage
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.recovery import recovery_state_from_metadata
@@ -12,42 +11,23 @@ from nanobot.session.state import SessionState
 from nanobot.session.webui_turns import latest_live_websocket_turn
 from nanobot.webui.goal_state import goal_state_ws_blob
 
-if TYPE_CHECKING:
-    from nanobot.agent.subagent import SubagentManager
-
 
 class SessionMetadataReader(Protocol):
-    """Narrow persisted-session dependency used by WebUI projections."""
-
     @property
     def state(self) -> SessionState: ...
 
 
 class WebUISessionProjection:
-    """Project session metadata and owned child observations for WebUI clients."""
-
     def __init__(
         self,
         sessions: SessionMetadataReader | None,
         *,
-        subagent_manager: SubagentManager | None = None,
         log: Any = default_logger,
     ) -> None:
         self._sessions = sessions
-        self._subagents = subagent_manager
         self._log = log
 
-    def subagent_task(self, session_key: str, task_id: str) -> dict[str, object] | None:
-        """Read the current public snapshot only while the parent still owns it."""
-        if self._subagents is None:
-            return None
-        try:
-            return self._subagents.check(task_id, session_key).as_dict()
-        except SubagentControlError:
-            return None
-
     async def attach_fields(self, session_key: str) -> dict[str, Any]:
-        """Return the session runtime facts sent with an attach handshake."""
         if self._sessions is None:
             return {}
         snapshot = await self._sessions.state.read_metadata(session_key)
@@ -75,7 +55,6 @@ class WebUISessionProjection:
         return fields
 
     async def hydration_events(self, session_key: str, chat_id: str) -> tuple[dict[str, Any], ...]:
-        """Return reconnect events for durable and same-process session state."""
         events: list[dict[str, Any]] = []
         goal_state = await self.persisted_goal_state(session_key)
         if goal_state is not None:
@@ -101,7 +80,6 @@ class WebUISessionProjection:
         return tuple(events)
 
     async def persisted_goal_state(self, session_key: str) -> dict[str, Any] | None:
-        """Return the persisted goal snapshot, including an inactive state on reconnect."""
         if self._sessions is None:
             return None
         snapshot = await self._sessions.state.read_metadata(session_key)
@@ -113,5 +91,4 @@ class WebUISessionProjection:
 
     @staticmethod
     def active_turn_status(chat_id: str) -> tuple[float, str | None] | None:
-        """Return same-process running-turn state for reconnect hydration."""
         return latest_live_websocket_turn(chat_id)

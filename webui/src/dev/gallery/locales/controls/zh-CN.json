@@ -215,17 +215,6 @@
     "options": "message 为聊天运行时投影的 UIMessage。数据与网络操作不属于渲染器。",
     "state": "消息状态"
   },
-  "activity": {
-    "title": "智能体活动",
-    "description": "组合运行中、已完成或失败的活动序列。",
-    "options": "传入文本、状态及受控的展开值。工具执行由 gateway 负责；这些组件展示其投影状态。",
-    "state": "活动状态",
-    "working": "处理中",
-    "details": "活动详情",
-    "collapse": "收起",
-    "readError": "无法读取文件",
-    "read": "读取源码"
-  },
   "files": {
     "title": "文件修改",
     "description": "文件引用、变更行数与可展开差异。",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "服务商图标",
     "description": "比较普通、紧凑与填充尺寸，以及选择器的未配置状态。",
-    "options": "provider 选择已有图标；compact 与 fill 控制尺寸。showBrandLogos=false 使用内置图标。",
+    "options": "provider 选择已有图标；compact 与 fill 控制尺寸。",
     "size": "图标尺寸"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "已添加 {{name}}",
     "signedIn": "预览授权状态已设为已登录",
     "signedOut": "预览授权状态已设为未登录",
-    "builtInIcons": "使用内置图标",
-    "brandIcons": "使用品牌图标",
     "configured": "已配置服务商数量：{{count}}",
     "providerAdded": "已添加服务商"
   },
@@ -501,9 +488,7 @@
     "error": "无法获取版本信息，请重试。",
     "state": "版本状态",
     "selectedLink": "选择了 GitHub 链接",
-    "preferenceSaved": "已保存示例偏好；不会安装或重启。",
-    "updateRequested": "已选择查看更新；组件预览不会安装或重启。",
-    "dismissed": "已收起更新提示"
+    "updateRequested": "已选择查看更新；组件预览不会安装或重启。"
   },
   "appearance": {
     "title": "外观选项",

@@ -94,7 +94,6 @@ class RunStream:
         except asyncio.CancelledError:
             pass
         except Exception:
-            # Closing is cleanup; wait() remains the API that surfaces run errors.
             pass
 
     async def _drain_events(self) -> None:
@@ -116,8 +115,6 @@ class RunStream:
 
 
 class SDKStreamEmitter:
-    """Serialize SDK streaming events onto a bounded async queue."""
-
     def __init__(self, queue: asyncio.Queue[StreamEvent | object]) -> None:
         self._queue = queue
         self._text_parts: list[str] = []
@@ -164,8 +161,6 @@ class SDKStreamEmitter:
 
 
 class SDKStreamingHook(AgentHook):
-    """Convert agent lifecycle hooks into public SDK stream events."""
-
     def __init__(self, emitter: SDKStreamEmitter) -> None:
         super().__init__()
         self._emitter = emitter

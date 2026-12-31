@@ -1,10 +1,3 @@
-"""OAuth support for remote MCP servers.
-
-This module intentionally owns MCP OAuth end to end. Provider OAuth has a
-different lifecycle and storage contract, so sharing a higher-level workflow
-would couple unrelated extension boundaries.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,6 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict, cast
+from urllib.parse import urlsplit
 
 import httpx
 from filelock import AsyncFileLock, BaseAsyncFileLock, FileLock
@@ -30,17 +24,19 @@ from mcp.shared.auth import (
     OAuthClientMetadata,
     OAuthMetadata,
     OAuthToken,
+    ProtectedResourceMetadata,
 )
 from pydantic import AnyHttpUrl, AnyUrl
 
+from nanobot.agent.tools.mcp_oauth_contract import MCP_OAUTH_CALLBACK_PATH, MCPOAuthHandlers
 from nanobot.config.paths import get_data_dir
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
 
-MCP_OAUTH_CALLBACK_PATH = "/auth/mcp/callback"
 _STORE_VERSION = 1
 _STORE_LOCK_TIMEOUT_S = 15
 _REFRESH_LOCK_TIMEOUT_S = 60
 _DEFAULT_REDIRECT_URI = f"http://127.0.0.1{MCP_OAUTH_CALLBACK_PATH}"
+_CLIENT_METADATA_URL = "https://nanobot.wiki/oauth/client-metadata.json"
 _CLIENT_URI = AnyHttpUrl("https://github.com/HKUDS/nanobot")
 _LOGO_URI = AnyHttpUrl(
     "https://raw.githubusercontent.com/HKUDS/nanobot/main/"
@@ -56,6 +52,7 @@ class _StoredServer(TypedDict, total=False):
     token_issuer: str
     client_info: dict[str, Any]
     oauth_metadata: dict[str, Any]
+    protected_resource_metadata: dict[str, Any]
     oauth_issuer: str
     redirect_uri: str
 
@@ -67,17 +64,7 @@ class _CredentialStore(TypedDict):
 
 
 class MCPAuthorizationRequiredError(RuntimeError):
-    """Raised when a background MCP connection needs interactive authorization."""
-
-
-@dataclass(frozen=True)
-class MCPOAuthHandlers:
-    """Browser callbacks supplied only for a user-initiated OAuth attempt."""
-
-    redirect_uri: str
-    redirect_handler: Callable[[str], Awaitable[None]]
-    callback_handler: Callable[[], Awaitable[tuple[str, str | None]]]
-    reset_credentials: bool = False
+    pass
 
 
 @dataclass(frozen=True)
@@ -88,6 +75,7 @@ class _OAuthSnapshot:
     client_info: OAuthClientInformationFull | None
     oauth_metadata: OAuthMetadata | None
     oauth_issuer: str | None
+    protected_resource_metadata: ProtectedResourceMetadata | None
 
 
 @dataclass(frozen=True)
@@ -102,8 +90,11 @@ def _store_path() -> Path:
     return get_data_dir() / "auth" / "mcp.json"
 
 
-def _server_fingerprint(server_url: str) -> str:
-    return hashlib.sha256(server_url.strip().encode("utf-8")).hexdigest()
+def _server_fingerprint(server_url: str, client_metadata_url: str | None) -> str:
+    identity = server_url.strip()
+    if client_metadata_url is not None:
+        identity += f"\0{client_metadata_url}"
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
 def _normalize_issuer(value: str) -> str:
@@ -153,6 +144,9 @@ def _stored_server(value: object) -> _StoredServer | None:
         metadata_values = cast(dict[object, object], oauth_metadata)
         if all(isinstance(key, str) for key in metadata_values):
             entry["oauth_metadata"] = cast(dict[str, Any], metadata_values)
+    resource_metadata = raw.get("protected_resource_metadata")
+    if isinstance(resource_metadata, dict):
+        entry["protected_resource_metadata"] = cast(dict[str, Any], resource_metadata)
     oauth_issuer = raw.get("oauth_issuer")
     if isinstance(oauth_issuer, str) and oauth_issuer:
         entry["oauth_issuer"] = _normalize_issuer(oauth_issuer)
@@ -206,11 +200,11 @@ def _write_store_unlocked(path: Path, payload: _CredentialStore) -> None:
 
 
 class MCPOAuthStorage:
-    """Persistent MCP SDK token storage, isolated by config name and server URL."""
-
-    def __init__(self, server_name: str, server_url: str) -> None:
+    def __init__(
+        self, server_name: str, server_url: str, client_metadata_url: str | None = None,
+    ) -> None:
         self.server_name = server_name
-        self.server_fingerprint = _server_fingerprint(server_url)
+        self.server_fingerprint = _server_fingerprint(server_url, client_metadata_url)
         self._observed_generation = self._read_generation_sync()
         self._write_lease: str | None = None
 
@@ -218,8 +212,6 @@ class MCPOAuthStorage:
         path = _store_path()
         if not path.exists():
             return None
-        # Writes replace the whole file atomically, so this observes either side
-        # of a concurrent deletion without blocking the async connection path.
         return _read_store_unlocked(path)["generations"].get(self.server_name)
 
     def _generation_is_current(self, payload: _CredentialStore) -> bool:
@@ -283,8 +275,6 @@ class MCPOAuthStorage:
         with _with_store_lock(path):
             payload = _read_store_unlocked(path)
             if claim:
-                # A browser flow owns subsequent SDK writes until another flow
-                # claims the entry or the configured server is removed.
                 if not self._generation_is_current(payload):
                     logger.info(
                         "Ignored stale MCP OAuth credential claim for '{}'",
@@ -358,6 +348,14 @@ class MCPOAuthStorage:
         if isinstance(raw_oauth_issuer, str) and raw_oauth_issuer:
             oauth_issuer = _normalize_issuer(raw_oauth_issuer)
 
+        protected_resource_metadata: ProtectedResourceMetadata | None = None
+        raw_resource = entry.get("protected_resource_metadata")
+        if raw_resource is not None:
+            try:
+                protected_resource_metadata = ProtectedResourceMetadata.model_validate(raw_resource)
+            except ValueError:
+                logger.warning("Ignoring invalid MCP resource metadata for '{}'", self.server_name)
+
         return _OAuthSnapshot(
             tokens,
             expires_at,
@@ -365,6 +363,7 @@ class MCPOAuthStorage:
             client_info,
             oauth_metadata,
             oauth_issuer,
+            protected_resource_metadata,
         )
 
     async def get_snapshot(self) -> _OAuthSnapshot:
@@ -427,6 +426,7 @@ class MCPOAuthStorage:
         metadata: OAuthMetadata,
         *,
         issuer: str | None = None,
+        protected_resource_metadata: ProtectedResourceMetadata | None = None,
     ) -> None:
         raw = metadata.model_dump(mode="json", exclude_none=True)
         oauth_issuer = _normalize_issuer(issuer or str(metadata.issuer))
@@ -434,6 +434,12 @@ class MCPOAuthStorage:
         def update(entry: _StoredServer) -> None:
             entry["oauth_metadata"] = raw
             entry["oauth_issuer"] = oauth_issuer
+            if protected_resource_metadata is None:
+                entry.pop("protected_resource_metadata", None)
+            else:
+                entry["protected_resource_metadata"] = protected_resource_metadata.model_dump(
+                    mode="json", exclude_none=True,
+                )
 
         await asyncio.to_thread(self._update_entry_sync, update)
 
@@ -441,6 +447,7 @@ class MCPOAuthStorage:
         def update(entry: _StoredServer) -> None:
             entry.pop("oauth_metadata", None)
             entry.pop("oauth_issuer", None)
+            entry.pop("protected_resource_metadata", None)
 
         await asyncio.to_thread(self._update_entry_sync, update, create=False)
 
@@ -526,7 +533,6 @@ class MCPOAuthStorage:
                 self._replace_tokens(entry, None)
                 entry.pop("client_info", None)
             elif changed:
-                # Dynamic registrations bind a client to its redirect URI.
                 entry.pop("client_info", None)
             entry["redirect_uri"] = redirect_uri
 
@@ -545,23 +551,21 @@ class MCPOAuthStorage:
 
 
 class MCPTokenRefreshError(RuntimeError):
-    """Raised when a refresh failed without proving that authorization is invalid."""
+    pass
 
 
 class _RetryOAuthWithDiscoveredMetadata(BaseException):
-    """Restart the SDK flow after discovery without logging a false OAuth failure."""
+    pass
 
 
 class _OAuthAuthorizationInterrupted(BaseException):
-    """Carry expected authorization state past the SDK's generic error logger."""
-
     def __init__(self, error: MCPAuthorizationRequiredError) -> None:
         self.error = error
         super().__init__(str(error))
 
 
 class _RetryOAuthWithStoredCredentials(BaseException):
-    """Restart the SDK flow with credentials refreshed by another provider."""
+    pass
 
 
 def _oauth_error_code(response: httpx.Response) -> str | None:
@@ -575,14 +579,9 @@ def _oauth_error_code(response: httpx.Response) -> str | None:
     return error if isinstance(error, str) else None
 
 
+# Older SDKs could guess the token endpoint before discovery or reopen the browser on 401
+# despite a stored refresh token (modelcontextprotocol/python-sdk#3328).
 class _RefreshingOAuthClientProvider(OAuthClientProvider):
-    """MCP SDK OAuth provider with restart-safe, one-shot token refresh.
-
-    This is a compatibility layer for modelcontextprotocol/python-sdk#3328.
-    Its private SDK method contract is pinned by tests and should be removed once
-    the upstream fix is available in nanobot's supported MCP version.
-    """
-
     def __init__(
         self,
         server_url: str,
@@ -591,6 +590,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         redirect_handler: Callable[[str], Awaitable[None]] | None = None,
         callback_handler: Callable[[], Awaitable[tuple[str, str | None]]] | None = None,
         timeout: float = 300.0,
+        client_metadata_url: str | None = None,
     ) -> None:
         self._nanobot_storage = storage
         self._refresh_attempted = ContextVar("mcp_oauth_refresh_attempted", default=False)
@@ -610,6 +610,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             redirect_handler=redirect_handler,
             callback_handler=callback_handler,
             timeout=timeout,
+            client_metadata_url=client_metadata_url,
         )
 
     async def _initialize(self) -> None:
@@ -620,13 +621,12 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         self.context.current_tokens = snapshot.tokens
         self.context.token_expiry_time = snapshot.expires_at
         if snapshot.oauth_metadata is None or snapshot.oauth_issuer is None:
-            # Defer the SDK's pre-request refresh until a 401 discovers metadata.
-            # Keep the persisted expiry and issuer binding for retries and restarts.
             self.context.token_expiry_time = None
         self._token_issuer = snapshot.token_issuer
         self.context.client_info = snapshot.client_info
         self.context.oauth_metadata = snapshot.oauth_metadata
         self.context.auth_server_url = snapshot.oauth_issuer
+        self.context.protected_resource_metadata = snapshot.protected_resource_metadata
 
     async def _reload_after_lost_claim(self, lease: _RefreshLease) -> bool:
         snapshot = await self._nanobot_storage.get_snapshot()
@@ -654,7 +654,10 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             raise MCPTokenRefreshError("MCP OAuth refresh response has no storage lease")
 
         if response.status_code != 200:
-            error = _oauth_error_code(response)
+            error = None
+            if response.status_code in {400, 401}:
+                await response.aread()
+                error = _oauth_error_code(response)
             if error in {"invalid_grant", "invalid_client", "unauthorized_client"}:
                 clear_client = error != "invalid_grant"
                 cleared = await self._nanobot_storage.finish_refresh(
@@ -674,6 +677,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                 await self._release_refresh_claim()
                 await self._nanobot_storage.clear_oauth_metadata()
                 self.context.oauth_metadata = None
+                self.context.protected_resource_metadata = None
                 self._refresh_attempted.set(False)
                 return False
             await self._release_refresh_claim()
@@ -756,7 +760,10 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         oauth_issuer: str | None = None
         if metadata is not None:
             oauth_issuer = _normalize_issuer(self.context.auth_server_url or str(metadata.issuer))
-            await self._nanobot_storage.set_oauth_metadata(metadata, issuer=oauth_issuer)
+            await self._nanobot_storage.set_oauth_metadata(
+                metadata, issuer=oauth_issuer,
+                protected_resource_metadata=self.context.protected_resource_metadata,
+            )
         if self._refresh_after_discovery.get():
             if metadata is not None and oauth_issuer == self._token_issuer:
                 raise _RetryOAuthWithDiscoveredMetadata
@@ -805,9 +812,6 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                     )
                     raise exc.error from None
                 except _RetryOAuthWithDiscoveredMetadata:
-                    # The SDK has now validated discovery metadata. Mark the token
-                    # expired so its normal pre-request branch refreshes against the
-                    # discovered endpoint instead of guessing {server_origin}/token.
                     self.context.token_expiry_time = time.time() - 1
                     continue
                 except _RetryOAuthWithStoredCredentials:
@@ -823,13 +827,29 @@ async def _missing_callback() -> tuple[str, str | None]:
     raise MCPAuthorizationRequiredError("MCP server requires browser authorization")
 
 
+def _default_client_metadata_url(redirect_uri: str) -> str | None:
+    # Match only the published callbacks. RFC 8252 §7.3 allows the loopback port to vary.
+    uri = urlsplit(redirect_uri)
+    if (
+        uri.scheme == "http"
+        and uri.hostname in {"127.0.0.1", "::1"}
+        and uri.path == MCP_OAUTH_CALLBACK_PATH
+        and uri.username is None
+        and not uri.query
+        and not uri.fragment
+    ):
+        return _CLIENT_METADATA_URL
+    return None
+
+
 async def create_mcp_oauth_auth(
     server_name: str,
     server_url: str,
     handlers: MCPOAuthHandlers | None = None,
+    *,
+    client_metadata_url: str | None = None,
 ) -> OAuthClientProvider:
-    """Build the official MCP SDK OAuth provider for one configured server."""
-    storage = MCPOAuthStorage(server_name, server_url)
+    storage = MCPOAuthStorage(server_name, server_url, client_metadata_url)
     if handlers is not None:
         await storage.prepare_redirect_uri(
             handlers.redirect_uri,
@@ -840,8 +860,6 @@ async def create_mcp_oauth_auth(
         callback_handler = handlers.callback_handler
     else:
         if not await asyncio.to_thread(storage.has_credentials):
-            # Do not perform discovery or dynamic registration from a background
-            # startup. Interactive OAuth begins only after an explicit user action.
             raise MCPAuthorizationRequiredError("MCP server requires browser authorization")
         redirect_uri = await storage.redirect_uri() or _DEFAULT_REDIRECT_URI
 
@@ -867,23 +885,22 @@ async def create_mcp_oauth_auth(
         redirect_handler=redirect_handler,
         callback_handler=callback_handler,
         timeout=300,
+        client_metadata_url=client_metadata_url or _default_client_metadata_url(redirect_uri),
     )
 
 
-def mcp_oauth_has_credentials(server_name: str, server_url: str) -> bool:
-    """Return whether this exact configured MCP instance has an access token."""
-    return MCPOAuthStorage(server_name, server_url).has_credentials()
+def mcp_oauth_has_credentials(
+    server_name: str, server_url: str, client_metadata_url: str | None = None,
+) -> bool:
+    return MCPOAuthStorage(server_name, server_url, client_metadata_url).has_credentials()
 
 
 def delete_mcp_oauth_credentials(server_name: str) -> bool:
-    """Delete credentials for one config name without touching other MCP instances."""
     path = _store_path()
     with _with_store_lock(path):
         payload = _read_store_unlocked(path)
         servers = payload["servers"]
         removed = servers.pop(server_name, None) is not None
-        # Rotate even when no entry exists so a flow created before removal cannot
-        # claim the name later and resurrect credentials.
         payload["generations"][server_name] = secrets.token_urlsafe(24)
         _write_store_unlocked(path, payload)
         return removed

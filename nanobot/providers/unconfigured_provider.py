@@ -6,8 +6,6 @@ from nanobot.providers.base import LLMProvider, LLMResponse
 
 
 class UnconfiguredProvider(LLMProvider):
-    """Keep the runtime available before a model is configured."""
-
     def __init__(self, default_model: str) -> None:
         super().__init__(provider_name="unconfigured")
         self._default_model = default_model

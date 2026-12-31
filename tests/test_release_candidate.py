@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tomllib
 from types import SimpleNamespace
@@ -21,22 +22,31 @@ def git(root, *args):
                           text=True).stdout.strip()
 
 
-@pytest.fixture
-def source(tmp_path):
-    root = tmp_path / "source"
+@pytest.fixture(scope="module")
+def _source_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("release-candidate-src") / "source"
     root.mkdir()
     (root / "nanobot").mkdir()
     (root / "pyproject.toml").write_text(
         '[project]\nname = "nanobot-ai"\nversion = "0.3.5"\nrequires-python = ">=3.11"\n\n'
     )
-    (root / "nanobot/__init__.py").write_text(
-        'def _resolve_version():\n    return _read_pyproject_version() or "0.3.5"\n\n'
-    )
+    with (release_candidate.ROOT / "pyproject.toml").open("rb") as project:
+        project_version = tomllib.load(project)["project"]["version"]
+    package_init = (release_candidate.ROOT / "nanobot/__init__.py").read_bytes()
+    (root / "nanobot/__init__.py").write_bytes(package_init.replace(f'"{project_version}"'.encode(), b'"0.3.5"'))
     git(root, "init", "-q")
     git(root, "add", ".")
     git(root, "-c", "user.name=Test", "-c", "user.email=test@example.test",
         "-c", "commit.gpgsign=false", "commit", "-qm", "source")
     return root, git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def source(tmp_path, _source_template):
+    template_root, commit = _source_template
+    root = tmp_path / "source"
+    shutil.copytree(template_root, root)
+    return root, commit
 
 
 def test_same_source_and_sequence_produce_same_candidate_without_mutating_source(tmp_path, source):
@@ -62,7 +72,7 @@ def test_dirty_source_is_not_accidentally_included_in_candidate(tmp_path, source
     (root / "nanobot/__init__.py").write_text("uncommitted work")
     prepare_preview(root, tmp_path / "candidate", source_commit=source_commit, base="0.3.6", sequence=1)
     assert not (tmp_path / "candidate/secret.txt").exists()
-    assert "0.3.6.dev1" in (tmp_path / "candidate/nanobot/__init__.py").read_text()
+    assert b"0.3.6.dev1" in (tmp_path / "candidate/nanobot/__init__.py").read_bytes()
     assert (root / "nanobot/__init__.py").read_text() == "uncommitted work"
 
 
@@ -88,6 +98,18 @@ def test_stable_preparation_refuses_version_mismatch_and_published_identity(tmp_
     git(root, "tag", "v0.3.5")
     with pytest.raises(ValueError, match="existing stable tag"):
         prepare_stable(root, target, source_commit=commit, version="0.3.5")
+    assert not target.exists()
+
+
+def test_candidate_refuses_an_out_of_sync_package_fallback(tmp_path, source):
+    root, _ = source
+    project = root / "pyproject.toml"
+    project.write_text(project.read_text().replace('"0.3.5"', '"0.3.6"'))
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false",
+        "commit", "-qam", "bump project only")
+    target = tmp_path / "stable"
+    with pytest.raises(ValueError, match="fallback version declarations"):
+        prepare_stable(root, target, source_commit=git(root, "rev-parse", "HEAD"), version="0.3.6")
     assert not target.exists()
 
 

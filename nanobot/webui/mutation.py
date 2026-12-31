@@ -1,5 +1,3 @@
-"""Result of an authenticated WebUI mutation, before WebSocket encoding."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

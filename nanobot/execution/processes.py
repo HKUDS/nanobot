@@ -1,5 +1,3 @@
-"""Platform subprocess launch and process-tree cleanup for exec sessions."""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,8 +19,6 @@ _IS_WINDOWS = sys.platform == "win32"
 
 
 class ProcessTree:
-    """Keep the root's streams and its native process-tree ownership together."""
-
     __slots__ = ("process", "_job")
 
     def __init__(self, process: asyncio.subprocess.Process, job: WindowsJob | None = None) -> None:
@@ -30,7 +26,6 @@ class ProcessTree:
         self._job = job
 
     async def terminate(self) -> None:
-        """Stop descendants even if the root has already exited."""
         try:
             if self._job is not None:
                 self._job.terminate()
@@ -42,7 +37,6 @@ class ProcessTree:
             _reap_pid(self.process.pid)
 
     def finish(self) -> None:
-        """Release native ownership once the session has drained the streams."""
         if self._job is not None:
             self._job.release()
         _reap_pid(self.process.pid)
@@ -58,7 +52,6 @@ async def spawn_process_tree(
     stdin: int = asyncio.subprocess.DEVNULL,
     capture_output: bool = True,
 ) -> ProcessTree:
-    """Start a prepared command in its own process group or Windows job."""
     if isinstance(command, list):
         executable = shutil.which(command[0], path=env.get("PATH", ""))
         if executable is None:
@@ -141,11 +134,6 @@ def _normalize_powershell_command(command: str) -> str:
 
 
 def _reap_pid(pid: int) -> None:
-    """Best-effort ``waitpid`` to reap a child and prevent zombies.
-
-    Call this after killing or after normal completion of any subprocess
-    as a safety net if asyncio has not reaped it.
-    """
     waitpid = getattr(os, "waitpid", None)
     wnohang = getattr(os, "WNOHANG", None)
     if waitpid is None or wnohang is None:
@@ -153,7 +141,6 @@ def _reap_pid(pid: int) -> None:
     try:
         waitpid(pid, wnohang)
     except (ProcessLookupError, ChildProcessError):
-        # Already reaped, or not our child — both are fine.
         pass
     except OSError as exc:
         logger.debug("_reap_pid({}): {}", pid, exc)

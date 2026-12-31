@@ -1,5 +1,3 @@
-"""Cursor, source page budgets, and stable replay record identity."""
-
 from __future__ import annotations
 
 import base64
@@ -7,12 +5,14 @@ import binascii
 import hashlib
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, Callable, Mapping, NamedTuple, NotRequired, TypedDict, cast
 
-from nanobot.session.display_history import HistoryReader
+from nanobot.session.display_history import HistoryFact, HistoryReader, HistoryTurn
 from nanobot.session.history_graph import graph_size_adjustment
-from nanobot.webui.history import turn_record_page
+from nanobot.webui.history import records_from_entries, turn_record_page
 
 WEBUI_REPLAY_IDENTITY_KEY = "_webui_replay_identity"
 
@@ -28,7 +28,6 @@ class ReplayPage(TypedDict):
     has_more_before: bool
     after_cursor: str | None
     has_more_after: bool
-    loaded_event_count: int
     user_message_offset: int
     history_generation: NotRequired[str | None]
     truncated_oversized_turn: NotRequired[bool]
@@ -84,8 +83,6 @@ def decode_transcript_cursor(value: str | None) -> _PageCursor | None:
 
 @dataclass(slots=True)
 class TranscriptReplayStats:
-    """Selected-source page diagnostics; canonical recovery reads are separate."""
-
     effective_limit: int = 0
     source_bytes: int = 0
     parsed_records: int = 0
@@ -161,8 +158,6 @@ def compact_completed_stream_deltas(
         if not chunks:
             continue
         completed = dict(record)
-        # The sealed snapshot is authoritative even when media rewriting changes
-        # its text. Only old ends without text need their preceding fragments.
         if not isinstance(completed.get("text"), str):
             completed["text"] = "".join(str(chunk.get("text") or "") for _, chunk in chunks)
         replacements[index] = completed
@@ -256,23 +251,6 @@ def ensure_replay_identities(lines: list[dict[str, Any]]) -> list[dict[str, Any]
     return annotated
 
 
-def _compact_completed_turns(
-    turns: list[list[dict[str, Any]]],
-) -> tuple[list[list[dict[str, Any]]], int]:
-    compacted: list[list[dict[str, Any]]] = []
-    dropped = 0
-    for turn in turns:
-        next_turn, turn_dropped = compact_completed_stream_deltas(turn)
-        compacted.append(next_turn)
-        dropped += turn_dropped
-    return compacted, dropped
-
-
-def compact_legacy_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    turns, _ = _compact_completed_turns(split_transcript_turns(records))
-    return [record for turn in turns for record in turn]
-
-
 _REPLAY_TURN_RECORD_RE = re.compile(r"^turn:(\d+):record:(\d+)$")
 
 
@@ -329,7 +307,36 @@ def select_transcript_page(
     lower = min(after_cursor.turn, total_turns) if after_cursor is not None else 0
     selected: list[_TranscriptTurnRef] = []
     event_count = record_count = byte_count = 0
-    for ref in history.turns(before=upper, after=lower, reverse=not forward):
+    turns_iter: Iterator[HistoryTurn] = history.turns(before=upper, after=lower, reverse=not forward)
+    batched_entries: dict[int, list[tuple[int, HistoryFact, int]]] = {}
+    raw_batch_reader: object = getattr(history, "read_turns_entries_batch", None)
+    if callable(raw_batch_reader) and not (after_cursor is not None and after_cursor.position > 0) and not (before_cursor is not None and before_cursor.position > 0):
+        batch_reader = cast(
+            Callable[[int, int], dict[int, list[tuple[int, HistoryFact, int]]]],
+            raw_batch_reader,
+        )
+        candidate_refs: list[HistoryTurn] = []
+        est_records = 0
+        est_bytes = 0
+        prefetch_record_cap = min(max_records, max(page_limit * 2, 48))
+        for ref in turns_iter:
+            if (
+                est_records + ref.record_count > prefetch_record_cap
+                or est_bytes + ref.byte_count > max_bytes
+            ):
+                # The first overflow turn was consumed but not prefetched.
+                turns_iter = chain((ref,), turns_iter)
+                break
+            candidate_refs.append(ref)
+            est_records += ref.record_count
+            est_bytes += ref.byte_count
+        if candidate_refs:
+            min_ord = min(r.ordinal for r in candidate_refs)
+            max_ord = max(r.ordinal for r in candidate_refs)
+            batched_entries = batch_reader(min_ord, max_ord + 1)
+            turns_iter = chain(candidate_refs, turns_iter)
+
+    for ref in turns_iter:
         start, end = 0, ref.record_count
         if after_cursor is not None and ref.ordinal == after_cursor.turn:
             start = min(after_cursor.position, end)
@@ -346,11 +353,36 @@ def select_transcript_page(
             break
         remaining_records = max_records - record_count
         remaining_bytes = max_bytes - byte_count
-        turn, first_position, end_position, source_bytes = turn_record_page(
-            history, ref.ordinal, start=start, end=end, reverse=not forward,
-            max_records=remaining_records, max_bytes=remaining_bytes,
-            allow_oversized=not selected,
-        )
+        batch_turn = batched_entries.get(ref.ordinal) if not requested_partial else None
+        if batch_turn is not None:
+            ordered = list(reversed(batch_turn)) if not forward else batch_turn
+            picked: list[tuple[int, HistoryFact]] = []
+            used = 0
+            allow_oversized = not selected
+            for position, fact, size in ordered:
+                if len(picked) >= remaining_records:
+                    break
+                if used + size > remaining_bytes and (picked or not allow_oversized):
+                    break
+                picked.append((position, fact))
+                used += size
+                if used >= remaining_bytes:
+                    break
+            if not picked:
+                turn, first_position, end_position, source_bytes = [], start, start, 0
+            else:
+                if not forward:
+                    picked.reverse()
+                turn = records_from_entries(history, ref.ordinal, picked)
+                first_position = picked[0][0]
+                end_position = picked[-1][0] + 1
+                source_bytes = used
+        else:
+            turn, first_position, end_position, source_bytes = turn_record_page(
+                history, ref.ordinal, start=start, end=end, reverse=not forward,
+                max_records=remaining_records, max_bytes=remaining_bytes,
+                allow_oversized=not selected,
+            )
         stats.parsed_records += len(turn)
         stats.source_bytes += source_bytes
         if source_bytes > remaining_bytes or (len(turn) < end - start and len(turn) < remaining_records):
@@ -358,8 +390,6 @@ def select_transcript_page(
         if not turn:
             break
         partial = first_position > 0 or end_position < ref.record_count
-        # A partial turn is always a page of its own, even when a size estimate
-        # from older stored metadata understated the actual encoded bytes.
         if selected and partial:
             break
         raw_count = len(turn)
@@ -375,12 +405,11 @@ def select_transcript_page(
         if partial or event_count >= page_limit:
             break
     chronological = selected if forward else list(reversed(selected))
-    # turn_record_page has already annotated each raw source position.
     records = [record for ref in chronological for record in ref.records]
     stats.measure_selected(records)
     if not chronological:
         return [], {"before_cursor": None, "has_more_before": False, "after_cursor": None,
-                    "has_more_after": False, "loaded_event_count": 0, "user_message_offset": 0}
+                    "has_more_after": False, "user_message_offset": 0}
     first, last = chronological[0], chronological[-1]
     has_more_before = first.start > 0 or first.ordinal > 0
     has_more_after = last.end < last.total or last.ordinal + 1 < total_turns
@@ -393,7 +422,7 @@ def select_transcript_page(
             encode_page_cursor(last.ordinal, last.end) if last.end < last.total
             else encode_page_cursor(last.ordinal + 1) if has_more_after else None
         ),
-        "has_more_after": has_more_after, "loaded_event_count": 0,
+        "has_more_after": has_more_after,
         "user_message_offset": history.user_count_before(first.ordinal, first.start),
     }
     if first.start > 0 or first.end < first.total:

@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ContextInspector } from "@/components/thread/ContextInspector";
 import type { ContextGraph, ContextSnapshot } from "@/lib/types";
 
-// Painting is explicit here so slow rendering can be exercised without a canvas.
 vi.mock("@/components/thread/ContextGraphScene", () => ({
   ContextGraphScene: ({ graph, onReady }: { graph: ContextGraph; onReady: (graph: ContextGraph) => void }) =>
     <button onClick={() => onReady(graph)}>Paint snapshot</button>,
@@ -43,7 +42,6 @@ it("replays short histories at five steps per second and can restart", async () 
 
 it("speeds up longer histories without dropping unpainted snapshots", async () => {
   await start(400);
-  // A delayed first paint does not skip intermediate request states.
   act(() => vi.advanceTimersByTime(350));
   expect(progress()).toBe("1");
   paint();
@@ -56,7 +54,6 @@ it("speeds up longer histories without dropping unpainted snapshots", async () =
   act(() => vi.advanceTimersByTime(1));
   expect(progress()).toBe("4");
   paint();
-  // The fourth deadline remains at 400ms, not 100ms after its late paint.
   act(() => vi.advanceTimersByTime(47));
   expect(progress()).toBe("5");
 });
@@ -80,7 +77,7 @@ it("keeps replay usage frame-local and restores the latest measurement when play
   act(() => vi.advanceTimersByTime(200));
   expect(progress()).toBeNull();
   fireEvent.pointerEnter(screen.getByRole("progressbar").parentElement!.parentElement!);
-  expect(screen.getByText("— / 20k")).toBeVisible();
+  expect(screen.getByText("- / 20k")).toBeVisible();
   expect(screen.queryByText("50%")).not.toBeInTheDocument();
   paint();
   act(() => vi.advanceTimersByTime(200));

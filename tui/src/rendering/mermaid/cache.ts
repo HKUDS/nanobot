@@ -18,7 +18,6 @@ export interface DiagramLayoutLease {
 
 type Entry = { layout: DiagramLayout; bytes: number; users: number }
 
-/** Visible pins and offscreen LRU entries share one transcript's vector budget. */
 export class DiagramLayouts {
   private readonly entries = new Map<string, Entry>()
   private bytes = 0

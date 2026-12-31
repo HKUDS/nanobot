@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
-import { FileEditGroup, type FileEditSummary } from "@/components/thread/activity/FileEditRow";
+import type { FileEditSummary } from "@/components/thread/activity/FileEditRow";
+import { TrajectoryFileEditRow } from "@/components/thread/activity/TrajectoryTimeline";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { setAppLanguage } from "@/i18n";
 
@@ -45,11 +46,11 @@ export function FileDiffFixture({ shiki = false }: { shiki?: boolean }) {
     {(shiki ? [hjsonSample] : samples).map(([path, text]) => {
       const edit: FileEditSummary = {
         key: path, path, absolute_path: `/fixture/${path}`, added: 1, deleted: 1,
-        approximate: false, binary: false, status: "done", pending: false,
+        binary: false, status: "done", pending: false,
         diff: { format: "unified", text: changed && path === "Status.tsx" ? text.replace(">ready<", ">updated<") : text, truncated: path === "truncated.ts" },
       };
       return <section key={path} aria-label={path}>
-        <FileEditGroup edits={[edit]} displayMode="diff" onOpenFilePreview={setOpened} />
+        <TrajectoryFileEditRow edit={edit} displayMode="diff" onOpenFilePreview={setOpened} />
       </section>;
     })}
     <output aria-label="Opened file">{opened}</output>

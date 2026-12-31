@@ -4,13 +4,12 @@
   "description": "nanobot AI assistant",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#fbfaf9",
+  "theme_color": "#fbfaf9",
   "color_scheme_dark": {
-    "background_color": "#303030",
-    "theme_color": "#303030"
+    "background_color": "#1f1f1f",
+    "theme_color": "#1f1f1f"
   },
-  "orientation": "any",
   "icons": [
     {
       "src": "/brand/nanobot_apple_touch.png",
@@ -28,7 +27,7 @@
       "type": "image/png"
     },
     {
-      "src": "/brand/nanobot_icon_maskable.png",
+      "src": "/brand/nanobot_icon_maskable.png?v=9d2a440b",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

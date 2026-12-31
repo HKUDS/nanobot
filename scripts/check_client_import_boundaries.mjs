@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const UI_PACKAGES = ["react", "react-dom", "react-i18next", "@radix-ui", "lucide-react", "@opentui"];
+const UI_PACKAGES = ["react", "react-dom", "react-i18next", "@radix-ui", "lucide-react", "@opentui", "motion/react", "@tanstack/react-virtual"];
 const WEBUI_VIEWS = ["webui/src/components", "webui/src/hooks", "webui/src/providers"];
 const TUI_VIEWS = ["tui/src/app", "tui/src/views", "tui/src/rendering", "tui/src/composer", "tui/src/menus"];
 const CHANNEL_CONTRACTS = ["webui/src/channel-plugins/types.ts", "webui/src/channel-plugins/catalog.ts"];
@@ -109,6 +109,10 @@ export function findViolations(compiler, root, file, source, options, project) {
   function check(specifier, target, node) {
     const rules = [];
     const targetPath = target === null ? null : sourcePath(root, target);
+    if (within(relative, "packages/client-core")
+      && (uiPackage(specifier) || (targetPath !== null && !within(targetPath, "packages/client-core") && !within(targetPath, "packages/client-events")))) {
+      rules.push("client-core");
+    }
     if (within(relative, "packages/client-events")) {
       const commandCopy = relative === "packages/client-events/command-result.ts"
         && /^nanobot\/command\/locales\/[\w-]+\.json$/.test(targetPath ?? "");
@@ -128,6 +132,11 @@ export function findViolations(compiler, root, file, source, options, project) {
     if (within(relative, "webui/src") && ["saxes", "css-tree"].some((name) => within(specifier, name))
       && relative !== "webui/src/components/markdown-diagrams/svg-image.ts") {
       rules.push("diagram-worker-output");
+    }
+    if (within(relative, "webui/src/application") && (uiPackage(specifier)
+      || WEBUI_VIEWS.some((prefix) => targetPath !== null && within(targetPath, prefix))
+      || targetPath?.endsWith(".tsx"))) {
+      rules.push("webui-application");
     }
     if (within(relative, "webui/src/lib") && WEBUI_VIEWS.some((prefix) => targetPath !== null && within(targetPath, prefix))) {
       rules.push("webui-lib");
@@ -210,31 +219,41 @@ function productionSources(directory) {
   return files;
 }
 
-export function findRuntimeCycles(compiler, root, project, files, options) {
+function checkRuntimeGraph(compiler, root, project, files, options) {
   files = files.filter((file) => !/\.d\.[cm]?ts$/.test(file));
   const key = (file) => process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file);
   const sources = new Map(files.map((file) => [key(file), file]));
   const graph = new Map(files.map((file) => [key(file), new Set()]));
+  const rendererImports = new Map();
+  const lazy = new Map();
 
   for (const file of files) {
-    // TypeScript's emitter removes type-only dependencies, including value-spelled type imports.
     const { outputText } = compiler.transpileModule(readFileSync(file, "utf8"), {
       fileName: file,
       compilerOptions: { ...options, noEmit: false, module: compiler.ModuleKind.ESNext },
     });
     const tree = compiler.createSourceFile(file, outputText, compiler.ScriptTarget.Latest, true);
     const outgoing = graph.get(key(file));
-    function add(specifier) {
+    function add(specifier, deferred = false) {
       if (specifier === null) return;
+      if (uiPackage(specifier)) rendererImports.set(key(file), specifier);
       const resolved = compiler.resolveModuleName(specifier, file, options, compiler.sys).resolvedModule;
-      if (resolved && sources.has(key(resolved.resolvedFileName))) outgoing.add(key(resolved.resolvedFileName));
+      if (!resolved || !sources.has(key(resolved.resolvedFileName))) return;
+      const target = key(resolved.resolvedFileName);
+      if (!deferred) outgoing.add(target);
+      else {
+        if (!lazy.has(key(file))) lazy.set(key(file), new Set());
+        lazy.get(key(file)).add(target);
+      }
     }
     function visit(node, deferred = false) {
       if (compiler.isImportDeclaration(node) || compiler.isExportDeclaration(node)) {
         add(stringValue(compiler, node.moduleSpecifier));
-      } else if (!deferred && compiler.isCallExpression(node) && node.arguments.length
+      } else if (compiler.isCallExpression(node) && node.arguments.length
         && compiler.isIdentifier(node.expression) && node.expression.text === "require") {
-        add(stringValue(compiler, node.arguments[0]));
+        add(stringValue(compiler, node.arguments[0]), deferred);
+      } else if (compiler.isCallExpression(node) && node.expression.kind === compiler.SyntaxKind.ImportKeyword) {
+        add(stringValue(compiler, node.arguments[0]), true);
       } else if (compiler.isCallExpression(node) && node.arguments.length > 1
         && compiler.isPropertyAccessExpression(node.expression) && node.expression.name.text === "glob"
         && compiler.isMetaProperty(node.expression.expression)
@@ -275,16 +294,35 @@ export function findRuntimeCycles(compiler, root, project, files, options) {
     visited.add(file);
   }
   for (const file of [...graph.keys()].sort()) visit(file);
+
+  // A seemingly headless helper can pull in React through a library barrel.
+  // Walk the emitted graph so erased type references do not count as runtime dependencies.
+  const reachable = new Set();
+  function checkApplication(file) {
+    if (reachable.has(file)) return;
+    reachable.add(file);
+    stack.push(sourcePath(root, sources.get(file)));
+    if (rendererImports.has(file)) {
+      violations.push(`${stack[0]}: [webui-application] ${stack.join(" -> ")} -> ${rendererImports.get(file)}`);
+    }
+    for (const target of graph.get(file)) checkApplication(target);
+    for (const target of lazy.get(file) ?? []) checkApplication(target);
+    stack.pop();
+  }
+  for (const [file, source] of sources) {
+    if (within(sourcePath(root, source), "webui/src/application")) checkApplication(file);
+  }
   return violations;
 }
 
-export function checkRepository(compiler, root, project) {
+function checkRepository(compiler, root, project) {
   const options = projectOptions(compiler, root, project);
   const files = [
     ...productionSources(path.join(root, project, "src")),
     ...productionSources(path.join(root, "packages/client-events")),
   ];
   if (project === "webui") {
+    files.push(...productionSources(path.join(root, "packages/client-core")));
     const channels = path.join(root, "nanobot/channels");
     for (const entry of readdirSync(channels, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
@@ -295,11 +333,11 @@ export function checkRepository(compiler, root, project) {
   const violations = files.sort().flatMap((file) => findViolations(
     compiler, root, file, readFileSync(file, "utf8"), options, project,
   ));
-  violations.push(...findRuntimeCycles(compiler, root, project, files, options));
+  violations.push(...checkRuntimeGraph(compiler, root, project, files, options));
   return { checked: files.length, violations };
 }
 
-export function main() {
+function main() {
   const { values } = parseArgs({
     options: { project: { type: "string" }, root: { type: "string", default: REPO_ROOT } },
   });

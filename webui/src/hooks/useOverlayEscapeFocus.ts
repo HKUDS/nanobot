@@ -1,15 +1,19 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
-/** Return Escape to the control that opening an overlay interrupted. */
 export function useOverlayEscapeFocus() {
   const opener = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const escaped = useRef(false);
+  function rememberOpener() {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    escaped.current = false;
+  }
   return {
+    rememberOpener,
     triggerProps: {
       onPointerDownCapture: (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return;
-        if (!escaped.current) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (!escaped.current) rememberOpener();
         escaped.current = false;
         trigger.current = event.currentTarget;
       },

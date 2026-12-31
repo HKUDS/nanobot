@@ -39,8 +39,6 @@ describe("playTurnCompleteSound", () => {
     window.localStorage.clear();
   });
 
-  // Fresh module per test: the module keeps one HTMLAudioElement cached for
-  // the page's lifetime, and the cache must not leak across cases.
   async function play(): Promise<void> {
     const { playTurnCompleteSound } = await import("@/lib/notification-sound");
     playTurnCompleteSound();

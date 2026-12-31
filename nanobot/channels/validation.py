@@ -1,10 +1,3 @@
-"""Best-effort channel setup validation shared by management surfaces.
-
-Validation is intentionally non-authoritative: it helps the UI explain whether a
-channel looks ready, but it never writes config and it does not replace runtime
-channel startup semantics.
-"""
-
 from __future__ import annotations
 
 import re
@@ -19,6 +12,7 @@ from nanobot.channels._setup import channel_setup_spec
 from nanobot.channels.contracts import (
     ChannelSetupSpec,
     ChannelValidationContext,
+    assign_channel_field,
     channel_field_value,
     channel_instance_config,
     channel_value_present,
@@ -55,8 +49,6 @@ def validate_channel_config(
     *,
     instance_id: str = "default",
 ) -> dict[str, Any]:
-    """Validate a channel setup without mutating persisted config."""
-
     channel = (name or "").strip()
     if not channel:
         return _payload("unknown", "unsupported", [_check("channel", "Channel", "fail", "Missing channel name")])
@@ -138,7 +130,7 @@ def _merge_form_values(
         field = raw_key[len(prefix):] if raw_key.startswith(prefix) else raw_key
         if field in secrets and raw_value is not None and not _str(raw_value):
             continue
-        _assign(merged, field, "" if field in secrets and raw_value is None else raw_value)
+        assign_channel_field(merged, field, "" if field in secrets and raw_value is None else raw_value)
     return merged
 
 
@@ -274,18 +266,6 @@ def _check(
     return payload
 
 
-def _assign(values: dict[str, Any], field: str, value: Any) -> None:
-    target = values
-    parts = field.split(".")
-    for part in parts[:-1]:
-        current = target.get(part)
-        if not isinstance(current, dict):
-            current = {}
-            target[part] = current
-        target = cast(dict[str, Any], current)
-    target[parts[-1]] = value
-
-
 def _get(values: dict[str, Any], field: str) -> Any:
     target: Any = values
     for part in field.split("."):
@@ -323,7 +303,6 @@ def _enabled(values: dict[str, Any]) -> bool:
 
 
 def resolve_proxy(values: dict[str, Any], context: ChannelValidationContext) -> str | None:
-    """Resolve a channel's opt-in against the host's shared network settings."""
     return context.network.resolve_proxy(_truthy(channel_field_value(values, "useProxy")))
 
 
@@ -402,9 +381,6 @@ def _probe_tcp(host: str, port: int, *, allow_loopback: bool = False) -> None:
     raise OSError(f"Could not resolve {host}")
 
 
-# Public helpers for channel-owned validators. Keeping response shaping here lets
-# each package own its platform checks without depending on WebUI implementation
-# modules.
 check = _check
 enabled = _enabled
 http_get = _http_get

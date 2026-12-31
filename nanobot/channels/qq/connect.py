@@ -1,11 +1,3 @@
-"""QQ-owned interactive QR connection flow.
-
-Scans the official QQ Bot QR binding page (``q.qq.com``) and writes the
-resulting AppID/secret straight to config, so the settings form never needs
-them typed by hand. The portal encrypts the secret with a key generated here,
-so credentials never travel in plaintext.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +18,7 @@ CONNECT_URL = "https://q.qq.com/qqbot/openclaw/connect.html?task_id={task_id}&_w
 POLL_INTERVAL_MS = 2000
 SESSION_TTL_SECONDS = 600
 _REQUEST_TIMEOUT = 10.0
-# q.qq.com serves a JS anti-bot challenge without a browser-like request.
+# q.qq.com can return a JavaScript challenge instead of JSON for non-browser clients.
 _HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (QQBot/1.0)"}
 
 
@@ -48,7 +40,6 @@ def _decrypt_secret(encrypted: str, key: str) -> str:
 
 
 async def create_bind_task() -> tuple[str, str]:
-    """Return ``(task_id, base64 AES key)`` for one QR binding."""
     key = base64.b64encode(secrets.token_bytes(32)).decode()
     data = await _portal_post("/lite/create_bind_task", {"key": key})
     task_id = str(data.get("task_id") or "")
@@ -73,7 +64,6 @@ async def _portal_post(path: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def save_credentials(app_id: str, secret: str) -> None:
-    """Merge credentials under the same file lock as settings mutations."""
     from nanobot.config.loader import get_config_path, load_config, save_config
 
     path = get_config_path().expanduser().resolve(strict=False)
@@ -88,8 +78,6 @@ def save_credentials(app_id: str, secret: str) -> None:
 
 
 class QQConnectStore:
-    """In-memory QQ QR binding sessions for the WebUI and CLI login."""
-
     def __init__(self) -> None:
         self._sessions: dict[str, QQConnectSession] = {}
         self._commits: dict[str, asyncio.Task[None]] = {}
@@ -136,7 +124,6 @@ class QQConnectStore:
         try:
             result = await poll_bind_task(session.task_id)
         except Exception:
-            # A transient portal error is not proof the scan failed; keep waiting.
             return _pending(session, "Waiting for QQ scan...", retrying=True)
 
         self._cleanup()
@@ -160,8 +147,6 @@ class QQConnectStore:
         if not app_id or not secret:
             return _payload(session_id, "failed", "QQ confirmed the scan but returned no credentials.")
 
-        # Cancelling the awaiting request cannot stop a file-writing thread.
-        # Retain ownership until the writer finishes, including during shutdown.
         commit = asyncio.create_task(asyncio.to_thread(save_credentials, app_id, secret))
         self._commits[session_id] = commit
         commit.add_done_callback(lambda task: self._commits.pop(session_id, None))
@@ -177,7 +162,6 @@ class QQConnectStore:
         return _payload(session_id, "cancelled", "QQ login cancelled.")
 
     async def login(self) -> tuple[str, str] | None:
-        """Print the QR and return committed credentials to the CLI config owner."""
         try:
             task_id, key = await create_bind_task()
         except Exception as exc:

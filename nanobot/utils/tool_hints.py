@@ -8,7 +8,6 @@ from nanobot.providers.base import ToolCallRequest
 from nanobot.utils.helpers import strip_think
 from nanobot.utils.path import abbreviate_path
 
-# Registry: tool_name -> (key_args, template, is_path, is_command)
 _TOOL_FORMATS: dict[str, tuple[list[str], str, bool, bool]] = {
     "read_file":  (["path", "file_path"],              "read {}",     True,  False),
     "write_file": (["path", "file_path"],              "write {}",    True,  False),
@@ -35,7 +34,6 @@ ToolFormat = tuple[list[str], str, bool, bool]
 
 
 def format_tool_event_hints(events: list[dict[str, Any]], max_length: int = 40) -> str:
-    """Render structured tool starts for channels that choose plain-text hints."""
     calls = [
         ToolCallRequest(
             id=str(event.get("call_id") or ""),
@@ -48,7 +46,6 @@ def format_tool_event_hints(events: list[dict[str, Any]], max_length: int = 40) 
 
 
 def format_tool_hints(tool_calls: list[ToolCallRequest], max_length: int = 40) -> str:
-    """Format tool calls as concise hints with smart abbreviation."""
     if not tool_calls:
         return ""
 
@@ -56,8 +53,6 @@ def format_tool_hints(tool_calls: list[ToolCallRequest], max_length: int = 40) -
     for tc in tool_calls:
         name = getattr(tc, "name", None)
         if not isinstance(name, str) or not name:
-            # Degenerate/malformed tool call (e.g. a model emits name=None);
-            # skip it instead of raising AttributeError on the whole turn.
             continue
         fmt = _TOOL_FORMATS.get(name)
         if fmt:

@@ -6,7 +6,7 @@ import type {
   NanobotFeaturesPayload,
 } from "@/lib/types";
 
-export type ChannelFeatureActionOptions = {
+type ChannelFeatureActionOptions = {
   confirmed?: boolean;
   installOnly?: boolean;
 };
@@ -22,7 +22,6 @@ export type ChannelPluginPanelProps = {
   token: string;
   feature: NanobotFeatureInfo;
   actionKey: string | null;
-  showBrandLogos: boolean;
   onAction: ChannelFeatureAction;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
   onConfigureMcp?: (name: string) => void;
@@ -34,11 +33,12 @@ export type ChannelPluginConnectFlowProps = {
   feature: NanobotFeatureInfo;
   idleLabel?: string;
   connectRequestId?: number;
+  manualOpen?: boolean;
   onOpenAdvanced?: () => void;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
 };
 
-export type ChannelPluginHelpProps = {
+type ChannelPluginHelpProps = {
   feature: NanobotFeatureInfo;
 };
 
@@ -48,7 +48,6 @@ export type ChannelUiContribution = {
   Panel?: ComponentType<ChannelPluginPanelProps>;
   HelpContent?: ComponentType<ChannelPluginHelpProps>;
   ConnectFlow?: ComponentType<ChannelPluginConnectFlowProps>;
-  canConnectBeforeConfigured?: boolean;
 };
 
 export type RegisteredChannelUiContribution = {

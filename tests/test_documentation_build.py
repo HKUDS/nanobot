@@ -51,8 +51,6 @@ def test_editable_install_refreshes_docs_with_open_reference_directory(tmp_path:
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateFileW.restype = ctypes.c_void_p
-    # Allow file updates while holding the directory against removal, as an
-    # editor or file watcher can do while rebuilding an editable install.
     handle = kernel32.CreateFileW(
         ctypes.c_wchar_p(str(references)), 1, 3, None, 3, 0x02000000, None,
     )

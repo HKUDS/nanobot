@@ -1,9 +1,8 @@
-"""Observe completed reads on the ordered display stream, outside agent execution."""
-
 from __future__ import annotations
 
 import asyncio
 import re
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,7 +31,6 @@ from nanobot.webui.session_identity import webui_session_key
 
 
 def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
-    """Use only the returned numbered text, never reread a source or link target."""
     if event.get("name") != "read_file" or event.get("phase") != "end":
         return None
     arguments, result = event.get("arguments"), event.get("result")
@@ -47,8 +45,6 @@ def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             return None
         file = Path(directory) / file
-    # ReadFileTool uses numbered lines even for a clipped first line. Its notices
-    # and unchanged-file response have no such prefix and must not count twice.
     lines: list[str] = []
     for line in result.splitlines():
         match = re.match(r"^\d+\| ?(.*)$", line)
@@ -62,12 +58,11 @@ def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
 
 @dataclass
 class _State:
-    # Prompt sources and reads belong to the compaction stage; system sources
-    # belong to the current turn's prompt and are replaced on each rebuild.
     graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     reads: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     system_graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     system_turn_id: str | None = None
+    context_window_tokens: int | None = None
     calls: set[tuple[str | None, str]] = field(default_factory=set)
 
     def request_parts(self, turn_id: object) -> ContextGraphParts:
@@ -86,46 +81,54 @@ class _State:
         self.calls.add((turn_id, call_id))
 
 
+def _positive_window(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
 def _restore(history: HistoryReader, generation: str | None) -> _State:
     state = _State()
     revision = history.revision
     if revision is None or generation != revision[0]:
         return state
     pending: list[tuple[Mapping[str, Any], str | None]] = []
-    for turn in history.turns(reverse=True):
-        for _, fact in reversed(history.read_entries(turn.ordinal)):
-            boundary = fact.kind is HistoryKind.COMPACTION and fact.content.get("phase") == "succeeded"
-            value = fact.content.get("context_graph")
-            parts = decode_graph_parts(value) if fact.kind is HistoryKind.MODEL_REQUEST or boundary else None
-            graph = decode_graph(value) if parts is None and (fact.kind is HistoryKind.MODEL_REQUEST or boundary) else None
-            if boundary or parts is not None or graph is not None:
-                if parts is not None:
-                    state.graph = parts["stage"]
-                    state.system_graph = parts["system"]
-                    state.system_turn_id = fact.turn_id
-                    state.reads = parts["reads"]
-                elif graph is not None:
-                    state.graph = graph
-                for event, turn_id in reversed(pending):
-                    state.apply(event, turn_id)
-                return state
-            events = fact.content.get("tool_events")
-            if not isinstance(events, list):
-                continue
-            for event in reversed(cast(list[object], events)):
-                if isinstance(event, dict) and "context_source" in event:
-                    pending.append((cast(dict[str, Any], event), fact.turn_id))
+    for fact in history.recent_context_facts():
+        boundary = fact.kind is HistoryKind.COMPACTION and fact.content.get("phase") == "succeeded"
+        value = fact.content.get("context_graph")
+        parts = decode_graph_parts(value) if fact.kind is HistoryKind.MODEL_REQUEST or boundary else None
+        graph = decode_graph(value) if parts is None and (fact.kind is HistoryKind.MODEL_REQUEST or boundary) else None
+        if fact.kind is HistoryKind.MODEL_REQUEST or boundary:
+            window = _positive_window(fact.content.get("context_window_tokens"))
+            if window is None and isinstance(raw_snapshot := fact.content.get("context_snapshot"), Mapping):
+                window = _positive_window(cast(Mapping[str, object], raw_snapshot).get("context_window_tokens"))
+            if window is not None:
+                state.context_window_tokens = window
+        if boundary or parts is not None or graph is not None:
+            if parts is not None:
+                state.graph = parts["stage"]
+                state.system_graph = parts["system"]
+                state.system_turn_id = fact.turn_id
+                state.reads = parts["reads"]
+            elif graph is not None:
+                state.graph = graph
+            break
+        events = fact.content.get("tool_events")
+        if not isinstance(events, list):
+            continue
+        for event in reversed(cast(list[object], events)):
+            if isinstance(event, dict) and "context_source" in event:
+                pending.append((cast(dict[str, Any], event), fact.turn_id))
     for event, turn_id in reversed(pending):
         state.apply(event, turn_id)
     return state
 
 
-class ContextGraphObserver:
-    """Display delivery serializes each chat; other chats have independent state."""
+_MAX_CONTEXT_STATES = 256
 
+
+class ContextGraphObserver:
     def __init__(self, sessions: SessionManager | None) -> None:
         self._sessions = sessions
-        self._states: dict[tuple[str, str | None], _State] = {}
+        self._states: OrderedDict[tuple[str, str | None], _State] = OrderedDict()
 
     def discard(self, chat_id: str) -> None:
         for key in tuple(self._states):
@@ -136,13 +139,18 @@ class ContextGraphObserver:
         raw_generation = metadata.get(HISTORY_GENERATION_METADATA_KEY)
         generation = raw_generation if isinstance(raw_generation, str) else None
         key = (chat_id, generation)
-        if key not in self._states:
-            self.discard(chat_id)
-            state = await self._sessions.state.project_history(
-                webui_session_key(chat_id), lambda history: _restore(history, generation),
-            ) if persistent and self._sessions is not None else _State()
-            self._states[key] = state
-        return self._states[key]
+        if key in self._states:
+            self._states.move_to_end(key)
+            return self._states[key]
+        self.discard(chat_id)
+        state = await self._sessions.state.project_history(
+            webui_session_key(chat_id), lambda history: _restore(history, generation),
+        ) if persistent and self._sessions is not None else _State()
+        self._states[key] = state
+        self._states.move_to_end(key)
+        while len(self._states) > _MAX_CONTEXT_STATES:
+            self._states.popitem(last=False)
+        return state
 
     async def observe_tools(
         self, chat_id: str, events: list[dict[str, Any]], metadata: Mapping[str, Any], *, persistent: bool,
@@ -158,7 +166,6 @@ class ContextGraphObserver:
                     turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
                     state.apply(event, turn_id if isinstance(turn_id, str) else None)
             except Exception:
-                # A presentation parser failure must not lose the tool result.
                 logger.exception("Unable to observe file read for context graph")
 
     async def observe_prompt(
@@ -186,8 +193,11 @@ class ContextGraphObserver:
 
     async def snapshot_parts(
         self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
+        context_window_tokens: int | None = None,
     ) -> ContextGraphParts:
         state = await self._state(chat_id, metadata, persistent=persistent)
+        if (window := _positive_window(context_window_tokens)) is not None:
+            state.context_window_tokens = window
         return state.request_parts(metadata.get(WEBUI_TURN_METADATA_KEY))
 
     async def snapshot(
@@ -198,11 +208,24 @@ class ContextGraphObserver:
     async def reset(
         self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
     ) -> ContextGraphParts | None:
+        parts, _ = await self.reset_with_window(chat_id, metadata, persistent=persistent)
+        return parts
+
+    async def reset_with_window(
+        self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
+    ) -> tuple[ContextGraphParts | None, int | None]:
         state = await self._state(chat_id, metadata, persistent=persistent)
         state.graph = {"nodes": [], "edges": []}
         state.reads = {"nodes": [], "edges": []}
         state.calls.clear()
         turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
         if isinstance(turn_id, str) and turn_id and state.system_turn_id == turn_id:
-            return state.request_parts(turn_id)
-        return None
+            return state.request_parts(turn_id), state.context_window_tokens
+        if state.system_graph["nodes"]:
+            return {
+                "kind": "context_graph_parts",
+                "stage": state.graph,
+                "system": state.system_graph,
+                "reads": state.reads,
+            }, state.context_window_tokens
+        return None, state.context_window_tokens

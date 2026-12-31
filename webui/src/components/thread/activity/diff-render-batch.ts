@@ -10,7 +10,6 @@ export function scheduleDiffRender(measure: MeasureDiff) {
     frame = 0;
     const measures = [...pending];
     pending.clear();
-    // Measure every mounted diff before any Pierre render invalidates layout.
     const renders = measures.map(read => read());
     for (const render of renders) render?.();
   });

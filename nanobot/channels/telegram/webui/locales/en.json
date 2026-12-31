@@ -14,12 +14,15 @@
         "label": "Allowed users",
         "placeholder": "* or Telegram user IDs"
       },
+      "language": {
+        "label": "Command language",
+        "placeholder": "Follow Telegram"
+      },
       "groupPolicy": {
         "label": "Group rules",
         "choices": {
           "mention": "Mentions only",
-          "open": "All messages",
-          "allowlist": "Allowlist"
+          "open": "All messages"
         }
       },
       "mode": {
@@ -65,6 +68,23 @@
           "true": "On",
           "false": "Off"
         }
+      },
+      "coalesceToolHints": {
+        "label": "Merge consecutive tool hints",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "AI titles for private topics",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Topic title limit (1–128 characters)"
       },
       "streamEditInterval": {
         "label": "Update interval (seconds)"

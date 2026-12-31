@@ -37,7 +37,6 @@ NOTIFICATION_AUDIENCES: dict[type[AgentEvent], NotificationAudience] = {
 def notification_is_deliverable(
     event_type: type[AgentEvent], *, channel: str, publish_lifecycle: bool,
 ) -> bool:
-    """Admit operation notifications to a channel only by explicit policy."""
     audience = NOTIFICATION_AUDIENCES.get(event_type)
     if audience is None:
         return False

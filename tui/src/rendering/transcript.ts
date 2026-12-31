@@ -18,6 +18,7 @@ import {
   type TreeSitterClient,
 } from "@opentui/core"
 
+import { editSourceId } from "../client"
 import type {
   ContextCompaction,
   FileEditEvent,
@@ -42,7 +43,7 @@ export interface TranscriptTheme {
   diagramColors: DiagramInput["colors"]
 }
 
-export interface TranscriptHeader {
+interface TranscriptHeader {
   workspace: string
   version: string
 }
@@ -55,8 +56,12 @@ export interface TranscriptNavigation {
 interface Activity {
   text: TextRenderable
   lines: string[]
-  keys: Map<string, number>
   expanded: boolean
+}
+
+interface ActivityBuilder {
+  activity: Activity
+  keys: Map<string, number>
   events: Map<string, ToolProgressEvent>
 }
 
@@ -67,16 +72,29 @@ interface ActivityPreviewItem {
 }
 
 const ACTIVITY_PREVIEW_LINES = 4
-// OpenTUI renders at 30 FPS. Re-parsing the entire Markdown buffer for every
-// provider token turns long answers into quadratic work without producing any
-// additional visible frames. Paint the first token immediately, then coalesce
-// subsequent deltas to the renderer cadence.
+// OpenTUI paints at 30 FPS. Re-parsing the full Markdown buffer per token costs quadratic time.
 const STREAM_FLUSH_MS = 32
 const CODE_RAIL_INDENT = 2
 
-export interface UserMessageMedia {
+interface UserMessageMedia {
   kind?: MediaAttachment["kind"]
   name?: string
+}
+
+export interface EditablePrompt {
+  sourceId: string
+  content: string
+  hasMedia: boolean
+  downstreamTurns: number
+}
+
+interface UserRow {
+  marker: TextRenderable
+  renderable: TextRenderable
+  content: string
+  media: UserMessageMedia[]
+  displayContent?: string
+  editSourceId?: string
 }
 
 interface UserMessageProjection {
@@ -88,8 +106,6 @@ function projectUserMessage(media: readonly UserMessageMedia[]): UserMessageProj
   const imageNames: Array<string | undefined> = []
   const attachmentNames: string[] = []
   for (const item of media) {
-    // Outbound TUI media has no explicit kind because this path currently only
-    // sends clipboard images. Gateway and history media carry the kind.
     if (item.kind === undefined || item.kind === "image") imageNames.push(item.name)
     else if (item.name) attachmentNames.push(item.name)
   }
@@ -114,8 +130,8 @@ export class Transcript {
   readonly root: ScrollBoxRenderable
   readonly diagrams: TranscriptDiagrams
   private readonly diagramStates = new WeakMap<MarkdownRenderable, { settled: boolean }>()
-  private live: { row: BoxRenderable; markdown: MarkdownRenderable; content: string } | null = null
-  private activity: Activity | null = null
+  private live: { markdown: MarkdownRenderable; content: string } | null = null
+  private activity: ActivityBuilder | null = null
   private readonly styledText: Array<{
     renderable: TextRenderable
     tone: "text" | "muted" | "error" | "user"
@@ -127,14 +143,10 @@ export class Transcript {
     text: TextRenderable
   }>()
   private readonly frames = new Set<BoxRenderable>()
-  private readonly userRows = new Set<BoxRenderable>()
-  private readonly userMessages = new Set<{
-    renderable: TextRenderable
-    content: string
-    media: UserMessageMedia[]
-    displayContent?: string
-  }>()
-  private readonly userTurnIds = new Set<string>()
+  private readonly userRows = new Map<BoxRenderable, UserRow>()
+  private readonly userTurns = new Map<string, UserRow>()
+  private editSelection: UserRow | null = null
+  private readonly failedTurnIds = new Set<string>()
   private wrote = false
   private nextId = 0
   private navigation: TranscriptNavigation = { awayFromBottom: false, unseenOutput: false }
@@ -186,7 +198,7 @@ export class Transcript {
     for (const { text, phase } of this.compactions.values()) {
       text.fg = phase === "failed" ? theme.error : theme.muted
     }
-    for (const message of this.userMessages) {
+    for (const message of this.userRows.values()) {
       message.renderable.content = this.userMessageContent(
         message.content,
         message.media,
@@ -198,14 +210,12 @@ export class Transcript {
       renderable.syntaxStyle = theme.syntax
     }
     for (const frame of this.frames) frame.borderColor = theme.border
-    for (const row of this.userRows) {
+    for (const row of this.userRows.keys()) {
       row.backgroundColor = theme.userBackground
         ? parseColor(theme.userBackground)
         : RGBA.defaultBackground()
     }
-    // Markdown may still be rendering this frame. Release the prior native
-    // style only after the renderer reaches idle, matching OpenCode's retained
-    // theme lifecycle and avoiding both leaks and use-after-free transitions.
+    // An in-flight Markdown frame can still dereference the previous native style after a theme change.
     void this.renderer.idle().catch(() => {}).finally(() => previousSyntax.destroy())
   }
 
@@ -247,8 +257,9 @@ export class Transcript {
     this.compactions.clear()
     this.frames.clear()
     this.userRows.clear()
-    this.userMessages.clear()
-    this.userTurnIds.clear()
+    this.userTurns.clear()
+    this.editSelection = null
+    this.failedTurnIds.clear()
     this.wrote = false
     this.nextId = 0
     this.navigation = { awayFromBottom: false, unseenOutput: false }
@@ -261,9 +272,10 @@ export class Transcript {
     for (const message of messages) {
       if (message.compaction) this.compaction(message.compaction)
       else if (message.role === "user") {
-        this.user(message.content, message.turnId, message.media)
+        this.user(message.content, message.turnId, message.media, undefined, message.editSourceId)
       }
       else if (message.role === "assistant") this.assistant(message.content, message.renderAs)
+      else if (message.role === "error") this.turnFailure(message.content, message.turnId)
       else if (message.fileEdits?.length) this.fileEdits(message.fileEdits)
       else this.progress(message.content, message.toolEvents)
     }
@@ -279,11 +291,12 @@ export class Transcript {
       if (message.compaction) {
         if (this.compaction(message.compaction, index)) index += 1
       } else if (message.role === "user") {
-        if (message.turnId && this.userTurnIds.has(message.turnId)) continue
-        this.writeUser(message.content, message.media, index++)
-        if (message.turnId) this.userTurnIds.add(message.turnId)
+        if (message.turnId && this.userTurns.has(message.turnId)) continue
+        this.writeUser(message.content, message.media, index++, undefined, message.turnId, message.editSourceId)
       } else if (message.role === "assistant") {
         this.writeAnswer(message.content, message.renderAs, index++)
+      } else if (message.role === "error") {
+        if (this.turnFailure(message.content, message.turnId, index)) index += 1
       } else {
         const activity = this.createActivity(index++)
         const events: ToolProgressEvent[] = message.fileEdits?.length
@@ -311,13 +324,57 @@ export class Transcript {
     turnId?: string,
     media: readonly UserMessageMedia[] = [],
     displayContent?: string,
+    editSourceId?: string,
   ): boolean {
-    if (turnId && this.userTurnIds.has(turnId)) return false
+    if (turnId && this.userTurns.has(turnId)) return false
     this.noteOutput()
     this.finishActivity()
-    this.writeUser(content, media, undefined, displayContent)
-    if (turnId) this.userTurnIds.add(turnId)
+    this.writeUser(content, media, undefined, displayContent, turnId, editSourceId)
     return true
+  }
+
+  acceptUser(turnId: string): void {
+    const row = this.userTurns.get(turnId)
+    if (row) row.editSourceId ??= editSourceId({ text: row.content, turn_id: turnId, media_urls: row.media })
+  }
+
+  selectEditable(direction: "latest" | -1 | 1): EditablePrompt | null {
+    const choices = this.root.getChildren().flatMap((row) => {
+      const item = this.userRows.get(row as BoxRenderable)
+      return item?.editSourceId ? [{ row, item, sourceId: item.editSourceId }] : []
+    })
+    const index = direction === "latest" ? choices.length - 1
+      : choices.findIndex(({ item }) => item === this.editSelection) + direction
+    const choice = choices[index]
+    if (!choice) return null
+    this.clearEditSelection()
+    this.editSelection = choice.item
+    choice.item.marker.content = "▶"
+    choice.item.renderable.attributes = TextAttributes.BOLD | TextAttributes.UNDERLINE
+    this.root.scrollChildIntoView(choice.row.id)
+    this.updateNavigation(false)
+    return {
+      sourceId: choice.sourceId,
+      content: choice.item.content,
+      hasMedia: !!choice.item.media.length,
+      downstreamTurns: choices.length - 1 - index,
+    }
+  }
+
+  downstreamTurns(sourceId: string): number {
+    const editable = this.root.getChildren().flatMap((row) => {
+      const item = this.userRows.get(row as BoxRenderable)
+      return item?.editSourceId ? [item.editSourceId] : []
+    })
+    const index = editable.lastIndexOf(sourceId)
+    return index >= 0 ? editable.length - 1 - index : 0
+  }
+
+  clearEditSelection(): void {
+    if (!this.editSelection) return
+    this.editSelection.marker.content = "›"
+    this.editSelection.renderable.attributes = 0
+    this.editSelection = null
   }
 
   assistant(content: string, renderAs?: "text"): void {
@@ -333,9 +390,21 @@ export class Transcript {
     this.writeRole(error ? "×" : "", content, error ? "error" : "muted")
   }
 
+  deliveryFailure(content: string): void {
+    this.noteOutput()
+    this.writeRole("×", content, "error")
+  }
+
+  turnFailure(content: string, turnId?: string, index?: number): boolean {
+    if (turnId && this.failedTurnIds.has(turnId)) return false
+    if (index === undefined) this.notice(content, true)
+    else this.writeRole("×", content, "error", index)
+    if (turnId) this.failedTurnIds.add(turnId)
+    return true
+  }
+
   compaction(compaction: ContextCompaction, index?: number): boolean {
     let entry = this.compactions.get(compaction.id)
-    // Hydration can replay a terminal state before an already queued start event.
     if (!acceptsCompactionPhase(entry?.phase, compaction.phase)) return false
     const added = !entry
     if (index === undefined) {
@@ -350,8 +419,9 @@ export class Transcript {
       this.wrote = true
       entry = { phase: compaction.phase, text }
       this.compactions.set(compaction.id, entry)
+    } else {
+      entry.phase = compaction.phase
     }
-    entry.phase = compaction.phase
     const marker = { started: "≋ ", succeeded: "✓ ", cancelled: "", failed: "× " }[compaction.phase]
     const label = renderCommandResult({ command: "/compact", parts: [{ key: `compact.${compaction.phase}`, values: {} }] }, terminalLocale())
     entry.text.content = `  ${marker}${label}`
@@ -365,8 +435,8 @@ export class Transcript {
     if (!this.live) {
       this.finishActivity()
       const markdown = this.createMarkdown("", true, "assistant-stream")
-      const row = this.writeAssistant(markdown)
-      this.live = { row, markdown, content: "" }
+      this.writeAssistant(markdown)
+      this.live = { markdown, content: "" }
     }
     if (!this.live.content && !this.pendingStream) {
       this.live.content = delta
@@ -382,8 +452,6 @@ export class Transcript {
     this.flushStream()
     if (this.live) {
       const content = fallback || this.live.content
-      // Finalize the retained Markdown node in place. This preserves scroll
-      // anchors and avoids the one-frame jump caused by replacing the row.
       this.live.markdown.content = renderLatexAsUnicode(content)
       this.live.markdown.streaming = false
       const state = this.diagramStates.get(this.live.markdown)
@@ -424,13 +492,16 @@ export class Transcript {
   }
 
   toggleActivityDetails(): boolean | null {
-    const activity = [...this.activities]
+    const collapsible = [...this.activities]
       .filter((item) => item.lines.length > ACTIVITY_PREVIEW_LINES)
-      .at(-1)
-    if (!activity) return null
-    activity.expanded = !activity.expanded
-    this.renderActivity(activity)
-    return activity.expanded
+    if (collapsible.length === 0) return null
+    const expanded = collapsible.some((item) => !item.expanded)
+    for (const activity of collapsible) {
+      if (activity.expanded === expanded) continue
+      activity.expanded = expanded
+      this.renderActivity(activity)
+    }
+    return expanded
   }
 
   scrollByPage(direction: -1 | 1): void {
@@ -454,7 +525,8 @@ export class Transcript {
     this.compactions.clear()
     this.frames.clear()
     this.userRows.clear()
-    this.userMessages.clear()
+    this.userTurns.clear()
+    this.editSelection = null
     this.theme.syntax.destroy()
   }
 
@@ -519,7 +591,7 @@ export class Transcript {
     })
   }
 
-  private createActivity(index?: number): Activity {
+  private createActivity(index?: number): ActivityBuilder {
     const row = this.createRow("activity")
     const text = new TextRenderable(this.renderer, {
       id: this.id("agent-activity"),
@@ -532,26 +604,20 @@ export class Transcript {
     this.root.add(row, index)
     this.styledText.push({ renderable: text, tone: "muted" })
     this.wrote = true
-    const activity = {
-      text,
-      lines: [],
-      keys: new Map<string, number>(),
-      expanded: false,
-      events: new Map<string, ToolProgressEvent>(),
-    }
+    const activity: Activity = { text, lines: [], expanded: false }
     this.activities.add(activity)
-    return activity
+    return { activity, keys: new Map(), events: new Map() }
   }
 
   private updateActivity(
-    activity: Activity,
+    { activity, keys, events: byId }: ActivityBuilder,
     content: string,
     events: ToolProgressEvent[] = [],
   ): string {
     const projected = events.map((event) => {
       const key = event.call_id ? `tool:${event.call_id}` : ""
-      const merged = key ? mergeToolEvent(activity.events.get(key), event) : event
-      if (key) activity.events.set(key, merged)
+      const merged = key ? mergeToolEvent(byId.get(key), event) : event
+      if (key) byId.set(key, merged)
       return { key, line: renderToolEvent(merged, { workspace: this.workspace }) }
     })
     const lines = events.length > 0
@@ -559,11 +625,11 @@ export class Transcript {
       : content.split("\n").map(cleanProgress).filter(Boolean)
     for (const [index, line] of lines.entries()) {
       const key = projected[index]?.key || undefined
-      const existing = key ? activity.keys.get(key) : undefined
+      const existing = key ? keys.get(key) : undefined
       if (existing !== undefined) {
         activity.lines[existing] = line
       } else if (line !== activity.lines.at(-1)) {
-        if (key) activity.keys.set(key, activity.lines.length)
+        if (key) keys.set(key, activity.lines.length)
         activity.lines.push(line)
       }
     }
@@ -609,13 +675,12 @@ export class Transcript {
     content: string | StyledText,
     tone: "muted" | "error" | "user",
     index?: number,
-  ): TextRenderable {
+  ) {
     const row = this.createRow(tone === "user" ? "user" : "notice", "row")
     if (tone === "user") {
       row.backgroundColor = this.theme.userBackground
         ? parseColor(this.theme.userBackground)
         : RGBA.defaultBackground()
-      this.userRows.add(row)
     }
     const prefix = this.createText(marker, tone, true, "role-marker")
     prefix.width = 2
@@ -628,7 +693,7 @@ export class Transcript {
     row.add(text)
     this.root.add(row, index)
     this.wrote = true
-    return text
+    return { row, prefix, text }
   }
 
   private writeUser(
@@ -636,15 +701,19 @@ export class Transcript {
     media: readonly UserMessageMedia[] = [],
     index?: number,
     displayContent?: string,
+    turnId?: string,
+    editSourceId?: string,
   ): void {
     const retainedMedia = [...media]
-    const renderable = this.writeRole(
+    const { row, prefix, text } = this.writeRole(
       "›",
       this.userMessageContent(content, retainedMedia, displayContent),
       "user",
       index,
     )
-    this.userMessages.add({ renderable, content, media: retainedMedia, displayContent })
+    const item = { marker: prefix, renderable: text, content, media: retainedMedia, displayContent, editSourceId }
+    this.userRows.set(row, item)
+    if (turnId) this.userTurns.set(turnId, item)
   }
 
   private userMessageContent(
@@ -700,7 +769,7 @@ export class Transcript {
     return new StyledText(chunks)
   }
 
-  private decorateCodeBlock(code: CodeRenderable): CodeRenderable {
+  private decorateCodeBlock(code: CodeRenderable): void {
     code.marginLeft = CODE_RAIL_INDENT
     const render = code.render.bind(code)
     code.render = (buffer, deltaTime) => {
@@ -714,7 +783,6 @@ export class Transcript {
         )
       }
     }
-    return code
   }
 
   private createMarkdown(content: string, streaming: boolean, id = "markdown"): MarkdownRenderable {
@@ -766,7 +834,7 @@ export class Transcript {
     this.writeAssistant(text, index)
   }
 
-  private writeAssistant(content: MarkdownRenderable | TextRenderable, index?: number): BoxRenderable {
+  private writeAssistant(content: MarkdownRenderable | TextRenderable, index?: number): void {
     const row = this.createRow("assistant", "row")
     const prefix = this.createText("•", "muted", false, "role-marker")
     prefix.width = 2
@@ -775,7 +843,6 @@ export class Transcript {
     row.add(content)
     this.root.add(row, index)
     this.wrote = true
-    return row
   }
 }
 

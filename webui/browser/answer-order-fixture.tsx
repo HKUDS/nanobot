@@ -20,7 +20,7 @@ export function AnswerOrderFixture() {
     ...settings,
     agent: { ...settings.agent, model_preset: "default" },
     model_presets: [{
-      name: "default", label: "Default", active: true, is_default: true,
+      name: "default", active: true, is_default: true,
       model: "gpt-5.4", provider: "openai", resolved_provider: "openai",
       max_tokens: 8192, context_window_tokens: 200_000, temperature: 0.1, reasoning_effort: null,
     }],

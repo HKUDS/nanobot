@@ -5,14 +5,10 @@ import { ContextPanel } from "./context-panel"
 import type { SessionContextSnapshot } from "../client"
 
 const context: SessionContextSnapshot = {
-  totalMessages: 8,
   archivedMessages: 0,
   replayMessages: 8,
-  estimatedReplayTokens: 950,
-  estimatedSummaryTokens: 0,
   estimatedSessionTokens: 950,
   archivedSummary: null,
-  archivedSummaryAt: null,
   lastUsage: null,
 }
 

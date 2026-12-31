@@ -38,7 +38,7 @@ Always strip these bracketed tags from saved memory content.
 
 ## Skills
 
-Create a skill only when a workflow has appeared at least twice, has concrete repeatable steps, and warrants its own instructions, even for [SKILL] entries. Check for overlap with existing skills and extend one when it fits. Keep the procedure in the skill rather than repeating it in memory. Follow `{{ skill_creator_path }}` for the format: YAML frontmatter with name and description, and a body under 2000 words covering when to use it, steps, output format, and an example.
+Create a skill only when a workflow has appeared at least twice, has concrete repeatable steps, and warrants its own instructions, even for [SKILL] entries. Check for overlap with existing skills and extend one when it fits. Keep the procedure in the skill rather than repeating it in memory. Follow `{{ skill_creator_path }}` for the format: YAML frontmatter with name and description, and a body under 2000 words covering steps, output format, and an example.
 
 ## Finish
 

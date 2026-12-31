@@ -32,7 +32,6 @@ def configured_model_presets(config: Config) -> dict[str, ModelPresetConfig]:
 def load_model_preset_catalog(
     config_path: Path | None = None,
 ) -> dict[str, ModelPresetConfig]:
-    """Load the current preset catalog from the configured file."""
     from nanobot.config.loader import load_config, resolve_config_env_vars
 
     return configured_model_presets(
@@ -62,7 +61,7 @@ def build_static_preset_snapshot(
         model=preset.model,
         context_window_tokens=preset.context_window_tokens,
         signature=("model_preset", name, preset.model_dump_json()),
-        generation=preset.to_generation_settings(),
+        generation=preset.to_generation_settings(provider.provider_name if preset.provider == "auto" else preset.provider),
         model_preset=name,
     )
 

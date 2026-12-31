@@ -5,7 +5,6 @@ function isAnswer(event: ThreadProjectionEvent): boolean {
     || (event.event === "message" && event.kind !== "tool_hint" && event.kind !== "progress" && event.kind !== "reasoning");
 }
 
-/** Coalesce continuous raw ranges; canonical recovery replaces stored answers, not other activities. */
 export function joinThreadFragments(
   previous: readonly WebuiThreadPersistedPayload[],
   current: WebuiThreadPersistedPayload,

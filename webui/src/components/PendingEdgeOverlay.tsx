@@ -1,58 +1,35 @@
+import "./pending-edge-overlay.css";
+
 import { useCallback, useEffect, useState } from "react";
-import type { InputProcessingStatus } from "@/lib/types";
+import type { InputProcessingStatus, MessageDeliveryStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type PendingEdgeState = "solid" | "pending" | "sealing";
-
 const SEAL_FALLBACK_MS = 560;
 
-/**
- * Tracks the visual edge lifecycle for queued user messages:
- * - "pending" while waiting in queue (dashed with subtle breathing)
- * - "cancelled" when stopped before consumption (static dashed)
- * - "sealing" for a single transition when a live message moves pending -> consumed
- * - "solid" at rest (including historical messages loaded as consumed)
- */
 export function usePendingEdgeState(
   messageId: string,
   processingStatus: InputProcessingStatus | undefined,
   disabled: boolean,
+  deliveryStatus?: MessageDeliveryStatus,
 ): { edgeState: PendingEdgeState; completeSeal: () => void } {
-  const [tracked, setTracked] = useState<{
-    id: string;
-    status: InputProcessingStatus | undefined;
-    sealing: boolean;
-  }>({
-    id: messageId,
-    status: processingStatus,
-    sealing: false,
-  });
+  const current = { messageId, processingStatus, deliveryStatus };
+  const [previous, setPrevious] = useState({ ...current, sealing: false });
+  const pending = deliveryStatus === "sending" || processingStatus === "pending";
 
-  if (tracked.id !== messageId || tracked.status !== processingStatus) {
-    const shouldSeal =
-      !disabled &&
-      tracked.id === messageId &&
-      ((tracked.status === "pending" && processingStatus === "consumed") ||
-        (tracked.sealing && processingStatus === undefined));
-    setTracked({
-      id: messageId,
-      status: processingStatus,
-      sealing: shouldSeal,
-    });
+  if (previous.messageId !== messageId || previous.processingStatus !== processingStatus ||
+      previous.deliveryStatus !== deliveryStatus) {
+    const consumed = previous.processingStatus === "pending" && processingStatus === "consumed";
+    const accepted = previous.deliveryStatus === "sending" && deliveryStatus === "accepted" && processingStatus !== "pending";
+    const continuing = previous.sealing && !pending && deliveryStatus !== "failed";
+    const sealing = !disabled && previous.messageId === messageId && (consumed || accepted || continuing);
+    setPrevious({ ...current, sealing });
   }
 
-  const edgeState: PendingEdgeState = disabled
-    ? "solid"
-    : processingStatus === "pending"
-      ? "pending"
-      : tracked.sealing
-        ? "sealing"
-        : "solid";
-
+  const edgeState = disabled ? "solid" : pending ? "pending" : previous.sealing ? "sealing" : "solid";
   const completeSeal = useCallback(() => {
-    setTracked((prev) => (prev.sealing ? { ...prev, sealing: false } : prev));
+    setPrevious(prev => prev.sealing ? { ...prev, sealing: false } : prev);
   }, []);
-
   useEffect(() => {
     if (edgeState !== "sealing") return;
     const timer = window.setTimeout(completeSeal, SEAL_FALLBACK_MS);
@@ -62,42 +39,27 @@ export function usePendingEdgeState(
   return { edgeState, completeSeal };
 }
 
-export function PendingEdgeOverlay({
-  state,
-  solidTone = "bubble",
-  inset = "inset-0",
-  onSealEnd,
-}: {
+export function PendingEdgeOverlay({ state, solidTone = "bubble", inset = "inset-0", onSealEnd }: {
   state: PendingEdgeState;
   solidTone?: "bubble" | "card" | "media";
   inset?: string;
   onSealEnd?: () => void;
 }) {
   if (state === "solid") return null;
-
+  const sealing = state === "sealing";
   return (
-    <span
-      aria-hidden="true"
-      data-pending-edge-overlay={state}
-      data-solid-tone={solidTone}
+    <span aria-hidden="true" data-pending-edge-overlay={state} data-solid-tone={solidTone}
       className={cn("pending-edge-overlay", inset)}
-      onAnimationEnd={(event) => {
-        if (
-          state === "sealing" &&
-          (event.animationName === "pending-edge-seal" ||
-            event.animationName === "pending-edge-fade-out")
-        ) {
+      onAnimationEnd={({ animationName }) => {
+        if (sealing && (animationName === "pending-edge-seal" || animationName === "pending-edge-fade-out")) {
           onSealEnd?.();
         }
-      }}
-    >
+      }}>
       <span className="pending-edge-layer pending-edge-layer-dashed" />
-      {state === "sealing" ? (
-        <>
-          <span className="pending-edge-layer pending-edge-layer-solid" />
-          <span className="pending-edge-layer pending-edge-layer-sheen" />
-        </>
-      ) : null}
+      {sealing && <>
+        <span className="pending-edge-layer pending-edge-layer-solid" />
+        <span className="pending-edge-layer pending-edge-layer-sheen" />
+      </>}
     </span>
   );
 }

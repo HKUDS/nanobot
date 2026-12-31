@@ -7,15 +7,16 @@ import json
 import socket
 import ssl
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Self, TypeGuard, cast
+from typing import Any, Literal, Self, cast
 from urllib.parse import urlsplit, urlunsplit
 from weakref import WeakSet
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 from websockets.asyncio.server import Server, ServerConnection, serve, unix_serve
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request as WsRequest
@@ -29,6 +30,7 @@ from nanobot.channels.websocket.binary_http import BinaryHTTPBridge
 from nanobot.config_base import Base
 from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.session.display_history import MAX_HISTORY_FACT_BYTES
+from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
 from nanobot.webui.gateway_services import GatewayServices
 from nanobot.webui.http_utils import (
     normalize_config_path as _normalize_config_path,
@@ -41,26 +43,19 @@ from nanobot.webui.http_utils import (
 )
 from nanobot.webui.inbound_commands import WebUICommandRouter
 from nanobot.webui.outbound_delivery import ChatAudience, WebUIAudience, WebUIOutboundDelivery
-from nanobot.webui.session_identity import is_valid_webui_chat_id
 from nanobot.webui.websocket_logging import websockets_server_logger
 
-# Plain HTTP WebUI routes also run through websockets.process_request.
 _WEBUI_HTTP_OPEN_TIMEOUT_S = 360.0
+_DEVICE_CHECK_INTERVAL_S = 1.0
 _LISTENER_CHECK_INTERVAL_S = 0.5
 _LISTENER_STABLE_AFTER_S = 30.0
 _LISTENER_RESTART_BACKOFF_S = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
 
-# Outbound delivery is isolated per connection.  A bounded queue keeps a slow
-# or suspended terminal from retaining an unbounded stream in server memory.
 _OUTBOUND_QUEUE_MAX_FRAMES = 256
-# An idle writer can admit one full-size display-history fact.
 _OUTBOUND_QUEUE_MAX_BYTES = MAX_HISTORY_FACT_BYTES
 _OUTBOUND_SEND_TIMEOUT_S = 10.0
 _OUTBOUND_CLOSE_TIMEOUT_S = 1.0
 
-# A bind conflict or invalid address needs operator action and must not be
-# retried forever. These errors can be caused by a transient local network
-# interruption and are safe to retry at the channel boundary.
 _RECOVERABLE_LISTENER_ERRNOS = {
     getattr(socket, name)
     for name in (
@@ -76,14 +71,14 @@ _RECOVERABLE_LISTENER_ERRNOS = {
     if hasattr(socket, name)
 }
 _RECOVERABLE_LISTENER_WINERRORS = {
-    64,  # ERROR_NETNAME_DELETED / "The specified network name is no longer available."
-    995,  # ERROR_OPERATION_ABORTED
-    10050,  # WSAENETDOWN
-    10052,  # WSAENETRESET
-    10053,  # WSAECONNABORTED
-    10054,  # WSAECONNRESET
-    10060,  # WSAETIMEDOUT
-    10065,  # WSAEHOSTUNREACH
+    64,
+    995,
+    10050,
+    10052,
+    10053,
+    10054,
+    10060,
+    10065,
 }
 
 
@@ -123,14 +118,23 @@ class TrustedProxyAuthConfig(Base):
             try:
                 network = ipaddress.ip_network(value, strict=False)
             except ValueError as exc:
-                raise ValueError(f"invalid trusted proxy CIDR: {value!r}") from exc
+                raise PydanticCustomError(
+                    "trusted_peer_cidr_invalid",
+                    "trustedPeerCidrs entries must be valid IP or CIDR networks",
+                ) from exc
             if network.prefixlen == 0:
-                raise ValueError("universal trusted proxy CIDRs are not allowed")
+                raise PydanticCustomError(
+                    "trusted_peer_cidr_universal",
+                    "Universal trustedPeerCidrs entries are not allowed",
+                )
             if isinstance(network, ipaddress.IPv6Network):
                 mapped_start = ipaddress.IPv6Address("::ffff:0:0")
                 mapped_end = ipaddress.IPv6Address("::ffff:ffff:ffff")
                 if mapped_start in network and mapped_end in network:
-                    raise ValueError("trusted proxy CIDRs must not cover all IPv4-mapped addresses")
+                    raise PydanticCustomError(
+                        "trusted_peer_cidr_ipv4_mapped",
+                        "trustedPeerCidrs must not cover all IPv4-mapped addresses",
+                    )
             normalized.append(network.with_prefixlen)
         return normalized
 
@@ -139,11 +143,15 @@ class TrustedProxyAuthConfig(Base):
     def validate_assertion_header(cls, value: str) -> str:
         value = value.strip()
         if not value or any(char.isspace() or ord(char) < 0x21 for char in value):
-            raise ValueError("assertion_header must be a valid HTTP header name")
+            raise PydanticCustomError(
+                "assertion_header_invalid",
+                "assertionHeader must be a valid HTTP header name",
+            )
         if _is_routing_assertion_header(value):
-            raise ValueError(
-                "assertion_header must identify a proxy-generated authentication assertion, "
-                "not a routing or client metadata header"
+            raise PydanticCustomError(
+                "assertion_header_routing",
+                "assertionHeader must identify a proxy-generated authentication assertion, "
+                "not a routing or client metadata header",
             )
         return value
 
@@ -191,8 +199,6 @@ class WebSocketConfig(Base):
     websocket_requires_token: bool = True
     allow_from: list[str] = Field(default_factory=lambda: ["*"])
     streaming: bool = True
-    # Keep the existing configurable guard (also used for non-attachment
-    # frames and older clients). HTTP attachments are outside this limit.
     max_message_bytes: int = Field(default=37_748_736, ge=1024, le=41_943_040)
     ping_interval_s: float = Field(default=20.0, ge=5.0, le=300.0)
     ping_timeout_s: float = Field(default=20.0, ge=5.0, le=300.0)
@@ -206,17 +212,23 @@ class WebSocketConfig(Base):
         if not value:
             return ""
         if "\x00" in value:
-            raise ValueError("unix_socket_path must not contain NUL bytes")
+            raise PydanticCustomError(
+                "unix_socket_path_nul",
+                "unixSocketPath must not contain NUL bytes",
+            )
         path = Path(value).expanduser()
         if not path.is_absolute():
-            raise ValueError("unix_socket_path must be an absolute path")
+            raise PydanticCustomError(
+                "unix_socket_path_relative",
+                "unixSocketPath must be an absolute path",
+            )
         return str(path)
 
     @field_validator("path")
     @classmethod
     def path_must_start_with_slash(cls, value: str) -> str:
         if not value.startswith("/"):
-            raise ValueError('path must start with "/"')
+            raise PydanticCustomError("ws_path_leading_slash", 'path must start with "/"')
         return _normalize_config_path(value)
 
     @field_validator("token_issue_path")
@@ -226,7 +238,10 @@ class WebSocketConfig(Base):
         if not value:
             return ""
         if not value.startswith("/"):
-            raise ValueError('token_issue_path must start with "/"')
+            raise PydanticCustomError(
+                "token_issue_path_leading_slash",
+                'tokenIssuePath must start with "/"',
+            )
         return _normalize_config_path(value)
 
     @field_validator("public_ws_url")
@@ -244,7 +259,10 @@ class WebSocketConfig(Base):
             or parsed.query
             or parsed.fragment
         ):
-            raise ValueError("public_ws_url must be an absolute ws:// or wss:// URL without credentials")
+            raise PydanticCustomError(
+                "public_ws_url_format",
+                "publicWsUrl must be an absolute ws:// or wss:// URL without credentials",
+            )
         return urlunsplit(
             (parsed.scheme, parsed.netloc, _normalize_config_path(parsed.path or "/"), "", "")
         )
@@ -252,7 +270,10 @@ class WebSocketConfig(Base):
     @model_validator(mode="after")
     def public_ws_url_matches_path(self) -> Self:
         if self.public_ws_url and urlsplit(self.public_ws_url).path != _normalize_config_path(self.path):
-            raise ValueError("public_ws_url path must match path")
+            raise PydanticCustomError(
+                "public_ws_url_matches_path",
+                "publicWsUrl path must match path",
+            )
         return self
 
     @model_validator(mode="after")
@@ -260,7 +281,10 @@ class WebSocketConfig(Base):
         if not self.token_issue_path:
             return self
         if _normalize_config_path(self.token_issue_path) == _normalize_config_path(self.path):
-            raise ValueError("token_issue_path must differ from path (the WebSocket upgrade path)")
+            raise PydanticCustomError(
+                "token_issue_path_differs_from_ws_path",
+                "tokenIssuePath must differ from path (the WebSocket upgrade path)",
+            )
         return self
 
     @model_validator(mode="after")
@@ -269,9 +293,12 @@ class WebSocketConfig(Base):
             return self
         if self.token.strip() or self.token_issue_secret.strip() or self.trusted_proxy_auth is not None:
             return self
-        raise ValueError(
-            "host is 0.0.0.0 (all interfaces) but neither token, token_issue_secret, "
-            "nor trusted_proxy_auth is set — set one to prevent unauthenticated access"
+        bind_host = "0.0.0.0" if self.host == "0.0.0.0" else "::"
+        raise PydanticCustomError(
+            "wildcard_host_requires_auth",
+            "host is {bind_host} (all interfaces) but neither token, tokenIssueSecret, "
+            "nor trustedProxyAuth is set — set one to prevent unauthenticated access",
+            {"bind_host": bind_host},
         )
 
 
@@ -295,10 +322,6 @@ def _parse_inbound_payload(raw: str) -> str | None:
     return text
 
 
-def _is_valid_chat_id(value: Any) -> TypeGuard[str]:  # pyright: ignore[reportUnusedFunction]
-    return is_valid_webui_chat_id(value)
-
-
 def _parse_envelope(raw: str) -> dict[str, Any] | None:
     text = raw.strip()
     if not text.startswith("{"):
@@ -317,7 +340,7 @@ def _parse_envelope(raw: str) -> dict[str, Any] | None:
 
 
 class _ListenerUnavailableError(OSError):
-    """Raised when a previously bound listener loses its serving socket."""
+    pass
 
 
 @dataclass(slots=True)
@@ -325,6 +348,7 @@ class _OutboundFrame:
     raw: str
     utf8_bytes: int
     label: str
+    on_sent: Callable[[], None] | None = None
 
 
 @dataclass(slots=True)
@@ -336,8 +360,6 @@ class _ConnectionOutbound:
 
 
 class WebSocketChannel(BaseChannel):
-    """Run a local WebSocket server; forward text/JSON messages to the message bus."""
-
     name = "websocket"
     display_name = "WebSocket"
 
@@ -347,17 +369,16 @@ class WebSocketChannel(BaseChannel):
         bus: MessageBus,
         *,
         gateway: GatewayServices,
+        listener_socket: socket.socket | None = None,
     ):
         if isinstance(config, dict):
             config = WebSocketConfig.model_validate(config)
         super().__init__(config, bus)
         self.config: WebSocketConfig = config
+        self._listener_socket = listener_socket
         self._subs: dict[str, set[ServerConnection]] = {}
-        # connection -> chat_ids it is subscribed to (O(1) cleanup on disconnect).
         self._conn_chats: dict[ServerConnection, set[str]] = {}
-        # connection -> default chat_id for legacy frames that omit routing.
         self._conn_default: dict[ServerConnection, str] = {}
-        # Connections authenticated with a one-time token from /webui/bootstrap.
         self._webui_connections = gateway.endpoint.webui_connections
         self._stop_event: asyncio.Event | None = None
         self._server_task: asyncio.Task[None] | None = None
@@ -368,22 +389,25 @@ class WebSocketChannel(BaseChannel):
 
         self.gateway = gateway
         self._uploads = gateway.uploads
+        dialogues = ActiveDialogueFeed(
+            gateway.session_manager, gateway.settings.config.path.parent / "webui" / "active-dialogues.json",
+            self._webui_connections, self.webui_send_event,
+        )
         self._outbound = WebUIOutboundDelivery(
             self,
             media=gateway.media,
             transcripts=gateway.transcripts,
             temporary_chats=gateway.temporary_chats,
             session_projection=gateway.session_projection,
+            dialogues=dialogues,
         )
-        self._commands = WebUICommandRouter(self, gateway, outbound=self._outbound)
+        self._commands = WebUICommandRouter(self, gateway, outbound=self._outbound, dialogues=dialogues)
 
 
     def webui_subscribers(self, chat_id: str) -> tuple[ServerConnection, ...]:
-        """Return a stable snapshot of one chat's transport subscribers."""
         return tuple(self._subs.get(chat_id, ()))
 
     def webui_recipients(self, audience: WebUIAudience) -> tuple[ServerConnection, ...]:
-        """Snapshot the selected audience without interpreting its public frames."""
         if isinstance(audience, ChatAudience):
             return self.webui_subscribers(audience.chat_id)
         if audience == "authenticated_webui":
@@ -416,8 +440,9 @@ class WebSocketChannel(BaseChannel):
         raw: str,
         *,
         label: str = "",
+        on_sent: Callable[[], None] | None = None,
     ) -> None:
-        await self._safe_send_to(connection, raw, label=label)
+        await self._safe_send_to(connection, raw, label=label, on_sent=on_sent)
 
     async def webui_dispatch_message(
         self,
@@ -430,9 +455,12 @@ class WebSocketChannel(BaseChannel):
         is_dm: bool,
         require_existing_session: bool,
         session_generation: str | None,
+        session_key: str | None = None,
     ) -> None:
         await self._handle_message(
             sender_id=sender_id,
+            session_key=session_key,
+            assign_input_id=session_key is not None,
             chat_id=chat_id,
             content=content,
             media=media,
@@ -517,50 +545,27 @@ class WebSocketChannel(BaseChannel):
 
 
     async def _dispatch_http(self, connection: ServerConnection, request: WsRequest) -> Any:
-        """Compatibility proxy for the externally composed gateway endpoint."""
         return await self.gateway.endpoint.process_request(
             connection,
             request,
             is_allowed=self.is_allowed,
         )
 
-    def _authorize_websocket_handshake(
-        self,
-        connection: ServerConnection,
-        query: dict[str, list[str]],
-        headers: Any = None,
-    ) -> Any:
-        """Compatibility proxy for handshake tests and integrations."""
-        return self.gateway.endpoint.authorize_websocket_handshake(
-            connection,
-            query,
-            headers,
-        )
-
 
     @staticmethod
     def _socket_is_accepting(sock: socket.socket) -> bool:
-        """Return whether a bound socket still advertises a listen capability.
-
-        ``SO_ACCEPTCONN`` is not portable: macOS/BSD raise ``OSError`` with
-        ``ENOPROTOOPT`` ("Protocol not available") for this option even on a
-        perfectly healthy listening socket. Treating that as "not serving"
-        makes the listener look permanently degraded, so the caller retries
-        forever and the channel never reaches a ready state. When the option
-        is unavailable we fall back to the file-descriptor liveness check.
-        """
         if sock.fileno() < 0:
             return False
         try:
             return bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
         except OSError as exc:
+            # macOS/BSD can reject SO_ACCEPTCONN with ENOPROTOOPT even on a healthy listener.
             if exc.errno in (errno.ENOPROTOOPT, errno.EOPNOTSUPP):
                 return True
             raise
 
     @classmethod
     def _listener_is_serving(cls, server: Server) -> bool:
-        """Return whether every bound socket still has a live listen capability."""
         try:
             sockets = server.sockets
             return bool(sockets) and server.is_serving() and all(
@@ -634,7 +639,6 @@ class WebSocketChannel(BaseChannel):
             )
 
     async def start(self) -> None:
-        await self._outbound.initialize()
         self.gateway.http.remote_instances.resume()
         from nanobot.utils.logging_bridge import redirect_lib_logging
 
@@ -656,14 +660,12 @@ class WebSocketChannel(BaseChannel):
         def process_response(
             connection: ServerConnection, _request: WsRequest, response: WsResponse,
         ) -> WsResponse:
-            # Stay synchronous: websockets sends immediately after this hook returns.
             if connection.state is not CONNECTING:
                 exc = connection.protocol.handshake_exc
                 if exc is not None:
                     connection.logger.error(
                         "opening handshake failed", exc_info=(type(exc), exc, exc.__traceback__),
                     )
-                # The request callback finished; cancel only this connection's handshake.
                 raise asyncio.CancelledError("Peer disconnected before handshake response")
             return response
 
@@ -675,7 +677,7 @@ class WebSocketChannel(BaseChannel):
         async def handle_binary(request: web.BaseRequest) -> web.StreamResponse:
             try:
                 with self.bus.admission.activity():
-                    return await self._uploads.handle(request)
+                    return await self.gateway.handle_body_request(request)
             except RuntimeMaintenanceError:
                 return web.json_response({"error": "Gateway update is being verified"}, status=503)
 
@@ -687,13 +689,36 @@ class WebSocketChannel(BaseChannel):
                 except TimeoutError:
                     pass
 
-        prune_task = asyncio.create_task(prune_uploads())
+        async def sync_mobile_devices() -> None:
+            failing = False
+            version = None
+            while not stop_event.is_set():
+                try:
+                    await self.gateway.endpoint.end_removed_devices()
+                    # Take a startup baseline, then watch only while a WebUI can receive changes.
+                    if version is None or self._webui_connections:
+                        current = await asyncio.to_thread(self.gateway.mobile_devices.file_version)
+                        if self._webui_connections and current != version:
+                            await self._outbound.pairing_changed("mobile_devices_changed")
+                        version = current
+                    failing = False
+                except Exception as exc:
+                    if not failing:
+                        self.logger.warning("Cannot sync mobile devices; revoked phones may stay connected: {}", exc)
+                    failing = True
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=_DEVICE_CHECK_INTERVAL_S)
+                except TimeoutError:
+                    pass
+
+        upkeep = [asyncio.create_task(prune_uploads()), asyncio.create_task(sync_mobile_devices())]
 
         async def runner() -> None:
             socket_path = self.config.unix_socket_path
             failures = 0
             while not stop_event.is_set():
                 server: Server | None = None
+                listener: socket.socket | None = None
                 bridge = BinaryHTTPBridge(handle_binary)
                 was_serving = False
                 started_at = 0.0
@@ -718,10 +743,14 @@ class WebSocketChannel(BaseChannel):
                         with suppress(OSError):
                             path_obj.chmod(0o600)
                     else:
+                        bind: dict[str, Any] = {"host": self.config.host, "port": self.config.port}
+                        if self._listener_socket is not None:
+                            # asyncio takes ownership and closes this socket on shutdown.
+                            listener = self._listener_socket.dup()
+                            bind = {"sock": listener}
                         server = await serve(
                             handler,
-                            self.config.host,
-                            self.config.port,
+                            **bind,
                             process_request=process_request,
                             process_response=process_response,
                             create_connection=bridge.connection_factory,
@@ -778,6 +807,8 @@ class WebSocketChannel(BaseChannel):
                     if server is not None:
                         await self._close_server(server, socket_path, bridge)
                     else:
+                        if listener is not None:
+                            listener.close()
                         await bridge.shutdown()
                     if self._server is server:
                         self._server = None
@@ -789,8 +820,9 @@ class WebSocketChannel(BaseChannel):
             await task
         finally:
             disconnect_pairing()
-            prune_task.cancel()
-            await asyncio.gather(prune_task, return_exceptions=True)
+            for upkeep_task in upkeep:
+                upkeep_task.cancel()
+            await asyncio.gather(*upkeep, return_exceptions=True)
             self._uploads.store.clear()
             self._running = False
             if self._server_task is task:
@@ -810,7 +842,6 @@ class WebSocketChannel(BaseChannel):
             client_id = client_id[:128]
 
         default_chat_id = str(uuid.uuid4())
-        from nanobot.webui.client_contract import gateway_identity
 
         try:
             await connection.send(
@@ -821,13 +852,12 @@ class WebSocketChannel(BaseChannel):
                         "client_id": client_id,
                         **({"upload": self._uploads.issue(connection)}
                            if self.is_allowed(client_id) else {}),
-                        **({"terminal": gateway_identity(self.gateway.tokens.instance_id)}
+                        **({"terminal": self.gateway.http.gateway_identity()}
                            if _query_first(query, "terminal_protocol") == "1" else {}),
                     },
                     ensure_ascii=False,
                 )
             )
-            # Register only after ready is successfully sent to avoid out-of-order sends
             self._conn_default[connection] = default_chat_id
             self._attach(connection, default_chat_id)
             await self._outbound.hydrate(default_chat_id)
@@ -848,9 +878,6 @@ class WebSocketChannel(BaseChannel):
                 content = _parse_inbound_payload(raw)
                 if content is None:
                     continue
-                # WebSocket already authenticates at handshake time (token),
-                # so pairing is not applicable. Treat as non-DM to avoid
-                # sending pairing codes to an already-authenticated client.
                 await self._commands.dispatch_legacy_message(
                     connection, client_id, default_chat_id, content,
                 )
@@ -882,9 +909,11 @@ class WebSocketChannel(BaseChannel):
     async def stop(self) -> None:
         await self.gateway.http.remote_instances.close()
         server_task = self._server_task
+        # The listener can exit before stop() while disconnected WebUI requests are still running.
         if (
             not self._running
             and server_task is None
+            and (self._stop_event is None or self._stop_event.is_set())
             and not self._connection_outbound
             and not self._outbound_retire_tasks
         ):
@@ -942,8 +971,6 @@ class WebSocketChannel(BaseChannel):
 
     @property
     def has_pending_delivery(self) -> bool:
-        # send() only enqueues a frame. buffered_bytes includes the frame that
-        # a writer has removed from its queue but has not finished transmitting.
         return bool(self._outbound_retire_tasks) or any(
             state.buffered_bytes or not state.queue.empty()
             or (state.writer is not None and not state.writer.done())
@@ -995,6 +1022,9 @@ class WebSocketChannel(BaseChannel):
                         close_reason="outbound send failed",
                     )
                     return
+                else:
+                    if frame.on_sent is not None:
+                        frame.on_sent()
                 finally:
                     state.buffered_bytes = max(0, state.buffered_bytes - frame.utf8_bytes)
         finally:
@@ -1062,6 +1092,7 @@ class WebSocketChannel(BaseChannel):
         raw: str,
         *,
         label: str = "",
+        on_sent: Callable[[], None] | None = None,
     ) -> None:
         state = self._connection_outbound.get(connection)
         if state is None or state.closing:
@@ -1084,7 +1115,7 @@ class WebSocketChannel(BaseChannel):
             await asyncio.sleep(0)
             return
         try:
-            state.queue.put_nowait(_OutboundFrame(raw, utf8_bytes, label))
+            state.queue.put_nowait(_OutboundFrame(raw, utf8_bytes, label, on_sent))
         except asyncio.QueueFull:
             self._schedule_connection_retirement(
                 connection,
@@ -1097,20 +1128,25 @@ class WebSocketChannel(BaseChannel):
             return
         state.buffered_bytes += utf8_bytes
         self._start_connection_writer(connection, state)
-        # Give an idle writer a chance to start without waiting for physical I/O.
         await asyncio.sleep(0)
 
-    async def send_command_result(self, msg: OutboundMessage) -> None:
-        await self._outbound.send(msg)
+    async def send_command_result(self, msg: OutboundMessage) -> Literal["queued"]:
+        await self.send(msg)
+        return "queued"
 
     async def send(self, msg: OutboundMessage) -> None:
-        await self._outbound.send(msg)
+        await self._outbound.deliver((msg,))
 
     def can_batch_send(self, previous: OutboundMessage, following: OutboundMessage) -> bool:
         return self._outbound.can_batch_send(previous, following)
 
     async def send_batch(self, messages: Sequence[OutboundMessage]) -> None:
-        await self._outbound.send_batch(messages)
+        await self._outbound.deliver(messages)
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        return (msg,)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         return msg
@@ -1123,7 +1159,7 @@ class WebSocketChannel(BaseChannel):
         *,
         stream_id: str | None = None,
     ) -> None:
-        await self._outbound.send_reasoning_delta(chat_id, delta, metadata, stream_id=stream_id)
+        await self._outbound.reasoning(chat_id, delta, metadata, stream_id=stream_id)
 
     async def send_reasoning_end(
         self,
@@ -1132,7 +1168,7 @@ class WebSocketChannel(BaseChannel):
         *,
         stream_id: str | None = None,
     ) -> None:
-        await self._outbound.send_reasoning_end(chat_id, metadata, stream_id=stream_id)
+        await self._outbound.reasoning(chat_id, "", metadata, stream_id=stream_id, end=True)
 
     async def send_file_edit_events(
         self,
@@ -1140,7 +1176,7 @@ class WebSocketChannel(BaseChannel):
         edits: list[dict[str, Any]],
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        await self._outbound.send_file_edit_events(chat_id, edits, metadata)
+        await self._outbound.file_edits(chat_id, edits, metadata)
 
     async def send_delta(
         self,
@@ -1153,7 +1189,7 @@ class WebSocketChannel(BaseChannel):
         resuming: bool = False,
         merge_next: bool = False,
     ) -> None:
-        await self._outbound.send_delta(
+        await self._outbound.stream(
             chat_id, delta, metadata, stream_id=stream_id,
             stream_end=stream_end, resuming=resuming, merge_next=merge_next,
         )

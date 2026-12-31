@@ -25,8 +25,6 @@ export function HistoryHydrationFixture() {
   const receiptRef = useRef<HTMLOutputElement>(null);
 
   useEffect(() => {
-    // Observers provide a wire-delivery barrier even when painting is paused.
-    // They never consume transcript replay, project events, or supply body rows.
     const observers = sessions.map(({ chatId }) => client.onChat(chatId, (event) => {
       if (!receiptRef.current) return;
       const sequence = "turn_seq" in event ? event.turn_seq ?? "-" : "-";

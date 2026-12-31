@@ -23,7 +23,6 @@ export function reconcileModelRequest(
   ])) };
 }
 
-/** Select one authoritative usage snapshot per turn, independent of text rows. */
 export function composerUsageSnapshots(
   messages: UIMessage[],
   snapshots: ReadonlyMap<string, UIModelRequestSnapshot>,
@@ -62,7 +61,6 @@ export function composerUsageSnapshots(
     if (row.role !== "assistant" || row.kind === "trace" || row.isStreaming) return [];
     return [row];
   });
-  // Proactive requests can precede any body. They need usage, not placeholder rows.
   const unanchored = Array.from(snapshots, ([turnId, snapshot]) => ({
     id: `model-request:${turnId}`, turnId, ...snapshot,
   })).filter((snapshot) => !lastRows.has(snapshot.turnId))

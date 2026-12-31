@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { ModelPresetBadge } from "@/components/thread/ModelPresetBadge";
 import { PromptNavigator } from "@/components/thread/PromptNavigator";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { loadMotionFeatures } from "@/components/ui/motion-primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { initializeI18n } from "@/i18n";
 import { installFocusModality } from "@/lib/focus-modality";
@@ -64,4 +66,10 @@ function OverlayFocusFixture() {
 }
 
 await initializeI18n();
-createRoot(document.getElementById("root")!).render(<TooltipProvider><OverlayFocusFixture /></TooltipProvider>);
+createRoot(document.getElementById("root")!).render(
+  <LazyMotion features={loadMotionFeatures}>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider><OverlayFocusFixture /></TooltipProvider>
+    </MotionConfig>
+  </LazyMotion>,
+);

@@ -1,34 +1,15 @@
-import * as React from "react";
+import { forwardRef, type InputHTMLAttributes } from "react";
+import { fieldClasses } from "./form-control";
 
-import { formControlFocusClassName } from "@/components/ui/form-control";
-import { cn } from "@/lib/utils";
+type InputProps = InputHTMLAttributes<HTMLInputElement> & { variant?: "default" | "search" };
 
-type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
-  variant?: "default" | "search";
-};
-
-const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, variant = "default", ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          "touch-text-input flex h-10 w-full rounded-full border border-input bg-background px-3 py-2 text-ui-body file:border-0 file:bg-transparent file:text-control-label placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
-          variant === "search" || type === "search"
-            ? "focus:outline-none" : formControlFocusClassName,
-          className,
-        )}
-        ref={ref}
-        {...props}
-      />
-    );
-  },
-);
+export const Input = forwardRef<HTMLInputElement, InputProps>(({ className, type, variant, ...props }, ref) => (
+  <input type={type} data-variant={variant} ref={ref}
+    className={fieldClasses(variant === "search" || type === "search" ? "search" : "input", className)} {...props} />
+));
 Input.displayName = "Input";
 
-const SearchInput = React.forwardRef<HTMLInputElement, Omit<InputProps, "variant">>(
+export const SearchInput = forwardRef<HTMLInputElement, Omit<InputProps, "variant">>(
   (props, ref) => <Input {...props} ref={ref} variant="search" />,
 );
 SearchInput.displayName = "SearchInput";
-
-export { Input, SearchInput };

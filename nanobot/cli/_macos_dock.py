@@ -1,11 +1,3 @@
-"""Windowless AppKit helper. Run as an isolated stdlib-only script, not an agent.
-
-Only the parent launcher can pass the listening socket. Its private connections
-contain browser URLs and act as lifetime leases; no configuration is persisted.
-AppKit stays on the main thread. The socket thread sleeps in select, not a GUI
-polling loop, and EOF from every launcher removes the icon.
-"""
-
 from __future__ import annotations
 
 import ctypes as c
@@ -86,8 +78,6 @@ def _serve(listener: socket.socket, address: Path, clients: _Clients, stop: Call
                     if connection is listener:
                         accept()
                     elif isinstance(connection, socket.socket):
-                        # No commands after the initial URL. EOF (including SIGKILL)
-                        # releases only this launcher's presence, never the gateway.
                         selector.unregister(connection)
                         clients.remove(connection)
                         connection.close()
@@ -98,7 +88,6 @@ def _serve(listener: socket.socket, address: Path, clients: _Clients, stop: Call
                 except BlockingIOError:
                     continue
                 try:
-                    # Serialize last-client exit against a new launcher's handshake.
                     while True:
                         try:
                             accept()
@@ -116,8 +105,6 @@ def _serve(listener: socket.socket, address: Path, clients: _Clients, stop: Call
 
 
 class _AppKit:
-    """Small, explicit Objective-C ABI adapter; no third-party bridge or compiler."""
-
     def __init__(self, icon: Path, clients: _Clients) -> None:
         self.objc = c.CDLL("/usr/lib/libobjc.A.dylib")
         self.framework = c.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
@@ -169,7 +156,7 @@ class _AppKit:
              c.c_bool, (c.c_void_p, c.c_bool)),
         ):
             wrapped = c.CFUNCTYPE(result, c.c_void_p, c.c_void_p, *arguments)(callback)
-            self.callbacks.append(wrapped)  # Objective-C does not retain Python callbacks.
+            self.callbacks.append(wrapped)
             if not self.objc.class_addMethod(delegate_class, self.selector(selector),
                                              c.cast(wrapped, c.c_void_p), signature):
                 raise OSError("Dock delegate unavailable")
@@ -205,8 +192,7 @@ class _AppKit:
 
     def send(self, target: int, selector: str, *args: object,
              types: tuple[Any, ...] = (), result: Any = c.c_void_p) -> Any:
-        # Give every objc_msgSend its actual ABI. Its variadic C declaration is
-        # not sufficient on Apple Silicon (and pointers must not truncate).
+        # On Apple Silicon, variadic arguments use a different ABI from the actual method.
         function = c.CFUNCTYPE(result, c.c_void_p, c.c_void_p, *types)(("objc_msgSend", self.objc))
         return function(target, self.selector(selector), *args)
 

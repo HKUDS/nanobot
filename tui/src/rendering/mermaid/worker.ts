@@ -1,7 +1,6 @@
 import { jsonLines, REQUEST_LIMIT } from "./protocol"
 import type { DiagramWork } from "./types"
 
-/** Engine imports stay in the owning batch; the parent retains only vectors and images. */
 export async function runDiagramWorker(): Promise<void> {
   for await (const record of jsonLines(Bun.stdin.stream(), REQUEST_LIMIT)) {
     let reply: object

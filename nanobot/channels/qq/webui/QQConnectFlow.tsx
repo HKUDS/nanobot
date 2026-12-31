@@ -9,6 +9,7 @@ import { QQConnectFlowView, useQQConnectLabels } from "./QQConnectFlowView";
 export function QQConnectFlow({
   feature,
   connectRequestId,
+  manualOpen = false,
   onOpenAdvanced,
   onFeaturesUpdate,
 }: ChannelPluginConnectFlowProps) {
@@ -23,6 +24,7 @@ export function QQConnectFlow({
       connectRequestId={connectRequestId}
       autoStart={!feature.configured}
       forceOnRepeat
+      cancelWhenHidden={manualOpen}
       labels={labels}
       onFeaturesUpdate={onFeaturesUpdate}
       renderView={(props) => <QQConnectFlowView {...props}

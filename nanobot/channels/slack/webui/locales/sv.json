@@ -1,0 +1,92 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Slack",
+    "officialLabel": "Öppna Slack-appar",
+    "actions": {
+      "slack-manifest": "Kopiera appmanifest"
+    },
+    "fields": {
+      "appToken": {
+        "label": "App-token",
+        "placeholder": "xapp-..."
+      },
+      "botToken": {
+        "label": "Bot-token",
+        "placeholder": "xoxb-..."
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "mode": {
+        "label": "Anslutningsläge",
+        "choices": {
+          "socket": "Socket Mode"
+        }
+      },
+      "webhookPath": {
+        "label": "Webhook-sökväg"
+      },
+      "replyInThread": {
+        "label": "Trådsvar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "reactEmoji": {
+        "label": "Emoji för läst"
+      },
+      "doneEmoji": {
+        "label": "Emoji för klart"
+      },
+      "includeThreadContext": {
+        "label": "Trådkontext",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "threadContextLimit": {
+        "label": "Kontextgräns"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare"
+      },
+      "groupAllowFrom": {
+        "label": "Tillåtna kanaler"
+      },
+      "groupRequireMention": {
+        "label": "Kräv omnämnande av boten i kanal",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "dm_enabled": {
+        "label": "Aktivera direktmeddelanden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "dm_policy": {
+        "label": "Direktmeddelandeåtkomst",
+        "choices": {
+          "allowlist": "Tillåtelselista",
+          "open": "Öppen"
+        }
+      },
+      "dm_allowFrom": {
+        "label": "Tillåtna DM-användare"
+      },
+      "useProxy": {
+        "label": "Använd proxy"
+      }
+    }
+  }
+}

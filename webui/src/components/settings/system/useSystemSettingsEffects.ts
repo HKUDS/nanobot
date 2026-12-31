@@ -1,217 +1,163 @@
 import { useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 
-import type { SettingsSectionKey } from "@/components/settings/contracts";
-import {
-  CLI_APPS_REFRESH_MAX_RETRIES,
-  CLI_APPS_REFRESH_RETRY_MS,
-} from "@/components/settings/system/AppsSettings";
-import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
-import {
-  fetchAutomations,
-  fetchNanobotFeatures,
-} from "@/lib/api";
+import type { SettingsModel } from "@/application/settings/settings-model";
+import { isCapabilitySection, type SettingsSectionKey } from "../contracts";
+import { CLI_APPS_REFRESH_MAX_RETRIES, CLI_APPS_REFRESH_RETRY_MS } from "./AppsSettings";
+import { catalogRequestErrorMessage } from "./catalog-request-error";
+import { registerAppsCatalogRetry } from "./systemSettingsHelpers";
+import type { SystemSettingsState } from "./useSystemSettingsState";
+import { fetchAutomations, fetchNanobotFeatures } from "@/lib/api";
+import { AUTOMATIONS_POLL_MS, rememberAutomations, settingsRevisits } from "@/lib/settings-revisits";
+import { useClient } from "@/providers/ClientProvider";
+import { usePageVisibility } from "@/hooks/usePageVisibility";
 
-interface SystemSettingsEffectsOptions {
-  state: SystemSettingsState;
-  activeSection: SettingsSectionKey;
-  getToken: () => string;
-  pageVisible: boolean;
+function useCatalogReader({ toolsCatalog, invalidation, updateApps, cliApps, mcpPresets }: SystemSettingsState,
+  source: "cli" | "mcp", enabled: boolean) {
+  const { t } = useTranslation();
+  const cli = source === "cli";
+  const pending = cli ? Boolean(cliApps?.catalog_refresh_pending) : Boolean(mcpPresets?.presets.some(
+    preset => preset.proxy_apply_status === "applying" || preset.runtime_status === "connecting",
+  ));
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    let retries = 0;
+    let readFailed = false;
+    const snapshot = toolsCatalog.getSnapshot();
+    const delay = cli ? CLI_APPS_REFRESH_RETRY_MS : 1000;
+    const fresh = cli ? toolsCatalog.cliFresh() : toolsCatalog.mcpFresh();
+    const load = cli ? toolsCatalog.loadCliApps : toolsCatalog.loadMcpPresets;
+    const refresh = async () => {
+      try {
+        await load();
+        if (cancelled) return;
+        readFailed = false;
+        if (cli) updateApps({ cliError: null });
+        if (pending && (!cli || retries++ < CLI_APPS_REFRESH_MAX_RETRIES)) timer = window.setTimeout(refresh, delay);
+      } catch (err) {
+        if (cancelled) return;
+        if (!readFailed) {
+          const message = catalogRequestErrorMessage(err, t);
+          updateApps(cli ? { cliError: message } : { mcpError: message });
+          readFailed = true;
+        }
+        if (!cli && pending) timer = window.setTimeout(refresh, 5000);
+      } finally {
+        if (!cancelled) updateApps(cli ? { cliAppsLoading: false } : { mcpPresetsLoading: false });
+      }
+    };
+    updateApps(cli ? { cliAppsLoading: !snapshot.cliApps } : { mcpPresetsLoading: !snapshot.mcpPresets });
+    if (!fresh) void refresh();
+    else if (pending) timer = window.setTimeout(refresh, delay);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cli, enabled, toolsCatalog, invalidation, pending, updateApps, t]);
 }
 
-const MCP_RUNTIME_STATUS_REFRESH_MS = 1_000;
-
-export function useSystemSettingsEffects({
-  state,
-  activeSection,
-  getToken,
-  pageVisible,
-}: SystemSettingsEffectsOptions) {
-  const {
-    setAutomations,
-    setAutomationsError,
-    setAutomationsLoading,
-    toolsCatalog,
-    toolsCatalogInvalidation,
-    setCliAppsError,
-    setCliAppsLoading,
-    setMcpError,
-    setMcpPresetsLoading,
-    setNanobotFeatures,
-    setNanobotFeaturesError,
-    setNanobotFeaturesLoading,
-  } = state;
+export function useSystemSettingsEffects(state: SystemSettingsState, activeSection: SettingsSectionKey,
+  captureCatalogRestart: SettingsModel["captureCatalogRestart"]) {
+  const { client, getToken } = useClient();
+  const pageVisible = usePageVisibility();
+  const { visit, update, updateApps, toolsCatalog } = state;
+  useEffect(() => {
+    const clear = () => updateApps({ cliError: null, mcpError: null });
+    clear();
+    return registerAppsCatalogRetry(() => {
+      clear();
+      toolsCatalog.invalidate();
+    });
+  }, [updateApps, toolsCatalog]);
+  useCatalogReader(state, "cli", activeSection === "apps");
+  useCatalogReader(state, "mcp", activeSection === "apps" && pageVisible);
 
   useEffect(() => {
-    setCliAppsError(null);
-    setMcpError(null);
-  }, [toolsCatalog]);
-
-  const cliPending = Boolean(state.cliApps?.catalog_refresh_pending);
-  const mcpConnecting = Boolean(state.mcpPresets?.presets.some(preset => preset.runtime_status === "connecting"));
-
-  useEffect(() => {
-    if (activeSection !== "apps") return;
-    let cancelled = false;
-    let retry: number | null = null;
-    let retryCount = 0;
-    const loadCliApps = (showLoading: boolean) => {
-      if (showLoading) setCliAppsLoading(true);
-      toolsCatalog.loadCliApps()
-        .then(() => {
-          if (cancelled) return;
-          if (toolsCatalog.getSnapshot().cliApps?.catalog_refresh_pending && retryCount < CLI_APPS_REFRESH_MAX_RETRIES) {
-            retryCount += 1;
-            retry = window.setTimeout(() => {
-              retry = null;
-              loadCliApps(false);
-            }, CLI_APPS_REFRESH_RETRY_MS);
-          }
-          setCliAppsError(null);
-          setCliAppsLoading(false);
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setCliAppsError((err as Error).message);
-            setCliAppsLoading(false);
-          }
-        });
-    };
-    const cached = toolsCatalog.getSnapshot().cliApps;
-    setCliAppsLoading(!cached);
-    if (!toolsCatalog.cliFresh()) loadCliApps(!cached);
-    else if (cliPending) retry = window.setTimeout(() => loadCliApps(false), CLI_APPS_REFRESH_RETRY_MS);
-    return () => {
-      cancelled = true;
-      if (retry !== null) window.clearTimeout(retry);
-    };
-  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, cliPending]);
-
-  useEffect(() => {
-    if (
-      !pageVisible
-      || !["channels", "models", "browser", "image", "voice", "memory", "capabilities", "runtime"].includes(activeSection)
-    ) {
-      return;
-    }
+    const channels = activeSection === "channels";
+    if (!pageVisible || !(channels || activeSection === "models" || activeSection === "runtime" || isCapabilitySection(activeSection))) return;
     let cancelled = false;
     let refreshing = false;
-    const refresh = async (showLoading = false): Promise<void> => {
+    let readError: string | null = null;
+    const refresh = async (initial = false) => {
       if (refreshing) return;
       refreshing = true;
-      if (showLoading) setNanobotFeaturesLoading(true);
+      const applyRestartState = captureCatalogRestart();
+      if (initial) update({ nanobotFeaturesLoading: true });
       try {
         const payload = await fetchNanobotFeatures(getToken());
-        if (!cancelled) {
-          setNanobotFeatures(payload);
-          setNanobotFeaturesError(null);
-        }
+        if (cancelled) return;
+        const recovered = readError;
+        readError = null;
+        update(prev => ({
+          nanobotFeatures: payload,
+          nanobotFeaturesError: recovered && prev.nanobotFeaturesError === recovered ? null : prev.nanobotFeaturesError,
+        }));
+        applyRestartState(payload);
       } catch (err) {
         const message = (err as Error).message;
-        if (!cancelled && message !== "HTTP 404") setNanobotFeaturesError(message);
+        if (!cancelled && message !== "HTTP 404") {
+          readError = message;
+          update({ nanobotFeaturesError: message });
+        }
       } finally {
         refreshing = false;
-        if (!cancelled && showLoading) setNanobotFeaturesLoading(false);
+        if (!cancelled && initial) update({ nanobotFeaturesLoading: false });
       }
     };
     void refresh(true);
-    const interval = activeSection === "channels"
-      ? window.setInterval(() => void refresh(false), 5000)
-      : null;
-    const refreshOnFocus = () => {
-      if (activeSection === "channels" && document.visibilityState !== "hidden") {
-        void refresh(false);
-      }
-    };
-    window.addEventListener("focus", refreshOnFocus);
-    document.addEventListener("visibilitychange", refreshOnFocus);
-    return () => {
-      cancelled = true;
-      if (interval !== null) window.clearInterval(interval);
-      window.removeEventListener("focus", refreshOnFocus);
-      document.removeEventListener("visibilitychange", refreshOnFocus);
-    };
-  }, [activeSection, getToken, pageVisible]);
-
-  useEffect(() => {
-    if (activeSection !== "apps" || !pageVisible) return;
-    let cancelled = false;
-    let retry: number | null = null;
-    const loadMcpPresets = (showLoading: boolean) => {
-      if (showLoading) setMcpPresetsLoading(true);
-      toolsCatalog.loadMcpPresets()
-        .then(() => {
-          if (cancelled) return;
-          setMcpError(null);
-          if (toolsCatalog.getSnapshot().mcpPresets?.presets.some((preset) => preset.runtime_status === "connecting")) {
-            retry = window.setTimeout(() => {
-              retry = null;
-              loadMcpPresets(false);
-            }, MCP_RUNTIME_STATUS_REFRESH_MS);
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) setMcpError((err as Error).message);
-        })
-        .finally(() => {
-          if (!cancelled && showLoading) setMcpPresetsLoading(false);
-        });
-    };
-    const cached = toolsCatalog.getSnapshot().mcpPresets;
-    setMcpPresetsLoading(!cached);
-    if (!toolsCatalog.mcpFresh()) loadMcpPresets(!cached);
-    else if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), MCP_RUNTIME_STATUS_REFRESH_MS);
-    return () => {
-      cancelled = true;
-      if (retry !== null) window.clearTimeout(retry);
-    };
-  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, pageVisible, mcpConnecting]);
-
-  const refreshAutomations = useCallback(
-    async (showLoading = false) => {
-      if (showLoading) setAutomationsLoading(true);
-      try {
-        const payload = await fetchAutomations(getToken());
-        setAutomations(payload);
-        setAutomationsError(null);
-      } catch (err) {
-        setAutomationsError((err as Error).message);
-      } finally {
-        if (showLoading) setAutomationsLoading(false);
-      }
-    },
-    [getToken],
-  );
-
-  useEffect(() => {
-    if (activeSection !== "automations" || !pageVisible) return;
-    let cancelled = false;
-    let refreshing = false;
-    const refresh = async (showLoading = false) => {
-      if (cancelled || refreshing) return;
-      refreshing = true;
-      if (showLoading) setAutomationsLoading(true);
-      try {
-        const payload = await fetchAutomations(getToken());
-        if (cancelled) return;
-        setAutomations(payload);
-        setAutomationsError(null);
-      } catch (err) {
-        if (!cancelled) setAutomationsError((err as Error).message);
-      } finally {
-        refreshing = false;
-        if (!cancelled && showLoading) setAutomationsLoading(false);
-      }
-    };
-    void refresh(true);
-    const interval = window.setInterval(() => void refresh(false), 5000);
-    const refreshOnFocus = () => void refresh(false);
-    window.addEventListener("focus", refreshOnFocus);
+    const interval = channels ? window.setInterval(refresh, 5000) : undefined;
+    const onFocus = () => { if (document.visibilityState !== "hidden") void refresh(); };
+    if (channels) {
+      window.addEventListener("focus", onFocus);
+      document.addEventListener("visibilitychange", onFocus);
+    }
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshOnFocus);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [activeSection, getToken, pageVisible]);
+  }, [activeSection, getToken, pageVisible, captureCatalogRestart, update]);
 
-  return { refreshAutomations };
+  const refreshAutomations = useCallback(async (showLoading = false) => {
+    if (!visit.mounted) return;
+    const revision = visit.automationRevision;
+    const visits = settingsRevisits(client);
+    const previous = visits.automations;
+    if (showLoading) update({ automationsLoading: true });
+    try {
+      const payload = await fetchAutomations(getToken());
+      if (visit.automationRevision !== revision || visits.automations !== previous) return;
+      update({ automations: rememberAutomations(client, payload), automationsError: null });
+    } catch (err) {
+      if (visit.automationRevision === revision) update({ automationsError: (err as Error).message });
+    } finally {
+      if (showLoading && visit.automationRevision === revision) update({ automationsLoading: false });
+    }
+  }, [client, getToken, visit, update]);
+
+  useEffect(() => {
+    if (activeSection !== "automations" || !pageVisible) return;
+    let refreshing = false;
+    const refresh = (showLoading = false) => {
+      if (refreshing) return;
+      refreshing = true;
+      void refreshAutomations(showLoading).finally(() => { refreshing = false; });
+    };
+    const last = settingsRevisits(client).automations;
+    if (last) update({ automations: last.data, automationsLoading: false });
+    if (!last || last.expires <= Date.now()) refresh(!last);
+    const interval = window.setInterval(refresh, AUTOMATIONS_POLL_MS);
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      visit.automationRevision++;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [activeSection, client, pageVisible, refreshAutomations, visit, update]);
+
+  return refreshAutomations;
 }

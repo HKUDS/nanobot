@@ -1,0 +1,23 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för WeCom",
+    "officialLabel": "Öppna konsolen för WeCom",
+    "fields": {
+      "botId": {
+        "label": "Bot-ID",
+        "placeholder": "Bot-ID för WeCom"
+      },
+      "secret": {
+        "label": "Hemlighet",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n, kommaseparerade"
+      },
+      "welcomeMessage": {
+        "label": "Välkomstmeddelande"
+      }
+    }
+  }
+}

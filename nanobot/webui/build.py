@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from nanobot.bun import BunUnavailableError, bun_environment, ensure_bun
 
-BuildMode = Literal["auto", "prompt", "warn", "skip"]
+BuildMode = Literal["auto", "warn", "skip"]
 
 _SOURCE_TOP_LEVEL_FILES = (
     "index.html",
@@ -34,13 +34,11 @@ _SOURCE_DIRS = ("src", "public")
 
 
 class WebUIBuildError(RuntimeError):
-    """Raised when the local WebUI bundle cannot be built."""
+    pass
 
 
 @dataclass(frozen=True)
 class WebUIBundleStatus:
-    """Freshness status for a source checkout's bundled WebUI assets."""
-
     source_dir: Path
     dist_dir: Path
     source_available: bool
@@ -55,28 +53,22 @@ class WebUIBundleStatus:
 
 
 def default_project_root() -> Path:
-    """Return the repository root when running from a source checkout."""
     return Path(__file__).resolve().parents[2]
 
 
-def default_webui_source_dir(project_root: Path | None = None) -> Path:
-    """Return the conventional frontend source directory for a checkout."""
-    root = project_root or default_project_root()
-    return root / "webui"
+def default_webui_source_dir() -> Path:
+    return default_project_root() / "webui"
 
 
-def default_webui_dist_dir(project_root: Path | None = None) -> Path:
-    """Return the bundled WebUI dist directory for the installed package."""
+def default_webui_dist_dir() -> Path:
     try:
         import nanobot.web as web_pkg  # type: ignore[import-not-found]
     except ImportError:
-        root = project_root or default_project_root()
-        return root / "nanobot" / "web" / "dist"
+        return default_project_root() / "nanobot" / "web" / "dist"
     return Path(web_pkg.__file__).resolve().parent / "dist"
 
 
 def iter_webui_source_files(source_dir: Path) -> list[Path]:
-    """Return WebUI source files that should make the production bundle stale."""
     files: list[Path] = []
     for name in _SOURCE_TOP_LEVEL_FILES:
         candidate = source_dir / name
@@ -88,9 +80,10 @@ def iter_webui_source_files(source_dir: Path) -> list[Path]:
             continue
         files.extend(path for path in root.rglob("*") if path.is_file())
     files.extend((source_dir.parent / "nanobot" / "command" / "locales").glob("*.json"))
-    shared_root = source_dir.parent / "packages" / "client-events"
-    if shared_root.is_dir():
-        files.extend(path for path in shared_root.rglob("*") if path.is_file())
+    for package in ("client-events", "client-core"):
+        shared_root = source_dir.parent / "packages" / package
+        if shared_root.is_dir():
+            files.extend(path for path in shared_root.rglob("*") if path.is_file())
     channel_root = source_dir.parent / "nanobot" / "channels"
     if channel_root.is_dir():
         for channel_webui in channel_root.glob("*/webui"):
@@ -103,7 +96,6 @@ def inspect_webui_bundle(
     source_dir: Path | None = None,
     dist_dir: Path | None = None,
 ) -> WebUIBundleStatus:
-    """Inspect whether a checkout's WebUI source is newer than the bundled dist."""
     resolved_source = source_dir or default_webui_source_dir()
     resolved_dist = dist_dir or default_webui_dist_dir()
     index_html = resolved_dist / "index.html"
@@ -163,7 +155,6 @@ def inspect_webui_bundle(
 
 
 def describe_webui_bundle_status(status: WebUIBundleStatus) -> str:
-    """Return a short user-facing freshness message."""
     if status.reason == "missing_dist":
         return "Bundled WebUI build is missing."
     if status.reason == "source_newer":
@@ -182,7 +173,6 @@ def build_webui_bundle(
     subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
     output: Callable[[str], None] | None = None,
 ) -> WebUIBundleStatus:
-    """Install frontend dependencies and build the WebUI bundle."""
     resolved_source = source_dir or default_webui_source_dir()
     try:
         command_runner = runner or pick_webui_build_runner() or ensure_bun(output=output or print)
@@ -191,8 +181,6 @@ def build_webui_bundle(
     using_bun = Path(command_runner).stem.lower() == "bun"
 
     _emit(output, f"Building bundled WebUI with `{command_runner}`...")
-    # Reinstall the locked tree: Bun's incremental install can retain the old
-    # hoisting layout after a source upgrade and omit new nested major versions.
     _run_frontend_command(
         [command_runner, "install", *(["--frozen-lockfile", "--force"] if using_bun else [])],
         cwd=resolved_source,
@@ -211,20 +199,16 @@ def ensure_webui_bundle(
     mode: BuildMode,
     source_dir: Path | None = None,
     dist_dir: Path | None = None,
-    confirm: Callable[[str], bool] | None = None,
     output: Callable[[str], None] | None = None,
     runner: str | None = None,
-    environ: Mapping[str, str] | None = None,
     subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
 ) -> WebUIBundleStatus:
-    """Ensure or warn about a stale WebUI bundle according to the selected mode."""
-    env = environ or os.environ
     status = inspect_webui_bundle(source_dir=source_dir, dist_dir=dist_dir)
     if not status.needs_build:
         return status
 
     detail = describe_webui_bundle_status(status)
-    if env.get("NANOBOT_SKIP_WEBUI_BUILD") == "1" or mode == "skip":
+    if os.environ.get("NANOBOT_SKIP_WEBUI_BUILD") == "1" or mode == "skip":
         _emit(output, f"Warning: {detail} Skipping WebUI build.")
         return status
 
@@ -235,15 +219,6 @@ def ensure_webui_bundle(
             "to refresh it.",
         )
         return status
-
-    if mode == "prompt":
-        if confirm is None:
-            _emit(output, f"Warning: {detail} No interactive confirmation is available.")
-            return status
-        message = "Build WebUI now? This runs `cd webui && bun run build`."
-        if not confirm(message):
-            _emit(output, "Continuing with the existing bundled WebUI build.")
-            return status
 
     try:
         return build_webui_bundle(
@@ -258,7 +233,6 @@ def ensure_webui_bundle(
 
 
 def pick_webui_build_runner() -> str | None:
-    """Pick the frontend package manager used to build the WebUI."""
     for candidate in ("bun", "npm"):
         if executable := shutil.which(candidate):
             return executable

@@ -15,8 +15,7 @@
         "label": "그룹 규칙",
         "choices": {
           "mention": "멘션만",
-          "open": "모든 메시지",
-          "allowlist": "허용 목록"
+          "open": "모든 메시지"
         }
       },
       "allowFrom": {

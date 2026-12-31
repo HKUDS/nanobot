@@ -1,5 +1,3 @@
-"""Provider compatibility decisions through the SDK and local HTTP endpoints."""
-
 import json
 
 import pytest

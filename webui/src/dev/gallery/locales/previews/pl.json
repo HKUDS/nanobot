@@ -1,0 +1,424 @@
+{
+  "goal": {
+    "title": "GoalIsland: cel",
+    "description": "Zobacz podgląd celu i jego szczegóły.",
+    "options": "Przekaż stan celu, skrócony opis, treść zadania i opcjonalne podsumowanie postępów.",
+    "state": "Stan celu",
+    "summary": "Przygotowanie wydania",
+    "objective": "Przejrzyj zmiany i sprawdź, czy wersja jest gotowa do wydania.\n\n- Sprawdź wyniki testów\n- Przejrzyj dokumentację\n- Potwierdź gotowość do wydania",
+    "recap": "Oczekiwanie na zatwierdzenie."
+  },
+  "rename": {
+    "title": "RenameDialog: zmiana nazw grup i projektów",
+    "description": "Wypróbuj okno zmiany nazwy grupy lub projektu. Nazwy tematów można zmieniać bezpośrednio na liście czatów.",
+    "options": "Komponent nadrzędny przekazuje dialogTitle, description i placeholder. Właściwość title określa wartość początkową. Funkcja onConfirm otrzymuje tytuł bez początkowych i końcowych spacji. Nie można zapisać pustego tytułu.",
+    "hint": "Po zapisaniu zmian powyżej pojawi się nowy tytuł."
+  },
+  "inlineTokens": {
+    "title": "Tokeny w tekście: polecenia i identyfikatory sesji",
+    "description": "Edytuj polecenia i identyfikatory, aby zobaczyć ich wyróżnienia. Każda sesja zachowuje swój kolor.",
+    "options": "SlashCommandText przyjmuje command, a InlineTokenHighlight przyjmuje color i treść. SessionHandleLabel ustala kolor na podstawie id.",
+    "command": "Treść polecenia",
+    "run": "Wykonaj polecenie <command/>, aby sprawdzić stan.",
+    "handle": "Identyfikator sesji",
+    "continue": "Kontynuuj pracę w sesji <session/>.",
+    "highlight": "Wspólne wyróżnienie",
+    "review": "Użyj umiejętności <skill/>, aby przejrzeć zmiany.",
+    "skill": "Umiejętność: {{name}}"
+  },
+  "sessionLinks": {
+    "selected": "Wybrana sesja: {{name}}.",
+    "hint": "Wybierz wzmiankę o sesji, aby zobaczyć komunikat."
+  },
+  "userText": {
+    "title": "UserMessageText: wzmianki w wiadomościach",
+    "description": "Edytuj wiadomość ze wzmiankami o umiejętnościach, aplikacjach, usługach MCP i sesjach.",
+    "options": "Właściwość text zawiera oryginalną wiadomość. Do rozpoznawania wzmianek służą cliApps, mcpPresets i sessionMentions. Wzmianki o umiejętnościach mają postać $name, a pozostałe @name.",
+    "message": "Treść wiadomości"
+  },
+  "capabilityTokens": {
+    "title": "CapabilityMentionToken: wzmianki o aplikacjach",
+    "description": "Porównaj wygląd wzmianek o aplikacjach, usługach MCP i sesjach podczas pisania i po wysłaniu wiadomości.",
+    "options": "Właściwość segment określa typ wzmianki (cli, mcp lub session) i jej metadane. Właściwość variant wybiera kontekst wyświetlania: composer lub message. Przykład korzysta z lokalnego pliku z logo.",
+    "position": "Miejsce wyświetlania wzmianki"
+  },
+  "productIcons": {
+    "title": "Ikony aplikacji: katalog ikon",
+    "description": "Przeglądaj ikony aplikacji, zmieniaj ich rozmiar i wybierz ikonę do wyróżnienia.",
+    "options": "Ikony przyjmują właściwości LucideProps, takie jak size, strokeWidth i className. Kolor jest dziedziczony dzięki currentColor. Przyciski mają nazwy działań dostępne dla technologii wspomagających.",
+    "size": "Rozmiar ikon",
+    "selected": "Wybrano: {{name}}"
+  },
+  "startup": {
+    "title": "StartupShell: ekran startowy",
+    "description": "Zobacz prosty ekran wyświetlany podczas nawiązywania połączenia przez aplikację.",
+    "options": "Przy włączonej opcji embedded wyświetlany jest element section, a w pozostałych przypadkach main. Atrybut aria-busy i informacja o stanie ładowania pozostają dostępne. Style ekranu pochodzą z modułu startowego aplikacji."
+  },
+  "fileActions": {
+    "title": "FileActions: menu pliku",
+    "description": "Kliknij plik prawym przyciskiem myszy, aby skopiować pełną ścieżkę, ścieżkę względną lub tekst odwołania.",
+    "options": "Właściwość path zawiera tekst odwołania, a metadata pełną ścieżkę i opcjonalnie ścieżkę względną. Galeria przekazuje metadane bez wczytywania pliku.",
+    "scope": "Położenie pliku",
+    "hint": "Aby otworzyć menu kopiowania, kliknij plik prawym przyciskiem myszy lub przenieś na niego fokus i naciśnij Shift+F10."
+  },
+  "workbench": {
+    "title": "PaneWorkbench: widok wielopanelowy",
+    "description": "Przełączaj układy, aktywuj i dodawaj panele oraz zmieniaj ich położenie i rozmiar.",
+    "options": "Komponent nadrzędny steruje właściwościami panes, activePaneKey, layout i splitRatios. Funkcja renderPane dostarcza treść, a funkcje zwrotne aktualizują lokalny stan podglądu. Na wąskich ekranach widać aktywny panel.",
+    "layout": "Układ paneli",
+    "limit": "Maksymalnie cztery panele",
+    "notes": "Notatki w panelu „{{title}}”",
+    "active": "Aktywny panel",
+    "activate": "Wybierz ten panel, aby go uaktywnić",
+    "hint": "Aktywny panel: {{title}}. Przeciągnij dolny uchwyt, aby przenieść panel, lub jego krawędzie, aby zmienić rozmiar."
+  },
+  "hostConnection": {
+    "title": "HostConnectionStatus: stan połączenia",
+    "description": "Porównaj widoki po nawiązaniu i zerwaniu połączenia, w trakcie łączenia i w razie błędu.",
+    "options": "Właściwość state określa ikonę i tekst. Opcja compact ukrywa tekst, ale zachowuje podpowiedź i informację o stanie dla technologii wspomagających.",
+    "state": "Stan połączenia",
+    "withText": "Stan z opisem",
+    "compact": "Widok kompaktowy"
+  },
+  "compatibility": {
+    "title": "HostCompatibilityDialog: zgodność wersji",
+    "description": "Sprawdź numery wersji, wskazówki dotyczące przygotowań i instrukcję aktualizacji dla każdego wyniku sprawdzania zgodności.",
+    "options": "Przekazanie właściwości profile otwiera okno. Właściwość compatibility zawiera wynik i numery wersji, a onClose zamyka okno. Komponent służy wyłącznie do wyświetlania informacji.",
+    "state": "Zgodność wersji",
+    "open": "Pokaż szczegóły zgodności"
+  },
+  "composer": {
+    "title": "ThreadComposer: pole wiadomości",
+    "description": "Spróbuj wysyłać wiadomości, załączniki, polecenia i cytaty, gdy pole jest zajęte lub nieaktywne.",
+    "options": "Po udanym wywołaniu onSend pole jest czyszczone. Właściwość isStreaming steruje zatrzymywaniem i kolejkowaniem, a variant określa styl pola w wątku (thread) lub na stronie powitalnej (hero). Wysłane treści pozostają w podglądzie.",
+    "statusCommand": "Stan sesji",
+    "statusDescription": "Pokaż bieżący stan sesji",
+    "compactCommand": "Skróć kontekst",
+    "compactDescription": "Skróć kontekst bieżącej sesji",
+    "helpCommand": "Pomoc dotycząca poleceń",
+    "helpDescription": "Pokaż dostępne polecenia",
+    "state": "Stan pola wiadomości",
+    "addQuote": "Dodaj cytat",
+    "input": "Przykładowa wiadomość",
+    "placeholder": "Wpisz wiadomość lub /, aby wyświetlić polecenia",
+    "stopped": "Zatrzymano przykładowe zadanie.",
+    "sent": "Wysłano: {{content}}{{attachments}}",
+    "attachments": " (liczba załączników: {{amount}})",
+    "hint": "Wypróbuj wysyłanie wiadomości, wybieranie załączników, zmianę modelu i otwieranie listy poleceń."
+  },
+  "modelPreset": {
+    "title": "ModelPresetBadge: profile modeli",
+    "description": "Wypróbuj menu modeli i nawigację klawiaturą. Sprawdź też widok przed konfiguracją.",
+    "options": "Właściwość modelPresets zawiera listę profili, a modelPreset i onPresetChange sterują wyborem. Opcja needsSetup pokazuje pozycję menu prowadzącą do konfiguracji.",
+    "state": "Stan pola wyboru modelu",
+    "manage": "Otwarto widok zarządzania modelami.",
+    "settings": "Otwarto ustawienia modelu.",
+    "hint": "Bieżący profil: {{preset}}. Aby zmienić profil, otwórz menu lub użyj klawiszy strzałek."
+  },
+  "usage": {
+    "title": "ComposerUsagePopover: wykorzystanie kontekstu",
+    "description": "Sprawdź wykorzystanie kontekstu i pamięci podręcznej oraz czas generowania. Zobacz też ostrzeżenia i panel wysuwany od dołu.",
+    "options": "Właściwość context określa pojemność okna kontekstu, a rounds zawiera statystyki poszczególnych tur. Opcja bottomSheet włącza panel mobilny.",
+    "state": "Stan wykorzystania kontekstu",
+    "hint": "Otwórz szczegóły, aby sprawdzić wykorzystanie kontekstu i pamięci podręcznej oraz czas generowania w każdej turze."
+  },
+  "workspace": {
+    "title": "WorkspaceControls: katalog roboczy",
+    "description": "Wybierz przykładowy projekt i zmień tryb dostępu w tym podglądzie.",
+    "options": "Właściwości scope i onChange sterują wyborem, a onLoadProjects dostarcza przykładowe katalogi. Brama ustala rzeczywiste ścieżki i egzekwuje uprawnienia.",
+    "state": "Stan katalogu roboczego"
+  },
+  "navigator": {
+    "title": "PromptNavigator: nawigacja po wiadomościach",
+    "description": "Wyszukaj wcześniejsze pytania i sprawdź działanie funkcji przejścia do pytania.",
+    "options": "Właściwość messages zawiera całą rozmowę, z której komponent wybiera pytania użytkownika. Funkcja onJumpToPrompt otrzymuje ID docelowej wiadomości.",
+    "hint": "Otwórz nawigację po wiadomościach, a następnie wyszukaj i wybierz pytanie.",
+    "empty": "Nie wybrano jeszcze pytania"
+  },
+  "header": {
+    "title": "ThreadHeader: nagłówek czatu",
+    "description": "Wypróbuj przyciski panelu bocznego, motywu, czatu tymczasowego i nawigacji po wiadomościach.",
+    "options": "Właściwości title, handle, theme i temporaryChatEnabled określają stan widoku. Funkcje zwrotne przekazują działania do komponentu nadrzędnego.",
+    "jump": "Przejście do wiadomości {{id}}",
+    "sidebar": "Zmieniono widoczność panelu bocznego",
+    "hint": "Wypróbuj działania w nagłówku",
+    "temporary": "Czat tymczasowy",
+    "regular": "Zwykły czat"
+  },
+  "messages": {
+    "title": "ThreadMessages: lista wiadomości",
+    "description": "Przejrzyj rozmowę złożoną z kilku tur. Wypróbuj menu wiadomości, tworzenie odgałęzień i cytowanie zaznaczonego tekstu.",
+    "options": "Właściwość messages zawiera wiadomości przygotowane do wyświetlenia. Funkcja onForkFromMessage otrzymuje indeks pytania użytkownika, a onQuoteSelection zaznaczony fragment odpowiedzi.",
+    "quoted": "Zacytowano: {{text}}",
+    "forked": "Utworzono odgałęzienie od pytania nr {{index}}",
+    "hint": "Otwórz menu wiadomości lub zaznacz fragment odpowiedzi i dodaj go jako cytat."
+  },
+  "viewport": {
+    "title": "ThreadViewport: przewijanie czatu",
+    "description": "Przewijaj długą rozmowę ze znacznikami pytań, nawigacją i możliwością powrotu na dół.",
+    "options": "Podgląd ma stałą wysokość. Właściwość messages zawiera historię, a ref.jumpToUserPrompt odnajduje pytanie. Właściwość emptyState określa treść widoczną w pustym czacie.",
+    "state": "Widok czatu",
+    "empty": "Napisz wiadomość, aby rozpocząć czat",
+    "hint": "Przewiń rozmowę, aby zobaczyć znaczniki pytań, lub skorzystaj z nawigacji i wróć na dół."
+  },
+  "history": {
+    "title": "ThreadHistoryStatus: stan historii",
+    "description": "Zobacz widok ładowania, początek historii i komunikaty o błędach z opcją ponowienia próby.",
+    "options": "Właściwość loading oznacza, że trwa pobieranie, exhausted wskazuje brak wcześniejszych wiadomości, a error zawiera szczegóły błędu. Funkcja onRetry ponawia wczytywanie.",
+    "state": "Stan historii",
+    "error": "Przykładowa historia jest niedostępna.",
+    "retries": "Liczba ponownych prób: {{amount}}"
+  },
+  "recovery": {
+    "title": "RecoveryNotice: wznawianie zadania",
+    "description": "Porównaj komunikaty po przerwaniu zadania, podczas wznawiania, po błędzie i przy braku możliwości wznowienia. Wypróbuj opcje „Kontynuuj” i „Zamknij”.",
+    "options": "Właściwość state zawiera bieżący stan wznawiania. Funkcje onContinue i onDismiss zwracają obiekty Promise. Obie aktualizują tylko podgląd.",
+    "state": "Stan wznawiania",
+    "continued": "Wznowiono przykładowe zadanie.",
+    "dismissed": "Zamknięto komunikat o wznawianiu.",
+    "reset": "Zresetuj podgląd",
+    "hint": "Wybierz stan wznawiania, a następnie spróbuj kontynuować zadanie lub zamknąć komunikat."
+  },
+  "sandbox": {
+    "gateway": "Przykładowa brama",
+    "unknownGateway": "Nie określono",
+    "title": "Komunikat dotyczący poleceń",
+    "description": "Porównaj komunikaty aplikacji o brakujących komponentach, niezabezpieczonych instalacjach i błędach uruchamiania.",
+    "options": "Komunikat nie przejmuje fokusu ani nie ponawia poleceń. Zmień jego stan, zamknij go i pisz dalej.",
+    "missing": "Nie znaleziono komponentu",
+    "permissions": "Instalacja wymaga uwagi",
+    "startup": "Nie można uruchomić",
+    "hint": "To tylko prezentacja komponentu. Polecenia nie są wykonywane, a ustawienia pozostają bez zmian.",
+    "settingsAction": "Wybrano ustawienia piaskownicy (wersja demonstracyjna)."
+  },
+  "fallback": {
+    "title": "ModelFallbackNotice: model zapasowy",
+    "description": "Zobacz powiadomienia o użyciu modelu zapasowego i wygaśnięciu autoryzacji. Wypróbuj przejście do ustawień i zamykanie powiadomień.",
+    "options": "Właściwość model wskazuje model zapasowy, a reauthProviderLabel podaje nazwę dostawcy, którego autoryzacja wygasła. Komponent nadrzędny przekazuje onOpenSettings i onDismiss.",
+    "state": "Stan przejścia na model zapasowy",
+    "showAgain": "Pokaż ponownie",
+    "hint": "Wypróbuj odnośnik do ustawień modelu i przycisk zamykania."
+  },
+  "compaction": {
+    "title": "ContextCompactionNotice: skracanie kontekstu",
+    "description": "Porównaj komunikaty po rozpoczęciu, pomyślnym zakończeniu, niepowodzeniu i anulowaniu skracania kontekstu.",
+    "options": "Właściwość compaction.phase określa komunikat, a announce steruje jego odczytywaniem przez czytniki ekranu.",
+    "phase": "Etap skracania kontekstu"
+  },
+  "streamError": {
+    "title": "StreamErrorNotice: błędy wiadomości",
+    "description": "Porównaj błędy związane z rozmiarem wiadomości, uprawnieniami do katalogu, odrzuceniem tury i żądaniem wysłanym do modelu.",
+    "options": "Właściwość error.kind określa treść komunikatu o błędzie, a onDismiss go zamyka.",
+    "kind": "Rodzaj błędu wiadomości"
+  },
+  "cluster": {
+    "title": "Trajektoria agenta",
+    "description": "Przeglądaj rozgałęziony graf trajektorii z rozumowaniem, równoległymi gałęziami i scaleniami podagentów, poleceniami oraz różnicami w plikach.",
+    "options": "Właściwość messages dostarcza projekcje rozumowania, zdarzeń narzędzi i edycji plików. Opcje isTurnStreaming i outcome sterują stanem aktywnym lub zatrzymanym, a komponent nadrzędny może sterować wartością expanded.",
+    "state": "Stan trajektorii",
+    "error": "Nie udało się odczytać pliku."
+  },
+  "search": {
+    "title": "WebSearchRun: przebieg wyszukiwania",
+    "description": "Sprawdź postęp wyszukiwania i źródła wyników z internetu oraz serwisu X.",
+    "options": "Właściwość run zawiera zapytanie, miejsce wyszukiwania, stan i źródła. Opcja turnActive steruje animacją trwającej operacji. Wspólne komponenty wczytują ikony witryn źródłowych.",
+    "state": "Stan wyszukiwania",
+    "source": "Źródło wyszukiwania"
+  },
+  "responseSources": {
+    "title": "FallbackResponseSources: źródła odpowiedzi",
+    "description": "Sprawdź, jakich zapasowych profili, modeli i dostawców użyto do wygenerowania wcześniejszych odpowiedzi.",
+    "options": "Właściwość sources przechowuje dane modelu z chwili udzielenia odpowiedzi. Oznaczenie pojawia się tylko przy źródłach, w których fallback ma wartość true.",
+    "hint": "Wybierz oznaczenie modelu zapasowego, aby sprawdzić, jakiego profilu, modelu i dostawcy użyto do tej odpowiedzi."
+  },
+  "filePreview": {
+    "title": "FilePreviewPanelView: zawartość pliku",
+    "description": "Porównaj podgląd tekstu, obrazów i skróconej treści oraz widoki ładowania i błędów. Wybierz obraz, aby go powiększyć.",
+    "options": "Właściwość state zawiera bieżący stan widoku, a path określa typ i nazwę pliku. Funkcje obsługujące otwieranie obrazów i błędy aktualizują podgląd.",
+    "state": "Stan podglądu pliku"
+  },
+  "session": {
+    "title": "SessionInfoPopoverView: automatyzacje sesji",
+    "description": "Przeglądaj, edytuj, wyłączaj i usuwaj zadania. Sprawdź widoki ładowania i błędów.",
+    "options": "Komponent nadrzędny przekazuje jobs, loading, loadFailed i now. Funkcje onAction i onEdit zwracają zaktualizowane zadania. Widok zarządza oknami dialogowymi, fokusem i komunikatami.",
+    "state": "Stan automatyzacji sesji",
+    "saveError": "Nie udało się zapisać przykładowej automatyzacji. Spróbuj ponownie.",
+    "providerError": "Przykładowy dostawca jest niedostępny.",
+    "saved": "Zapisano automatyzację.",
+    "openedChat": "Otwarto przykładowy czat.",
+    "openedCalendar": "Otwarto kalendarz automatyzacji.",
+    "actionError": "Nie udało się wykonać przykładowego działania. Spróbuj ponownie.",
+    "delete": "Usunięto: {{name}}",
+    "run": "Zlecono uruchomienie: {{name}}",
+    "enable": "Włączono: {{name}}",
+    "disable": "Wyłączono: {{name}}",
+    "hint": "Otwórz szczegóły sesji, aby przeglądać, włączać, wyłączać, edytować i usuwać automatyzacje."
+  },
+  "subagent": {
+    "title": "SubagentThreadView: wiadomości podagenta",
+    "description": "Przejrzyj wiadomości i tok rozumowania podagenta. Sprawdź widoki ładowania i błędu oraz wypróbuj funkcję ponawiania próby.",
+    "options": "Środowisko wykonawcze przygotowuje wiadomości do wyświetlenia. Właściwości loading i error korzystają ze wspólnego wskaźnika stanu historii, a isStreaming i activeTurnId wskazują bieżącą aktywność. Widok sam nie pobiera historii.",
+    "state": "Stan czatu podagenta"
+  },
+  "pairRoute": {
+    "title": "PairRouteSettingsView: trasa sieciowa do parowania",
+    "description": "Wybieraj trasy i zapisuj je lokalnie. Porównaj widoki podczas zapisywania, po udanym zapisie, po błędzie i po nieudanym odświeżeniu.",
+    "options": "Komponent nadrzędny zarządza właściwościami route i original. Lista routes zawiera trasy SSH. Potwierdzenie zapisu i błąd odświeżania katalogu są wyświetlane oddzielnie. Galeria i ustawienia korzystają z tego samego widoku.",
+    "state": "Stan trasy"
+  },
+  "quickPair": {
+    "title": "QuickPairSetupView: szybkie parowanie",
+    "description": "Skopiuj zaproszenie, wpisz kod połączenia i potwierdź dostęp. Wypróbuj też wybieranie istniejących hostów i ponawianie prób.",
+    "options": "Właściwość state zawiera stan parowania i widoku. Funkcje zwrotne wykonują działania, a routeSettings osadza ustawienia trasy. Galeria używa danych przykładowych i lokalnych funkcji. Za właściwe parowanie odpowiada QuickPairSetup.",
+    "state": "Etap parowania",
+    "open": "Otwórz szybkie parowanie",
+    "connected": "Wybrane połączenie: {{name}}.",
+    "ssh": "Wybrano połączenie SSH.",
+    "hint": "Przykładowe zaproszenia i kody połączenia służą tylko do prezentacji. Potwierdzenie zmienia jedynie komunikat w podglądzie."
+  },
+  "sshHost": {
+    "title": "SSHHostPickerView: adres SSH",
+    "description": "Filtruj aliasy SSH i wybieraj je klawiszami strzałek. Porównaj widoki importowania, ładowania i błędu.",
+    "options": "Właściwość discovery zawiera hosty z bieżącej konfiguracji. Komponent nadrzędny przekazuje value, busy, error i funkcje zwrotne. Opcja customConfig pozwala nadal wyszukiwać aliasy we własnej konfiguracji, a inputRef przywraca fokus po dokonaniu wyboru.",
+    "state": "Stan adresu SSH",
+    "refreshed": "Odświeżono przykładowe adresy.",
+    "entered": "Wpisano: {{value}}",
+    "hint": "Zacznij pisać, aby filtrować adresy. Użyj klawiszy strzałek, aby wybrać alias SSH."
+  },
+  "connectionBadge": {
+    "title": "ConnectionBadge: wskaźnik połączenia",
+    "description": "Porównaj kolory, animacje i opisy stanu połączenia dla technologii wspomagających.",
+    "options": "Komponent nadrzędny przekazuje właściwość status. Kontener strony subskrybuje zmiany stanu połączenia.",
+    "state": "Stan połączenia",
+    "idle": "Bezczynność",
+    "connecting": "Łączenie",
+    "open": "Połączono",
+    "reconnecting": "Ponowne łączenie",
+    "closed": "Rozłączono",
+    "error": "Błąd połączenia"
+  },
+  "hostPicker": {
+    "title": "HostSwitcherView: menu hostów",
+    "description": "Wybierz host lokalny lub jeden z przykładowych hostów. Porównaj widoki podczas oczekiwania, bez połączenia i po zwinięciu menu.",
+    "options": "Właściwość picker zawiera dane hostów i funkcje zwrotne, a status określa bieżący stan połączenia. W aplikacji HostSwitcher subskrybuje zdarzenia klienta.",
+    "state": "Stan menu hostów",
+    "offline": "Przykładowy host jest rozłączony.",
+    "manage": "Otwarto widok zarządzania połączeniami.",
+    "cancelled": "Anulowano zmianę przykładowego hosta.",
+    "selected": "Host w podglądzie: {{name}}"
+  },
+  "language": {
+    "title": "LanguageSwitcher: język interfejsu",
+    "description": "Zmień język galerii i komponentów używanych w aplikacji.",
+    "options": "Komponent korzysta z mechanizmu i18n aplikacji i preferencji językowych przeglądarki, bez udziału bramy. Ten sam komponent służy do wyboru języka u góry strony."
+  },
+  "channelMarks": {
+    "title": "Oznaczenia kanałów: ikony i awatary",
+    "description": "Zobacz tekst zastępujący awatar, ikony obszarów roboczych i symbol WebSocket.",
+    "options": "LinearAvatar przyjmuje name, url i workspace. Gdy brakuje prawidłowego obrazu, wyświetla tekst zastępczy lub ikonę.",
+    "name": "Nazwa awatara",
+    "member": "Awatar członka",
+    "workspace": "Ikona obszaru roboczego"
+  },
+  "secret": {
+    "title": "LinearSecretField: edycja poufnej wartości",
+    "description": "Edytuj, pokaż, zapisz i zastąp poufną wartość. Sprawdź, czy po nieudanym zapisie wersja robocza zostaje zachowana.",
+    "options": "Właściwość configured wskazuje, czy wartość jest już zapisana, a onSave ją zapisuje. Funkcje zwrotne w galerii aktualizują tylko stan lokalny.",
+    "state": "Stan poufnej wartości",
+    "error": "Nie udało się zapisać przykładowej wartości.",
+    "hint": "Wpisz przykładowy tekst i zapisz go lub wybierz stan błędu, aby sprawdzić, czy wersja robocza zostanie zachowana."
+  },
+  "channelHelp": {
+    "title": "LinearHelpContent: pomoc dotycząca kanału",
+    "description": "Zobacz pomoc dotyczącą kanału w menu rozwijanym używanym w aplikacji.",
+    "options": "Treść korzysta z istniejących tłumaczeń kanału. Komponent nadrzędny udostępnia kontener menu."
+  },
+  "channel": {
+    "title": "{{channel}}: konfiguracja kanału",
+    "description": "Wypróbuj formularz konfiguracji kanału używany w aplikacji i sprawdź jego różne stany.",
+    "options": "Podgląd korzysta z rejestru kanałów, kopii definicji konfiguracji z kodu w Pythonie i komponentu ChannelSetupSurfaceView z aplikacji. Wpisane dane, widoczność danych uwierzytelniających, profile, testy i przełączniki wpływają tylko na ten podgląd.",
+    "state": "Stan konfiguracji kanału",
+    "credentialsError": "Odrzucono przykładowe dane uwierzytelniające. Zmień wartości w podglądzie i spróbuj ponownie.",
+    "validation": "Konfiguracja w podglądzie"
+  },
+  "channelConnect": {
+    "state": "Stan połączenia z kanałem {{channel}}",
+    "error": "Autoryzacja jest chwilowo niedostępna. Spróbuj ponownie."
+  },
+  "qqConnect": {
+    "title": "QQConnectFlowView: łączenie z QQ za pomocą kodu QR",
+    "description": "Wypróbuj logowanie do QQ za pomocą kodu QR i ponawianie prób. Sprawdź ostrzeżenie o zastąpieniu wartości App Secret.",
+    "options": "Widok otrzymuje stan połączenia i funkcje zwrotne. Działania w podglądzie są lokalne. W aplikacji komponent główny tworzy sesje i cyklicznie sprawdza ich stan w portalu QQ."
+  },
+  "feishuConnect": {
+    "title": "FeishuConnectFlowView: autoryzacja w Feishu za pomocą kodu QR",
+    "description": "Wypróbuj autoryzację kodem QR w Feishu tak jak w aplikacji. Sprawdź widoki oczekiwania, powodzenia, wygaśnięcia, anulowania i błędów.",
+    "options": "Właściwości connect, busy i error określają stan widoku. Kody QR są generowane lokalnie. Za rozpoczęcie, anulowanie i cykliczne sprawdzanie stanu odpowiada moduł autoryzacji. Funkcje w podglądzie zmieniają tylko ten przykład."
+  },
+  "feishuAssistants": {
+    "title": "FeishuAssistantsPanelView: asystenci Feishu",
+    "description": "Przejrzyj karty asystentów, stany działania i autoryzacji, przełączniki i ustawienia zaawansowane. Wypróbuj dodawanie asystenta.",
+    "options": "Właściwości feature i instances zawierają bieżące dane asystentów. Widok zarządza wersjami roboczymi i komunikatami o zapisie. Funkcje onToggleInstance, onSaveInstance i renderConnectFlow łączą widok ze środowiskiem wykonawczym.",
+    "state": "Stan działania asystenta",
+    "error": "Asystent przestał działać. Przed ponownym uruchomieniem sprawdź jego dane uwierzytelniające.",
+    "on": "{{name}}: włączono",
+    "off": "{{name}}: wyłączono",
+    "saved": "{{name}}: zapisano pola w podglądzie ({{amount}})"
+  },
+  "whatsappConnect": {
+    "title": "WhatsAppConnectFlowView: łączenie urządzenia z WhatsApp",
+    "description": "Porównaj automatyczne łączenie, udane połączenie, wygaśnięcie kodu i błędy w uproszczonym widoku z kodem QR. Spróbuj połączyć inne konto.",
+    "options": "Podczas automatycznego łączenia i w uproszczonym układzie widok wygląda tak samo jak w aplikacji. Komponent nadrzędny steruje stanem i ponawianiem prób. W aplikacji moduł połączenia odpowiada za automatyczny start, wymuszanie ponownych prób i cykliczne sprawdzanie stanu."
+  },
+  "linearPanel": {
+    "title": "LinearPanelView: konfiguracja Linear",
+    "description": "Sprawdź szczegóły aplikacji, poufne wartości, ustawienia zaawansowane, obszary robocze, dostęp członków i autoryzację w przeglądarce.",
+    "options": "Właściwości state i workspaces zawierają bieżące dane. Funkcje zwrotne obsługują działania związane z obszarami roboczymi, zapisem i MCP. W trzech miejscach panelu osadzono widoki członków, autoryzacji i resetowania z aplikacji.",
+    "state": "Stan konfiguracji Linear",
+    "runtimeError": "Nie udało się uruchomić webhooka Linear.",
+    "saveError": "Nie udało się zapisać ustawień. Zachowano wersję roboczą.",
+    "inspectionError": "Nie udało się sprawdzić połączonych obszarów roboczych.",
+    "refreshed": "Odświeżono przykładowe obszary robocze.",
+    "removed": "Usunięto przykładowy obszar roboczy: {{name}}",
+    "mcp": "Wybrano konfigurację MCP dla Linear."
+  },
+  "linearMembers": {
+    "title": "LinearMemberAccessView: dostęp członków",
+    "description": "Wyszukuj członków i zmieniaj ich uprawnienia. Porównaj widoki podczas wczytywania i zapisywania, przy pustej liście i przy braku potwierdzenia.",
+    "options": "Właściwość snapshot zawiera potwierdzone dane członków. Moduł kanału udostępnia funkcje onLoad i onSetAllowed. Uprawnienia nadal sprawdza brama.",
+    "state": "Stan członków",
+    "loadError": "Katalog członków jest niedostępny.",
+    "saveError": "Nie potwierdzono dostępu."
+  },
+  "linearConnect": {
+    "title": "LinearConnectFlowView: autoryzacja w Linear",
+    "description": "Wypróbuj autoryzację w przeglądarce i zobacz komunikaty o oczekiwaniu. Sprawdź rozpoczęcie, anulowanie oraz zakończenie autoryzacji powodzeniem lub błędem.",
+    "options": "Widok korzysta z ChannelQrConnectFlowView. Moduł Linear odpowiada za widok autoryzacji w przeglądarce, etykiety i obsługę fokusu. W aplikacji komponent główny tworzy sesje i cyklicznie sprawdza ich stan.",
+    "state": "Etap autoryzacji",
+    "error": "Nie udało się dokończyć autoryzacji.",
+    "hint": "Odnośnik do autoryzacji i obszar roboczy to przykłady. Przyciski „Rozpocznij” i „Anuluj” zmieniają tylko etap widoczny w podglądzie."
+  },
+  "linearReset": {
+    "title": "LinearResetConnectionView: resetowanie połączenia",
+    "description": "Sprawdź, które dane są usuwane, a które pozostają. Zobacz stan w trakcie operacji i wypróbuj ponawianie po częściowym zresetowaniu.",
+    "options": "Funkcja onReset wykonuje całą operację cofnięcia dostępu i usunięcia danych. Widok obsługuje potwierdzenie, błędy, ograniczenia zamykania okna i przywracanie fokusu.",
+    "state": "Wynik resetowania",
+    "error": "Nie udało się zatrzymać kanału. Zachowano ustawienia aplikacji.",
+    "completed": "Wyczyszczono obszar roboczy i ustawienia aplikacji w podglądzie."
+  },
+  "weixinPanel": {
+    "title": "WeixinPanelView: ustawienia Weixin",
+    "description": "Sprawdź ustawienia Weixin, opcje zaawansowane, komunikaty o zapisie i ponowne logowanie po wygaśnięciu sesji.",
+    "options": "Pola pochodzą z definicji konfiguracji kanału. Widok steruje rozwijaniem sekcji i widocznością poufnych wartości. W aplikacji komponent główny obsługuje automatyczny zapis, scalanie wersji roboczych i przywracanie sesji.",
+    "state": "Stan panelu Weixin"
+  },
+  "weixinConnect": {
+    "title": "WeixinConnectFlowView: kod QR i weryfikacja w Weixin",
+    "description": "Porównaj widoki skanowania kodu QR, wpisywania kodów weryfikacyjnych, powodzenia, wygaśnięcia, anulowania i błędów połączenia.",
+    "options": "Widok otrzymuje bieżący stan połączenia i funkcje zwrotne, a przy tym zachowuje wpisany kod weryfikacyjny. Kody QR powstają w przeglądarce. W aplikacji komponent główny obsługuje autoryzację, wstrzymywanie cyklicznych zapytań, odświeżanie i anulowanie.",
+    "state": "Stan połączenia z Weixin",
+    "error": "Połączenie zostało przerwane. Spróbuj ponownie.",
+    "refreshed": "W podglądzie widać nowy kod QR.",
+    "hint": "Wpisz 123456, aby zakończyć weryfikację w podglądzie. Przy innej wartości wpisany tekst pozostanie w polu i pojawi się komunikat o błędzie."
+  }
+}

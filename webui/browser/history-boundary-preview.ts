@@ -1,8 +1,8 @@
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
 
-export type HistoryPreviewMode = "slow" | "fast" | "pages" | "error";
+type HistoryPreviewMode = "slow" | "fast" | "pages" | "error";
 
-export function historyPreviewPage(start: number): WebuiThreadPersistedPayload {
+function historyPreviewPage(start: number): WebuiThreadPersistedPayload {
   return {
     schemaVersion: 3, projection: "events",
     events: Array.from({ length: 6 }, (_, offset) => {
@@ -19,7 +19,6 @@ export function historyPreviewPage(start: number): WebuiThreadPersistedPayload {
   };
 }
 
-// Only the opt-in browser fixture uses simulated data; production requests are untouched.
 export function installHistoryBoundaryPreviewApi(mode: HistoryPreviewMode) {
   const originalFetch = window.fetch.bind(window);
   let failed = false;

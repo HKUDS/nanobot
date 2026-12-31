@@ -1,3 +1,10 @@
 :root {
   --content-column-width: 49.5rem;
+  --page-gutter: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --page-gutter: 1rem;
+  }
 }

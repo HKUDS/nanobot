@@ -14,7 +14,6 @@ _CURRENT_SOURCE: ContextVar[LLMUsageSource] = ContextVar(
 
 
 def source_from_session_key(session_key: str | None) -> LLMUsageSource:
-    """Classify a private session key without persisting that key."""
     key = session_key or ""
     if key.startswith("dream:"):
         return "dream"
@@ -33,11 +32,10 @@ def source_from_request(
     channel: str | None,
     metadata: Mapping[str, object] | None,
 ) -> LLMUsageSource:
-    """Classify a turn from trusted ingress metadata without retaining identifiers."""
     values = metadata or {}
-    if isinstance(values.get("_cron_trigger"), Mapping):
+    if values.get("_background_check") is True:
         return "cron"
-    if isinstance(values.get("_local_trigger"), Mapping):
+    if values.get("injected_event") == "subagent_result" and values.get("_delivery_run_id"):
         return "cron"
     if channel == "api":
         return "api"
@@ -60,7 +58,6 @@ def reset_llm_usage_source(token: Token[LLMUsageSource]) -> None:
 
 @contextmanager
 def llm_usage_source(source: LLMUsageSource) -> Generator[None]:
-    """Bind a coarse usage source for nested provider calls."""
     token = bind_llm_usage_source(source)
     try:
         yield

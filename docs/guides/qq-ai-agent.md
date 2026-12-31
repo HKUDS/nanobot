@@ -56,6 +56,12 @@ Omitting `allowFrom` enables pairing-only mode. A new private sender should get 
 
 </details>
 
+## Direct text replies
+
+By default, answers to private text messages appear in one bubble as nanobot writes them. QQ streams Markdown even if **Message format** is set to plain text. To wait for the full answer instead, turn off **Stream direct text replies as Markdown** in QQ settings or set `channels.qq.streaming` to `false`. Group chats, guild DMs, slash commands and requests with attachments are unchanged.
+
+Tool updates can appear separately. If QQ rejects streaming before the first update, nanobot sends a regular reply. Long answers may continue in a second message. If QQ doesn't confirm delivery, you may see an incomplete reply because nanobot won't resend the whole answer.
+
 ## Apply the settings
 
 In the WebUI, follow any restart prompt and keep the launcher running for the first test. You do not need to start another gateway. For unattended operation afterward, use [background or service mode](../cli-reference.md#gateway).
@@ -91,7 +97,7 @@ Send the message again after approval.
 ## Troubleshooting
 
 - If private messages do not arrive, confirm the sender is in the QQ bot sandbox and the gateway is running.
-- If output formatting is unreliable, keep `msgFormat` as `"plain"`.
+- For plain text in private chats, set `streaming` to `false` and `msgFormat` to `"plain"`.
 - If a first private message returns a pairing code, approve it before testing normal replies.
 - If you need QQ groups, see the Napcat section in the full chat-apps reference.
 

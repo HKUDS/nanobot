@@ -14,12 +14,15 @@
         "label": "Usuarios permitidos",
         "placeholder": "* o ID de usuario de Telegram"
       },
+      "language": {
+        "label": "Idioma de los comandos",
+        "placeholder": "Usar el de Telegram"
+      },
       "groupPolicy": {
         "label": "Reglas de grupo",
         "choices": {
           "mention": "Solo menciones",
-          "open": "Todos los mensajes",
-          "allowlist": "Lista de permitidos"
+          "open": "Todos los mensajes"
         }
       },
       "mode": {
@@ -65,6 +68,23 @@
           "true": "encendido",
           "false": "Apagado"
         }
+      },
+      "coalesceToolHints": {
+        "label": "Agrupar avisos consecutivos de herramientas",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Títulos con IA para temas privados",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Límite del título del tema (1–128 caracteres)"
       },
       "streamEditInterval": {
         "label": "Intervalo de actualización (segundos)"

@@ -215,17 +215,6 @@
     "options": "message est un UIMessage projeté par le runtime de chat. Les données et actions réseau restent hors du moteur de rendu.",
     "state": "État du message"
   },
-  "activity": {
-    "title": "Activité de l’agent",
-    "description": "Des primitives d’activité composées en une séquence en cours, terminée ou en échec.",
-    "options": "Transmettez le texte, l’état et l’ouverture contrôlée. La passerelle exécute les outils ; ces composants affichent la projection de leur état.",
-    "state": "État de l’activité",
-    "working": "Traitement en cours",
-    "details": "Détails de l’activité",
-    "collapse": "Replier",
-    "readError": "Lecture du fichier impossible",
-    "read": "Lire le code source"
-  },
   "files": {
     "title": "Modifications de fichiers",
     "description": "Références de fichiers, nombre de lignes modifiées et différences dépliables.",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "Icônes des fournisseurs",
     "description": "Comparez les tailles normale, compacte et remplie, ainsi que l’état non configuré du sélecteur.",
-    "options": "provider choisit une icône existante ; compact et fill contrôlent la taille. showBrandLogos=false utilise les icônes intégrées.",
+    "options": "provider choisit une icône existante ; compact et fill contrôlent la taille.",
     "size": "Taille des icônes"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "{{name}} ajouté",
     "signedIn": "Autorisation d’aperçu définie sur connecté",
     "signedOut": "Autorisation d’aperçu définie sur déconnecté",
-    "builtInIcons": "Utiliser les icônes intégrées",
-    "brandIcons": "Utiliser les icônes de marque",
     "configured": "Fournisseurs configurés : {{count}}",
     "providerAdded": "Fournisseur ajouté"
   },
@@ -501,9 +488,7 @@
     "error": "Impossible d’obtenir la version. Réessayez.",
     "state": "État de la version",
     "selectedLink": "Lien GitHub sélectionné",
-    "preferenceSaved": "Préférence d’exemple enregistrée ; rien ne sera installé ni redémarré.",
-    "updateRequested": "Examen de la mise à jour sélectionné ; cet aperçu n’installe ni ne redémarre rien.",
-    "dismissed": "Avis de mise à jour masqué"
+    "updateRequested": "Examen de la mise à jour sélectionné ; cet aperçu n’installe ni ne redémarre rien."
   },
   "appearance": {
     "title": "Préférences d’apparence",

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.shell import ExecTool
@@ -64,7 +65,7 @@ async def test_user_shell_uses_exec_tool_with_workspace_scope(
     scope = SimpleNamespace(project_path=tmp_path)
     loop = MagicMock()
     loop.tools.get.return_value = tool
-    loop.sessions.state.get = AsyncMock(return_value=session)
+    loop.sessions.state.get_header = AsyncMock(return_value=session)
     loop.workspace_scopes.for_turn.return_value = scope
     ctx = _context(loop, trusted=True)
     if context_session:
@@ -85,7 +86,7 @@ async def test_user_shell_reports_missing_command_or_disabled_execution(command,
     loop.tools.get.return_value = None
     response = await cmd_user_shell(_context(loop, trusted=True, command=command))
     assert ("disabled" if disabled else "Type a command") in message_text(response)
-    loop.sessions.state.get.assert_not_called()
+    loop.sessions.state.get_header.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -93,18 +94,17 @@ async def test_user_command_keeps_waiting_for_full_result_while_model_observatio
     import shlex
     import sys
 
-    from nanobot.agent.loop import AgentLoop
     from nanobot.agent.tools.exec_session import ExecSessionManager
     from nanobot.bus.queue import MessageBus
     from nanobot.security.workspace_access import default_workspace_scope
 
     manager = ExecSessionManager()
     tool = ExecTool(working_dir=str(tmp_path), session_manager=manager)
-    snippet = 'import time; print("first", flush=True); time.sleep(.15); print("last")'
+    snippet = 'import time; print("first", flush=True); time.sleep(.08); print("last")'
     command = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(snippet)}"
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "unused-model"
-    loop = AgentLoop(bus=MessageBus(), provider=provider, workspace=tmp_path)
+    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path)
     loop.tools.register(tool)
     ctx = _context(loop, trusted=True, command=command)
     scope = default_workspace_scope(tmp_path, False, source_channel="websocket")

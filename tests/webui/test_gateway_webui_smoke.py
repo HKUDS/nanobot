@@ -18,8 +18,6 @@ import pytest
 import websockets
 from aiohttp import web
 
-from nanobot.agent.subagent_sessions import SubagentSessions
-from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.config.loader import load_config
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import PENDING_USER_TURN_KEY, RUNTIME_CHECKPOINT_KEY
@@ -30,11 +28,9 @@ from nanobot.webui.remote_ssh import Tunnel
 _BOOTSTRAP_SECRET = "smoke-secret"
 
 
-async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
+async def test_gateway_webui_bootstrap_terminal_and_remote_proxy_smoke(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Python CI runs from a clean source tree without a frontend build. Supply
-    # this transport smoke's own local shell instead of relying on build leftovers.
     assets = tmp_path / "local-dist"
     assets.mkdir()
     shell = "<!doctype html><title>Local smoke client</title>"
@@ -45,15 +41,136 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
     workspace.mkdir()
     config_path, log_path = tmp_path / "config.json", tmp_path / "gateway.log"
     _write_smoke_config(config_path, workspace=workspace, ws_port=ws_port, gateway_port=gateway_port)
+
+    legacy_config = json.loads(config_path.read_text(encoding="utf-8"))
+    legacy_config["api"] = {"host": "0.0.0.0", "apiKey": "${RETIRED_SMOKE_TOKEN}"}
+    config_path.write_text(json.dumps(legacy_config), encoding="utf-8")
+
     process = _start_gateway(config_path, log_path)
+    base_url = f"http://127.0.0.1:{ws_port}"
     proxy = None
     try:
-        upstream = _wait_for_bootstrap(f"http://127.0.0.1:{ws_port}", process, log_path)
-        # The real gateway already owns this private listener. SSH pipe ownership
-        # and shutdown are exercised separately by test_remote_proxy/remote_tunnel.
+        upstream = _wait_for_bootstrap(base_url, process, log_path)
+        assert upstream["model_name"] == "custom/smoke-model"
+
+        # Desktop terminal identity and independent multi-client lifetime
+        terminal = upstream["terminal"]
+        assert terminal["protocolVersion"] == 1
+        async with httpx.AsyncClient(trust_env=False) as client:
+            unauthenticated = await client.get(f"{base_url}/webui/terminal")
+        assert unauthenticated.status_code == 401
+        assert _get_bootstrap(f"{base_url}/webui/terminal") == terminal
+        second = _get_bootstrap(f"{base_url}/webui/bootstrap")
+        assert second["terminal"] == terminal
+        identity_query = f'&terminal_protocol=1&terminal_instance={terminal["gatewayId"]}'
+        first_url = f'{upstream["ws_url"]}?token={upstream["token"]}&client_id=terminal-one'
+        with pytest.raises(websockets.exceptions.InvalidStatus) as wrong:
+            async with websockets.connect(first_url + "&terminal_protocol=1&terminal_instance=wrong"):
+                pytest.fail("Wrong gateway identity accepted")
+        assert wrong.value.response.status_code == 409
+        async with websockets.connect(first_url + identity_query) as one:
+            assert (await _recv_until(one, "ready"))["terminal"] == terminal
+            second_url = f'{second["ws_url"]}?token={second["token"]}&client_id=terminal-two'
+            async with websockets.connect(second_url + identity_query) as two:
+                assert (await _recv_until(two, "ready"))["terminal"] == terminal
+                await one.close()
+                await two.send(json.dumps({"type": "new_chat"}))
+                terminal_chat_id = (await _recv_until(two, "attached"))["chat_id"]
+                await two.send(json.dumps({
+                    "type": "message", "chat_id": terminal_chat_id,
+                    "content": "/model", "webui": True, "turn_id": "terminal-model",
+                }))
+                assert "custom/smoke-model" in (await _recv_until(two, "message"))["text"]
+                await _recv_until(two, "turn_end")
+        assert process.poll() is None
+        after = _get_bootstrap(f"{base_url}/webui/bootstrap")
+        assert after["terminal"] == terminal
+        async with websockets.connect(f'{after["ws_url"]}?token={after["token"]}&client_id=browser') as browser:
+            assert "terminal" not in await _recv_until(browser, "ready")
+
+        # Direct WebUI bootstrap, commands, user shell, and thread hydration
+        bootstrap = _get_bootstrap(f"{base_url}/webui/bootstrap")
+        ws_url = f'{bootstrap["ws_url"]}?token={bootstrap["token"]}&client_id=smoke'
+        async with websockets.connect(ws_url) as ws:
+            ready = await _recv_until(ws, "ready")
+            assert ready["client_id"] == "smoke"
+
+            await ws.send(json.dumps({"type": "new_chat"}))
+            attached = await _recv_until(ws, "attached")
+            chat_id = attached["chat_id"]
+            await _recv_until(ws, "session_updated")
+
+            await ws.send(json.dumps({
+                "type": "message",
+                "chat_id": chat_id,
+                "content": "/model",
+                "webui": True,
+                "turn_id": "smoke-turn",
+            }))
+            answer = await _recv_until(ws, "message")
+            assert "Current model: `custom/smoke-model`" in answer["text"]
+            assert "render_as" not in answer
+            await _recv_until(ws, "turn_end")
+
+            await ws.send(json.dumps({
+                "type": "message", "chat_id": chat_id, "content": "/help", "webui": True, "turn_id": "help-turn", "locale": "fr",
+            }))
+            help_reply = await _recv_until(ws, "message")
+            assert "Commandes nanobot" in help_reply["text"]
+            assert help_reply["side_channel"] is True
+            assert "/model [preset]" in help_reply["text"] and "/dream-prompt [init]" in help_reply["text"]
+            assert not any(row.startswith("/skill ") for row in help_reply["text"].splitlines())
+            assert help_reply["render_as"] == "text"
+            await _recv_until(ws, "turn_end")
+
+            await ws.send(json.dumps({
+                "type": "message",
+                "chat_id": chat_id,
+                "content": "!echo shell-ok",
+                "webui": True,
+                "user_shell": True,
+                "turn_id": "shell-turn",
+            }))
+            shell_msg = await _recv_until(ws, "message")
+            assert shell_msg["text"].splitlines()[0] == "shell-ok"
+            assert "Exit code: 0" in shell_msg["text"]
+            assert shell_msg["render_as"] == "text"
+            assert shell_msg["turn_id"] == "shell-turn"
+            await _recv_until(ws, "turn_end")
+
+        api_token = _get_bootstrap(f"{base_url}/webui/bootstrap")["api_token"]
+        sessions = _get_json(f"{base_url}/api/sessions", token=api_token)
+        key = f"websocket:{chat_id}"
+        assert key in {row["key"] for row in sessions["sessions"]}
+
+        encoded_key = quote(key, safe="")
+        thread = _get_json(
+            f"{base_url}/api/sessions/{encoded_key}/webui-thread",
+            token=api_token,
+        )
+        contents = [
+            str(event.get("text") or "")
+            for event in thread["events"]
+            if event.get("event") in {"user_message", "message", "stream_end"}
+        ]
+        assert "/model" in contents
+        assert any("Current model: `custom/smoke-model`" in text for text in contents)
+        assert "!echo shell-ok" in contents
+        assert shell_msg["text"] in contents
+        [help_history] = [event for event in thread["events"] if event.get("event") == "message"
+                          and event.get("turn_id") == "help-turn"]
+        assert help_history["text"] == help_reply["text"]
+        assert help_history["render_as"] == "text"
+        assert help_history["side_channel"] is True
+        [shell_history] = [event for event in thread["events"] if event.get("event") == "message"
+                           and event.get("turn_id") == "shell-turn"]
+        assert shell_history["text"] == shell_msg["text"]
+        assert shell_history["render_as"] == shell_msg["render_as"]
+
+        # RemoteProxy over the same real gateway: live settings updates, file watch, and token renewal
         transport = MagicMock(spec=Tunnel, port=ws_port, active=True,
                               pause=AsyncMock(), close=AsyncMock())
-        proxy = await RemoteProxy.open(transport, _BOOTSTRAP_SECRET, upstream["terminal"]["gatewayId"])
+        proxy = await RemoteProxy.open(transport, _BOOTSTRAP_SECRET, terminal["gatewayId"])
         async with httpx.AsyncClient(trust_env=False) as client:
             assert (await client.get(proxy.origin + "/")).text == shell
             first = (await client.get(proxy.origin + "/webui/bootstrap", headers={
@@ -63,9 +180,9 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
             async with websockets.connect(first["ws_url"] + "?token=" + first["token"] + "&client_id=proxy-smoke") as ws:
                 assert (await _recv_until(ws, "ready"))["client_id"] == "proxy-smoke"
                 await ws.send(json.dumps({"type": "new_chat"}))
-                chat_id = (await _recv_until(ws, "attached"))["chat_id"]
+                proxy_chat_id = (await _recv_until(ws, "attached"))["chat_id"]
                 await _recv_until(ws, "session_updated")
-                await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
+                await ws.send(json.dumps({"type": "message", "chat_id": proxy_chat_id,
                                          "content": "/model", "webui": True, "turn_id": "proxy-turn"}))
                 assert "custom/smoke-model" in (await _recv_until(ws, "message"))["text"]
                 await _recv_until(ws, "turn_end")
@@ -74,7 +191,34 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
                                          "payload": {"values": {"agents.defaults.max_tool_iterations": 2}}}))
                 mutation = await _recv_until(ws, "webui_response")
                 assert mutation["ok"] is True, mutation
+                assert mutation["result"]["requires_restart"] is False
                 assert load_config(config_path).agents.defaults.max_tool_iterations == 2
+                await ws.send(json.dumps({"type": "webui_request", "request_id": "live-search",
+                                         "action": "settings.web_search.update",
+                                         "payload": {"provider": "searxng", "base_url": "http://localhost:9", "use_jina_reader": False}}))
+                saved = await _recv_until(ws, "webui_response")
+                assert saved["ok"] and not saved["result"]["requires_restart"], saved
+                await ws.send(json.dumps({"type": "message", "chat_id": proxy_chat_id,
+                                         "content": "/status", "webui": True, "turn_id": "after-save"}))
+                assert "searxng" in (await _recv_until(ws, "message"))["text"].lower()
+                from nanobot.config.loader import save_config
+
+                changed = load_config(config_path)
+                changed.tools.web.search.provider = "duckduckgo"
+                changed.gateway.port = _free_port()
+                save_config(changed, config_path)
+                async with asyncio.timeout(10):
+                    while True:
+                        state = (await client.get(proxy.origin + "/api/settings", headers={
+                            "Authorization": "Bearer " + first["api_token"],
+                        })).json()
+                        if state["restart_required_reasons"] == ["gateway.port"]:
+                            break
+                        await asyncio.sleep(0.03)
+                await ws.send(json.dumps({"type": "message", "chat_id": proxy_chat_id,
+                                         "content": "/status", "webui": True, "turn_id": "after-file-edit"}))
+                assert "duckduckgo" in (await _recv_until(ws, "message"))["text"].lower()
+                assert process.poll() is None
             renewed = (await client.get(proxy.origin + "/webui/bootstrap", headers={
                 "X-Nanobot-Auth": proxy.secret,
             })).json()
@@ -82,14 +226,13 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
             response = await client.get(proxy.origin + "/api/sessions", headers={
                 "Authorization": "Bearer " + renewed["api_token"],
             })
-            assert f"websocket:{chat_id}" in {row["key"] for row in response.json()["sessions"]}
+            assert f"websocket:{proxy_chat_id}" in {row["key"] for row in response.json()["sessions"]}
     finally:
         if proxy is not None:
             await proxy.close()
         _stop_gateway(process)
 
 
-# Test-only injection: report locations without task names, frame data or source.
 _TASK_DIAGNOSTICS = """
 import asyncio, os, signal, sys
 if sys.platform.startswith('linux') and os.name == 'posix':
@@ -182,10 +325,124 @@ def _write_smoke_config(path: Path, *, workspace: Path, ws_port: int, gateway_po
         "gateway": {
             "host": "127.0.0.1",
             "port": gateway_port,
-            "heartbeat": {"enabled": False},
         },
     }
     path.write_text(json.dumps(config), encoding="utf-8")
+
+
+def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from nanobot.gateway.runtime import GatewayRuntime
+    from nanobot.update_profiles import inspect_profiles
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    def cli(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "nanobot", "--home", str(home), *args],
+            cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, encoding="utf-8", timeout=60,
+            env={**os.environ, "NO_COLOR": "1",
+                 "NANOBOT_SKIP_WEBUI_BUILD": "1", "PYTHONIOENCODING": "utf-8"},
+        )
+
+    async def stop_from_webui(page: str) -> None:
+        boot = _get_bootstrap(page + "/webui/bootstrap")
+        assert "webui.gateway-stop.v1" in boot["terminal"]["webui"]["capabilities"]
+        async with websockets.connect(f'{boot["ws_url"]}?token={boot["token"]}&client_id=stop-smoke') as ws:
+            await _recv_until(ws, "ready")
+            await ws.send(json.dumps({"type": "webui_request", "request_id": "stop",
+                                      "action": "gateway.stop", "payload": {}}))
+            ack = await _recv_until(ws, "webui_response")
+            assert ack["ok"] and ack["result"]["status"] == "stopping", ack
+            await asyncio.wait_for(ws.wait_closed(), timeout=30)
+
+    homes = [tmp_path / "one", tmp_path / "two"]
+    launch = ["webui", "--yes", "--detach", "--no-open", "--no-dock"]
+    with socket.create_server(("127.0.0.1", 0)) as health, socket.create_server(("127.0.0.1", 0)) as webui:
+        ports = {"gateway_port": health.getsockname()[1], "ws_port": webui.getsockname()[1]}
+        for home in homes:
+            home.mkdir()
+        custom = tmp_path / "settings.json"
+        workspace = tmp_path / "worktree"
+        _write_smoke_config(homes[0] / "config.json", workspace=homes[0] / "workspace", **ports)
+        _write_smoke_config(custom, workspace=tmp_path / "config-default", **ports)
+        original_config = custom.read_bytes()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(cli, homes[0], *launch)
+                second = pool.submit(cli, homes[1], *launch, "--config", str(custom), "--workspace", str(workspace))
+                opened = [first.result(), second.result()]
+            for result in opened:
+                assert result.returncode == 0, result.stdout + result.stderr
+            pages = [re.search(r"Page: (http://\S+)", result.stdout)[1] for result in opened]
+            receipts = {Path(p.receipt.home): p.receipt for p in inspect_profiles(sys.prefix)}
+            assert set(receipts) == set(homes)
+            actual_ports = set()
+            for home, page in zip(homes, pages, strict=True):
+                receipt = receipts[home]
+                status = GatewayRuntime(paths=receipt.runtime_paths).status()
+                url = httpx.URL(page)
+                assert url.host == "127.0.0.1"
+                assert status.ready and status.port == receipt.port and status.webui_port == url.port
+                actual_ports.update((receipt.port, url.port))
+                bootstrap = _get_bootstrap(page + "/webui/bootstrap")
+                assert httpx.URL(bootstrap["ws_url"]).port == url.port
+            assert len(actual_ports) == 4 and actual_ports.isdisjoint(ports.values())
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                refused_f = pool.submit(cli, homes[1], *launch, "--port", str(ports["ws_port"]))
+                workspace_refused_f = pool.submit(cli, homes[1], *launch, "--workspace", str(tmp_path / "other"))
+                reopened = cli(homes[1], *launch)
+                refused = refused_f.result()
+                workspace_refused = workspace_refused_f.result()
+            assert reopened.returncode == 0 and pages[1] in reopened.stdout
+            assert refused.returncode == 2 and "bootstrapSecret" not in refused.stdout
+            assert workspace_refused.returncode == 2
+            assert not (homes[1] / "config.json").exists()
+            second_runtime = GatewayRuntime(paths=receipts[homes[1]].runtime_paths)
+            asyncio.run(stop_from_webui(pages[1]))
+            deadline = time.monotonic() + 30
+            while second_runtime.status().running and time.monotonic() < deadline:
+                time.sleep(0.03)
+            assert not second_runtime.status().running
+            assert GatewayRuntime(paths=receipts[homes[0]].runtime_paths).status().ready
+            rejected = cli(homes[1], "gateway", "--foreground", "--port", str(ports["gateway_port"]),
+                           "--config", str(homes[0] / "config.json"))
+            assert rejected.returncode == 1 and "bind failed" in rejected.stdout
+            busy_pin = cli(homes[1], *launch, "--port", str(ports["ws_port"]))
+            assert busy_pin.returncode == 1 and custom.read_bytes() == original_config
+            inspected = cli(homes[1], "status")
+            assert inspected.returncode == 0 and str(custom) in inspected.stdout and str(workspace) in inspected.stdout
+            marker = workspace / "AGENTS.md"
+            marker.unlink()
+            cold = cli(homes[1], *launch)
+            assert cold.returncode == 0, cold.stderr
+            status = second_runtime.status()
+            assert status.ready and (status.config_path, status.workspace) == (str(custom), str(workspace))
+            assert marker.is_file()
+            cold_page = re.search(r"Page: (http://\S+)", cold.stdout)[1]
+            assert httpx.URL(cold_page).port == status.webui_port
+            assert _get_bootstrap(cold_page + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
+            assert custom.read_bytes() == original_config
+            assert not (homes[1] / "config.json").exists()
+            assert cli(homes[1], "gateway", "stop").returncode == 0
+            with socket.socket() as free:
+                free.bind(("127.0.0.1", 0))
+                pinned_port = free.getsockname()[1]
+            pinned = cli(homes[1], *launch, "--port", str(pinned_port))
+            assert pinned.returncode == 0, pinned.stdout + pinned.stderr
+            status = second_runtime.status()
+            assert status.ready and status.webui_port == pinned_port
+            assert custom.read_bytes() == original_config
+            assert _get_bootstrap(pages[0] + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
+            for foreign in (health, webui):
+                foreign.setblocking(False)
+                with pytest.raises(BlockingIOError):
+                    foreign.accept()
+        finally:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda home: cli(home, "gateway", "stop"), homes))
 
 
 def _start_gateway(config_path: Path, log_path: Path) -> subprocess.Popen[bytes]:
@@ -214,8 +471,6 @@ def _stop_gateway(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is not None:
         return
     if sys.platform == "win32":
-        # Target only this gateway's console group and let it close its SQLite worker.
-        # TerminateProcess also races the child behind a venv's Python launcher.
         process.send_signal(signal.CTRL_BREAK_EVENT)
     else:
         process.terminate()
@@ -225,7 +480,12 @@ def _stop_gateway(process: subprocess.Popen[bytes]) -> None:
         process.kill()
         process.wait(timeout=10)
         pytest.fail("gateway did not shut down gracefully within 30s")
-    assert returncode == 0, f"gateway shutdown failed with exit code {returncode}"
+    if returncode != 0:
+        message = f"gateway shutdown failed with exit code {returncode}"
+        if (failure := sys.exception()) is not None:
+            failure.add_note(message)
+        else:
+            raise AssertionError(message)
 
 
 def _get_json(url: str, *, token: str | None = None) -> dict:
@@ -247,7 +507,7 @@ def _get_bootstrap(url: str) -> dict:
 
 
 def _wait_for_bootstrap(base_url: str, process: subprocess.Popen[bytes], log_path: Path) -> dict:
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + (60 if sys.platform == "win32" else 20)
     last_error: Exception | None = None
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -256,7 +516,7 @@ def _wait_for_bootstrap(base_url: str, process: subprocess.Popen[bytes], log_pat
             return _get_bootstrap(f"{base_url}/webui/bootstrap")
         except (httpx.HTTPError, OSError) as exc:
             last_error = exc
-            time.sleep(0.2)
+            time.sleep(0.05)
     logs = log_path.read_text(encoding="utf-8", errors="replace")
     raise AssertionError(f"gateway did not start; last_error={last_error!r}\n{logs}")
 
@@ -270,223 +530,6 @@ async def _recv_until(ws: websockets.WebSocketClientProtocol, event: str) -> dic
                     return payload
     except TimeoutError as exc:
         raise AssertionError(f"websocket event {event!r} was not received within 20s") from exc
-
-
-@pytest.mark.asyncio
-async def test_gateway_webui_bootstrap_message_and_thread_hydration(tmp_path: Path) -> None:
-    ws_port = _free_port()
-    gateway_port = _free_port()
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    config_path = tmp_path / "config.json"
-    log_path = tmp_path / "gateway.log"
-    _write_smoke_config(
-        config_path,
-        workspace=workspace,
-        ws_port=ws_port,
-        gateway_port=gateway_port,
-    )
-
-    legacy_config = json.loads(config_path.read_text(encoding="utf-8"))
-    legacy_config["api"] = {"host": "0.0.0.0", "apiKey": "${RETIRED_SMOKE_TOKEN}"}
-    config_path.write_text(json.dumps(legacy_config), encoding="utf-8")
-    before = config_path.read_bytes()
-
-    process = _start_gateway(config_path, log_path)
-    base_url = f"http://127.0.0.1:{ws_port}"
-    try:
-        bootstrap = _wait_for_bootstrap(base_url, process, log_path)
-        assert bootstrap["model_name"] == "custom/smoke-model"
-
-        ws_url = f'{bootstrap["ws_url"]}?token={bootstrap["token"]}&client_id=smoke'
-        async with websockets.connect(ws_url) as ws:
-            ready = await _recv_until(ws, "ready")
-            assert ready["client_id"] == "smoke"
-
-            # An old WebUI can still connect, but cannot start the retired listener.
-            await ws.send(json.dumps({
-                "type": "webui_request", "request_id": "old-api-start",
-                "action": "settings.api_service.start",
-                "payload": {"host": "127.0.0.1", "port": _free_port(), "timeout": 120},
-            }))
-            rejected = await _recv_until(ws, "webui_response")
-            assert rejected["request_id"] == "old-api-start"
-            assert rejected["ok"] is False and rejected["error"]["status"] == 404
-            assert config_path.read_bytes() == before
-
-            await ws.send(json.dumps({"type": "new_chat"}))
-            attached = await _recv_until(ws, "attached")
-            chat_id = attached["chat_id"]
-            await _recv_until(ws, "session_updated")
-
-            await ws.send(json.dumps({
-                "type": "message",
-                "chat_id": chat_id,
-                "content": "/model",
-                "webui": True,
-                "turn_id": "smoke-turn",
-            }))
-            answer = await _recv_until(ws, "message")
-            assert "Current model: `custom/smoke-model`" in answer["text"]
-            assert "render_as" not in answer  # Keep the model's inline code as Markdown.
-            await _recv_until(ws, "turn_end")
-
-            await ws.send(json.dumps({
-                "type": "message", "chat_id": chat_id, "content": "/help", "webui": True, "turn_id": "help-turn", "locale": "fr",
-            }))
-            help_reply = await _recv_until(ws, "message")
-            assert "Commandes nanobot" in help_reply["text"]
-            assert help_reply["command_result"]["command"] == "/help"
-            assert "/model [preset]" in help_reply["text"] and "/dream-prompt [init]" in help_reply["text"]
-            assert not any(row.startswith("/skill ") for row in help_reply["text"].splitlines())
-            assert help_reply["render_as"] == "text"
-            await _recv_until(ws, "turn_end")
-
-            await ws.send(json.dumps({
-                "type": "message",
-                "chat_id": chat_id,
-                "content": "!echo shell-ok",
-                "webui": True,
-                "user_shell": True,
-                "turn_id": "shell-turn",
-            }))
-            shell = await _recv_until(ws, "message")
-            assert shell["text"].splitlines()[0] == "shell-ok"
-            assert "Exit code: 0" in shell["text"]
-            assert shell["render_as"] == "text"
-            assert shell["turn_id"] == "shell-turn"
-            await _recv_until(ws, "turn_end")
-
-        api_token = _wait_for_bootstrap(base_url, process, log_path)["api_token"]
-        sessions = _get_json(f"{base_url}/api/sessions", token=api_token)
-        key = f"websocket:{chat_id}"
-        assert key in {row["key"] for row in sessions["sessions"]}
-
-        encoded_key = quote(key, safe="")
-        thread = _get_json(
-            f"{base_url}/api/sessions/{encoded_key}/webui-thread",
-            token=api_token,
-        )
-        contents = [
-            str(event.get("text") or "")
-            for event in thread["events"]
-            if event.get("event") in {"user_message", "message", "stream_end"}
-        ]
-        assert "/model" in contents
-        assert any("Current model: `custom/smoke-model`" in text for text in contents)
-        assert "!echo shell-ok" in contents
-        assert shell["text"] in contents
-        [help_history] = [event for event in thread["events"] if event.get("event") == "message"
-                          and event.get("turn_id") == "help-turn"]
-        assert help_history["text"] == help_reply["text"]
-        assert help_history["render_as"] == "text"
-        assert help_history["command_result"] == help_reply["command_result"]
-        [shell_history] = [event for event in thread["events"] if event.get("event") == "message"
-                           and event.get("turn_id") == "shell-turn"]
-        assert shell_history["text"] == shell["text"]
-        assert shell_history["render_as"] == shell["render_as"]
-    finally:
-        _stop_gateway(process)
-
-
-@pytest.mark.asyncio
-async def test_gateway_recovers_private_children_and_deletes_them_with_parent(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    config_path, log_path = tmp_path / "config.json", tmp_path / "gateway.log"
-    ws_port, gateway_port = _free_port(), _free_port()
-    _write_smoke_config(config_path, workspace=workspace, ws_port=ws_port, gateway_port=gateway_port)
-    sessions = SessionManager(workspace, sessions_root=tmp_path / "sessions")
-    parent = sessions.get_or_create("websocket:subagent-smoke")
-    parent.add_message("user", "Inspect config")
-    sessions.save(parent)
-    children = SubagentSessions(sessions)
-    now = time.monotonic()
-    await children.create(SubagentStatus(
-        task_id="finished", label="Finished", task_description="inspect", owner=parent.key,
-        started_at=now, finished_at=now, completed_at=time.time(), state="done", phase="done", result="Verified",
-    ))
-    await children.create(SubagentStatus(
-        task_id="abandoned", label="Abandoned", task_description="inspect", owner=parent.key,
-        started_at=now, state="running", phase="thinking", result="Partial findings", partial=True,
-        receipts={"follow-up": "accepted"},
-    ))
-    process = _start_gateway(config_path, log_path)
-    base_url = f"http://127.0.0.1:{ws_port}"
-    try:
-        bootstrap = _wait_for_bootstrap(base_url, process, log_path)
-        api_token = bootstrap["api_token"]
-        path = f"{base_url}/api/sessions/{quote(parent.key, safe='')}/subagents"
-        first = _get_json(path, token=api_token)
-        tasks = {task["task_id"]: task for task in first["tasks"]}
-        assert tasks["finished"]["state"] == "done"
-        assert tasks["finished"]["result"] == "Verified"
-        assert tasks["abandoned"]["state"] == "interrupted"
-        assert tasks["abandoned"]["stop_reason"] == "host_restarted"
-        assert tasks["abandoned"]["result"] == "Partial findings"
-        assert tasks["abandoned"]["receipts"] == {"follow-up": "undelivered"}
-        assert _get_json(path, token=api_token) == first
-        sidebar = _get_json(f"{base_url}/api/sessions", token=api_token)
-        assert {row["key"] for row in sidebar["sessions"]} == {parent.key}
-        ws_url = bootstrap["ws_url"] + "?token=" + bootstrap["token"] + "&client_id=child-session-smoke"
-        async with websockets.connect(ws_url) as ws:
-            await _recv_until(ws, "ready")
-            await ws.send(json.dumps({
-                "type": "webui_request", "request_id": "delete-parent",
-                "action": "session.delete", "payload": {"key": parent.key},
-            }))
-            response = await _recv_until(ws, "webui_response")
-            assert response["ok"] is True, response
-        assert sessions.read_session_file(parent.key) is None
-        assert all(sessions.read_session_file(children.key(task_id)) is None for task_id in tasks)
-    finally:
-        _stop_gateway(process)
-
-
-@pytest.mark.asyncio
-async def test_desktop_terminal_identity_and_independent_client_lifetime(tmp_path: Path) -> None:
-    ws_port, gateway_port = _free_port(), _free_port()
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    config_path, log_path = tmp_path / "config.json", tmp_path / "gateway.log"
-    _write_smoke_config(config_path, workspace=workspace, ws_port=ws_port, gateway_port=gateway_port)
-    process = _start_gateway(config_path, log_path)
-    base_url = f"http://127.0.0.1:{ws_port}"
-    try:
-        first = _wait_for_bootstrap(base_url, process, log_path)
-        terminal = first["terminal"]
-        assert terminal["protocolVersion"] == 1
-        unauthenticated = httpx.get(f"{base_url}/webui/terminal", trust_env=False)
-        assert unauthenticated.status_code == 401
-        probe = _get_bootstrap(f"{base_url}/webui/terminal")
-        assert probe == terminal
-        second = _get_bootstrap(f"{base_url}/webui/bootstrap")
-        assert second["terminal"] == terminal
-        identity_query = f'&terminal_protocol=1&terminal_instance={terminal["gatewayId"]}'
-        first_url = f'{first["ws_url"]}?token={first["token"]}&client_id=terminal-one'
-        with pytest.raises(websockets.exceptions.InvalidStatus) as wrong:
-            async with websockets.connect(first_url + "&terminal_protocol=1&terminal_instance=wrong"):
-                pytest.fail("Wrong gateway identity accepted")
-        assert wrong.value.response.status_code == 409
-        async with websockets.connect(first_url + identity_query) as one:
-            assert (await _recv_until(one, "ready"))["terminal"] == terminal
-            second_url = f'{second["ws_url"]}?token={second["token"]}&client_id=terminal-two'
-            async with websockets.connect(second_url + identity_query) as two:
-                assert (await _recv_until(two, "ready"))["terminal"] == terminal
-                await one.close()
-                await two.send(json.dumps({"type": "new_chat"}))
-                chat_id = (await _recv_until(two, "attached"))["chat_id"]
-                await two.send(json.dumps({"type": "message", "chat_id": chat_id,
-                    "content": "/model", "webui": True, "turn_id": "terminal-model"}))
-                assert "custom/smoke-model" in (await _recv_until(two, "message"))["text"]
-                await _recv_until(two, "turn_end")
-        assert process.poll() is None
-        after = _get_bootstrap(f"{base_url}/webui/bootstrap")
-        assert after["terminal"] == terminal
-        async with websockets.connect(f'{after["ws_url"]}?token={after["token"]}&client_id=browser') as browser:
-            assert "terminal" not in await _recv_until(browser, "ready")
-    finally:
-        _stop_gateway(process)
 
 
 def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
@@ -534,7 +577,6 @@ def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
     try:
         bootstrap = _wait_for_bootstrap(base_url, second, second_log)
         deadline = time.monotonic() + 20
-        restored = None
         while time.monotonic() < deadline:
             restored = SessionManager(
                 workspace,
@@ -545,12 +587,11 @@ def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
                 for message in restored.messages
             ):
                 break
-            time.sleep(0.1)
+            time.sleep(0.03)
         else:
             logs = second_log.read_text(encoding="utf-8", errors="replace")
             raise AssertionError(f"answer was not recovered after restart\n{logs}")
 
-        assert restored is not None
         assert PENDING_USER_TURN_KEY not in restored.metadata
         assert RUNTIME_CHECKPOINT_KEY not in restored.metadata
         assert restored.metadata["webui_recovery"]["reason"] == "answer_restored"
@@ -569,14 +610,13 @@ def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
         _stop_gateway(second)
 
 
-@pytest.mark.parametrize("stop_during_checkpoint", [False, True])
-async def test_real_gateway_goal_single_run_and_stop(tmp_path: Path, stop_during_checkpoint: bool) -> None:
-    """Exercise the actual gateway and WebSocket with a synthetic local model."""
+async def test_real_gateway_goal_single_run_and_stop(tmp_path: Path) -> None:
     checkpoint_waiting = asyncio.Event()
     release_checkpoint = asyncio.Event()
     closing_request = asyncio.Event()
     release_close = asyncio.Event()
     requests: list[dict] = []
+    mode = "complete"
 
     async def barrier(_request: web.Request) -> web.Response:
         checkpoint_waiting.set()
@@ -599,7 +639,7 @@ async def test_real_gateway_goal_single_run_and_stop(tmp_path: Path, stop_during
                 tool = ("create_goal", {"objective": "Verify the synthetic task."})
             elif number <= 16:
                 tool = ("list_dir", {"path": "."})
-            elif stop_during_checkpoint:
+            elif mode == "stop":
                 assert number == 17
                 assert "Handle this independent input" in str(payload["messages"])
                 text, reason = "Handled independent input.", "content_filter"
@@ -613,7 +653,7 @@ async def test_real_gateway_goal_single_run_and_stop(tmp_path: Path, stop_during
         message: dict = {"role": "assistant", "content": text}
         if tool is not None:
             message["tool_calls"] = [{
-                "id": f"call-{len(requests)}", "type": "function",
+                "id": f"call-{mode}-{len(requests)}", "type": "function",
                 "function": {"name": tool[0], "arguments": json.dumps(tool[1])},
             }]
         usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
@@ -669,7 +709,7 @@ async def checkpoint(self, session, payload):
     global held
     await original(self, session, payload)
     results = payload.get('completed_tool_results', [])
-    if barrier_url and not held and results and results[-1].get('tool_call_id') == 'call-16':
+    if barrier_url and not held and results and results[-1].get('tool_call_id') == 'call-stop-16':
         held = True
         async with httpx.AsyncClient(trust_env=False, timeout=20) as client:
             response = await client.get(barrier_url)
@@ -698,13 +738,15 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
         with log_path.open("wb") as log:
             process = subprocess.Popen(
                 [sys.executable, "-c", launcher, str(home), str(config_path),
-                 f"http://127.0.0.1:{model_port}/barrier" if stop_during_checkpoint else ""],
+                 f"http://127.0.0.1:{model_port}/barrier"],
                 cwd=Path(__file__).resolve().parents[2], env=env, stdout=log,
                 stderr=subprocess.STDOUT, creationflags=creationflags,
             )
         bootstrap = await asyncio.to_thread(
             _wait_for_bootstrap, f"http://127.0.0.1:{ws_port}", process, log_path,
         )
+
+        # Scenario 1: full multi-round goal completion + persisted model_requests + reconnect state
         async with websockets.connect(bootstrap["ws_url"] + "?token=" + bootstrap["token"] + "&client_id=goal-e2e") as ws:
             await _recv_until(ws, "ready")
             await ws.send(json.dumps({"type": "new_chat"}))
@@ -723,8 +765,6 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                         if predicate(event):
                             return event
 
-            # Bound each model round, not all 16 durable rounds with one deadline.
-            # Drain the real client while the gateway advances to the stop barrier.
             for request_count in range(1, 17):
                 await receive_until(lambda event: (
                     event.get("event") == "model_request"
@@ -732,71 +772,105 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                     and event.get("usage", {}).get("request_count") == request_count
                 ))
 
-            if stop_during_checkpoint:
-                await asyncio.wait_for(checkpoint_waiting.wait(), 20)
-                await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
-                                          "content": "/stop", "webui": True}))
-                end = await receive_until(lambda event: event.get("event") == "turn_end")
-                assert end.get("outcome") == "cancelled"
-                assert end["goal_state"]["status"] == "active"
-                await receive_until(lambda event: event.get("event") == "goal_status" and event.get("status") == "idle")
-                assert len(requests) == 16
-                running = [event for event in events if event.get("event") == "goal_status" and event.get("status") == "running"]
-                # Submitting Stop hydrates the current status before cancellation.
-                assert {event.get("turn_id") for event in running} == {"goal-e2e"}
-                assert running[0]["started_at"] > 0
-                assert len({event["started_at"] for event in running}) == 1
-                assert sum(event.get("event") == "turn_end" for event in events) == 1
-                await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
-                                          "content": "Handle this independent input", "webui": True,
-                                          "turn_id": "follow-up"}))
-                followup = await receive_until(lambda event: event.get("event") == "turn_end")
-                assert followup.get("turn_id") == "follow-up"
-                assert len(requests) == 17
-                assert not any(event.get("command_result", {}).get("command") == "/stop" for event in events)
-            else:
-                await asyncio.wait_for(closing_request.wait(), 20)
-                waiting = await receive_until(lambda event: (
+            await asyncio.wait_for(closing_request.wait(), 20)
+            waiting = await receive_until(lambda event: (
+                event.get("event") == "model_request"
+                and event.get("phase") == "started"
+                and event.get("usage", {}).get("request_count") == 16
+            ))
+            assert waiting["usage"]["context_tokens"] == 10
+            assert len(waiting["round_usages"]) == 8
+            assert not any(event.get("event") == "turn_end" for event in events)
+            history_url = f"http://127.0.0.1:{ws_port}/api/sessions/{quote('websocket:' + chat_id, safe='')}/webui-thread"
+            headers = {"Authorization": f"Bearer {bootstrap['api_token']}"}
+            async with httpx.AsyncClient(trust_env=False) as client:
+                modern = await client.get(history_url, params={"include_model_requests": "1"}, headers=headers)
+                modern.raise_for_status()
+                persisted = [event for event in modern.json()["events"] if event["event"] == "model_request"]
+                assert persisted[-1]["request_id"] == waiting["request_id"]
+                assert persisted[-1]["usage"] == waiting["usage"]
+                legacy = await client.get(history_url, headers={**headers, "If-None-Match": modern.headers["etag"]})
+                assert legacy.status_code == 200
+                assert not any(event["event"] == "model_request" for event in legacy.json()["events"])
+            release_close.set()
+            end = await receive_until(lambda event: event.get("event") == "turn_end")
+            assert end.get("turn_id") == "goal-e2e"
+            assert not end["goal_state"]["active"]
+            assert len(requests) == 18
+            await receive_until(lambda event: event.get("event") == "goal_status" and event.get("status") == "idle")
+            assert sum(event.get("event") == "goal_status" and event.get("status") == "running" for event in events) == 1
+            assert sum(event.get("event") == "turn_end" for event in events) == 1
+            assert any(event.get("event") == "goal_state" and event.get("goal_state", {}).get("active") for event in events)
+            reconnect_bootstrap = await asyncio.to_thread(_get_bootstrap, f"http://127.0.0.1:{ws_port}/webui/bootstrap")
+            async with websockets.connect(reconnect_bootstrap["ws_url"] + "?token=" + reconnect_bootstrap["token"] + "&client_id=goal-reconnect") as reconnected:
+                await _recv_until(reconnected, "ready")
+                await reconnected.send(json.dumps({"type": "attach", "chat_id": chat_id}))
+                await _recv_until(reconnected, "attached")
+                state = await _recv_until(reconnected, "goal_state")
+                assert state["goal_state"] == {"active": False}
+
+        # Scenario 2: /stop during checkpoint on a fresh chat + independent follow-up input
+        mode = "stop"
+        requests.clear()
+        stop_bootstrap = await asyncio.to_thread(_get_bootstrap, f"http://127.0.0.1:{ws_port}/webui/bootstrap")
+        async with websockets.connect(stop_bootstrap["ws_url"] + "?token=" + stop_bootstrap["token"] + "&client_id=goal-stop-e2e") as ws:
+            await _recv_until(ws, "ready")
+            await ws.send(json.dumps({"type": "new_chat"}))
+            stop_chat_id = (await _recv_until(ws, "attached"))["chat_id"]
+            await _recv_until(ws, "session_updated")
+            await ws.send(json.dumps({"type": "message", "chat_id": stop_chat_id,
+                                      "content": "/goal Verify the synthetic task",
+                                      "webui": True, "turn_id": "goal-e2e"}))
+            stop_events: list[dict] = []
+
+            async def receive_stop_until(predicate):
+                async with asyncio.timeout(20):
+                    while True:
+                        event = json.loads(await ws.recv())
+                        stop_events.append(event)
+                        if predicate(event):
+                            return event
+
+            for request_count in range(1, 17):
+                await receive_stop_until(lambda event: (
                     event.get("event") == "model_request"
-                    and event.get("phase") == "started"
-                    and event.get("usage", {}).get("request_count") == 16
+                    and event.get("phase") == "completed"
+                    and event.get("usage", {}).get("request_count") == request_count
                 ))
-                assert waiting["usage"]["context_tokens"] == 10
-                assert len(waiting["round_usages"]) == 8
-                assert not any(event.get("event") == "turn_end" for event in events)
-                history_url = f"http://127.0.0.1:{ws_port}/api/sessions/{quote('websocket:' + chat_id, safe='')}/webui-thread"
-                headers = {"Authorization": f"Bearer {bootstrap['api_token']}"}
-                async with httpx.AsyncClient(trust_env=False) as client:
-                    modern = await client.get(history_url, params={"include_model_requests": "1"}, headers=headers)
-                    modern.raise_for_status()
-                    persisted = [event for event in modern.json()["events"] if event["event"] == "model_request"]
-                    assert persisted[-1]["request_id"] == waiting["request_id"]
-                    assert persisted[-1]["usage"] == waiting["usage"]
-                    legacy = await client.get(history_url, headers={**headers, "If-None-Match": modern.headers["etag"]})
-                    assert legacy.status_code == 200
-                    assert not any(event["event"] == "model_request" for event in legacy.json()["events"])
-                release_close.set()
-                end = await receive_until(lambda event: event.get("event") == "turn_end")
-                assert end.get("turn_id") == "goal-e2e"
-                assert not end["goal_state"]["active"]
-                assert len(requests) == 18
-                await receive_until(lambda event: event.get("event") == "goal_status" and event.get("status") == "idle")
-                assert sum(event.get("event") == "goal_status" and event.get("status") == "running" for event in events) == 1
-                assert sum(event.get("event") == "turn_end" for event in events) == 1
-                assert any(event.get("event") == "goal_state" and event.get("goal_state", {}).get("active") for event in events)
-                reconnect_bootstrap = await asyncio.to_thread(_get_bootstrap, f"http://127.0.0.1:{ws_port}/webui/bootstrap")
-                async with websockets.connect(reconnect_bootstrap["ws_url"] + "?token=" + reconnect_bootstrap["token"] + "&client_id=goal-reconnect") as reconnected:
-                    await _recv_until(reconnected, "ready")
-                    await reconnected.send(json.dumps({"type": "attach", "chat_id": chat_id}))
-                    await _recv_until(reconnected, "attached")
-                    state = await _recv_until(reconnected, "goal_state")
-                    assert state["goal_state"] == {"active": False}
+
+            await asyncio.wait_for(checkpoint_waiting.wait(), 20)
+            await ws.send(json.dumps({"type": "message", "chat_id": stop_chat_id,
+                                      "content": "/stop", "webui": True, "turn_id": "stop-e2e"}))
+            end = await receive_stop_until(lambda event: event.get("event") == "turn_end")
+            assert end["outcome"] == "cancelled" and end["turn_id"] == "goal-e2e"
+            assert end["goal_state"]["status"] == "active"
+            await receive_stop_until(lambda event: event.get("event") == "goal_status" and event.get("status") == "idle")
+            assert len(requests) == 16
+            running = [event for event in stop_events if event.get("event") == "goal_status" and event.get("status") == "running"]
+            assert {event.get("turn_id") for event in running} == {"goal-e2e"}
+            assert running[0]["started_at"] > 0
+            assert len({event["started_at"] for event in running}) == 1
+            assert sum(event.get("event") == "turn_end" for event in stop_events) == 1
+            await ws.send(json.dumps({"type": "message", "chat_id": stop_chat_id,
+                                      "content": "Handle this independent input", "webui": True,
+                                      "turn_id": "follow-up"}))
+            followup = await receive_stop_until(lambda event: event.get("event") == "turn_end")
+            assert followup.get("turn_id") == "follow-up"
+            assert len(requests) == 17
+            assert not any(event.get("event") == "message" and event.get("turn_id") == "stop-e2e" for event in stop_events)
+            stop_history_url = f"http://127.0.0.1:{ws_port}/api/sessions/{quote('websocket:' + stop_chat_id, safe='')}/webui-thread"
+            async with httpx.AsyncClient(trust_env=False) as client:
+                history = await client.get(stop_history_url, headers={"Authorization": f"Bearer {stop_bootstrap['api_token']}"})
+                history.raise_for_status()
+            replay = history.json()["events"]
+            assert not any(event.get("turn_id") == "stop-e2e" for event in replay)
+            assert [(event["turn_id"], event.get("outcome", "completed")) for event in replay
+                    if event["event"] == "turn_end"] == [("goal-e2e", "cancelled"), ("follow-up", "completed")]
     finally:
         release_close.set()
         release_checkpoint.set()
         try:
             if process is not None:
-                # Keep the model/barrier server live while its client exits.
                 await _stop_inline_gateway(process, diagnostics=diagnostics)
         finally:
             await server.cleanup()

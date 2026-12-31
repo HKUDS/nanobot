@@ -1,0 +1,74 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Teams iestatīšanu",
+    "officialLabel": "Atvērt Teams izstrādātāju portālu",
+    "fields": {
+      "appId": {
+        "label": "Lietotnes ID",
+        "placeholder": "Microsoft lietotnes ID"
+      },
+      "appPassword": {
+        "label": "Klienta noslēpums",
+        "placeholder": "••••••"
+      },
+      "tenantId": {
+        "label": "Nomnieka ID",
+        "placeholder": "Neobligāts nomnieka ID"
+      },
+      "path": {
+        "label": "Atzvanīšanas ceļš",
+        "placeholder": "/api/messages"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Teams lietotāju ID, atdalīti ar komatu"
+      },
+      "host": {
+        "label": "Klausīšanās resursdators"
+      },
+      "port": {
+        "label": "Klausīšanās ports"
+      },
+      "replyInThread": {
+        "label": "Atbildes pavedienos",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "mentionOnlyResponse": {
+        "label": "Atbilde tikai pēc pieminēšanas"
+      },
+      "validateInboundAuth": {
+        "label": "Pārbaudīt pieprasījumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "refTtlDays": {
+        "label": "Atsauces derīgums (dienas)"
+      },
+      "pruneWebChatRefs": {
+        "label": "Notīrīt Web Chat atsauces",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "pruneNonPersonalRefs": {
+        "label": "Notīrīt grupu atsauces",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "refTouchIntervalS": {
+        "label": "Atsvaidzināšanas intervāls (sekundes)"
+      },
+      "trustedServiceUrlHosts": {
+        "label": "Uzticamie resursdatori"
+      }
+    }
+  }
+}

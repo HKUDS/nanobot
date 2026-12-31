@@ -13,11 +13,6 @@ def task_is_cancelling() -> bool:
 
 
 async def shield_and_drain(awaitable: Awaitable[_T]) -> _T:
-    """Finish an accepted operation before propagating caller cancellation.
-
-    Thread workers cannot be stopped by cancelling their awaiting task. Keep
-    their result and any subsequent settlement attached until both finish.
-    """
     settlement = asyncio.ensure_future(awaitable)
     cancellation: asyncio.CancelledError | None = None
 
@@ -39,7 +34,6 @@ async def shield_and_drain(awaitable: Awaitable[_T]) -> _T:
         try:
             settlement.result()
         except BaseException:
-            # Cancellation wins after the operation's outcome has been observed.
             pass
         raise cancellation
     return settlement.result()

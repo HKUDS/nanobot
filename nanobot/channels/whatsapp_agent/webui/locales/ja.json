@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "API トークン",
-        "placeholder": "WhatsApp で 設定 → エージェント を開き、エージェントを作成して、エージェントのチャット → チャット情報 → API キー からキーをコピーします。"
+        "placeholder": "エージェントの API キーを貼り付け",
+        "description": "WhatsApp で 設定 → エージェント を開き、エージェントを作成して、エージェントのチャット → チャット情報 → API キー からキーをコピーします。"
       },
       "allowFrom": {
         "label": "許可する送信者",

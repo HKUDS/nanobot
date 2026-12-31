@@ -215,17 +215,6 @@
     "options": "message é um UIMessage projetado pelo ambiente de execução do chat. Dados e ações de rede ficam fora do renderizador.",
     "state": "Estado da mensagem"
   },
-  "activity": {
-    "title": "Atividade do agente",
-    "description": "Primitivas de atividade combinadas em uma sequência em andamento, concluída ou com falha.",
-    "options": "Passe texto, estado e expansão controlada. O gateway executa as ferramentas; estes componentes renderizam o estado projetado.",
-    "state": "Estado da atividade",
-    "working": "Processando",
-    "details": "Detalhes da atividade",
-    "collapse": "Recolher",
-    "readError": "Não foi possível ler o arquivo",
-    "read": "Ler código-fonte"
-  },
   "files": {
     "title": "Edições de arquivos",
     "description": "Referências de arquivos, contagem de linhas alteradas e diferenças expansíveis.",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "Ícones de provedores",
     "description": "Compare os tamanhos normal, compacto e de preenchimento, além do estado não configurado do seletor.",
-    "options": "provider seleciona um ícone existente; compact e fill controlam o tamanho. showBrandLogos=false usa ícones integrados.",
+    "options": "provider seleciona um ícone existente; compact e fill controlam o tamanho.",
     "size": "Tamanho do ícone"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "{{name}} adicionado",
     "signedIn": "Autorização da prévia definida como conectada",
     "signedOut": "Autorização da prévia definida como desconectada",
-    "builtInIcons": "Usar ícones integrados",
-    "brandIcons": "Usar ícones de marca",
     "configured": "Provedores configurados: {{count}}",
     "providerAdded": "Provedor adicionado"
   },
@@ -501,9 +488,7 @@
     "error": "Não foi possível obter a versão. Tente novamente.",
     "state": "Estado da versão",
     "selectedLink": "Link do GitHub selecionado",
-    "preferenceSaved": "Preferência de exemplo salva; nada será instalado ou reiniciado.",
-    "updateRequested": "Revisão da atualização selecionada; esta prévia não instala nem reinicia nada.",
-    "dismissed": "Aviso de atualização dispensado"
+    "updateRequested": "Revisão da atualização selecionada; esta prévia não instala nem reinicia nada."
   },
   "appearance": {
     "title": "Preferências de aparência",

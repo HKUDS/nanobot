@@ -215,17 +215,6 @@
     "options": "message là UIMessage được môi trường chạy trò chuyện chiếu ra. Dữ liệu và thao tác mạng nằm ngoài trình kết xuất.",
     "state": "Trạng thái tin nhắn"
   },
-  "activity": {
-    "title": "Hoạt động tác tử",
-    "description": "Các thành phần hoạt động cơ bản kết hợp thành chuỗi đang chạy, hoàn tất hoặc thất bại.",
-    "options": "Truyền văn bản, trạng thái và giá trị mở rộng được điều khiển. gateway quản lý thực thi công cụ; các thành phần này hiển thị trạng thái được chiếu ra.",
-    "state": "Trạng thái hoạt động",
-    "working": "Đang xử lý",
-    "details": "Chi tiết hoạt động",
-    "collapse": "Thu gọn",
-    "readError": "Không thể đọc tệp",
-    "read": "Đọc mã nguồn"
-  },
   "files": {
     "title": "Chỉnh sửa tệp",
     "description": "Tham chiếu tệp, số dòng thay đổi và phần khác biệt có thể mở rộng.",
@@ -298,7 +287,7 @@
   "providerIcons": {
     "title": "Biểu tượng nhà cung cấp",
     "description": "So sánh kích thước thường, gọn, lấp đầy và trạng thái chưa cấu hình của bộ chọn.",
-    "options": "provider chọn biểu tượng hiện có; compact và fill điều khiển kích thước. showBrandLogos=false dùng biểu tượng tích hợp.",
+    "options": "provider chọn biểu tượng hiện có; compact và fill điều khiển kích thước.",
     "size": "Kích thước biểu tượng"
   },
   "timezone": {
@@ -473,8 +462,6 @@
     "added": "Đã thêm {{name}}",
     "signedIn": "Đã đặt xác thực xem trước thành đã đăng nhập",
     "signedOut": "Đã đặt xác thực xem trước thành chưa đăng nhập",
-    "builtInIcons": "Dùng biểu tượng tích hợp",
-    "brandIcons": "Dùng biểu tượng thương hiệu",
     "configured": "Số nhà cung cấp đã cấu hình: {{count}}",
     "providerAdded": "Đã thêm nhà cung cấp"
   },
@@ -501,9 +488,7 @@
     "error": "Không thể lấy thông tin phiên bản. Hãy thử lại.",
     "state": "Trạng thái phiên bản",
     "selectedLink": "Đã chọn liên kết GitHub",
-    "preferenceSaved": "Đã lưu tùy chọn mẫu; sẽ không cài đặt hay khởi động lại.",
-    "updateRequested": "Đã chọn xem xét bản cập nhật; bản xem trước này không cài đặt hay khởi động lại.",
-    "dismissed": "Đã ẩn thông báo cập nhật"
+    "updateRequested": "Đã chọn xem xét bản cập nhật; bản xem trước này không cài đặt hay khởi động lại."
   },
   "appearance": {
     "title": "Tùy chọn giao diện",

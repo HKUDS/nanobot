@@ -20,12 +20,12 @@ def test_runtime_stores_are_isolated_between_parameter_cases(
     sessions.save(session)
 
     usage = get_llm_usage_store()
-    assert usage.recent_calls() == []
+    assert usage.usage_payload()["requests_30d"] == 0
     usage.record(LLMCallRecord(
         started_at_ms=int(time.time() * 1000), duration_ms=1, provider="test", model="test",
         source="user", stream=False, finish_reason="stop",
     ))
-    assert len(usage.recent_calls()) == 1
+    assert usage.usage_payload()["requests_30d"] == 1
 
     state_path = star_prompt.get_webui_dir() / "star-prompt.json"
     assert not state_path.exists()

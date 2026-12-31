@@ -19,26 +19,28 @@ from nanobot.providers.base import (
     resolve_stream_idle_timeout_s,
     tool_arguments_object_for_replay,
 )
+from nanobot.providers.claude_models import (
+    ADAPTIVE_ONLY_MIN_VERSIONS,
+    model_version_at_least,
+    resolve_thinking_effort,
+)
 from nanobot.providers.images import prepare_message_images
+from nanobot.providers.request_body import merge_request_body
 
 _IMAGE_DATA_URL = re.compile(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
-_TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
-_ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
-
-
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in override.items():
-        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
-            merged[key] = _deep_merge(
-                cast(dict[str, Any], merged[key]),
-                cast(dict[str, Any], value),
-            )
-        else:
-            merged[key] = value
-    return merged
+# These models share a limit of four explicit cache points across tools, system and messages.
+# https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+_CACHE_POINT_MODELS = {
+    "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
+    "claude-haiku-4-5-20251001-v1:0", "claude-opus-4-5-20251101-v1:0",
+    "claude-opus-4-6-v1", "claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4-8",
+    "claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-mythos-5",
+    "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5-2", "claude-mythos-5-2",
+    "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5",
+}
+_CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
 
 
 def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
@@ -49,8 +51,6 @@ def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 class BedrockProvider(LLMProvider):
-    """LLM provider using AWS Bedrock Runtime's Converse APIs."""
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -107,17 +107,8 @@ class BedrockProvider(LLMProvider):
         return model
 
     @staticmethod
-    def _matches_model_token(model: str, tokens: tuple[str, ...]) -> bool:
-        model_lower = model.lower()
-        return any(token in model_lower for token in tokens)
-
-    @classmethod
-    def _supports_temperature(cls, model: str) -> bool:
-        return not cls._matches_model_token(model, _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS)
-
-    @classmethod
-    def _uses_adaptive_thinking_only(cls, model: str) -> bool:
-        return cls._matches_model_token(model, _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS)
+    def _uses_adaptive_thinking_only(model: str) -> bool:
+        return model_version_at_least(model, ADAPTIVE_ONLY_MIN_VERSIONS)
 
     @staticmethod
     def _image_url_block(block: dict[str, Any]) -> dict[str, Any] | None:
@@ -258,39 +249,7 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _has_tool_use(msg: dict[str, Any]) -> bool:
-        content = msg.get("content")
-        return isinstance(content, list) and any(
-            isinstance(block, dict) and "toolUse" in block
-            for block in cast(list[object], content)
-        )
-
-    @staticmethod
-    def _merge_consecutive(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        merged: list[dict[str, Any]] = []
-        for msg in messages:
-            if merged and merged[-1].get("role") == msg.get("role"):
-                prev = merged[-1].setdefault("content", [])
-                cur: Any = msg.get("content") or []
-                if not isinstance(prev, list):
-                    prev = [{"text": str(prev)}]
-                    merged[-1]["content"] = prev
-                else:
-                    prev = cast(list[Any], prev)
-                if isinstance(cur, list):
-                    prev.extend(cast(list[Any], cur))
-                else:
-                    prev.append({"text": str(cur)})
-            else:
-                merged.append(msg)
-
-        last_popped: dict[str, Any] | None = None
-        while merged and merged[-1].get("role") == "assistant":
-            last_popped = merged.pop()
-        if not merged and last_popped is not None and not BedrockProvider._has_tool_use(last_popped):
-            merged.append({"role": "user", "content": last_popped.get("content") or [{"text": "(empty)"}]})
-        if merged and merged[0].get("role") == "assistant" and not BedrockProvider._has_tool_use(merged[0]):
-            merged.insert(0, {"role": "user", "content": [{"text": "(conversation continued)"}]})
-        return merged
+        return any("toolUse" in block for block in msg["content"])
 
     def _convert_messages(
         self,
@@ -306,19 +265,28 @@ class BedrockProvider(LLMProvider):
                 system.extend(self._system_blocks(content))
                 continue
             if role == "tool":
-                block = self._tool_result_block(msg)
-                if converted and converted[-1].get("role") == "user":
-                    converted[-1].setdefault("content", []).append(block)
-                else:
-                    converted.append({"role": "user", "content": [block]})
+                role = "user"
+                blocks = [self._tool_result_block(msg)]
+            elif role == "assistant":
+                blocks = self._assistant_blocks(msg)
+            elif role == "user":
+                blocks = self._content_blocks(content)
+            else:
                 continue
-            if role == "assistant":
-                converted.append({"role": "assistant", "content": self._assistant_blocks(msg)})
-                continue
-            if role == "user":
-                converted.append({"role": "user", "content": self._content_blocks(content)})
 
-        return system, self._merge_consecutive(converted)
+            if converted and converted[-1]["role"] == role:
+                converted[-1]["content"].extend(blocks)
+            else:
+                converted.append({"role": role, "content": blocks})
+
+        # Roles now alternate. Bedrock requires the conversation to end with a user turn.
+        if converted and converted[-1]["role"] == "assistant":
+            last = converted.pop()
+            if not converted and not self._has_tool_use(last):
+                converted.append({"role": "user", "content": last["content"]})
+        if converted and converted[0]["role"] == "assistant" and not self._has_tool_use(converted[0]):
+            converted.insert(0, {"role": "user", "content": [{"text": "(conversation continued)"}]})
+        return system, converted
 
     @staticmethod
     def _convert_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
@@ -391,16 +359,15 @@ class BedrockProvider(LLMProvider):
         return {"auto": {}}
 
     @staticmethod
-    def _adaptive_thinking(reasoning_effort: str | None) -> dict[str, Any] | None:
-        if not reasoning_effort:
-            return None
-        effort = reasoning_effort.lower()
-        if effort == "none":
-            return None
-        thinking: dict[str, Any] = {"type": "adaptive"}
-        if effort != "adaptive":
-            thinking["effort"] = effort
-        return thinking
+    def _adaptive_thinking(model: str, reasoning_effort: str | None) -> dict[str, Any]:
+        effort, off_type = resolve_thinking_effort(model, reasoning_effort)
+        if off_type:
+            return {"thinking": {"type": off_type}}
+        if not effort or effort == "none":
+            return {}
+        if effort == "adaptive":
+            return {"thinking": {"type": "adaptive"}}
+        return {"thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
 
     def _build_kwargs(
         self,
@@ -424,16 +391,15 @@ class BedrockProvider(LLMProvider):
         }
         if system:
             kwargs["system"] = system
-        if self._supports_temperature(model_id):
+        adaptive_only = self._uses_adaptive_thinking_only(model_id)
+        if not adaptive_only:
             kwargs["inferenceConfig"]["temperature"] = temperature
 
         additional: dict[str, Any] = {}
-        if self._uses_adaptive_thinking_only(model_id):
-            thinking = self._adaptive_thinking(reasoning_effort)
-            if thinking:
-                additional["thinking"] = thinking
+        if adaptive_only:
+            additional = self._adaptive_thinking(model_id, reasoning_effort)
         if self._extra_body:
-            additional = _deep_merge(additional, self._extra_body)
+            additional = merge_request_body(additional, self._extra_body)
         if additional:
             kwargs["additionalModelRequestFields"] = additional
 
@@ -450,7 +416,39 @@ class BedrockProvider(LLMProvider):
         if tool_config:
             kwargs["toolConfig"] = tool_config
 
+        if self._supports_cache_points(model_id):
+            self._apply_cache_points(kwargs)
+
         return kwargs
+
+    @staticmethod
+    def _supports_cache_points(model_id: str) -> bool:
+        resource = model_id.rsplit("/", 1)[-1]
+        provider, _, model = resource.rpartition(".")
+        return provider.rsplit(".", 1)[-1] == "anthropic" and model in _CACHE_POINT_MODELS
+
+    @classmethod
+    def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:
+        system = cast(list[dict[str, Any]], kwargs.get("system") or [])
+        if system:
+            kwargs["system"] = [*system, dict(_CACHE_POINT)]
+
+        tool_config = cast(dict[str, Any] | None, kwargs.get("toolConfig"))
+        if tool_config:
+            tools = cast(list[dict[str, Any]], tool_config["tools"])
+            specs = [cast(dict[str, Any], tool.get("toolSpec") or {}) for tool in tools]
+            marked_tools = list(tools)
+            for idx in sorted(cls._tool_cache_marker_indices(specs), reverse=True):
+                marked_tools.insert(idx + 1, dict(_CACHE_POINT))
+            kwargs["toolConfig"] = {**tool_config, "tools": marked_tools}
+
+        messages = cast(list[dict[str, Any]], kwargs["messages"])
+        if len(messages) >= 3:
+            prev = messages[-2]
+            content = cast(list[dict[str, Any]], prev["content"])
+            marked_messages = list(messages)
+            marked_messages[-2] = {**prev, "content": [*content, dict(_CACHE_POINT)]}
+            kwargs["messages"] = marked_messages
 
     @staticmethod
     def _finish_reason(stop_reason: str | None) -> str:

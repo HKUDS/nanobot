@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import email.utils
 import gzip
 import hmac
@@ -12,24 +13,33 @@ from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
 
+from aiohttp import web
 from websockets.datastructures import Headers
 from websockets.http11 import Response
 
 QueryParams = dict[str, list[str]]
 
 _JSON_GZIP_MIN_BYTES = 4 * 1024
-_JSON_GZIP_LEVEL = 5
+_JSON_GZIP_LEVEL = 2
 
 
 @dataclass(slots=True)
 class JSONResponseMetrics:
-    """Serialization timings and sizes for an HTTP JSON response."""
-
     json_encode_ms: float = 0.0
     gzip_ms: float = 0.0
-    uncompressed_bytes: int = 0
     response_bytes: int = 0
     gzip_enabled: bool = False
+
+
+async def read_bounded_json_body(request: web.BaseRequest, max_bytes: int) -> bytes:
+    if request.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType()
+    size = request.content_length
+    if (size is None or not 0 < size <= max_bytes or request.headers.get("Content-Encoding")
+            or request.headers.get("Transfer-Encoding") or request.headers.get("Expect")):
+        raise web.HTTPBadRequest(text="Invalid JSON request framing")
+    async with asyncio.timeout(4):
+        return await request.content.readexactly(size)
 
 
 def strip_trailing_slash(path: str) -> str:
@@ -43,7 +53,6 @@ def normalize_config_path(path: str) -> str:
 
 
 def case_insensitive_header(headers: Any, key: str) -> str:
-    """Read a header from websockets/http test stubs without assuming casing."""
     try:
         value = headers.get(key)
     except Exception:
@@ -57,7 +66,6 @@ def case_insensitive_header(headers: Any, key: str) -> str:
 
 
 def combined_list_header(headers: Any, key: str) -> str:
-    """Combine repeated values for a comma-separated HTTP list header."""
     try:
         values = headers.get_all(key)
     except (AttributeError, KeyError):
@@ -66,7 +74,6 @@ def combined_list_header(headers: Any, key: str) -> str:
 
 
 def safe_host_header(value: str) -> str:
-    """Return a safe Host header value, or empty when it should not be echoed."""
     value = value.strip()
     if not value:
         return ""
@@ -75,15 +82,6 @@ def safe_host_header(value: str) -> str:
     if re.fullmatch(r"[A-Za-z0-9.-]+(?::\d{1,5})?", value):
         return value
     return ""
-
-
-def host_for_url(host: str, port: int) -> str:
-    host = host.strip()
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    return f"{host}:{port}"
 
 
 def etag_matches(value: str, etag: str) -> bool:
@@ -126,7 +124,6 @@ def http_json_response(
     body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     if metrics is not None:
         metrics.json_encode_ms = (time.perf_counter() - encode_started) * 1000
-        metrics.uncompressed_bytes = len(body)
     headers = [
         ("Date", email.utils.formatdate(usegmt=True)),
         ("Connection", "close"),
@@ -175,7 +172,6 @@ def http_error(status: int, message: str | None = None) -> Response:
 
 
 def parse_request_path(path_with_query: str) -> tuple[str, QueryParams]:
-    """Parse normalized path and query parameters in one pass."""
     parsed = urlparse("ws://x" + path_with_query)
     path = strip_trailing_slash(parsed.path or "/")
     return path, parse_qs(parsed.query, keep_blank_values=True)
@@ -202,8 +198,7 @@ def is_localhost(connection: Any) -> bool:
     return host in {"127.0.0.1", "::1", "localhost"}
 
 
-def _connection_ip(connection: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    addr = getattr(connection, "remote_address", None)
+def _peer_ip(addr: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     host = cast(Any, addr[0] if isinstance(addr, tuple) else addr)
     if not isinstance(host, str):
         return None
@@ -211,6 +206,32 @@ def _connection_ip(connection: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Add
         return ipaddress.ip_address(host)
     except ValueError:
         return None
+
+
+_LAN_NETWORKS = tuple(
+    ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+
+def is_lan_ip(host: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """RFC 1918 and IPv6 unique-local literals, not every non-global IP."""
+    address = _peer_ip(host) if isinstance(host, str) else host
+    return address is not None and any(_address_matches_network(address, net) for net in _LAN_NETWORKS)
+
+
+def mobile_transport_allowed(peer: Any, headers: Any, *, tls: bool) -> bool:
+    """Allow TLS, local TLS termination, or a direct private-IP connection."""
+    if tls:
+        return True
+    address = _peer_ip(peer)
+    if not address or not headers:
+        return False
+    if address.is_loopback:
+        return case_insensitive_header(headers, "X-Forwarded-Proto").lower() in {"https", "wss"}
+    if any(key.lower() in {"forwarded", "x-real-ip"} or key.lower().startswith("x-forwarded-") for key in headers):
+        return False
+    host = safe_host_header(case_insensitive_header(headers, "Host"))
+    return bool(host) and is_lan_ip(address) and is_lan_ip(_host_without_port(host))
 
 
 def _address_matches_network(
@@ -232,11 +253,14 @@ def is_trusted_proxy_authenticated_request(
     headers: Any,
     config: Any,
 ) -> bool:
-    """Return True when a configured proxy peer presents a non-empty assertion."""
+    return trusted_proxy_peer(getattr(connection, "remote_address", None), headers, config)
+
+
+def trusted_proxy_peer(peer: Any, headers: Any, config: Any) -> bool:
     trusted_proxy_auth = getattr(config, "trusted_proxy_auth", None)
     if trusted_proxy_auth is None:
         return False
-    address = _connection_ip(connection)
+    address = _peer_ip(peer)
     if address is None:
         return False
     networks = getattr(trusted_proxy_auth, "_trusted_peer_networks", ())
@@ -301,7 +325,6 @@ def _all_forwarded_values_are_loopback(headers: Any) -> bool:
 
 
 def is_local_browser_request(connection: Any, headers: Any) -> bool:
-    """Return True only for a local TCP peer presenting a local browser origin."""
     if not is_localhost(connection):
         return False
     host = case_insensitive_header(headers, "Host")

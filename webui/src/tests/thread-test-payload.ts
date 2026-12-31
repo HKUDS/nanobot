@@ -4,9 +4,6 @@ import type {
   WebuiThreadPersistedPayload,
 } from "@/lib/types";
 
-// UI-focused tests can describe their expected rows compactly here, but this
-// builder always feeds the application the canonical event protocol. The HTTP
-// boundary separately verifies that message-projected payloads are rejected.
 type MessageFixturePayload = Omit<
   Partial<WebuiThreadPersistedPayload>,
   "events" | "projection"
@@ -149,8 +146,18 @@ export function canonicalThreadPayload(
   const forkBoundaryEventIndex = typeof boundary === "number"
     ? messages.slice(0, boundary).flatMap(messageEvents).length
     : undefined;
+  const completedTurnIds = rest.completed_turn_ids ?? (
+    rest.has_pending_tool_calls === true
+      ? []
+      : Array.from(new Set(messages.flatMap((message) => (
+          message.role === "assistant" && message.turnId && message.turnId !== rest.active_turn_id
+            ? [message.turnId]
+            : []
+        ))))
+  );
   return {
     ...rest,
+    completed_turn_ids: completedTurnIds,
     projection: "events",
     events,
     ...(forkBoundaryEventIndex !== undefined

@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "Stream direct text replies as Markdown"
+      },
       "ackMessage": {
         "label": "Acknowledgement message"
       },

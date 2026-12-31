@@ -1,9 +1,3 @@
-"""Installation-bound, expiring release plans shared by update entrypoints.
-
-Planning never invokes an installer or changes the running gateway. The approved
-record is immutable; an executor must revalidate it before changing any package files.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +19,7 @@ from pydantic import Field, field_validator, model_validator
 
 import nanobot
 from nanobot.installation_lock import installation_access, installation_id, installation_state_dir
-from nanobot.installation_receipt import RECEIPT_NAME, managed_extras
+from nanobot.installation_receipt import APPLICATION_RECEIPT_NAME, RECEIPT_NAME, managed_extras
 from nanobot.release_feed import ReleaseFeed, ReleaseTarget
 from nanobot.releases import Channel, ReleaseRecord, Sha256
 from nanobot.update_channel import read_update_channel, validate_channel_revision
@@ -41,15 +35,16 @@ from nanobot.update_profiles import (
 from nanobot.update_uv import UV_TRANSACTION_VERSION
 from nanobot.utils.atomic_file import atomic_write_lines
 
-Owner = Literal["venv", "uv", "pipx", "source", "container", "system"]
+Owner = Literal["venv", "uv", "pipx", "source", "container", "system", "application"]
 
 
 def _managed_background(profile: ProfileReceipt, environment: str) -> bool:
     return (profile.environment == environment and profile.launch_mode == "background"
             and profile.launch is not None and profile.launch.lifetime == "explicit")
 
-# Read fresh metadata using this installation's Python, not an executable from PATH
-# or this long-lived gateway's cached importlib.metadata state. No config is loaded.
+
+_PREFIX_RECORDS = ("pyvenv.cfg", "uv-receipt.toml", "pipx_metadata.json", RECEIPT_NAME, APPLICATION_RECEIPT_NAME)
+
 _PROBE = """
 import hashlib, json, sys, nanobot
 from pathlib import Path
@@ -57,7 +52,7 @@ from importlib.metadata import distribution
 d = distribution('nanobot-ai')
 prefix = Path(sys.prefix).resolve()
 records = {}
-for name in ('pyvenv.cfg', 'uv-receipt.toml', 'pipx_metadata.json', 'nanobot-install.json'):
+for name in sys.argv[1:]:
     path = prefix / name
     if path.is_file():
         records[name] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -107,7 +102,8 @@ class InstallationSnapshot(_Probe):
 
 
 def inspect_installation() -> InstallationSnapshot:
-    probe = inspect_python_environment(sys.executable, str(Path(sys.prefix).resolve()), _PROBE, timeout=10)
+    probe = inspect_python_environment(sys.executable, str(Path(sys.prefix).resolve()), _PROBE,
+                                       arguments=_PREFIX_RECORDS, timeout=10)
     probe.check_returncode()
     fresh = _Probe.model_validate_json(probe.stdout)
     if Path(fresh.environment) != Path(sys.prefix).resolve():
@@ -116,6 +112,8 @@ def inspect_installation() -> InstallationSnapshot:
     owner: Owner = "venv"
     if Path("/.dockerenv").exists() or os.environ.get("RENDER") == "true":
         owner = "container"
+    elif APPLICATION_RECEIPT_NAME in fresh.records:
+        owner = "application"
     elif (root / "pyproject.toml").is_file() and (root / "tui/package.json").is_file():
         owner = "source"
     elif "uv-receipt.toml" in fresh.records:
@@ -136,7 +134,7 @@ def inspect_installation() -> InstallationSnapshot:
                 if result.returncode == 0 and len(parts) >= 2 and parts[0] == "uv" and len(parts[1]) <= 64:
                     manager_version = parts[1]
             except (OSError, subprocess.SubprocessError):
-                pass  # Unknown manager capability requires its external workflow.
+                pass
     return InstallationSnapshot(**fresh.model_dump(), running_version=nanobot.__version__,
                                 running_package=str(Path(nanobot.__file__).resolve()), owner=owner, manager=manager,
                                 manager_version=manager_version)
@@ -151,9 +149,7 @@ class UpdatePlan(ReleaseRecord):
     target: ReleaseTarget
     extras: list[str] | None = None
     profiles: list[ObservedProfile] = Field(default_factory=list, max_length=1024)
-    # Explicit consent to stop exact running instances, separate from restart.
     stop_profiles: list[str] = Field(default_factory=list, max_length=1024)
-    # Inventory alone is not authority to start a previously stopped instance.
     restart_profiles: list[str] = Field(default_factory=list, max_length=1024)
     created_at: int = Field(ge=0)
     expires_at: int = Field(gt=0)
@@ -222,7 +218,6 @@ class UpdatePlan(ReleaseRecord):
 
     @property
     def can_restart_inline(self) -> bool:
-        """The review includes this gateway and every confirmed running peer."""
         running = {item.receipt.id for item in self.profiles if item.state == "running"}
         return (not any(item.state == "unconfirmed" for item in self.profiles)
                 and any(item.state == "running" and item.receipt.pid == os.getpid() for item in self.profiles)
@@ -238,12 +233,10 @@ class UpdatePlan(ReleaseRecord):
 
 
 class UpdatePlanNotFoundError(FileNotFoundError):
-    """The requested saved plan is absent, not an installation-probe failure."""
+    pass
 
 
 class UpdatePlans:
-    """Persist plans outside replaceable package files, with a small caller Interface."""
-
     def __init__(self, directory: Path) -> None:
         self.directory = directory
 
@@ -297,8 +290,6 @@ class UpdatePlans:
                 if profile.state == "running":
                     if (not _managed_background(profile.receipt, installation.environment) or not profile.receipt.port
                             or profile.receipt.stop_protocol != 1):
-                        # Review must still explain an external owner's workflow.
-                        # Such a plan is ineligible for inline execution below.
                         continue
                     participants.append(profile.receipt.id)
         plan = UpdatePlan(id=str(uuid4()), installation=installation, channel=channel, target=target, extras=extras, profiles=profiles,
@@ -313,15 +304,12 @@ class UpdatePlans:
         plan.validate_for(installation, now=now)
         validate_profiles(plan.profiles, installation.environment)
         await feed.revalidate(plan.target)
-        # Release discovery can yield to a profile restart or a long network wait.
         plan.validate_for(installation, now=now)
         validate_profiles(plan.profiles, installation.environment)
         return plan
 
 
 class UpdatePlanRequest(ReleaseRecord):
-    """An intended change to review, never installation/shutdown permission."""
-
     channel: Channel | None = None
     restart_running: bool = False
     extras: list[str] | None = None
@@ -341,12 +329,6 @@ class ProfileReview(ReleaseRecord):
 
 
 class UpdatePlanReview(ReleaseRecord):
-    """Client-safe facts, not execution approval or fresh release eligibility.
-
-    Validity describes the locally observed installation and review lifetime.
-    Reading a review never re-resolves its target or checks the release feed.
-    """
-
     id: str
     installation_id: str
     host: str
@@ -368,9 +350,9 @@ class UpdatePlanReview(ReleaseRecord):
     guide: UpdateGuide | None = None
 
 
-def review_plan(plan: UpdatePlan, installation: InstallationSnapshot, *, now: int | None = None,
+def review_plan(plan: UpdatePlan, installation: InstallationSnapshot, *,
                 profiles: list[ObservedProfile] | None = None) -> UpdatePlanReview:
-    checked_at = int(time.time()) if now is None else now
+    checked_at = int(time.time())
     validity: Literal["current", "expired", "installation_changed", "profiles_changed", "channel_changed"] = "current"
     if (plan.channel_revision or 0) != read_update_channel(plan.installation.environment).revision:
         validity = "channel_changed"
@@ -397,7 +379,6 @@ def review_plan(plan: UpdatePlan, installation: InstallationSnapshot, *, now: in
 
 
 def inline_update_blocked_reason(plan: UpdatePlan, validity: str = "current") -> str | None:
-    """Eligibility is not approval: preparation and handoff recheck these facts."""
     if validity != "current":
         return "review_changed"
     if plan.action != "upgrade":
@@ -415,16 +396,12 @@ def inline_update_blocked_reason(plan: UpdatePlan, validity: str = "current") ->
 
 
 def inspect_update_installation() -> InstallationSnapshot:
-    # Keep the complete snapshot (including owner receipt parsing) protected
-    # after request cancellation. The native child also holds its own lease,
-    # so loss of this process cannot leave site/import/exit cleanup unprotected.
     with installation_access():
         return inspect_installation()
 
 
 async def preview_release_update(channel: Channel | None = None, *, restart_running: bool = False,
                                  extras: list[str] | None = None) -> UpdatePlan:
-    """Build a read-only installation plan for CLI and future gateway handoff."""
     with installation_access():
         installation = await asyncio.to_thread(inspect_update_installation)
         directory = installation_state_dir(installation.environment)
@@ -434,14 +411,11 @@ async def preview_release_update(channel: Channel | None = None, *, restart_runn
                 installation, channel or selection.channel, feed, restart_running=restart_running, extras=extras,
                 channel_revision=selection.revision,
             )
-        # External package managers do not participate in our lease. Discovery
-        # can be slow: do not return a freshly valid review of a replaced install.
         plan.validate_for(await asyncio.to_thread(inspect_update_installation))
         return plan
 
 
 async def read_release_plan(plan_id: str) -> UpdatePlanReview:
-    """Recover the exact review after refresh; do not query a newer release."""
     UpdatePlan.canonical_id(plan_id)
     with installation_access():
         installation = await asyncio.to_thread(inspect_update_installation)
@@ -450,7 +424,6 @@ async def read_release_plan(plan_id: str) -> UpdatePlanReview:
 
 
 def describe_plan(plan: UpdatePlan) -> str:
-    """No promised install command until the owner/lifecycle executor is available."""
     return json.dumps({
         **plan.model_dump(mode="json"), "action": plan.action,
         "installation_id": plan.installation.installation_id,

@@ -1,0 +1,25 @@
+.sidebar-selection-highlight {
+  transition: transform 300ms ease-out,
+    var(--theme-paint-transition, background-color 0s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-selection-highlight {
+    transition: var(--theme-paint-transition, none);
+  }
+}
+
+.settings-current-indicator {
+  clip-path: inset(25% calc(100% - 3px) 25% 0 round 2px);
+}
+
+.settings-current-indicator:dir(rtl) {
+  clip-path: inset(25% 0 25% calc(100% - 3px) round 2px);
+}
+
+@media (forced-colors: active) {
+  .settings-current-indicator {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+}

@@ -2,7 +2,6 @@ import { lazy, Suspense, useState } from "react";
 
 import { MessageBubble } from "@/components/MessageBubble";
 
-// Keep this lazy: history-boundary tests hold the renderer request while the fixture loads.
 const MarkdownTextRenderer = lazy(() => import("@/components/MarkdownTextRenderer"));
 
 const outsideCode = `begin  \t${"word ".repeat(25)}end`;

@@ -5,7 +5,10 @@ import QRCode from "qrcode";
 import type { NanobotFeatureInfo } from "@/lib/types";
 import { WeixinConnectFlow } from "../../../nanobot/channels/weixin/webui/WeixinConnectFlow";
 import { WeixinConnectFlowView, type WeixinConnectFlowViewProps } from "../../../nanobot/channels/weixin/webui/WeixinConnectFlowView";
-import type { WeixinVerificationPayload } from "../../../nanobot/channels/weixin/webui/presentation";
+import {
+  weixinSetupFields,
+  type WeixinVerificationPayload,
+} from "../../../nanobot/channels/weixin/webui/presentation";
 
 const { requestMutation, useClientMock } = vi.hoisted(() => ({
   requestMutation: vi.fn(), useClientMock: vi.fn(),
@@ -45,7 +48,9 @@ describe("WeChat verification views", () => {
     view.rerender(<WeixinConnectFlowView {...props} connect={rejectedChallenge} busy />);
     expect(code).toHaveValue(" 987654 ");
     expect(code).toHaveAttribute("aria-invalid", "true");
-    expect(code).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
+    const verificationAlert = screen.getByRole("alert");
+    expect(code).toHaveAttribute("aria-describedby", verificationAlert.id);
+    expect(verificationAlert).toHaveClass("text-destructive");
     expect(screen.getByRole("button", { name: "Verify" })).toBeDisabled();
     expect(useClientMock).not.toHaveBeenCalled();
     expect(requestMutation).not.toHaveBeenCalled();
@@ -76,5 +81,24 @@ describe("WeChat verification views", () => {
     expect(onFeaturesUpdate).toHaveBeenCalledWith(features);
     expect(screen.getByText("WeChat is connected.")).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Code" })).not.toBeInTheDocument();
+  });
+
+  it("maps url, float, and non-inheritable boolean controls in WeChat setup fields", () => {
+    const resolved = weixinSetupFields({
+      ...feature,
+      setup: {
+        fields: [
+          { key: "channels.weixin.baseUrl", field: "baseUrl", kind: "string", choices: [], required: false },
+          { key: "channels.weixin.pollTimeout", field: "pollTimeout", kind: "float", choices: [], required: false },
+          { key: "channels.weixin.sendProgress", field: "sendProgress", kind: "bool", choices: [], required: false },
+          { key: "channels.weixin.showCompactionNotices", field: "showCompactionNotices", kind: "bool", choices: [], required: false, inheritable: true },
+        ],
+      },
+    }, "en");
+    const byKey = new Map(resolved.advanced.map((item) => [item.key, item]));
+    expect(byKey.get("channels.weixin.baseUrl")?.inputType).toBe("url");
+    expect(byKey.get("channels.weixin.pollTimeout")).toMatchObject({ kind: "float", inputType: "number" });
+    expect(byKey.get("channels.weixin.sendProgress")?.control).toBe("switch");
+    expect(byKey.get("channels.weixin.showCompactionNotices")?.control).toBeUndefined();
   });
 });

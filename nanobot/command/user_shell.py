@@ -1,5 +1,3 @@
-"""Trusted user Shell commands, outside model-turn execution policy."""
-
 from nanobot.agent.tools.context import RequestContext, bind_request_context, reset_request_context
 from nanobot.agent.tools.shell import ExecTool
 from nanobot.bus.events import INBOUND_META_USER_SHELL, OutboundMessage
@@ -9,7 +7,6 @@ from nanobot.security.workspace_access import bind_workspace_scope, reset_worksp
 
 
 async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
-    """Run a trusted local command to completion under its admitted policy."""
     metadata = dict(ctx.msg.metadata or {})
     command = ctx.args.strip()
     if (
@@ -23,7 +20,7 @@ async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
     elif not isinstance(tool := ctx.loop.tools.get("exec"), ExecTool):
         content = line("shell.disabled")
     else:
-        session = ctx.session or await ctx.loop.sessions.state.get(ctx.key)
+        session = ctx.session or await ctx.loop.sessions.state.get_header(ctx.key)
         scope = ctx.loop.workspace_scopes.for_turn(
             channel=ctx.msg.channel,
             message_metadata=metadata,
@@ -45,8 +42,6 @@ async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
         ))
         workspace_token = bind_workspace_scope(scope)
         try:
-            # A trusted user command owns the complete result. The model's
-            # bounded observation/exec_session behavior remains in its tool.
             content = str(await tool.execute_to_completion(
                 command=command, working_dir=str(scope.project_path),
             ))

@@ -14,7 +14,6 @@ const issues = new Map<string, SandboxIssue>([
   ["sandbox_start_failed", "startup"],
 ]);
 
-/** Observe live execution only; opening history must not replay old warnings. */
 export function useSandboxNotice(client: NanobotClient, chatId: string | null, enabled: boolean) {
   const scope = useMemo(() => ({ client, chatId, enabled }), [client, chatId, enabled]);
   const [notice, setNotice] = useState<{

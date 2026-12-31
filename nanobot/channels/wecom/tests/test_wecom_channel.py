@@ -1,7 +1,7 @@
+import itertools
 import os
-import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import pytest
 
@@ -34,15 +34,11 @@ from nanobot.channels.wecom.runtime import (
 
 
 class _FakeFrame:
-    """Minimal frame object with a body dict."""
-
     def __init__(self, body: dict | None = None):
         self.body = body or {}
 
 
 class _FakeWeComClient:
-    """Fake WeCom client with mock methods."""
-
     def __init__(self):
         self.download_file = AsyncMock(return_value=(None, None))
         self.upload_media = AsyncMock(
@@ -54,13 +50,27 @@ class _FakeWeComClient:
         self.reply_welcome = AsyncMock()
 
 
-def test_sdk_exposes_media_upload_api() -> None:
+def _make_channel(
+    allow_from: list[str] | None = None,
+    *,
+    with_req_id: bool = False,
+) -> tuple[WecomChannel, _FakeWeComClient]:
+    channel = WecomChannel(
+        WecomConfig(bot_id="b", secret="s", allow_from=allow_from or ["*"]),
+        MessageBus(),
+    )
+    client = _FakeWeComClient()
+    channel._client = client
+    if with_req_id:
+        ids = itertools.count(1)
+        channel._generate_req_id = lambda prefix: f"{prefix}_{next(ids)}"
+    return channel, client
+
+
+def test_sdk_and_proxy_bypass(monkeypatch: pytest.MonkeyPatch) -> None:
     assert callable(WSClient.upload_media)
 
-
-def test_wecom_websocket_bypasses_system_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
-
     _bypass_system_proxy(WECOM_WEBSOCKET_HOST)
     _bypass_system_proxy(WECOM_WEBSOCKET_HOST)
 
@@ -72,15 +82,9 @@ def test_wecom_websocket_bypasses_system_proxy(monkeypatch: pytest.MonkeyPatch) 
     assert os.environ["no_proxy"].split(",").count(WECOM_WEBSOCKET_HOST) == 1
 
 
-def test_sanitize_filename_strips_path_traversal() -> None:
+def test_sanitize_filename_rules() -> None:
     assert _sanitize_filename("../../etc/passwd") == "passwd"
-
-
-def test_sanitize_filename_keeps_chinese_chars() -> None:
     assert _sanitize_filename("文件（1）.jpg") == "文件（1）.jpg"
-
-
-def test_sanitize_filename_empty_or_dots_fallback() -> None:
     assert _sanitize_filename("...") == "unnamed"
     assert _sanitize_filename("..", fallback="fallback.txt") == "fallback.txt"
     assert _sanitize_filename("...", fallback="../../outside.txt") == "outside.txt"
@@ -88,461 +92,328 @@ def test_sanitize_filename_empty_or_dots_fallback() -> None:
 
 
 @pytest.mark.asyncio
-async def test_download_and_save_success(tmp_path: Path) -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
+async def test_download_and_save_media_outcomes(tmp_path: Path) -> None:
+    success_dir = tmp_path / "success"
+    success_dir.mkdir()
+    channel, client = _make_channel()
     fake_data = b"\x89PNG\r\nfake image"
     client.download_file.return_value = (fake_data, "raw_photo.png")
-
-    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=tmp_path):
-        path = await channel._download_and_save_media("https://example.com/img.png", "aes_key", "image", "photo.png")
-
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=success_dir):
+        path = await channel._download_and_save_media(
+            "https://example.com/img.png", "aes_key", "image", "photo.png"
+        )
     assert path is not None
-    assert Path(path) == tmp_path / "photo.png"
+    assert Path(path) == success_dir / "photo.png"
     assert Path(path).read_bytes() == fake_data
 
-
-@pytest.mark.asyncio
-async def test_download_and_save_sanitizes_sdk_fallback(tmp_path: Path) -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
+    fallback_dir = tmp_path / "fallback"
+    fallback_dir.mkdir()
+    channel, client = _make_channel()
     client.download_file.return_value = (b"payload", "../../outside.txt")
-    channel._client = client
-
-    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=tmp_path):
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=fallback_dir):
         path = await channel._download_and_save_media(
-            "https://example.com/file",
-            "aes_key",
-            "file",
-            "...",
+            "https://example.com/file", "aes_key", "file", "..."
         )
-
     assert path is not None
-    assert Path(path) == tmp_path / "outside.txt"
+    assert Path(path) == fallback_dir / "outside.txt"
     assert Path(path).read_bytes() == b"payload"
 
-
-@pytest.mark.asyncio
-async def test_download_and_save_oversized_rejected() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
+    oversized_dir = tmp_path / "oversized"
+    oversized_dir.mkdir()
+    channel, client = _make_channel()
     big_data = b"\x00" * (200 * 1024 * 1024 + 1)
     client.download_file.return_value = (big_data, "big.bin")
-
-    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=Path(tempfile.gettempdir())):
-        result = await channel._download_and_save_media("https://example.com/big.bin", "key", "file", "big.bin")
-
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=oversized_dir):
+        result = await channel._download_and_save_media(
+            "https://example.com/big.bin", "key", "file", "big.bin"
+        )
     assert result is None
 
-
-@pytest.mark.asyncio
-async def test_download_and_save_failure() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
+    failure_dir = tmp_path / "failure"
+    failure_dir.mkdir()
+    channel, client = _make_channel()
     client.download_file.return_value = (None, None)
-
-    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=Path(tempfile.gettempdir())):
-        result = await channel._download_and_save_media("https://example.com/fail.png", "key", "image")
-
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=failure_dir):
+        result = await channel._download_and_save_media(
+            "https://example.com/fail.png", "key", "image"
+        )
     assert result is None
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("has_frame", [False, True])
-@pytest.mark.parametrize("notify", [False, True])
-@pytest.mark.parametrize("show_notices", [False, True])
-@pytest.mark.parametrize("phase", ["started", "succeeded", "failed", "cancelled"])
-async def test_compaction_notice_policy(has_frame, notify, show_notices, phase) -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    channel.show_compaction_notices = show_notices
-    client = _FakeWeComClient()
-    channel._client = client
-    channel._generate_req_id = lambda x: f"req_{x}"
-    if has_frame:
-        channel._chat_frames["chat1"] = _FakeFrame()
+async def test_compaction_notice_policy() -> None:
+    phases = ("started", "succeeded", "failed", "cancelled")
+    for phase, show_notices, notify, has_frame in itertools.product(
+        phases, (False, True), (False, True), (False, True)
+    ):
+        channel, client = _make_channel(with_req_id=True)
+        channel.show_compaction_notices = show_notices
+        if has_frame:
+            channel._chat_frames["chat1"] = _FakeFrame()
 
-    await channel.send(outbound_message_for_event(
-        channel="wecom", chat_id="chat1",
-        event=ContextCompactionEvent("compact", phase, notify=notify),
-    ))
+        await channel.send(
+            outbound_message_for_event(
+                channel="wecom",
+                chat_id="chat1",
+                event=ContextCompactionEvent("compact", phase, notify=notify),
+            )
+        )
 
-    assert client.reply_stream.await_count == int((notify or show_notices) and has_frame)
-    assert client.send_message.await_count == int((notify or show_notices) and not has_frame)
-    assert ("chat1" in channel._chat_frames) is has_frame
+        case = f"phase={phase} show_notices={show_notices} notify={notify} has_frame={has_frame}"
+        assert client.reply_stream.await_count == int((notify or show_notices) and has_frame), case
+        assert client.send_message.await_count == int((notify or show_notices) and not has_frame), case
+        assert ("chat1" in channel._chat_frames) is has_frame, case
 
 
 @pytest.mark.asyncio
-async def test_send_text_with_frame() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-    channel._generate_req_id = lambda x: f"req_{x}"
-    channel._chat_frames["chat1"] = _FakeFrame()
+async def test_send_text_progress_proactive_and_error_propagation() -> None:
+    channel, client = _make_channel(with_req_id=True)
+    frame = _FakeFrame()
+    channel._chat_frames["chat1"] = frame
+    for event in (
+        ProgressEvent(content="Checking scheduled tasks..."),
+        ProgressEvent(content='cron("list")', tool_hint=True),
+    ):
+        await channel.send(outbound_message_for_event(channel="wecom", chat_id="chat1", event=event))
+    await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="No tasks."))
+    assert client.reply_stream.await_args_list == [
+        call(frame, "stream_1", "Checking scheduled tasks...", finish=True),
+        call(frame, "stream_2", 'cron("list")', finish=True),
+        call(frame, "stream_3", "No tasks.", finish=True),
+    ]
 
+    channel, client = _make_channel()
+    await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="proactive msg"))
+    client.send_message.assert_called_once()
+    assert client.send_message.call_args[0][0] == "chat1"
+    assert client.send_message.call_args[0][1]["msgtype"] == "markdown"
+
+    channel, client = _make_channel(with_req_id=True)
+    channel._chat_frames["chat1"] = _FakeFrame()
+    client.reply_stream.side_effect = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="fail test"))
+    client.reply_stream.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
+    img_path = tmp_path / "reply.png"
+    img_path.write_bytes(b"\x89PNG\r\n")
+    channel, client = _make_channel(with_req_id=True)
+    frame = _FakeFrame()
+    channel._chat_frames["chat1"] = frame
     await channel.send(
-        OutboundMessage(channel="wecom", chat_id="chat1", content="hello")
+        OutboundMessage(channel="wecom", chat_id="chat1", content="see image", media=[str(img_path)])
+    )
+    client.upload_media.assert_awaited_once_with(str(img_path))
+    client.reply.assert_awaited_once_with(
+        frame,
+        {"msgtype": "image", "image": {"media_id": "media_123"}},
+    )
+    client.reply_stream.assert_called_once()
+
+    pdf_path = tmp_path / "proactive.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+    channel, client = _make_channel()
+    client.upload_media.return_value = UploadResult(media_id="media_file", media_type="file")
+    await channel.send(
+        OutboundMessage(channel="wecom", chat_id="chat1", content="see file", media=[str(pdf_path)])
+    )
+    client.upload_media.assert_awaited_once_with(str(pdf_path))
+    assert client.send_message.await_args_list[0].args == (
+        "chat1",
+        {"msgtype": "file", "file": {"media_id": "media_file"}},
+    )
+    assert client.send_message.await_args_list[1].args == (
+        "chat1",
+        {"msgtype": "markdown", "markdown": {"content": "see file"}},
     )
 
-    client.reply_stream.assert_called_once()
-    call_args = client.reply_stream.call_args
-    assert call_args[0][2] == "hello"
-
-
-@pytest.mark.asyncio
-async def test_send_progress_with_frame() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-    channel._generate_req_id = lambda x: f"req_{x}"
+    fail_upload_path = tmp_path / "upload_fail.png"
+    fail_upload_path.write_bytes(b"")
+    channel, client = _make_channel(with_req_id=True)
+    client.upload_media.side_effect = RuntimeError("upload failed")
     channel._chat_frames["chat1"] = _FakeFrame()
-
     await channel.send(
         OutboundMessage(
-            channel="wecom",
-            chat_id="chat1",
-            content="thinking...",
-            event=ProgressEvent(content="thinking..."),
+            channel="wecom", chat_id="chat1", content="see image", media=[str(fail_upload_path)]
         )
     )
+    assert "[file upload failed:" in client.reply_stream.await_args.args[2]
+    assert "see image" in client.reply_stream.await_args.args[2]
 
-    client.reply_stream.assert_called_once()
-    call_args = client.reply_stream.call_args
-    assert call_args[0][2] == "thinking..."
-    assert call_args[1]["finish"] is False
-
-
-@pytest.mark.asyncio
-async def test_send_proactive_without_frame() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
-    await channel.send(
-        OutboundMessage(channel="wecom", chat_id="chat1", content="proactive msg")
-    )
-
-    client.send_message.assert_called_once()
-    call_args = client.send_message.call_args
-    assert call_args[0][0] == "chat1"
-    assert call_args[0][1]["msgtype"] == "markdown"
-
-
-@pytest.mark.asyncio
-async def test_send_media_then_text() -> None:
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(b"\x89PNG\r\n")
-        tmp = f.name
-
-    try:
-        channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-        client = _FakeWeComClient()
-        channel._client = client
-        channel._generate_req_id = lambda x: f"req_{x}"
-        frame = _FakeFrame()
-        channel._chat_frames["chat1"] = frame
-
-        await channel.send(
-            OutboundMessage(channel="wecom", chat_id="chat1", content="see image", media=[tmp])
-        )
-
-        client.upload_media.assert_awaited_once_with(tmp)
-        client.reply.assert_awaited_once_with(
-            frame,
-            {"msgtype": "image", "image": {"media_id": "media_123"}},
-        )
-
-        client.reply_stream.assert_called_once()
-    finally:
-        os.unlink(tmp)
-
-
-@pytest.mark.asyncio
-async def test_send_proactive_media_uses_uploaded_media_id() -> None:
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
-        f.write(b"%PDF-1.4")
-        tmp = f.name
-
-    try:
-        channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-        client = _FakeWeComClient()
-        client.upload_media.return_value = UploadResult(media_id="media_file", media_type="file")
-        channel._client = client
-
-        await channel.send(
-            OutboundMessage(channel="wecom", chat_id="chat1", content="see file", media=[tmp])
-        )
-
-        client.upload_media.assert_awaited_once_with(tmp)
-        assert client.send_message.await_args_list[0].args == (
-            "chat1",
-            {"msgtype": "file", "file": {"media_id": "media_file"}},
-        )
-        assert client.send_message.await_args_list[1].args == (
-            "chat1",
-            {"msgtype": "markdown", "markdown": {"content": "see file"}},
-        )
-    finally:
-        os.unlink(tmp)
-
-
-@pytest.mark.asyncio
-async def test_send_media_upload_failure_falls_back_to_text() -> None:
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        tmp = f.name
-
-    try:
-        channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-        client = _FakeWeComClient()
-        client.upload_media.side_effect = RuntimeError("upload failed")
-        channel._client = client
-        channel._generate_req_id = lambda x: f"req_{x}"
-        channel._chat_frames["chat1"] = _FakeFrame()
-
-        await channel.send(
-            OutboundMessage(channel="wecom", chat_id="chat1", content="see image", media=[tmp])
-        )
-
-        assert "[file upload failed:" in client.reply_stream.await_args.args[2]
-        assert "see image" in client.reply_stream.await_args.args[2]
-    finally:
-        os.unlink(tmp)
-
-
-@pytest.mark.asyncio
-async def test_send_media_delivery_failure_propagates_for_manager_retry() -> None:
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        tmp = f.name
-
-    try:
-        channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-        client = _FakeWeComClient()
-        client.reply.side_effect = RuntimeError("media send failed")
-        channel._client = client
-        channel._chat_frames["chat1"] = _FakeFrame()
-
-        with pytest.raises(RuntimeError, match="media send failed"):
-            await channel.send(
-                OutboundMessage(channel="wecom", chat_id="chat1", content="", media=[tmp])
-            )
-    finally:
-        os.unlink(tmp)
-
-
-@pytest.mark.asyncio
-async def test_send_media_file_not_found() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-    channel._generate_req_id = lambda x: f"req_{x}"
+    fail_deliver_path = tmp_path / "delivery_fail.png"
+    fail_deliver_path.write_bytes(b"")
+    channel, client = _make_channel()
+    client.reply.side_effect = RuntimeError("media send failed")
     channel._chat_frames["chat1"] = _FakeFrame()
+    with pytest.raises(RuntimeError, match="media send failed"):
+        await channel.send(
+            OutboundMessage(
+                channel="wecom", chat_id="chat1", content="", media=[str(fail_deliver_path)]
+            )
+        )
 
+    channel, client = _make_channel(with_req_id=True)
+    channel._chat_frames["chat1"] = _FakeFrame()
     await channel.send(
-        OutboundMessage(channel="wecom", chat_id="chat1", content="hello", media=["/nonexistent/file.png"])
+        OutboundMessage(
+            channel="wecom", chat_id="chat1", content="hello", media=["/nonexistent/file.png"]
+        )
     )
-
     client.reply_stream.assert_called_once()
-    media_calls = [c for c in client.reply.call_args_list if c[0][1].get("msgtype") in ("image", "file", "video")]
+    media_calls = [
+        c for c in client.reply.call_args_list if c[0][1].get("msgtype") in ("image", "file", "video")
+    ]
     assert len(media_calls) == 0
 
 
 @pytest.mark.asyncio
-async def test_send_exception_propagates_for_manager_retry() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["*"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-    channel._generate_req_id = lambda x: f"req_{x}"
-    channel._chat_frames["chat1"] = _FakeFrame()
-
-    client.reply_stream.side_effect = RuntimeError("boom")
-
-    with pytest.raises(RuntimeError, match="boom"):
-        await channel.send(
-            OutboundMessage(channel="wecom", chat_id="chat1", content="fail test")
-        )
-    client.reply_stream.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_process_text_message() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
-    frame = _FakeFrame(body={
-        "msgid": "msg_text_1",
-        "chatid": "chat1",
-        "chattype": "single",
-        "from": {"userid": "user1"},
-        "text": {"content": "hello wecom"},
-    })
-
-    await channel._process_message(frame, "text")
-
-    msg = await channel.bus.consume_inbound()
-    assert msg.sender_id == "user1"
-    assert msg.chat_id == "chat1"
-    assert msg.content == "hello wecom"
-    assert msg.metadata["msg_type"] == "text"
-
-
-@pytest.mark.asyncio
-async def test_enter_chat_ignores_unauthorized_user_before_welcome() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["allowed"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
+async def test_unauthorized_sender_rejected_before_side_effects() -> None:
+    channel, client = _make_channel(allow_from=["allowed"])
     channel.config.welcome_message = "hello"
-
     await channel._on_enter_chat(_FakeFrame(body={"chatid": "blocked"}))
-
     client.reply_welcome.assert_not_awaited()
 
-
-@pytest.mark.asyncio
-async def test_process_message_ignores_unauthorized_sender_before_download() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["allowed"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
+    channel, client = _make_channel(allow_from=["allowed"])
     channel._handle_message = AsyncMock()
-
     frame = _FakeFrame(body={
         "msgid": "msg_blocked",
         "chatid": "chat1",
         "from": {"userid": "blocked"},
         "image": {"url": "https://example.com/img.png", "aeskey": "key123"},
     })
-
     await channel._process_message(frame, "image")
-
     client.download_file.assert_not_awaited()
     channel._handle_message.assert_not_awaited()
     assert channel.bus.inbound_size == 0
 
 
 @pytest.mark.asyncio
-async def test_process_image_message() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(b"\x89PNG\r\n")
-        saved = f.name
-
-    client.download_file.return_value = (b"\x89PNG\r\n", "photo.png")
-    channel._client = client
-
-    try:
-        with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=Path(os.path.dirname(saved))):
-            frame = _FakeFrame(body={
-                "msgid": "msg_img_1",
-                "chatid": "chat1",
-                "from": {"userid": "user1"},
-                "image": {"url": "https://example.com/img.png", "aeskey": "key123"},
-            })
-            await channel._process_message(frame, "image")
-
-        msg = await channel.bus.consume_inbound()
-        assert len(msg.media) == 1
-        assert msg.media[0].endswith("photo.png")
-        assert "[image:" in msg.content
-    finally:
-        p = os.path.join(os.path.dirname(saved), "photo.png")
-        if os.path.exists(p):
-            os.unlink(p)
-
-
-@pytest.mark.asyncio
-async def test_process_file_message() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
-        f.write(b"%PDF-1.4 fake")
-        saved = f.name
-
-    client.download_file.return_value = (b"%PDF-1.4 fake", "report.pdf")
-    channel._client = client
-
-    try:
-        with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=Path(os.path.dirname(saved))):
-            frame = _FakeFrame(body={
-                "msgid": "msg_file_1",
-                "chatid": "chat1",
-                "from": {"userid": "user1"},
-                "file": {"url": "https://example.com/report.pdf", "aeskey": "key456", "name": "report.pdf"},
-            })
-            await channel._process_message(frame, "file")
-
-        msg = await channel.bus.consume_inbound()
-        assert len(msg.media) == 1
-        assert msg.media[0].endswith("report.pdf")
-        assert "[file: report.pdf]" in msg.content
-    finally:
-        p = os.path.join(os.path.dirname(saved), "report.pdf")
-        if os.path.exists(p):
-            os.unlink(p)
-
-
-@pytest.mark.asyncio
-async def test_process_file_message_uses_sdk_filename_when_name_missing(tmp_path: Path) -> None:
-    """Without `file.name`, fall back to SDK fname instead of saving as 'unknown' (#3737)."""
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-    client.download_file.return_value = (b"%PDF-1.4 fake", "real_name.pdf")
-    channel._client = client
-
-    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=tmp_path):
-        frame = _FakeFrame(body={
-            "msgid": "msg_file_2", "chatid": "chat1", "from": {"userid": "user1"},
-            "file": {"url": "https://example.com/x", "aeskey": "key456"},
-        })
-        await channel._process_message(frame, "file")
-
+async def test_process_inbound_text_voice_dedup_and_empty() -> None:
+    channel, _ = _make_channel(allow_from=["user1"])
+    await channel._process_message(
+        _FakeFrame(body={
+            "msgid": "msg_text_1",
+            "chatid": "chat1",
+            "chattype": "single",
+            "from": {"userid": "user1"},
+            "text": {"content": "hello wecom"},
+        }),
+        "text",
+    )
     msg = await channel.bus.consume_inbound()
-    assert msg.media == [str(tmp_path / "real_name.pdf")]
-    assert "[file: real_name.pdf]" in msg.content
+    assert msg.sender_id == "user1"
+    assert msg.chat_id == "chat1"
+    assert msg.content == "hello wecom"
+    assert msg.metadata["msg_type"] == "text"
 
-
-@pytest.mark.asyncio
-async def test_process_voice_message() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
-    frame = _FakeFrame(body={
-        "msgid": "msg_voice_1",
-        "chatid": "chat1",
-        "from": {"userid": "user1"},
-        "voice": {"content": "transcribed text here"},
-    })
-
-    await channel._process_message(frame, "voice")
-
+    channel, _ = _make_channel(allow_from=["user1"])
+    await channel._process_message(
+        _FakeFrame(body={
+            "msgid": "msg_voice_1",
+            "chatid": "chat1",
+            "from": {"userid": "user1"},
+            "voice": {"content": "transcribed text here"},
+        }),
+        "voice",
+    )
     msg = await channel.bus.consume_inbound()
     assert "transcribed text here" in msg.content
     assert "[voice]" in msg.content
 
+    channel, _ = _make_channel(allow_from=["user1"])
+    dup_frame = _FakeFrame(body={
+        "msgid": "msg_dup_1",
+        "chatid": "chat1",
+        "from": {"userid": "user1"},
+        "text": {"content": "once"},
+    })
+    await channel._process_message(dup_frame, "text")
+    await channel._process_message(dup_frame, "text")
+    msg = await channel.bus.consume_inbound()
+    assert msg.content == "once"
+    assert channel.bus.inbound.empty()
+
+    channel, _ = _make_channel(allow_from=["user1"])
+    await channel._process_message(
+        _FakeFrame(body={
+            "msgid": "msg_empty_1",
+            "chatid": "chat1",
+            "from": {"userid": "user1"},
+            "text": {"content": ""},
+        }),
+        "text",
+    )
+    assert channel.bus.inbound.empty()
+
 
 @pytest.mark.asyncio
-async def test_process_mixed_message() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(b"\x89PNG\r\n")
-        saved = f.name
-
+async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
+    img_dir = tmp_path / "image"
+    img_dir.mkdir()
+    channel, client = _make_channel(allow_from=["user1"])
     client.download_file.return_value = (b"\x89PNG\r\n", "photo.png")
-    channel._client = client
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=img_dir):
+        await channel._process_message(
+            _FakeFrame(body={
+                "msgid": "msg_img_1",
+                "chatid": "chat1",
+                "from": {"userid": "user1"},
+                "image": {"url": "https://example.com/img.png", "aeskey": "key123"},
+            }),
+            "image",
+        )
+    msg = await channel.bus.consume_inbound()
+    assert len(msg.media) == 1
+    assert msg.media[0].endswith("photo.png")
+    assert "[image:" in msg.content
 
-    try:
-        with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=Path(os.path.dirname(saved))):
-            frame = _FakeFrame(body={
+    file_dir = tmp_path / "file"
+    file_dir.mkdir()
+    channel, client = _make_channel(allow_from=["user1"])
+    client.download_file.return_value = (b"%PDF-1.4 fake", "report.pdf")
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=file_dir):
+        await channel._process_message(
+            _FakeFrame(body={
+                "msgid": "msg_file_1",
+                "chatid": "chat1",
+                "from": {"userid": "user1"},
+                "file": {
+                    "url": "https://example.com/report.pdf",
+                    "aeskey": "key456",
+                    "name": "report.pdf",
+                },
+            }),
+            "file",
+        )
+        client.download_file.return_value = (b"%PDF-1.4 revised", "report.pdf")
+        await channel._process_message(
+            _FakeFrame(body={
+                "msgid": "msg_file_2",
+                "chatid": "chat1",
+                "from": {"userid": "user1"},
+                "file": {"url": "https://example.com/x", "aeskey": "key456"},
+            }),
+            "file",
+        )
+    first = await channel.bus.consume_inbound()
+    second = await channel.bus.consume_inbound()
+    assert first.media == [str(file_dir / "report.pdf")]
+    assert "[file: report.pdf]" in first.content
+    assert Path(first.media[0]).read_bytes() == b"%PDF-1.4 fake"
+    assert second.media == [str(file_dir / "report_1.pdf")]
+    assert "[file: report_1.pdf]" in second.content
+    assert Path(second.media[0]).read_bytes() == b"%PDF-1.4 revised"
+
+    mixed_dir = tmp_path / "mixed"
+    mixed_dir.mkdir()
+    channel, client = _make_channel(allow_from=["user1"])
+    client.download_file.return_value = (b"\x89PNG\r\n", "photo.png")
+    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=mixed_dir):
+        await channel._process_message(
+            _FakeFrame(body={
                 "msgid": "msg_mixed_1",
                 "chatid": "chat1",
                 "msgtype": "mixed",
@@ -550,61 +421,20 @@ async def test_process_mixed_message() -> None:
                 "mixed": {
                     "msg_item": [
                         {"msgtype": "text", "text": {"content": "hello wecom"}},
-                        {"msgtype": "image", "image": {"url": "https://example.com/img.png", "aeskey": "key123"}}
+                        {
+                            "msgtype": "image",
+                            "image": {"url": "https://example.com/img.png", "aeskey": "key123"},
+                        },
                     ]
-                }
-            })
-            await channel._process_message(frame, "mixed")
-
-        msg = await channel.bus.consume_inbound()
-        assert msg.sender_id == "user1"
-        assert msg.chat_id == "chat1"
-        assert msg.content.startswith("hello wecom")
-        assert msg.metadata["msg_type"] == "mixed"
-        assert len(msg.media) == 1
-        assert msg.media[0].endswith("photo.png")
-        assert "[image:" in msg.content
-    finally:
-        p = os.path.join(os.path.dirname(saved), "photo.png")
-        if os.path.exists(p):
-            os.unlink(p)
-
-
-@pytest.mark.asyncio
-async def test_process_message_deduplication() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
-    frame = _FakeFrame(body={
-        "msgid": "msg_dup_1",
-        "chatid": "chat1",
-        "from": {"userid": "user1"},
-        "text": {"content": "once"},
-    })
-
-    await channel._process_message(frame, "text")
-    await channel._process_message(frame, "text")
-
+                },
+            }),
+            "mixed",
+        )
     msg = await channel.bus.consume_inbound()
-    assert msg.content == "once"
-
-    assert channel.bus.inbound.empty()
-
-
-@pytest.mark.asyncio
-async def test_process_message_empty_content_skipped() -> None:
-    channel = WecomChannel(WecomConfig(bot_id="b", secret="s", allow_from=["user1"]), MessageBus())
-    client = _FakeWeComClient()
-    channel._client = client
-
-    frame = _FakeFrame(body={
-        "msgid": "msg_empty_1",
-        "chatid": "chat1",
-        "from": {"userid": "user1"},
-        "text": {"content": ""},
-    })
-
-    await channel._process_message(frame, "text")
-
-    assert channel.bus.inbound.empty()
+    assert msg.sender_id == "user1"
+    assert msg.chat_id == "chat1"
+    assert msg.content.startswith("hello wecom")
+    assert msg.metadata["msg_type"] == "mixed"
+    assert len(msg.media) == 1
+    assert msg.media[0].endswith("photo.png")
+    assert "[image:" in msg.content

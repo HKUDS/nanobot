@@ -1,9 +1,4 @@
-import {
-  type HTMLAttributes,
-  type RefObject,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { type HTMLAttributes, type RefObject, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 interface SidebarSelectionHighlightProps extends HTMLAttributes<HTMLDivElement> {
@@ -17,9 +12,82 @@ interface SidebarSelectionHighlightProps extends HTMLAttributes<HTMLDivElement> 
 export const SIDEBAR_SELECTION_ITEM_CLASS =
   "relative z-[1] transition-[color,background-color] duration-150 ease-out motion-reduce:transition-none";
 
-// During a drag, animate only the shared highlight, not its measured target as well.
-export const SIDEBAR_SELECTION_ACTION_ITEM_CLASS =
-  "relative z-[1] transition-[width,padding,color,background-color] [transition-duration:300ms,300ms,150ms,150ms] ease-out group-data-[resizing=true]/sidebar:transition-none motion-reduce:transition-none";
+// The container and highlight share a lifetime. Only the observed row changes.
+function trackSelection(container: HTMLElement, { style }: HTMLElement) {
+  let target: HTMLElement | null = null;
+  let observer: ResizeObserver | undefined;
+  let positionFrame: number | undefined;
+  let transitionFrame: number | undefined;
+  let positioned = false;
+
+  function restoreTransition() {
+    style.removeProperty("transition-property");
+    transitionFrame = undefined;
+  }
+
+  function hide() {
+    if (transitionFrame !== undefined) window.cancelAnimationFrame(transitionFrame);
+    restoreTransition();
+    style.opacity = "0";
+    positioned = false;
+  }
+
+  function position() {
+    positionFrame = undefined;
+    if (!target) return;
+    const origin = container.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return hide();
+    if (!positioned) {
+      style.transitionProperty = "none";
+      transitionFrame = window.requestAnimationFrame(restoreTransition);
+      positioned = true;
+    }
+    style.left = "0px";
+    style.top = "0px";
+    style.width = `${rect.width}px`;
+    style.height = `${rect.height}px`;
+    style.transform = `translate3d(${rect.left - origin.left}px, ${rect.top - origin.top}px, 0)`;
+    style.opacity = "1";
+  }
+
+  function schedule() {
+    if (target && positionFrame === undefined) positionFrame = window.requestAnimationFrame(position);
+  }
+
+  function stop() {
+    if (positionFrame !== undefined) window.cancelAnimationFrame(positionFrame);
+    positionFrame = undefined;
+    if (target) {
+      observer?.disconnect();
+      window.removeEventListener("resize", schedule);
+      target = null;
+    }
+    hide();
+  }
+
+  function update(next: HTMLElement | null) {
+    if (!next) return stop();
+    const same = target === next;
+    if (!same) {
+      if (!target) window.addEventListener("resize", schedule);
+      if (typeof ResizeObserver !== "undefined") observer ??= new ResizeObserver(schedule);
+      if (target && observer?.unobserve) {
+        if (target !== container) observer.unobserve(target);
+      } else {
+        if (target) observer?.disconnect();
+        observer?.observe(container);
+      }
+      if (next !== container) observer?.observe(next);
+      target = next;
+    }
+    // Keep initial measurements synchronous until transitions are enabled.
+    if (positioned && (!same || transitionFrame === undefined)) return schedule();
+    if (positionFrame !== undefined) window.cancelAnimationFrame(positionFrame);
+    position();
+  }
+  return { update, stop };
+}
 
 export function SidebarSelectionHighlight({
   targetRef,
@@ -32,85 +100,17 @@ export function SidebarSelectionHighlight({
 }: SidebarSelectionHighlightProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const positionedRef = useRef(false);
+  const tracker = useRef<ReturnType<typeof trackSelection>>();
 
   useLayoutEffect(() => {
-    const highlight = highlightRef.current;
-    const container = containerRef.current;
-    const target = targetRef?.current ?? (targetSelector
-      ? container?.querySelector<HTMLElement>(targetSelector)
-      : null);
-    if (!highlight) return;
-    if (!activeId || !container || !target) {
-      highlight.style.opacity = "0";
-      positionedRef.current = false;
-      return;
-    }
+    const selection = trackSelection(containerRef.current!, highlightRef.current!);
+    tracker.current = selection;
+    return selection.stop;
+  }, []);
 
-    let restoreTransitionFrame: number | null = null;
-    let positionFrame: number | null = null;
-
-    const position = () => {
-      const containerRect = container.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      if (targetRect.width === 0 || targetRect.height === 0) {
-        highlight.style.opacity = "0";
-        positionedRef.current = false;
-        return;
-      }
-
-      const firstPosition = !positionedRef.current;
-      if (firstPosition) highlight.style.transitionProperty = "none";
-
-      // Preserve fractional layout coordinates so the highlight shares the
-      // target's edges, including where it meets an adjacent hover background.
-      highlight.style.left = "0px";
-      highlight.style.top = "0px";
-      highlight.style.width = `${targetRect.width}px`;
-      highlight.style.height = `${targetRect.height}px`;
-      highlight.style.transform = `translate3d(${targetRect.left - containerRect.left}px, ${
-        targetRect.top - containerRect.top
-      }px, 0)`;
-      highlight.style.opacity = "1";
-      positionedRef.current = true;
-
-      if (firstPosition) {
-        restoreTransitionFrame = window.requestAnimationFrame(() => {
-          highlight.style.removeProperty("transition-property");
-          restoreTransitionFrame = null;
-        });
-      }
-    };
-
-    // Measure once per animation frame so React rerenders do not repeatedly
-    // retarget a transition before the browser has advanced its current frame.
-    const schedulePosition = () => {
-      if (positionFrame !== null) return;
-      positionFrame = window.requestAnimationFrame(() => {
-        positionFrame = null;
-        position();
-      });
-    };
-
-    if (!positionedRef.current) position();
-    else schedulePosition();
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedulePosition);
-    resizeObserver?.observe(container);
-    resizeObserver?.observe(target);
-    window.addEventListener("resize", schedulePosition);
-
-    return () => {
-      if (restoreTransitionFrame !== null) {
-        window.cancelAnimationFrame(restoreTransitionFrame);
-      }
-      if (positionFrame !== null) {
-        window.cancelAnimationFrame(positionFrame);
-      }
-      highlight?.style.removeProperty("transition-property");
-      resizeObserver?.disconnect();
-      window.removeEventListener("resize", schedulePosition);
-    };
+  useLayoutEffect(() => {
+    const target = targetRef?.current ?? (targetSelector ? containerRef.current?.querySelector<HTMLElement>(targetSelector) : null);
+    tracker.current?.update(activeId && target ? target : null);
   });
 
   return (
@@ -121,7 +121,7 @@ export function SidebarSelectionHighlight({
         data-testid={`${scope}-selection-highlight`}
         data-active-id={activeId ?? undefined}
         aria-hidden="true"
-        className={cn("sidebar-selection-highlight pointer-events-none absolute left-0 top-0 z-0 !mt-0 rounded-control bg-sidebar-foreground/[0.055] opacity-0 will-change-transform dark:bg-white/[0.07]", highlightClassName)}
+        className={cn("sidebar-selection-highlight glass-tint pointer-events-none absolute left-0 top-0 z-0 !mt-0 rounded-control bg-[var(--control-active-fill)] opacity-0 will-change-transform", highlightClassName)}
       />
     </div>
   );

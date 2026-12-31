@@ -1,9 +1,3 @@
-"""Process-owned leases and protected startup for frozen updater children.
-
-Copied into the frozen worker; keep this module standard-library only. Commands
-come from the preparer's implementation, never from a client or release record.
-"""
-
 from __future__ import annotations
 
 import json
@@ -25,14 +19,11 @@ from nanobot.installation_lock import (
 )
 from nanobot.utils.atomic_file import atomic_write_lines, io_path
 
-# This stack belongs only to the single-use frozen child. Do not close it on a
-# function return/SystemExit: pip/site atexit cleanup must still hold the leases.
-# Module teardown and process exit release them after Python's exit callbacks.
+# Returning from main is too early to release these leases. pip can still touch files in atexit.
 child_leases = ExitStack()
 
 
 def initialize_runtime(python: str, environment: str) -> None:
-    """Initialize the target's site only after the caller acquired its own leases."""
     if not sys.flags.isolated or not sys.flags.no_site:
         raise ValueError("An update child must start with isolated, deferred site initialization")
     if Path(sys.executable).absolute() != Path(python).absolute():
@@ -71,19 +62,9 @@ exec(compile(request['probe'], '<installation inspection>', 'exec'), {'__name__'
 def inspect_python_environment(python: str, environment: str, probe: str, *,
                                arguments: tuple[str, ...] = (), timeout: int = 15,
                                allow_incomplete: bool = False) -> subprocess.CompletedProcess[str]:
-    """Run a first-party read probe with child-owned startup/exit protection.
-
-    Planning has no staged worker yet. Freeze the existing stdlib lease and
-    startup implementations while holding the parent lease, then pass them over
-    stdin to an isolated child. No mutable package code runs before its lease;
-    the global child stack survives probe return and atexit after caller loss.
-    This is not an installer or a command interface for clients/release records.
-    """
     import inspect
 
     with installation_access(environment=environment, allow_incomplete=allow_incomplete):
-        # Lease acquisition needs the same frozen I/O helper as the worker. The
-        # child must not import either helper from the target before its lease.
         atomic_module = io_path.__module__
         locking = inspect.getsource(sys.modules[installation_access.__module__]).replace(
             f"from {atomic_module} import io_path", "from _nanobot_inspection_atomic import io_path",
@@ -109,7 +90,6 @@ class PreparationProcess:
 
     @classmethod
     def create(cls, directory: Path, environment: str) -> PreparationProcess:
-        """Called with the parent and native preparation leases held."""
         result = cls(directory.resolve(), str(Path(environment).resolve()), uuid4().hex)
         result._save(active=True)
         return result
@@ -140,29 +120,23 @@ class PreparationProcess:
         path.chmod(0o600)
 
     def close(self) -> None:
-        """Revoke late children only after the actual native command has exited."""
         self._save(active=False)
 
     def run(self, executable: str, arguments: list[str], *, kind: Literal["python", "native"] = "python",
             timeout: int = 900, env: dict[str, str] | None = None,
             cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-        # Python commands run in their intended interpreter. Native uv uses the
-        # base interpreter only to acquire leases, then replaces that same PID.
         base: object = getattr(sys, "_base_executable")
         if not isinstance(base, str):
             raise ValueError("Preparation needs a known base Python")
         bootstrap = executable if kind == "python" else base
         request = json.dumps(dict(generation=self.generation, kind=kind,
                                   executable=executable, arguments=arguments))
-        # -S prevents site/.pth code in the mutable environment from running
-        # before this child has acquired its own leases.
         return subprocess.run([bootstrap, "-I", "-S", str(self.directory / "worker.pyz"),
                                "--prepare-native", str(self.directory)], input=request,
                               capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
 
 
 def run_preparation_child(directory: Path) -> None:
-    """Acquire our own leases before reading mutable packages or staging files."""
     encoded = sys.stdin.read(1024 * 1024 + 1)
     if len(encoded) > 1024 * 1024:
         raise ValueError("Preparation command exceeds its size limit")
@@ -182,8 +156,6 @@ def run_preparation_child(directory: Path) -> None:
     native = child_leases.enter_context(file_access(
         installation_state_dir(identity.environment) / "prepare-native.lock", exclusive=True))
     installation = child_leases.enter_context(installation_access(environment=identity.environment))
-    # Recovery/retry holds native.lock while revoking the generation. Check
-    # again inside the lease: a delayed child cannot use a replacement job.
     if (not identity.active or PreparationProcess.load(directory) != identity
             or request.get("generation") != identity.generation):
         raise ValueError("The preparation generation changed")
@@ -194,12 +166,7 @@ def run_preparation_child(directory: Path) -> None:
             os.execve(executable, [executable, *args], os.environ)
     if len(args) < 2 or not (args[:1] == ["-c"] or args[:2] == ["-m", "pip"]):
         raise ValueError("Unsupported preparation command")
-    # Use the same Python path on POSIX and Windows; byte-range leases cannot
-    # transfer through exec on Windows. Site startup and atexit stay protected.
     sys.argv = ["pip" if args[0] == "-m" else "-c", *args[2:]]
-    # uv also probes its disposable prepared venv. The job's leases protect
-    # both that staging area and the live installation; they are not necessarily
-    # the environment whose Python this particular probe is running.
     initialize_runtime(executable, str(Path(executable).parent.parent))
     if args[0] == "-m":
         runpy.run_module("pip", run_name="__main__")

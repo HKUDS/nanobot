@@ -80,8 +80,6 @@ async def test_weixin_connect_persists_credentials_without_channels_config(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """When config.json has no channels key at all, connect must still write
-    the obtained token and base_url back to config.json."""
     config_path = tmp_path / "config.json"
     config_path.write_text(
         json.dumps({"agents": {"defaults": {"model": "test"}}}),

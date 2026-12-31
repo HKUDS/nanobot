@@ -1,12 +1,3 @@
-"""Personal WeChat (微信) channel using HTTP long-poll API.
-
-Uses the ilinkai.weixin.qq.com API for personal WeChat messaging.
-No WebSocket, no local WeChat client needed — just HTTP requests with a
-bot token obtained via QR code login.
-
-Protocol aligned with ``@tencent-weixin/openclaw-weixin`` v2.4.6.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,9 +30,11 @@ from nanobot.channels.base import BaseChannel
 from nanobot.config.paths import get_media_dir, get_runtime_subdir
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
+from nanobot.execution.http import RedirectLimitError, open_redirected_get
+from nanobot.security.network import PinnedDNSAsyncTransport, UnsafeURLRequestError
+from nanobot.utils.file_io import write_bytes_unique
+from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
-
-# Protocol constants (from openclaw-weixin types.ts)
 
 ITEM_TEXT = 1
 ITEM_IMAGE = 2
@@ -51,13 +44,12 @@ ITEM_VIDEO = 5
 ITEM_TOOL_CALL_START = 11
 ITEM_TOOL_CALL_RESULT = 12
 
-# MessageType  (1 = inbound from user, 2 = outbound from bot)
 MESSAGE_TYPE_BOT = 2
 
-# MessageState
 MESSAGE_STATE_FINISH = 2
 
 WEIXIN_MAX_MESSAGE_LEN = 1800
+WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES = 50 * 1024 * 1024
 WEIXIN_CHANNEL_VERSION = "2.4.6"
 ILINK_APP_ID = "bot"
 
@@ -82,20 +74,17 @@ BASE_INFO: dict[str, str] = {
     "bot_agent": f"nanobot/{__version__} (python)",
 }
 
-# Business error codes observed in the public iLink protocol.
 ERRCODE_CONTEXT_RESTRICTED = -2
 ERRCODE_INVALID_ARGUMENT = -3
 ERRCODE_STALE_TOKEN = -14
 WEIXIN_AUTH_EXPIRED_MESSAGE = "WeChat login expired. Scan again to reconnect."
 _REPLACED_CONFIG_TOKEN_HASH_KEY = "replaced_config_token_sha256"
 
-# iLink context_token is observed to expire server-side after ~90-160s of
-# agent inactivity (openclaw/openclaw#61174). Proactively refresh before
-# sending if the cached token is older than this threshold.
+# iLink context tokens can expire after 90–160 idle seconds, silently losing replies
+# on long turns (openclaw/openclaw#61174).
 CONTEXT_TOKEN_MAX_AGE_S = 60
 
 
-# Retry constants (matching the reference plugin's monitor.ts)
 MAX_CONSECUTIVE_FAILURES = 3
 BACKOFF_DELAY_S = 30
 RETRY_DELAY_S = 2
@@ -107,7 +96,6 @@ TYPING_KEEPALIVE_INTERVAL_S = 5
 CONFIG_CACHE_INITIAL_RETRY_S = 2
 CONFIG_CACHE_MAX_RETRY_S = 60 * 60
 
-# Default long-poll timeout; overridden by server via longpolling_timeout_ms.
 DEFAULT_LONG_POLL_TIMEOUT_S = 35
 DEFAULT_API_TIMEOUT_S = 15
 DEFAULT_CONFIG_TIMEOUT_S = 10
@@ -115,7 +103,6 @@ QR_POLL_TIMEOUT_S = 60
 MAX_DEFERRED_MESSAGES_PER_CHAT = 3
 _RETRYABLE_HTTP_STATUS_CODES = {408, 425, 429}
 
-# Media-type codes for getuploadurl  (1=image, 2=video, 3=file, 4=voice)
 UPLOAD_MEDIA_IMAGE = 1
 UPLOAD_MEDIA_VIDEO = 2
 UPLOAD_MEDIA_FILE = 3
@@ -126,6 +113,19 @@ _VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv"}
 _VOICE_EXTS = {".mp3", ".wav", ".amr", ".silk", ".ogg", ".m4a", ".aac", ".flac"}
 
 
+def _inbound_media_item(item: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
+    item_type = item.get("type", 0)
+    if item_type == ITEM_IMAGE:
+        return cast(dict[str, Any], item.get("image_item") or {}), "image"
+    if item_type == ITEM_VOICE:
+        return cast(dict[str, Any], item.get("voice_item") or {}), "voice"
+    if item_type == ITEM_FILE:
+        return cast(dict[str, Any], item.get("file_item") or {}), "file"
+    if item_type == ITEM_VIDEO:
+        return cast(dict[str, Any], item.get("video_item") or {}), "video"
+    return None
+
+
 def _has_downloadable_media_locator(media: dict[str, Any] | None) -> bool:
     if not isinstance(media, dict):
         return False
@@ -133,18 +133,15 @@ def _has_downloadable_media_locator(media: dict[str, Any] | None) -> bool:
 
 
 def sanitize_weixin_markdown(content: str) -> str:
-    """Remove constructs known to render badly in the WeChat iLink client."""
     if not content:
         return content
 
-    # Keep complete fenced and inline code regions byte-for-byte. WeChat treats
-    # a bare angle bracket in normal text as markup and may hide everything
-    # after it, so use full-width forms outside code.
     code_pattern = re.compile(r"(```[\s\S]*?```|`[^`\n]*`)")
     parts = code_pattern.split(content)
     for index in range(0, len(parts), 2):
         text = parts[index]
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+        # Outside code, WeChat can hide everything after a bare angle bracket as markup.
         text = text.replace("<", "＜").replace(">", "＞")
         text = text.replace("~~", "")
         text = re.sub(r"(?m)^#{5,6}\s+", "", text)
@@ -156,7 +153,6 @@ def split_weixin_message(
     content: str,
     max_len: int = WEIXIN_MAX_MESSAGE_LEN,
 ) -> list[str]:
-    """Split sanitized text while balancing fenced code blocks per message."""
     content = sanitize_weixin_markdown(content).strip()
     if not content:
         return []
@@ -202,23 +198,17 @@ class WeixinConfig(Base):
     base_url: str = "https://ilinkai.weixin.qq.com"
     cdn_base_url: str = "https://novac2c.cdn.weixin.qq.com/c2c"
     route_tag: str | int | None = None
-    token: str = ""  # Manually set token, or obtained via QR login
-    state_dir: str = ""  # Default: ~/.nanobot/weixin/
+    token: str = ""
+    state_dir: str = ""
     poll_timeout: int = DEFAULT_LONG_POLL_TIMEOUT_S
-    # Extra progress messages consume the same undocumented iLink send quota as
-    # final replies. Keep them off unless an operator explicitly opts in.
+    # Progress, hints and streamed blocks all consume the final reply's iLink quota.
     send_progress: bool = False
     send_tool_hints: bool = False
     reply_progress_messages: bool = False
     reply_progress_max_messages: int = Field(default=2, ge=0, le=4)
     context_message_budget: int = Field(default=8, ge=1, le=10)
-    # Default on: use the LLM streaming API even when block_streaming is off
-    # and visible delivery waits for stream end. This avoids upstream Anthropic
-    # relays that drop tool_use id/name/input on the non-streaming Messages path (a common third-party
-    # relay bug). Set to false only if a relay's streaming/SSE path is broken.
+    # Some Anthropic relays omit tool_use IDs, names or inputs on non-streaming Messages requests.
     streaming: bool = True
-    # Optional user-visible block streaming. Disabled by default because every
-    # block is a separate iLink message and consumes the context send budget.
     block_streaming: bool = False
     block_streaming_min_chars: int = Field(default=1200, ge=200, le=1800)
     block_streaming_max_messages: int = Field(default=3, ge=1, le=4)
@@ -232,8 +222,6 @@ class WeixinConfig(Base):
 
 
 class WeixinAPIError(RuntimeError):
-    """A parsed WeChat API failure with an explicit retry contract."""
-
     def __init__(
         self,
         endpoint: str,
@@ -243,10 +231,6 @@ class WeixinAPIError(RuntimeError):
         errmsg: str = "",
         retryable: bool = False,
     ) -> None:
-        self.endpoint = endpoint
-        self.ret = ret
-        self.errcode = errcode
-        self.errmsg = errmsg
         self.retryable = retryable
         code = errcode or ret
         super().__init__(
@@ -256,11 +240,11 @@ class WeixinAPIError(RuntimeError):
 
 
 class WeixinQuotaError(WeixinAPIError):
-    """The current context token cannot send more messages right now."""
+    pass
 
 
 class WeixinAuthError(WeixinAPIError):
-    """The persisted bot token is stale and interactive login is required."""
+    pass
 
 
 @dataclass(slots=True)
@@ -285,14 +269,6 @@ _SEND_OPTIONS: ContextVar[_SendOptions | None] = ContextVar(
 
 
 class WeixinChannel(BaseChannel):
-    """
-    Personal WeChat channel using HTTP long-poll.
-
-    Connects to ilinkai.weixin.qq.com API to receive and send personal
-    WeChat messages. Authentication is via QR code login which produces
-    a bot token.
-    """
-
     name = "weixin"
     display_name = "WeChat"
     send_progress = False
@@ -322,9 +298,6 @@ class WeixinChannel(BaseChannel):
         self._typing_tickets: dict[str, dict[str, Any]] = {}
         self._context_token_at: dict[str, float] = {}
         self._pending_tool_hints: dict[str, list[str]] = {}
-        # Buffers streamed content deltas per chat. WeChat iLink has no native
-        # incremental delivery. Optional block streaming sends bounded messages
-        # while deltas arrive; stream end flushes the remaining buffered reply.
         self._stream_buffers: dict[str, list[str]] = {}
         self._stream_sent_counts: dict[str, int] = {}
         self._stream_live_disabled: set[str] = set()
@@ -338,6 +311,8 @@ class WeixinChannel(BaseChannel):
         return self.config.send_progress, self.config.send_tool_hints
 
     def should_retry_send_error(self, error: Exception) -> bool:
+        if isinstance(error, UnsafeURLRequestError):
+            return False
         if isinstance(error, WeixinAPIError):
             return error.retryable
         if isinstance(error, httpx.HTTPStatusError):
@@ -351,11 +326,19 @@ class WeixinChannel(BaseChannel):
 
     @staticmethod
     def _new_http_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
-        """Create a direct-route client shared by login, connect, and polling."""
         return httpx.AsyncClient(
             timeout=timeout,
-            follow_redirects=True,
+            follow_redirects=False,
             trust_env=False,
+        )
+
+    @staticmethod
+    def _new_media_http_client() -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            timeout=httpx.Timeout(60.0, connect=30.0),
+            follow_redirects=False,
+            trust_env=False,
+            transport=PinnedDNSAsyncTransport(public_only=True),
         )
 
 
@@ -421,9 +404,8 @@ class WeixinChannel(BaseChannel):
         state_file = self._get_state_dir() / "account.json"
         with suppress(Exception):
             if not force and state_file.exists():
-                persisted: object = None
                 try:
-                    persisted = json.loads(state_file.read_text())
+                    persisted: object = json.loads(state_file.read_text())
                 except Exception:
                     persisted = None
                 persisted_token = ""
@@ -450,8 +432,6 @@ class WeixinChannel(BaseChannel):
                     and persisted_token != self._token
                     and not configured_token_is_authoritative
                 ):
-                    # A concurrent QR login may have committed a newer token.
-                    # Never let an older runtime snapshot overwrite it.
                     return
             data = {
                 "token": self._token,
@@ -467,8 +447,6 @@ class WeixinChannel(BaseChannel):
     def _commit_account(self, *, token: str, base_url: str) -> None:
         self._token = token
         self._auth_required = False
-        # A successful QR scan replaces only the configured token it was started
-        # against. A later manual token edit must become authoritative again.
         self._replaced_config_token_hash = (
             self._token_fingerprint(self.config.token)
             if self.config.token and self.config.token != token
@@ -477,17 +455,10 @@ class WeixinChannel(BaseChannel):
         if base_url:
             self.config.base_url = base_url
         self._save_state(force=True)
+        # With only account.json updated, enabling in the WebUI can overwrite the new token.
         self._persist_connect_credentials(token=token, base_url=base_url)
 
     def _persist_connect_credentials(self, *, token: str, base_url: str) -> None:
-        """Write the QR-login token and base_url back to config.json.
-
-        The connect flow saves account state to ``account.json`` (via
-        ``_save_state``), but the WebUI's post-connect ``enable`` step calls
-        ``set_channel_config_enabled`` which reads config.json. Without
-        persisting the token here, that step would overwrite it with the
-        default empty value, losing the freshly obtained credential.
-        """
         from nanobot.config.loader import get_config_path, load_config, save_config
 
         try:
@@ -507,15 +478,9 @@ class WeixinChannel(BaseChannel):
         except Exception:
             self.logger.exception("Failed to persist WeChat credentials to config.json")
 
-    # HTTP helpers  (matches api.ts buildHeaders / apiFetch)
-
     @staticmethod
     def _random_wechat_uin() -> str:
-        """X-WECHAT-UIN: random uint32 → decimal string → base64.
-
-        Matches the reference plugin's ``randomWechatUin()`` in api.ts.
-        Generated fresh for **every** request (same as reference).
-        """
+        # openclaw-weixin v2.4.6 api.ts encodes decimal digits, not the four random bytes.
         uint32 = int.from_bytes(os.urandom(4), "big")
         return base64.b64encode(str(uint32).encode()).decode()
 
@@ -699,8 +664,6 @@ class WeixinChannel(BaseChannel):
             headers=self._make_headers(auth=auth),
         )
 
-    # QR Code Login  (matches login-qr.ts)
-
     def _local_token_list(self) -> list[str]:
         candidates = [self._token, self.config.token]
         state_file = self._get_state_dir() / "account.json"
@@ -871,20 +834,16 @@ class WeixinChannel(BaseChannel):
 
     @property
     def connect_base_url(self) -> str:
-        """Base URL currently selected for the interactive connection flow."""
         return self.config.base_url
 
     def connect_reset_pending_credentials(self) -> None:
-        """Clear only in-memory credentials while a replacement QR login is pending."""
         self._token = ""
         self._get_updates_buf = ""
 
     def connect_load_state(self) -> bool:
-        """Load an existing account for the interactive connection flow."""
         return self._load_state()
 
     def connect_open_client(self) -> None:
-        """Open the short-lived HTTP client used by WebUI QR login."""
         self._client = self._new_http_client(httpx.Timeout(60, connect=30))
         self._running = True
 
@@ -935,7 +894,6 @@ class WeixinChannel(BaseChannel):
 
 
     async def login(self, force: bool = False) -> bool:
-        """Perform QR code login and save token. Returns True on success."""
         if force:
             self._token = ""
             self._get_updates_buf = ""
@@ -943,7 +901,7 @@ class WeixinChannel(BaseChannel):
             return True
 
         self._client = self._new_http_client(httpx.Timeout(60, connect=30))
-        self._running = True  # Enable polling loop in _qr_login()
+        self._running = True
         try:
             return await self._qr_login(force=force)
         finally:
@@ -984,7 +942,6 @@ class WeixinChannel(BaseChannel):
                     break
                 raise
             except httpx.TimeoutException:
-                # Normal for long-poll, just retry
                 continue
             except WeixinAuthError:
                 self._running = False
@@ -1034,8 +991,6 @@ class WeixinChannel(BaseChannel):
         except Exception as exc:
             self.logger.warning("WeChat notify{} failed (ignored): {}", action, exc)
 
-    # Polling  (matches monitor.ts monitorWeixinProvider)
-
     def _assert_session_active(self) -> None:
         if self._auth_required:
             raise WeixinAuthError(
@@ -1081,7 +1036,6 @@ class WeixinChannel(BaseChannel):
                 ),
             ) from None
 
-        # Honour server-suggested poll timeout (monitor.ts:102-105)
         server_timeout_ms = data.get("longpolling_timeout_ms")
         if server_timeout_ms and server_timeout_ms > 0:
             self._next_poll_timeout_s = max(server_timeout_ms // 1000, 5)
@@ -1091,15 +1045,12 @@ class WeixinChannel(BaseChannel):
             self._get_updates_buf = new_buf
             self._save_state()
 
-        # Process messages (WeixinMessage[] from types.ts)
         msgs = cast(list[dict[str, Any]], data.get("msgs", []) or [])
         for msg in msgs:
             try:
                 await self._process_message(msg)
             except Exception:
                 self.logger.exception("Failed to process WeChat message")
-
-    # Inbound message processing  (matches inbound.ts + process-message.ts)
 
     async def _process_message(self, msg: dict[str, Any]) -> None:
         if msg.get("message_type") == MESSAGE_TYPE_BOT:
@@ -1163,7 +1114,6 @@ class WeixinChannel(BaseChannel):
                     self._context_token_at.pop(from_user_id, None)
             return
 
-        # Cache context_token (required for all replies — inbound.ts:23-27)
         if ctx_token:
             previous_token = self._context_tokens.get(from_user_id, "")
             self._context_tokens[from_user_id] = ctx_token
@@ -1173,7 +1123,6 @@ class WeixinChannel(BaseChannel):
             self._save_state()
             await self._retry_deferred_messages(from_user_id)
 
-        # Parse item_list (WeixinMessage.item_list — types.ts:161)
         item_list = cast(list[dict[str, Any]], msg.get("item_list") or [])
         content_parts: list[str] = []
         media_paths: list[str] = []
@@ -1186,19 +1135,13 @@ class WeixinChannel(BaseChannel):
                 text_item = cast(dict[str, Any], item.get("text_item") or {})
                 text = cast(str, text_item.get("text", ""))
                 if text:
-                    # Handle quoted/ref messages (inbound.ts:86-98)
                     ref = cast(dict[str, Any] | None, item.get("ref_msg"))
                     if ref:
                         ref_item = cast(
                             dict[str, Any] | None,
                             ref.get("message_item"),
                         )
-                        if ref_item and ref_item.get("type", 0) in (
-                            ITEM_IMAGE,
-                            ITEM_VOICE,
-                            ITEM_FILE,
-                            ITEM_VIDEO,
-                        ):
+                        if ref_item and _inbound_media_item(ref_item):
                             content_parts.append(text)
                         else:
                             parts: list[str] = []
@@ -1219,121 +1162,32 @@ class WeixinChannel(BaseChannel):
                     else:
                         content_parts.append(text)
 
-            elif item_type == ITEM_IMAGE:
-                image_item = cast(dict[str, Any], item.get("image_item") or {})
-                if _has_downloadable_media_locator(image_item.get("media")):
-                    has_top_level_downloadable_media = True
-                file_path = await self._download_media_item(image_item, "image")
-                if file_path:
-                    content_parts.append(f"[image]\n[Image: source: {file_path}]")
-                    media_paths.append(file_path)
-                else:
-                    content_parts.append("[image]")
-
-            elif item_type == ITEM_VOICE:
-                voice_item = cast(dict[str, Any], item.get("voice_item") or {})
-                # Voice-to-text provided by WeChat (inbound.ts:101-103)
-                voice_text = cast(str, voice_item.get("text", ""))
-                if voice_text:
+            elif media := _inbound_media_item(item):
+                typed_item, media_type = media
+                if media_type == "voice" and (voice_text := typed_item.get("text", "")):
                     content_parts.append(f"[voice] {voice_text}")
-                else:
-                    if _has_downloadable_media_locator(voice_item.get("media")):
-                        has_top_level_downloadable_media = True
-                    file_path = await self._download_media_item(voice_item, "voice")
-                    if file_path:
-                        transcription = await self.transcribe_audio(file_path)
-                        if transcription:
-                            content_parts.append(f"[voice] {transcription}")
-                        else:
-                            content_parts.append(f"[voice]\n[Audio: source: {file_path}]")
-                        media_paths.append(file_path)
-                    else:
-                        content_parts.append("[voice]")
-
-            elif item_type == ITEM_FILE:
-                file_item = cast(dict[str, Any], item.get("file_item") or {})
-                if _has_downloadable_media_locator(file_item.get("media")):
+                    continue
+                if _has_downloadable_media_locator(typed_item.get("media")):
                     has_top_level_downloadable_media = True
-                file_name = cast(str, file_item.get("file_name", "unknown"))
-                file_path = await self._download_media_item(
-                    file_item,
-                    "file",
-                    file_name,
-                )
+                caption, file_path = await self._render_inbound_media(typed_item, media_type)
+                content_parts.append(caption)
                 if file_path:
-                    content_parts.append(f"[file: {file_name}]\n[File: source: {file_path}]")
                     media_paths.append(file_path)
-                else:
-                    content_parts.append(f"[file: {file_name}]")
 
-            elif item_type == ITEM_VIDEO:
-                video_item = cast(dict[str, Any], item.get("video_item") or {})
-                if _has_downloadable_media_locator(video_item.get("media")):
-                    has_top_level_downloadable_media = True
-                file_path = await self._download_media_item(video_item, "video")
-                if file_path:
-                    content_parts.append(f"[video]\n[Video: source: {file_path}]")
-                    media_paths.append(file_path)
-                else:
-                    content_parts.append("[video]")
-
-        # Fallback: when no top-level media was downloaded, try quoted/referenced media.
-        # This aligns with the reference plugin behavior that checks ref_msg.message_item
-        # when main item_list has no downloadable media.
         if not media_paths and not has_top_level_downloadable_media:
-            ref_media_item: dict[str, Any] | None = None
             for item in item_list:
                 if item.get("type", 0) != ITEM_TEXT:
                     continue
                 ref = cast(dict[str, Any], item.get("ref_msg") or {})
                 candidate = cast(dict[str, Any], ref.get("message_item") or {})
-                if candidate.get("type", 0) in (ITEM_IMAGE, ITEM_VOICE, ITEM_FILE, ITEM_VIDEO):
-                    ref_media_item = candidate
-                    break
-
-            if ref_media_item:
-                ref_type = ref_media_item.get("type", 0)
-                if ref_type == ITEM_IMAGE:
-                    image_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("image_item") or {},
-                    )
-                    file_path = await self._download_media_item(image_item, "image")
-                    if file_path:
-                        content_parts.append(f"[image]\n[Image: source: {file_path}]")
-                        media_paths.append(file_path)
-                elif ref_type == ITEM_VOICE:
-                    voice_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("voice_item") or {},
-                    )
-                    file_path = await self._download_media_item(voice_item, "voice")
-                    if file_path:
-                        transcription = await self.transcribe_audio(file_path)
-                        if transcription:
-                            content_parts.append(f"[voice] {transcription}")
-                        else:
-                            content_parts.append(f"[voice]\n[Audio: source: {file_path}]")
-                        media_paths.append(file_path)
-                elif ref_type == ITEM_FILE:
-                    file_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("file_item") or {},
-                    )
-                    file_name = cast(str, file_item.get("file_name", "unknown"))
-                    file_path = await self._download_media_item(file_item, "file", file_name)
-                    if file_path:
-                        content_parts.append(f"[file: {file_name}]\n[File: source: {file_path}]")
-                        media_paths.append(file_path)
-                elif ref_type == ITEM_VIDEO:
-                    video_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("video_item") or {},
-                    )
-                    file_path = await self._download_media_item(video_item, "video")
-                    if file_path:
-                        content_parts.append(f"[video]\n[Video: source: {file_path}]")
-                        media_paths.append(file_path)
+                ref_media = _inbound_media_item(candidate)
+                if not ref_media:
+                    continue
+                caption, file_path = await self._render_inbound_media(*ref_media)
+                if file_path:
+                    content_parts.append(caption)
+                    media_paths.append(file_path)
+                break
 
         content = "\n".join(content_parts)
         if not content:
@@ -1356,7 +1210,27 @@ class WeixinChannel(BaseChannel):
             metadata={"message_id": msg_id},
         )
 
-    # Media download  (matches media-download.ts + pic-decrypt.ts)
+    async def _render_inbound_media(
+        self, typed_item: dict[str, Any], media_type: str,
+    ) -> tuple[str, str | None]:
+        if media_type == "file":
+            file_name = cast(str, typed_item.get("file_name", "unknown"))
+            file_path = await self._download_media_item(typed_item, "file", file_name)
+            caption = f"[file: {file_name}]"
+        else:
+            file_path = await self._download_media_item(typed_item, media_type)
+            caption = f"[{media_type}]"
+
+        if not file_path:
+            return caption, None
+
+        source_type = media_type.capitalize()
+        if media_type == "voice":
+            transcription = await self.transcribe_audio(file_path)
+            if transcription:
+                return f"[voice] {transcription}", file_path
+            source_type = "Audio"
+        return f"{caption}\n[{source_type}: source: {file_path}]", file_path
 
     async def _download_media_item(
         self,
@@ -1372,26 +1246,19 @@ class WeixinChannel(BaseChannel):
             if not encrypt_query_param and not full_url:
                 return None
 
-            # Resolve AES key (media-download.ts:43-45, pic-decrypt.ts:40-52)
-            # image_item.aeskey is a raw hex string (16 bytes as 32 hex chars).
-            # media.aes_key is always base64-encoded.
-            # For images, prefer image_item.aeskey; for others use media.aes_key.
             raw_aeskey_hex = cast(str, typed_item.get("aeskey", ""))
             media_aes_key_b64 = cast(str, media.get("aes_key", ""))
 
             aes_key_b64: str = ""
             if raw_aeskey_hex:
-                # Convert hex → raw bytes → base64 (matches media-download.ts:43-44)
                 aes_key_b64 = base64.b64encode(bytes.fromhex(raw_aeskey_hex)).decode()
             elif media_aes_key_b64:
                 aes_key_b64 = media_aes_key_b64
 
-            # Reference protocol behavior: VOICE/FILE/VIDEO require aes_key;
-            # only IMAGE may be downloaded as plain bytes when key is missing.
+            # Only images may arrive unencrypted in iLink (openclaw-weixin media-download.ts).
             if media_type != "image" and not aes_key_b64:
                 return None
 
-            assert self._client is not None
             fallback_url = ""
             if encrypt_query_param:
                 fallback_url = (
@@ -1406,27 +1273,53 @@ class WeixinChannel(BaseChannel):
                 download_candidates.append(("encrypt_query_param", fallback_url))
 
             data = b""
-            for idx, (download_source, cdn_url) in enumerate(download_candidates):
-                try:
-                    resp = await self._client.get(cdn_url)
-                    resp.raise_for_status()
-                    data = resp.content
-                    break
-                except Exception as e:
-                    has_more_candidates = idx + 1 < len(download_candidates)
-                    should_fallback = (
-                        download_source == "full_url"
-                        and has_more_candidates
-                        and self._is_retryable_media_download_error(e)
-                    )
-                    if should_fallback:
+            async with self._new_media_http_client() as media_client:
+                for idx, (download_source, cdn_url) in enumerate(download_candidates):
+                    try:
+                        async with open_redirected_get(
+                            media_client,
+                            cdn_url,
+                            check_target=None,
+                        ) as (resp, _chain):
+                            resp.raise_for_status()
+                            chunks: list[bytes] = []
+                            total = 0
+                            async for chunk in resp.aiter_bytes():
+                                if not chunk:
+                                    continue
+                                total += len(chunk)
+                                if total > WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES:
+                                    self.logger.warning(
+                                        "media download exceeded max bytes ({}) for type={}",
+                                        WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES,
+                                        media_type,
+                                    )
+                                    return None
+                                chunks.append(chunk)
+                            data = b"".join(chunks)
+                        break
+                    except (UnsafeURLRequestError, RedirectLimitError) as e:
                         self.logger.warning(
-                            "media download failed via full_url, falling back to encrypt_query_param: type={} err={}",
+                            "media download URL blocked: type={} err={}",
                             media_type,
                             e,
                         )
-                        continue
-                    raise
+                        return None
+                    except Exception as e:
+                        has_more_candidates = idx + 1 < len(download_candidates)
+                        should_fallback = (
+                            download_source == "full_url"
+                            and has_more_candidates
+                            and self._is_retryable_media_download_error(e)
+                        )
+                        if should_fallback:
+                            self.logger.warning(
+                                "media download failed via full_url, falling back to encrypt_query_param: type={} err={}",
+                                media_type,
+                                e,
+                            )
+                            continue
+                        raise
 
             if aes_key_b64 and data:
                 data = _decrypt_aes_ecb(data, aes_key_b64)
@@ -1434,23 +1327,23 @@ class WeixinChannel(BaseChannel):
             if not data:
                 return None
 
-            media_dir = get_media_dir("weixin")
+            media_dir = Path(get_media_dir("weixin")).resolve()
             ext = _ext_for_type(media_type)
             if not filename:
                 ts = int(time.time())
                 hash_seed = encrypt_query_param or full_url
                 h = abs(hash(hash_seed)) % 100000
                 filename = f"{media_type}_{ts}_{h}{ext}"
-            safe_name = os.path.basename(filename)
-            file_path = media_dir / safe_name
-            file_path.write_bytes(data)
+            raw_name = str(filename).replace("\x00", "")
+            safe_name = safe_filename(Path(raw_name).name or raw_name)
+            if not safe_name or safe_name in (".", ".."):
+                safe_name = f"{media_type}_{int(time.time())}{ext}"
+            file_path = await asyncio.to_thread(write_bytes_unique, media_dir, safe_name, data)
             return str(file_path)
 
         except Exception:
             self.logger.exception("Error downloading media")
             return None
-
-    # Outbound  (matches send.ts buildTextMessageReq + sendMessageWeixin)
 
     @staticmethod
     def _delivery_id(msg: OutboundMessage) -> str:
@@ -1624,12 +1517,6 @@ class WeixinChannel(BaseChannel):
     async def _refresh_context_token_if_stale(
         self, chat_id: str, context_token: str
     ) -> str:
-        """Return a fresh context_token if the cached one is too old.
-
-        iLink context_token expires server-side after a short idle period
-        (empirically ~90s). Proactively refreshing before sending prevents
-        silent message loss on long agent turns or cron pushes.
-        """
         if not context_token:
             return context_token
 
@@ -1682,12 +1569,6 @@ class WeixinChannel(BaseChannel):
         return context_token
 
     async def _flush_tool_hints(self, chat_id: str) -> None:
-        """Send any buffered tool hints for *chat_id* as a single message.
-
-        Tool hints are coalesced to reduce message count and avoid hitting the
-        WeChat iLink rate limit (~7 msgs / 5 min).  Failures are logged but
-        not raised so that the main message send is never blocked.
-        """
         hints = self._pending_tool_hints.pop(chat_id, None)
         if not hints:
             return
@@ -1728,15 +1609,12 @@ class WeixinChannel(BaseChannel):
         self._raise_for_api_error("sendtyping", data)
 
     async def _typing_keepalive_loop(self, user_id: str, typing_ticket: str, stop_event: asyncio.Event) -> None:
-        try:
-            while not stop_event.is_set():
-                await asyncio.sleep(TYPING_KEEPALIVE_INTERVAL_S)
-                if stop_event.is_set():
-                    break
-                with suppress(Exception):
-                    await self._send_typing(user_id, typing_ticket, TYPING_STATUS_TYPING)
-        finally:
-            pass
+        while not stop_event.is_set():
+            await asyncio.sleep(TYPING_KEEPALIVE_INTERVAL_S)
+            if stop_event.is_set():
+                break
+            with suppress(Exception):
+                await self._send_typing(user_id, typing_ticket, TYPING_STATUS_TYPING)
 
     async def _send_structured_progress(
         self,
@@ -1849,22 +1727,16 @@ class WeixinChannel(BaseChannel):
                 )
                 self._delivery_states.pop(delivery_id, None)
                 return
-            try:
-                await self._send_structured_progress(
-                    msg,
-                    progress_event,
-                    ctx_token,
-                    delivery_id,
-                    delivery_state,
-                )
-            except Exception:
-                raise
-            else:
-                self._delivery_states.pop(delivery_id, None)
+            await self._send_structured_progress(
+                msg,
+                progress_event,
+                ctx_token,
+                delivery_id,
+                delivery_state,
+            )
+            self._delivery_states.pop(delivery_id, None)
             return
 
-        # Buffer tool hints to coalesce consecutive ones and avoid burning
-        # WeChat iLink's undocumented per-context message quota.
         if progress_event and progress_event.tool_hint:
             if not self.send_tool_hints:
                 self._delivery_states.pop(delivery_id, None)
@@ -1878,8 +1750,6 @@ class WeixinChannel(BaseChannel):
             self._delivery_states.pop(delivery_id, None)
             return
 
-        # Reasoning deltas are invisible in WeChat (there is no reasoning
-        # UI).  Skip them entirely — do not send and do not flush buffer.
         if progress_event and (progress_event.reasoning_delta or progress_event.reasoning):
             self.logger.debug(
                 "Dropped invisible reasoning delta for {}", msg.chat_id
@@ -1889,8 +1759,6 @@ class WeixinChannel(BaseChannel):
 
         content = msg.content.strip()
 
-        # Empty progress messages (e.g. after_iteration tool_events) must
-        # NOT act as separators — they have no visible content.
         if is_progress and not content and not (msg.media or []):
             self.logger.debug(
                 "Skipped empty progress message for {} (no visible content)",
@@ -1905,8 +1773,6 @@ class WeixinChannel(BaseChannel):
         completed = False
 
         try:
-            # Flush buffered legacy hints before visible content. Structured
-            # progress messages bypass this text path entirely.
             await self._flush_tool_hints(msg.chat_id)
 
             if not is_progress:
@@ -1958,9 +1824,6 @@ class WeixinChannel(BaseChannel):
                     )
                     delivery_state.completed_parts.add(media_part)
                 except (httpx.TimeoutException, httpx.TransportError):
-                    # Network/transport errors: do NOT fall back to text —
-                    # the text send would also likely fail, and the outer
-                    # except will re-raise so ChannelManager retries properly.
                     self.logger.opt(exception=True).warning(
                         "Network error sending media {}",
                         media_path,
@@ -1973,7 +1836,6 @@ class WeixinChannel(BaseChannel):
                         else 0
                     )
                     if self._is_retryable_http_status(status_code):
-                        # Server-side / retryable HTTP error — same as network.
                         self.logger.exception(
                             "Server error ({} {}) sending media {}",
                             status_code,
@@ -1983,7 +1845,6 @@ class WeixinChannel(BaseChannel):
                             media_path,
                         )
                         raise
-                    # 4xx client errors are NOT retryable — fall back to text.
                     filename = Path(media_path).name
                     self.logger.exception("Failed to send media {}", media_path)
                     fallback_part = f"{media_part}:fallback"
@@ -2013,8 +1874,6 @@ class WeixinChannel(BaseChannel):
                     )
                     delivery_state.completed_parts.add(media_part)
                 except Exception:
-                    # Non-network errors (format, file-not-found, etc.):
-                    # notify the user via text fallback.
                     filename = Path(media_path).name
                     self.logger.exception("Failed to send media {}", media_path)
                     fallback_part = f"{media_part}:fallback"
@@ -2042,8 +1901,6 @@ class WeixinChannel(BaseChannel):
             completed = True
         except WeixinQuotaError as error:
             if msg.delivery_id is not None:
-                # The durable outbox owns scheduled results. Do not also retain
-                # one in the channel's independently replayed, volatile queue.
                 if not delivery_state.completed_parts:
                     raise ChannelNotReadyError("WeChat needs a fresh inbound context") from error
                 raise
@@ -2087,23 +1944,11 @@ class WeixinChannel(BaseChannel):
         resuming: bool = False,
         merge_next: bool = False,
     ) -> None:
-        """Deliver a streamed reply to WeChat.
-
-        WeChat iLink has no native incremental delivery. Optional block streaming
-        sends bounded messages while deltas arrive; stream end flushes the
-        remaining reply. The manager skips the final ``StreamedResponseEvent``
-        to avoid duplicate delivery. Reasoning deltas are dropped.
-        """
         buffer_key = stream_id or chat_id
         if stream_end and merge_next:
             if delta:
                 self._stream_buffers.setdefault(buffer_key, []).append(delta)
             return
-        # Accumulate intermediate deltas. The stream_end message's own content
-        # (present when the manager coalesces deltas into the end message) is
-        # folded into `full` below instead of appended here, so a send retry
-        # recomputes the same `full` from an unchanged buffer rather than
-        # double-counting that delta.
         if delta and not stream_end:
             previous_parts = list(self._stream_buffers.get(buffer_key, []))
             self._stream_buffers.setdefault(buffer_key, []).append(delta)
@@ -2116,9 +1961,6 @@ class WeixinChannel(BaseChannel):
             return
         full = ("".join(self._stream_buffers.get(buffer_key, [])) + (delta or "")).strip()
         if full:
-            # Send before clearing the buffer: if the send raises, the buffer is
-            # left intact so ChannelManager._send_with_retry can re-deliver the
-            # same stream_end message instead of silently losing the reply.
             await self.send(
                 OutboundMessage(
                     channel=self.name,
@@ -2198,19 +2040,7 @@ class WeixinChannel(BaseChannel):
             return
 
         stop_event = asyncio.Event()
-
-        async def keepalive() -> None:
-            try:
-                while not stop_event.is_set():
-                    await asyncio.sleep(TYPING_KEEPALIVE_INTERVAL_S)
-                    if stop_event.is_set():
-                        break
-                    with suppress(Exception):
-                        await self._send_typing(chat_id, ticket, TYPING_STATUS_TYPING)
-            finally:
-                pass
-
-        task = asyncio.create_task(keepalive())
+        task = asyncio.create_task(self._typing_keepalive_loop(chat_id, ticket, stop_event))
         task._typing_stop_event = stop_event  # type: ignore[attr-defined]
         self._typing_tasks[chat_id] = task
 
@@ -2281,15 +2111,6 @@ class WeixinChannel(BaseChannel):
         media_path: str,
         context_token: str,
     ) -> None:
-        """Upload a local file to WeChat CDN and send it as a media message.
-
-        Follows the exact protocol from ``@tencent-weixin/openclaw-weixin`` v1.0.3:
-        1. Generate a random 16-byte AES key (client-side).
-        2. Call ``getuploadurl`` with file metadata + hex-encoded AES key.
-        3. AES-128-ECB encrypt the file and POST to CDN (``{cdnBaseUrl}/upload``).
-        4. Read ``x-encrypted-param`` header from CDN response as the download param.
-        5. Send a ``sendmessage`` with the appropriate media item referencing the upload.
-        """
         p = Path(media_path)
         if not p.is_file():
             raise FileNotFoundError(f"Media file not found: {media_path}")
@@ -2321,8 +2142,6 @@ class WeixinChannel(BaseChannel):
         aes_key_raw = (options.aes_key_raw if options else None) or os.urandom(16)
         aes_key_hex = aes_key_raw.hex()
 
-        # Compute encrypted size: PKCS7 padding to 16-byte boundary
-        # Matches aesEcbPaddedSize: Math.ceil((size + 1) / 16) * 16
         padded_size = ((raw_size + 1 + 15) // 16) * 16
 
         file_key = (options.file_key if options else None) or os.urandom(16).hex()
@@ -2361,23 +2180,26 @@ class WeixinChannel(BaseChannel):
                 f"&filekey={quote(file_key)}"
             )
 
-        cdn_resp = await self._client.post(
-            cdn_upload_url,
-            content=encrypted_data,
-            headers={"Content-Type": "application/octet-stream"},
-        )
-        cdn_resp.raise_for_status()
-
-        # The download encrypted_query_param comes from CDN response header
-        download_param = cdn_resp.headers.get("x-encrypted-param", "")
+        async with self._new_media_http_client() as media_client:
+            async with media_client.stream(
+                "POST", cdn_upload_url,
+                content=encrypted_data,
+                headers={"Content-Type": "application/octet-stream"},
+            ) as cdn_resp:
+                if cdn_resp.is_redirect:
+                    raise UnsafeURLRequestError(
+                        f"CDN upload redirect refused: status={cdn_resp.status_code}",
+                        request=cdn_resp.request,
+                    )
+                cdn_resp.raise_for_status()
+                download_param = cdn_resp.headers.get("x-encrypted-param", "")
         if not download_param:
             raise RuntimeError(
                 "CDN upload response missing x-encrypted-param header; "
                 f"status={cdn_resp.status_code} headers={dict(cdn_resp.headers)}"
             )
 
-        # aes_key for CDNMedia is the hex key encoded as base64
-        # (matches: Buffer.from(uploaded.aeskey).toString("base64"))
+        # CDNMedia expects base64 of the hex text, not the raw key used for the upload.
         cdn_aes_key_b64 = base64.b64encode(aes_key_hex.encode()).decode()
 
         media_item: dict[str, Any] = {
@@ -2396,7 +2218,6 @@ class WeixinChannel(BaseChannel):
             media_item["file_name"] = p.name
             media_item["len"] = str(raw_size)
 
-        # Send each media item as its own message (matching reference plugin)
         client_id = (options.client_id if options else None) or f"nanobot-{uuid.uuid4().hex[:12]}"
         run_id = options.run_id if options else ""
         item_list: list[dict[str, Any]] = [
@@ -2427,25 +2248,13 @@ class WeixinChannel(BaseChannel):
         self._record_context_send(context_token)
 
 
-# AES-128-ECB encryption / decryption  (matches pic-decrypt.ts / aes-ecb.ts)
-
-
 def _parse_aes_key(aes_key_b64: str) -> bytes:
-    """Parse a base64-encoded AES key, handling both encodings seen in the wild.
-
-    From ``pic-decrypt.ts parseAesKey``:
-
-    * ``base64(raw 16 bytes)``            → images (media.aes_key)
-    * ``base64(hex string of 16 bytes)``  → file / voice / video
-
-    In the second case base64-decoding yields 32 ASCII hex chars which must
-    then be parsed as hex to recover the actual 16-byte key.
-    """
+    # After base64 decoding, image keys can be raw bytes while file, voice and video keys
+    # can still be ASCII hex (openclaw-weixin pic-decrypt.ts, parseAesKey).
     decoded = base64.b64decode(aes_key_b64)
     if len(decoded) == 16:
         return decoded
     if len(decoded) == 32 and re.fullmatch(rb"[0-9a-fA-F]{32}", decoded):
-        # hex-encoded key: base64 → hex string → raw bytes
         return bytes.fromhex(decoded.decode("ascii"))
     raise ValueError(
         f"aes_key must decode to 16 raw bytes or 32-char hex string, got {len(decoded)} bytes"
@@ -2459,7 +2268,6 @@ def _encrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
         logger.warning("Failed to parse AES key for encryption, sending raw: {}", e)
         return data
 
-    # PKCS7 padding
     pad_len = 16 - len(data) % 16
     padded = data + bytes([pad_len] * pad_len)
 
@@ -2517,7 +2325,8 @@ def _decrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
     return _pkcs7_unpad_safe(decrypted)
 
 
-def _pkcs7_unpad_safe(data: bytes, block_size: int = 16) -> bytes:
+def _pkcs7_unpad_safe(data: bytes) -> bytes:
+    block_size = 16
     if not data:
         return data
     if len(data) % block_size != 0:

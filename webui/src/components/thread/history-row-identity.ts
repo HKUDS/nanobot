@@ -36,7 +36,6 @@ export function matchHistoryRow(
   for (const source of anchor.sources) {
     const candidate = bySource.get(source.key);
     if (!candidate) continue;
-    // A replay-generated row id may be reused for a different message.
     if (source.kind !== "stream" && sourcesDisagree(anchor, candidate.identity, "stream")) continue;
     if (source.kind === "id" && sourcesDisagree(anchor, candidate.identity, "sequence")) continue;
     return candidate.element;
