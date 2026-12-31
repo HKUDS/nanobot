@@ -586,13 +586,16 @@ class AgentLoop:
                     except SessionExecutionClosedError:
                         break
                     except (SessionOperationQueueFullError, SessionConflictError, ExecutionControlError) as exc:
-                        key = msg.session_key
-                        logger.warning("Session input rejected for {}: {}", key, exc)
-                        if msg.is_user_input:
-                            delivery = self.turn_delivery_factory.unrouted(msg, key)
-                            await delivery.fail(exc, publish_completion=key not in self._pending_queues)
+                        logger.warning("Session input rejected for {}: {}", msg.session_key, exc)
+                        await self._fail_input(msg, exc)
         finally:
             await self.aclose()
+
+    async def _fail_input(self, msg: InboundMessage, exc: Exception) -> None:
+        if msg.is_user_input:
+            key = msg.session_key
+            delivery = self.turn_delivery_factory.unrouted(msg, key)
+            await delivery.fail(exc, publish_completion=key not in self._pending_queues)
 
     async def _dispatch_inbound(self, msg: InboundMessage) -> None:
         raw = command_text(msg)
@@ -666,25 +669,14 @@ class AgentLoop:
                 if isinstance(result, CommandExpansion):
                     result = await self._prepare_command_expansion(ctx, result)
             except (
-                SessionExecutionClosedError,
-                SessionOperationQueueFullError,
-                SessionConflictError,
-                ExecutionControlError,
+                SessionExecutionClosedError, SessionOperationQueueFullError,
+                SessionConflictError, ExecutionControlError,
             ):
                 raise
-            except Exception:
-                session = self.sessions.state.peek_header(ctx.key)
-                log_content = session is None or (
-                    session.policy.persist and session.policy.log_content
-                )
-                logger.opt(exception=log_content).error(
-                    "Inline command failed for session {}; continuing", ctx.key,
-                )
-                if msg.is_user_input:
-                    delivery = self.turn_delivery_factory.unrouted(msg, ctx.key)
-                    await delivery.fail(
-                        publish_completion=ctx.key not in self._pending_queues
-                    )
+            except Exception as exc:
+                log_content = self._should_log_content(self.sessions.state.peek_header(ctx.key))
+                logger.opt(exception=log_content).error("Inline command failed for session {}", ctx.key)
+                await self._fail_input(msg, exc)
                 return
             if isinstance(result, InboundMessage):
                 await self._enqueue_session_message(result)
