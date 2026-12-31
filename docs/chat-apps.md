@@ -1019,17 +1019,17 @@ nanobot gateway
 <details>
 <summary><b>SimpleX Chat</b></summary>
 
-[SimpleX Chat](https://simplex.chat) needs no phone number or platform account. You share a link, and that link is how people reach your nanobot. This channel supports text in direct messages and groups. It cannot send or receive files yet.
+[SimpleX Chat](https://simplex.chat) needs no phone number or platform account. You share a link, and that link is how people reach your nanobot. This channel supports text, images, voice messages and files in direct messages and groups.
 
 **1. Start simplex-chat**
 
 Install the [SimpleX Chat CLI](https://github.com/simplex-chat/simplex-chat/blob/stable/docs/CLI.md), preferably on the machine that runs nanobot, then start it and leave it running:
 
 ```bash
-simplex-chat -p 5225 --create-bot-display-name nanobot
+simplex-chat -p 5225 --create-bot-display-name nanobot --create-bot-allow-files
 ```
 
-`--create-bot-display-name` creates the profile on the first run. Leave it out if you already have one.
+The `--create-bot-*` options create a profile on the first run. Leave them out if you already have one.
 
 If you use your own profile, contacts who message you will get a pairing code from nanobot.
 
@@ -1041,6 +1041,8 @@ If `simplex-chat` runs on another machine, reach it through an SSH tunnel and ke
 ```bash
 ssh -N -L 5225:127.0.0.1:5225 user@server
 ```
+
+Files only work when `simplex-chat` and nanobot run on the same machine, because they pass files to each other on disk.
 
 **2. Configure**
 
@@ -1058,6 +1060,9 @@ ssh -N -L 5225:127.0.0.1:5225 user@server
 
 > - `linkType`: `"one-time"` (each link works for one person) or `"address"` (one reusable link; nanobot accepts contact requests automatically).
 > - `groupPolicy`: `"mention"` (reply when mentioned or replied to) or `"open"` (reply to every message from an approved member).
+> - `streaming`: Show the reply while it is being written (default `true`).
+> - `replyToMessage`: Quote the message nanobot is answering (default `false`).
+> - `reactEmoji`: Reaction shown while nanobot works on a message (default `👍`). SimpleX only accepts a few emoji, such as 👍, ✅ and 🚀. Leave it empty to turn reactions off.
 > - `allowFrom`: Sender IDs that skip pairing. Leave it empty to approve people with pairing codes.
 > - `wsUrl`: Where `simplex-chat` listens (default `ws://127.0.0.1:5225`). Unencrypted connections to another machine are refused unless you set `allowInsecureRemoteWs`.
 
@@ -1079,6 +1084,8 @@ With `"linkType": "address"`, running the command again shows the same address. 
 
 > [!TIP]
 > Create links while the gateway is running. Messages that arrive while it is stopped are delivered to the next program that connects to `simplex-chat`, which would otherwise be the `login` command.
+
+Files are downloaded only from approved people, up to 20 MB each. Voice messages are transcribed if [transcription](./configuration.md#transcription-settings) is set up.
 
 To use nanobot in a group, invite it from an approved contact. It ignores invitations from anyone else.
 
