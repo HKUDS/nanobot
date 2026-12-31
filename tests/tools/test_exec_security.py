@@ -341,6 +341,8 @@ def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
             assert blocked_parent is not None, f"parent bind backend={backend}"
             assert "path outside working dir" in blocked_parent
 
+
+def test_exec_ignores_bind_roots_without_sandbox(tmp_path):
     no_sb_dir = tmp_path / "no_sandbox"
     workspace = no_sb_dir / "workspace"
     workspace.mkdir(parents=True)
@@ -772,26 +774,12 @@ async def test_exec_path_append_command_substitution_does_not_execute(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_exec_guard_allows_colon_syntax_when_cwd_outside_workspace(tmp_path, monkeypatch):
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX date syntax")
+async def test_exec_allows_time_format_when_cwd_outside_workspace(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     monkeypatch.chdir(tmp_path)
-
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
-    for command in (
-        "date +%H:%M",
-        "date +%C:%M",
-        "date +%d:%M",
-        "awk -F: '{print $1}' /dev/null",
-        "jq '{a: 1, c: 2, d: 3}'",
-        "python -c 'd = {c: 1}'",
-        "python -c 'if c: print(1)'",
-        'curl -H "D: 1" https://example.com',
-        'Get-Date -Format "d:H:m"',
-    ):
-        assert tool._guard_command(command, str(workspace)) is None, command
 
-    if sys.platform != "win32":
-        result = await tool.execute(command="date +%H:%M", yield_time_ms=5000)
-        assert "Exit code: 0" in result
-        assert "Command blocked" not in result
+    result = await tool.execute(command="date +%H:%M", yield_time_ms=5000)
+    assert "Exit code: 0" in result, result

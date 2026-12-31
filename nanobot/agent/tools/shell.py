@@ -41,30 +41,6 @@ from nanobot.security.workspace_policy import is_path_within
 
 _IS_WINDOWS = sys.platform == "win32"
 _UNIX_EXEC_PATH = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
-_WINDOWS_EXPLICIT_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_%-])(?:[A-Za-z]:[\\/][^\s\"'|><;]*|\\\\[^\s\"'|><;]+(?:\\[^\s\"'|><;]+)*)"
-)
-_WINDOWS_ASSIGNMENT_RE = re.compile(
-    r"^(?:[A-Za-z_][A-Za-z0-9_]*|--?[A-Za-z0-9_.-]+)=(.+)$"
-)
-_WINDOWS_BARE_DRIVE_RE = re.compile(r"^[A-Za-z]:$")
-_WINDOWS_DRIVE_RELATIVE_RE = re.compile(r"^[A-Za-z]:[^\s:*?\"<>|]+$")
-_WINDOWS_NESTED_COMMAND_FLAGS = frozenset({"-c", "-lc", "--command", "-command", "/c"})
-_WINDOWS_SHELL_NAMES = frozenset({
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "ash",
-    "ksh",
-    "cmd",
-    "cmd.exe",
-    "powershell",
-    "powershell.exe",
-    "pwsh",
-    "pwsh.exe",
-})
-_SEGMENT_SEPARATORS = frozenset({";", "|", "||", "&", "&&", "(", ")"})
 
 
 _WORKSPACE_BOUNDARY_NOTE = (
@@ -775,75 +751,11 @@ class ExecTool(Tool):
         return path.startswith("/dev/fd/")
 
     @staticmethod
-    def _strip_outer_quotes(token: str) -> str:
-        if len(token) >= 2 and token[0] == token[-1] and token[0] in {"'", '"'}:
-            return token[1:-1]
-        return token
-
-    @staticmethod
-    def _segment_program_name(tokens: list[str], index: int) -> str:
-        start = index
-        while start > 0 and tokens[start - 1] not in _SEGMENT_SEPARATORS:
-            start -= 1
-        while start < index and _WINDOWS_ASSIGNMENT_RE.match(
-            ExecTool._strip_outer_quotes(tokens[start])
-        ):
-            start += 1
-        if start >= index:
-            return ""
-        raw = ExecTool._strip_outer_quotes(tokens[start])
-        return os.path.basename(raw.replace("\\", "/")).lower()
-
-    @staticmethod
-    def _extract_windows_paths(command: str, *, allow_bare_drive: bool = True) -> list[str]:
-        paths: list[str] = []
-        seen: set[str] = set()
-
-        def add(path: str) -> None:
-            if path and path not in seen:
-                paths.append(path)
-                seen.add(path)
-
-        for path in _WINDOWS_EXPLICIT_PATH_RE.findall(command):
-            add(path)
-
-        try:
-            lexer = shlex.shlex(command, posix=False, punctuation_chars="();<>|&")
-            lexer.whitespace_split = True
-            lexer.commenters = ""
-            raw_tokens = list(lexer)
-        except ValueError:
-            raw_tokens = [command]
-
-        for index, raw_token in enumerate(raw_tokens):
-            token = ExecTool._strip_outer_quotes(raw_token)
-            match = _WINDOWS_ASSIGNMENT_RE.match(token)
-            candidate = ExecTool._strip_outer_quotes(match.group(1)) if match else token
-            is_quoted = (raw_token != token) or (
-                match is not None and match.group(1) != candidate
-            )
-            if _WINDOWS_BARE_DRIVE_RE.match(candidate):
-                if allow_bare_drive or is_quoted:
-                    add(candidate)
-            elif _WINDOWS_DRIVE_RELATIVE_RE.match(candidate) and not (
-                len(candidate) >= 3 and candidate[2] in {"\\", "/"}
-            ):
-                add(candidate)
-
-            if index > 0:
-                prev = ExecTool._strip_outer_quotes(raw_tokens[index - 1]).lower()
-                if prev in _WINDOWS_NESTED_COMMAND_FLAGS:
-                    program = ExecTool._segment_program_name(raw_tokens, index)
-                    for path in ExecTool._extract_windows_paths(
-                        token,
-                        allow_bare_drive=program in _WINDOWS_SHELL_NAMES,
-                    ):
-                        add(path)
-
-        return paths
-
-    @staticmethod
-    def _extract_posix_paths(command: str) -> list[str]:
+    def _extract_absolute_paths(command: str) -> list[str]:
+        win_paths = re.findall(
+            r"(?<![A-Za-z])(?:[A-Za-z]:[^\s\"'|><;]*|\\\\[^\s\"'|><;]+(?:\\[^\s\"'|><;]+)*)",
+            command
+        ) if _IS_WINDOWS else []
         try:
             lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&")
             lexer.whitespace_split = True
@@ -852,33 +764,18 @@ class ExecTool(Tool):
         except ValueError:
             tokens = [command]
 
-        paths: list[str] = []
-        seen: set[str] = set()
+        paths = [*win_paths]
+        seen = set(win_paths)
         for index, token in enumerate(tokens):
             for path in ExecTool._extract_posix_paths_from_token(token):
                 if path not in seen:
                     paths.append(path)
                     seen.add(path)
             if index > 0 and tokens[index - 1] in {"-c", "-lc", "--command"}:
-                for path in ExecTool._extract_posix_paths(token):
+                for path in ExecTool._extract_absolute_paths(token):
                     if path not in seen:
                         paths.append(path)
                         seen.add(path)
-        return paths
-
-    @staticmethod
-    def _extract_absolute_paths(command: str) -> list[str]:
-        paths: list[str] = []
-        seen: set[str] = set()
-        if _IS_WINDOWS:
-            for path in ExecTool._extract_windows_paths(command):
-                if path not in seen:
-                    paths.append(path)
-                    seen.add(path)
-        for path in ExecTool._extract_posix_paths(command):
-            if path not in seen:
-                paths.append(path)
-                seen.add(path)
         return paths
 
     @staticmethod
