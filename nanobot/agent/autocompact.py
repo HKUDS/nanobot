@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Collection
 from datetime import datetime
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
 from loguru import logger
@@ -23,6 +24,13 @@ if TYPE_CHECKING:
 
 SessionEventFactory = Callable[[str], EventSink]
 
+_INITIAL_RETRY_SECONDS = 5 * 60
+_MAX_RETRY_SECONDS = 60 * 60
+
+
+def _retry_target(session: Session, runtime: LLMRuntime) -> tuple[object, ...]:
+    return session.updated_at, runtime.model, runtime.model_preset, runtime.snapshot_signature
+
 
 class AutoCompact:
     def __init__(
@@ -38,6 +46,7 @@ class AutoCompact:
         self.consolidator = consolidator
         self._settings_store = settings_store
         self._archiving: set[str] = set()
+        self._retries: dict[str, tuple[tuple[object, ...], int, float]] = {}
         self._bind_events = bind_events
         self._session_lock = session_lock
 
@@ -91,6 +100,9 @@ class AutoCompact:
                 runtime = await resolve_runtime(session)
             except (KeyError, ValueError):
                 continue
+            target, _, retry_at = self._retries.get(key, (None, 0, 0.0))
+            if target == _retry_target(session, runtime) and monotonic() < retry_at:
+                continue
             self._archiving.add(key)
             schedule_background(self._archive(key, runtime=runtime))
 
@@ -105,12 +117,18 @@ class AutoCompact:
                     or not await self.sessions.state.has_unarchived_messages(key)
                 ):
                     return
-                await self.consolidator.compact_idle_session(
+                target = _retry_target(session, runtime)
+                previous, delay, _ = self._retries.get(key, (None, 0, 0.0))
+                delay = min(delay * 2, _MAX_RETRY_SECONDS) if previous == target else _INITIAL_RETRY_SECONDS
+                self._retries[key] = target, delay, monotonic() + delay
+                summary = await self.consolidator.compact_idle_session(
                     key,
                     runtime=runtime,
                     events=self._bind_events(key) if self._bind_events else NO_EVENTS,
                     reason="idle",
                 )
+                if summary is not None:
+                    del self._retries[key]
         except Exception:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
