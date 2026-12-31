@@ -277,6 +277,7 @@ async def test_exec_3599_regression_rm_with_dev_null_redirect(tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix bwrap/seatbelt sandbox bind roots use POSIX paths")
 def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
     for backend in ("bwrap", "seatbelt"):
         with monkeypatch.context() as mp:
@@ -340,6 +341,8 @@ def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
             assert blocked_parent is not None, f"parent bind backend={backend}"
             assert "path outside working dir" in blocked_parent
 
+
+def test_exec_ignores_bind_roots_without_sandbox(tmp_path):
     no_sb_dir = tmp_path / "no_sandbox"
     workspace = no_sb_dir / "workspace"
     workspace.mkdir(parents=True)
@@ -768,3 +771,15 @@ async def test_exec_path_append_command_substitution_does_not_execute(tmp_path):
 
     assert "OK" in result
     assert "SHOULD_NOT_APPEAR" not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX date syntax")
+async def test_exec_allows_time_format_when_cwd_outside_workspace(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(tmp_path)
+    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
+
+    result = await tool.execute(command="date +%H:%M", yield_time_ms=5000)
+    assert "Exit code: 0" in result, result
