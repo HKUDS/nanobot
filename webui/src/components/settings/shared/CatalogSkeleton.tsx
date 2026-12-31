@@ -9,8 +9,7 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
 }) {
   const channels = layout === "channels";
   const skills = layout === "skills";
-  const icon = bar(cn("shrink-0", skills ? "h-1.5 w-1.5 rounded-full"
-    : channels ? "h-8 w-8 rounded-[9px]" : "h-9 w-9 rounded-[10px]"));
+  const icon = !skills && bar(cn("shrink-0", channels ? "h-8 w-8 rounded-[9px]" : "h-9 w-9 rounded-[10px]"));
 
   return (
     <SkeletonStatus
@@ -43,7 +42,7 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
             </div>
           ) : <>{icon}{text}</>}
           <div className={cn("flex shrink-0 items-center justify-center",
-            channels && "min-w-11", skills && "hidden h-[16.5px] w-[92px] justify-end sm:flex",
+            channels && "min-w-11", skills && "hidden h-[1.125rem] w-[92px] justify-end sm:flex",
             appActionLabel && "ml-auto")}>
             {appActionLabel ? <div className={cn(block, "flex h-8 items-center gap-1.5 rounded-full ps-3 pe-3.5 text-[12px] font-semibold")}>
               <span className="h-4 w-4 shrink-0" />

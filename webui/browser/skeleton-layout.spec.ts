@@ -95,9 +95,9 @@ for (const width of [390, 1440]) {
           sameBox(await box(page.locator(".catalog-controls")), expected.controls);
           sameBox(await box(skeleton), expected.row);
           sameBox(await box(skeleton.locator(surface === "apps" ? ":scope > :first-child > :first-child" : ":scope > :first-child")), expected.icon);
-          const placeholder = await box(skeleton.locator(surface === "apps"
-            ? ":scope > :first-child > :nth-child(2) [class*='bg-muted-foreground']"
-            : ":scope > :nth-child(2) [class*='bg-muted-foreground']").first());
+          const text = surface === "apps" ? ":scope > :first-child > :nth-child(2)"
+            : surface === "skills" ? ":scope > :first-child" : ":scope > :nth-child(2)";
+          const placeholder = await box(skeleton.locator(`${text} [class*='bg-muted-foreground']`).first());
           expect(placeholder.x).toBe(expected.title.x);
           expect(placeholder.y + placeholder.height / 2).toBe(expected.title.y + expected.title.height / 2);
           if (expected.action) sameBox(await box(skeleton.locator(":scope > :last-child")), expected.action);

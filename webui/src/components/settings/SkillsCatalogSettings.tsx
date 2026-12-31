@@ -250,7 +250,7 @@ function SkillStatus({ skill, enabled = skill.enabled !== false, compact = false
   return (
     <span title={needsSetup ? skill.unavailable_reason : undefined} className={cn(
       "inline-flex items-center gap-1.5 text-caption text-muted-foreground",
-      compact && "shrink-0 justify-end whitespace-nowrap",
+      compact && "shrink-0 justify-end whitespace-nowrap sm:w-[92px]",
       compact && !needsSetup && "hidden sm:inline-flex",
     )}>
       {needsSetup ? <CircleAlert aria-hidden className="size-3.5 text-[color:var(--inline-token-highlight)]" /> : (
