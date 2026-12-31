@@ -25,4 +25,5 @@ PLUGIN = ChannelPlugin(
     runtime=f"{__package__}.runtime:SimplexChannel",
     setup=SETUP_SPEC,
     dependencies=("qrcode[pil]>=8.0",),
+    webui="webui/index.ts",
 )

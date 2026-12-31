@@ -113,7 +113,7 @@ export const TAXONOMY_SEARCH_KEYWORDS: Record<GalleryDomainKey | GallerySubcateg
   channelWeixin: "weixin wechat",
   channelQq: "qq bot",
   channelWhatsapp: "whatsapp",
-  channelConnectors: "telegram discord slack matrix mattermost msteams signal email dingtalk wecom napcat websocket",
+  channelConnectors: "telegram discord slack matrix mattermost msteams signal simplex email dingtalk wecom napcat websocket",
 };
 
 const INPUT_CONTROLS = new Set([
