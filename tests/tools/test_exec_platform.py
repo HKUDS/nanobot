@@ -484,28 +484,68 @@ class TestExecuteEndToEnd:
 class TestExtractAbsolutePaths:
 
     def test_extracts_windows_unc_unix_home_and_empty_paths(self):
-        assert r"C:\Users\Public" in ExecTool._extract_absolute_paths(r"dir C:\Users\Public")
-        assert r"\\server\share" in ExecTool._extract_absolute_paths(r"dir \\server\share")
+        with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
+            assert r"C:\Users\Public" in ExecTool._extract_absolute_paths(r"dir C:\Users\Public")
+            assert r"\\server\share" in ExecTool._extract_absolute_paths(r"dir \\server\share")
 
-        copy_paths = ExecTool._extract_absolute_paths(
-            r"copy \\server\share\folder\file.txt D:\backup"
-        )
-        assert r"\\server\share\folder\file.txt" in copy_paths
-        assert r"D:\backup" in copy_paths
+            copy_paths = ExecTool._extract_absolute_paths(
+                r"copy \\server\share\folder\file.txt D:\backup"
+            )
+            assert r"\\server\share\folder\file.txt" in copy_paths
+            assert r"D:\backup" in copy_paths
 
-        assert r"\\server\share\docs\readme.txt" in ExecTool._extract_absolute_paths(
-            r'type "\\server\share\docs\readme.txt"'
-        )
+            assert r"\\server\share\docs\readme.txt" in ExecTool._extract_absolute_paths(
+                r'type "\\server\share\docs\readme.txt"'
+            )
 
-        mixed_paths = ExecTool._extract_absolute_paths(
-            r'copy \\server\data\file.txt C:\local\temp && ls /tmp'
-        )
-        assert r"\\server\data\file.txt" in mixed_paths
-        assert any("C:\\" in p for p in mixed_paths)
-        assert "/tmp" in mixed_paths
+            mixed_paths = ExecTool._extract_absolute_paths(
+                r'copy \\server\data\file.txt C:\local\temp && ls /tmp'
+            )
+            assert r"\\server\data\file.txt" in mixed_paths
+            assert any("C:\\" in p for p in mixed_paths)
+            assert "/tmp" in mixed_paths
 
-        assert "~/config.txt" in ExecTool._extract_absolute_paths("cat ~/config.txt")
-        assert ExecTool._extract_absolute_paths("echo hello") == []
+            assert "C:" in ExecTool._extract_absolute_paths("dir C:")
+            assert "C:secret.txt" in ExecTool._extract_absolute_paths("type C:secret.txt")
+            assert r"C:sub\file.txt" in ExecTool._extract_absolute_paths(r"type C:sub\file.txt")
+            assert "C:" in ExecTool._extract_absolute_paths('cmd /c "dir C:"')
+            assert "C:" in ExecTool._extract_absolute_paths(
+                'powershell -NoProfile -Command "dir C:"'
+            )
+            assert "C:secret.txt" in ExecTool._extract_absolute_paths(
+                "python -c \"open('C:secret.txt')\""
+            )
+            assert "C:" in ExecTool._extract_absolute_paths(
+                "python -c \"import os; os.listdir('C:')\""
+            )
+
+            for benign in (
+                "date +%H:%M",
+                "date +%C:%M",
+                "date +%d:%M",
+                "awk -F: '{print $1}'",
+                "jq '{a: 1, c: 2, d: 3}'",
+                "python -c 'd = {c: 1}'",
+                "python -c 'if c: print(1)'",
+                "python -c 'class C: pass'",
+                'curl -H "D: 1" https://example.com',
+                'echo "c: hello"',
+                'Get-Date -Format "d:H:m"',
+            ):
+                assert ExecTool._extract_absolute_paths(benign) == [], benign
+
+        with patch("nanobot.agent.tools.shell._IS_WINDOWS", False):
+            assert "~/config.txt" in ExecTool._extract_absolute_paths("cat ~/config.txt")
+            assert ExecTool._extract_absolute_paths("echo hello") == []
+            for benign in (
+                "date +%H:%M",
+                "awk -F: '{print $1}'",
+                "jq '{a: 1}'",
+                "python3 -c 'if a: print(1)'",
+                'curl -H "X: 1" https://example.com',
+                r"dir C:\Users\Public",
+            ):
+                assert ExecTool._extract_absolute_paths(benign) == [], benign
 
 
 class TestWindowsMultilineExec:

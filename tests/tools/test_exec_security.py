@@ -277,6 +277,7 @@ async def test_exec_3599_regression_rm_with_dev_null_redirect(tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix bwrap/seatbelt sandbox bind roots use POSIX paths")
 def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
     for backend in ("bwrap", "seatbelt"):
         with monkeypatch.context() as mp:
@@ -768,3 +769,29 @@ async def test_exec_path_append_command_substitution_does_not_execute(tmp_path):
 
     assert "OK" in result
     assert "SHOULD_NOT_APPEAR" not in result
+
+
+@pytest.mark.asyncio
+async def test_exec_guard_allows_colon_syntax_when_cwd_outside_workspace(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
+    for command in (
+        "date +%H:%M",
+        "date +%C:%M",
+        "date +%d:%M",
+        "awk -F: '{print $1}' /dev/null",
+        "jq '{a: 1, c: 2, d: 3}'",
+        "python -c 'd = {c: 1}'",
+        "python -c 'if c: print(1)'",
+        'curl -H "D: 1" https://example.com',
+        'Get-Date -Format "d:H:m"',
+    ):
+        assert tool._guard_command(command, str(workspace)) is None, command
+
+    if sys.platform != "win32":
+        result = await tool.execute(command="date +%H:%M", yield_time_ms=5000)
+        assert "Exit code: 0" in result
+        assert "Command blocked" not in result
