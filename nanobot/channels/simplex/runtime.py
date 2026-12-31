@@ -143,9 +143,10 @@ def _addresses_bot(chat: dict[str, Any], item: dict[str, Any]) -> bool:
     if _record(item.get("meta")).get("userMention") or quoted.get("type") == "groupSnd":
         return True
     # userMention is only set when the sender picked the name from the app's list instead of typing it.
-    name = _record(_record(_record(chat.get("groupInfo")).get("membership")).get("memberProfile")).get("displayName")
+    membership = _record(_record(chat.get("groupInfo")).get("membership"))
+    name = str(_record(membership.get("memberProfile")).get("displayName")).casefold()
     formats = [_record(_record(part).get("format")) for part in cast(list[object], item.get("formattedText") or [])]
-    return any(part.get("type") == "mention" and part.get("memberName") == name for part in formats)
+    return any(part.get("type") == "mention" and str(part.get("memberName")).casefold() == name for part in formats)
 
 
 class SimplexChannel(BaseChannel):

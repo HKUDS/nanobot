@@ -219,9 +219,9 @@ async def test_typed_mention_that_was_not_picked_from_the_list_still_counts() ->
     async with _running() as (channel, fake):
         await fake.emit(_new(
             _message("@carol hi", item_id=1, group=alice, formattedText=mention("carol")),
-            _message("@bot hi", item_id=2, group=alice, formattedText=mention("bot")),
+            _message("@Bot hi", item_id=2, group=alice, formattedText=mention("Bot")),
         ))
-        assert (await _next(channel)).content == "alice: @bot hi"
+        assert (await _next(channel)).content == "alice: @Bot hi"
         assert channel.bus.inbound_size == 0
 
 
