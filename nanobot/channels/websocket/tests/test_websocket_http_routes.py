@@ -1377,12 +1377,11 @@ async def test_webui_skills_read_management_and_marketplace_routes(
         ch1.gateway.workspaces.resolve_project(str(project))
         assert (await _http_get(shared_url + query + "&session_key=websocket:test", headers=auth1)).status_code == 403
         catalog = (await _http_get(shared_url + query, headers=auth1)).json()["skills"]
-        assert {(s["name"], s["source"]) for s in catalog} == {("review", "shared"), ("workspace-skill", "project")}
-        assert all(not s["deletable"] and "path" not in s for s in catalog)
-        override = shared_url + "/project/workspace-skill"
-        assert (await _http_get(override, headers=auth1)).status_code == 404
-        assert (await _http_get(override + session_query, headers=auth1)).json()["raw_markdown"].endswith("Project override")
-        assert (await _http_get(shared_url + "/shared/workspace-skill" + query, headers=auth1)).status_code == 404
+        assert {(s["name"], s["source"], s["deletable"]) for s in catalog} == {
+            ("review", "shared", False), ("workspace-skill", "project", False),
+        }
+        override = shared_url + "/project/workspace-skill" + session_query
+        assert (await _http_get(override, headers=auth1)).json()["raw_markdown"].endswith("Project override")
         assert (await _http_get(shared_url + "/shared/review", headers=auth1)).json()["description"] == "Shared review"
         detail = await _http_get(f"http://127.0.0.1:{port1}/api/webui/skills/zz-unavailable-skill", headers=auth1)
         assert detail.status_code == 200

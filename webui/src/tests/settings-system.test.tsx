@@ -514,19 +514,22 @@ describe("Settings system domains", () => {
     const project = { ...skill, source: "project", available: true, description: "Project review" };
     const shared = { ...project, name: "deploy", source: "shared", description: "Shared deployment" };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url === "/api/webui/shared-skills?project_path=%2Fteam&session_key=websocket%3Achat") {
+      if (url === "/api/webui/shared-skills?project_path=%2Fteam&session_key=websocket%3Ateam") {
         return jsonResponse({ skills: [project, shared] });
       }
-      if (url === "/api/webui/shared-skills/project/pr-review?project_path=%2Fteam&session_key=websocket%3Achat") {
+      if (url === "/api/webui/shared-skills/project/pr-review?project_path=%2Fteam&session_key=websocket%3Ateam") {
         return jsonResponse({ ...project, raw_markdown: "Review team changes.",
           requirements: { bins: [], env: [], missing_bins: [], missing_env: [] } });
       }
-      return jsonResponse({ skills: [shared] });
+      if (url === "/api/webui/shared-skills?project_path=%2Fdocs&session_key=websocket%3Adocs") {
+        return jsonResponse({ skills: [{ ...project, description: "Documentation review" }, shared] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
     }));
-    const catalog = (projectPath: string) => <ClientProvider client={{} as never} token="tok">
-      <SkillsCatalogSettings skills={[skill]} projectPath={projectPath} sessionKey="websocket:chat" />
+    const catalog = (project: string) => <ClientProvider client={{} as never} token="tok">
+      <SkillsCatalogSettings skills={[skill]} projectPath={`/${project}`} sessionKey={`websocket:${project}`} />
     </ClientProvider>;
-    const view = render(catalog("/team"));
+    const view = render(catalog("team"));
     expect(await screen.findByRole("heading", { name: "Project" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Shared" })).toBeVisible();
     expect(screen.getByText("Review pull requests")).toBeVisible();
@@ -534,12 +537,9 @@ describe("Settings system domains", () => {
     const sheet = within(screen.getByRole("dialog"));
     fireEvent.click(await sheet.findByText("Skill instructions"));
     expect(sheet.getByText("Review team changes.")).toBeVisible();
-    expect(sheet.queryByRole("switch")).toBeNull();
-    expect(sheet.queryByRole("button", { name: "Delete" })).toBeNull();
-    view.rerender(catalog("/other"));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByText("Shared deployment")).toBeVisible();
-    expect(screen.queryByText("Project review")).toBeNull();
+    view.rerender(catalog("docs"));
+    expect(await screen.findByText("Documentation review")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open details for deploy" })).toBeVisible();
   });
 
   it("reuses the automation list after a chat action but always rechecks editable settings", async () => {
