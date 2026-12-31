@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ComponentProps } from "react";
-import { Check, CircleAlert, KeyRound, RefreshCw, Terminal, Trash2 } from "@/icons";
+import { CircleAlert, KeyRound, RefreshCw, Terminal, Trash2 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SkillConfirmation, SkillError, watchSkillRequest } from "./SkillsShared";
@@ -13,7 +13,6 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { MarketplaceProviderFilter, SkillsMarketplace } from "@/components/settings/SkillsMarketplace";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
-import { Input } from "@/components/ui/input";
 import { LocalToastViewport, PersistentToast, useToast } from "@/components/ui/toast";
 import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { deleteSkill, fetchSharedSkills, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
@@ -309,8 +308,6 @@ function SkillDetailSheet({ skill, scope, preview, patchSkill, onReportError, on
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [confirmation, setConfirmation] = useState("");
-  const confirmInput = useRef<HTMLInputElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = () => setRefreshKey((value) => value + 1);
@@ -340,7 +337,7 @@ function SkillDetailSheet({ skill, scope, preview, patchSkill, onReportError, on
   const external = source === "project" || source === "shared";
   const deletable = !external && (active.deletable ?? source === "workspace");
   const busy = loading || preview !== undefined;
-  const canDelete = deleteOpen && deletable && !busy && confirmation === name;
+  const canDelete = deleteOpen && deletable && !busy;
   const sourceLabel = source === "workspace" ? t("settings.skills.sourceWorkspace", { defaultValue: "Custom" })
     : source === "project" ? t("settings.skills.sourceProject")
     : source === "shared" ? t("settings.skills.sourceShared")
@@ -505,7 +502,7 @@ function SkillDetailSheet({ skill, scope, preview, patchSkill, onReportError, on
                         size="sm"
                         disabled={busy}
                         ref={deleteButton}
-                        onClick={() => { setConfirmation(""); setDeleteOpen(true); }}
+                        onClick={() => setDeleteOpen(true)}
                         className={cn(
                           "h-10 w-full shrink-0 rounded-full border-destructive/20 text-destructive",
                           "hover:bg-destructive/8 hover:text-destructive sm:h-9 sm:w-auto",
@@ -531,20 +528,10 @@ function SkillDetailSheet({ skill, scope, preview, patchSkill, onReportError, on
         })}
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        initialFocus={confirmInput}
         trigger={deleteButton}
         disabled={!canDelete}
         onConfirm={() => void applyChange("remove")}
-      >
-        <label className="grid min-w-0 grid-cols-1 gap-2 text-ui">
-          <span className="select-text [overflow-wrap:anywhere]">{t("settings.skills.deleteConfirmName", { name })}</span>
-          <span className="relative">
-            <Input ref={confirmInput} value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
-              className="min-w-0 pe-10 font-mono text-ui" autoComplete="off" autoCapitalize="none" spellCheck={false} />
-            {canDelete && <Check aria-hidden className="pointer-events-none absolute end-3.5 top-1/2 size-4 -translate-y-1/2 text-emerald-700 dark:text-emerald-400" />}
-          </span>
-        </label>
-      </SkillConfirmation>
+      />
     </>
   );
 }

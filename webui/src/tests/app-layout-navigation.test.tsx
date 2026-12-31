@@ -934,26 +934,16 @@ describe("App layout", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
       const dialog = screen.getByRole("alertdialog", { name: "Delete custom-skill?" });
-      expect(within(dialog).getByRole("heading", { name: "Delete custom-skill?" })).toHaveTextContent("Delete skill");
-      const confirmation = () => screen.getByRole("textbox", { name: "Type custom-skill to confirm deletion." });
-      const submit = () => screen.getByRole("button", { name: "Delete skill" });
-      expect(confirmation()).toHaveFocus();
-      for (const value of ["", "Custom-skill", "custom-skill "]) {
-        fireEvent.change(confirmation(), { target: { value } });
-        expect(submit()).toBeDisabled();
-        fireEvent.click(submit());
-      }
-      fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
-      expect(submit()).toBeEnabled();
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(within(dialog).queryByRole("textbox")).toBeNull();
+      expect(within(dialog).getByRole("heading")).toHaveTextContent("Delete custom-skill?");
+      const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+      expect(cancel).toHaveFocus();
+      fireEvent.click(cancel);
       const deleteButton = await screen.findByRole("button", { name: "Delete" });
       await waitFor(() => expect(deleteButton).toHaveFocus());
       fireEvent.click(deleteButton);
-      expect(confirmation()).toHaveValue("");
-      expect(submit()).toBeDisabled();
       expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toHaveLength(0);
-      fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
-      fireEvent.click(submit());
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
       expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toEqual([
         ["skill.delete", { name: "custom-skill" }, 20_000],
       ]);
