@@ -470,7 +470,7 @@
     "newChat": "새 주제",
     "searchAria": "검색",
     "searchPlaceholder": "불러온 내용 검색",
-    "searchLimit": "대화 {{count}}개의 본문에서 일치하는 내용을 찾았습니다. 검색 범위를 좁혀 보세요.",
+    "searchLimit": "주제 {{count}}개의 본문에서 일치하는 내용을 찾았습니다. 검색 범위를 좁혀 보세요.",
     "noSearchResults": "일치하는 주제가 없습니다",
     "settings": "설정",
     "language": {
@@ -479,7 +479,7 @@
     "apps": "앱",
     "automations": "자동화",
     "searchFilterPlaceholder": "in:프로젝트 is:보관됨 is:진행중 @핸들",
-    "includeArchived": "보관된 대화 포함"
+    "includeArchived": "보관된 주제 포함"
   },
   "settings": {
     "timezoneNoMatches": "일치하는 시간대가 없습니다",
@@ -767,7 +767,7 @@
       "numberMinError": "{{min}} 이상의 정수를 입력하세요.",
       "numberRangeError": "{{min}}에서 {{max}} 사이의 정수를 입력하세요."
     },
-    "backToChat": "채팅으로 돌아가기",
+    "backToChat": "주제로 돌아가기",
     "sidebar": {
       "title": "설정",
       "ariaLabel": "설정 섹션"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "분기: {{title}}",
     "loading": "불러오는 중",
-    "noSessions": "아직 세션이 없습니다",
+    "noSessions": "아직 주제가 없습니다",
     "showMore": "{{count}}개 더 보기",
     "actions": "{{title}} 주제 작업",
     "newInProject": "{{project}}에서 새 주제 시작",
     "activePanel": {
-      "title": "활성 주제",
-      "count": "활성 주제 {{count}}개",
+      "title": "최근 및 활성",
+      "count": "최근 및 활성 {{count}}개",
       "pin": "패널 고정",
       "unpin": "패널 고정 해제",
       "pinTopic": "주제 고정",
       "unpinTopic": "주제 고정 해제",
       "move": "패널 이동",
-      "empty": "활성 주제가 없습니다",
+      "empty": "최근 또는 활성 주제가 없습니다",
       "running": "실행 중",
       "queued": "대기 중",
       "recovery": "확인 필요",
@@ -1955,7 +1955,7 @@
       "status": "상태",
       "project": "프로젝트",
       "clearFilters": "필터 지우기",
-      "filteredEmpty": "조건에 맞는 활성 주제가 없습니다",
+      "filteredEmpty": "조건에 맞는 최근 또는 활성 주제가 없습니다",
       "backToGroups": "그룹으로 돌아가기",
       "expandGroup": "{{title}} 펼치기",
       "collapseGroup": "{{title}} 접기"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "연결된 자동화 {{count}}개",
       "running": "에이전트 실행 중",
       "updated": "새 활동",
-      "recovery": "이 대화에는 확인이 필요합니다"
+      "recovery": "이 주제에는 확인이 필요합니다"
     },
     "pin": "고정",
     "unpin": "고정 해제",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "두 번 클릭하여 이름 변경",
     "renamePlaceholder": "주제 이름",
     "renameProjectTitle": "프로젝트 이름 변경",
-    "renameProjectDescription": "WebUI 사이드바의 프로젝트 이름만 변경하세요.",
+    "renameProjectDescription": "WebUI에 표시되는 이 프로젝트의 이름만 변경합니다.",
     "renameProjectPlaceholder": "프로젝트 이름",
     "renameSave": "저장",
     "renameFailed": "이름을 저장하지 못했습니다. 다시 시도하세요.",
@@ -1986,29 +1986,30 @@
     "newChat": "새 주제",
     "groups": {
       "all": "주제",
+      "general": "일반",
       "projects": "프로젝트",
       "archived": "보관됨"
     }
   },
   "missionControl": {
-    "selectStale": "7일 동안 활동이 없는 세션 선택",
+    "selectStale": "7일 동안 활동이 없는 주제 선택",
     "stale": "7일간 활동 없음",
-    "activeSessions": "활성 세션",
-    "liveSessions": "진행 중",
-    "groups": "그룹",
-    "noActiveSessions": "활성 세션이 없습니다",
+    "activeSessions": "열린 주제",
+    "liveSessions": "실행 중",
+    "groups": "분할 그룹",
+    "noActiveSessions": "열린 주제가 없습니다",
     "channelEmptyHint": "채팅 앱에서 새 대화를 시작하면 여기에서 이어갈 수 있습니다.",
-    "filterArchived": "보관된 세션 필터링",
+    "filterArchived": "보관된 주제 필터링",
     "restoreAll": "모두 복원",
-    "noArchivedSessions": "보관된 세션이 없습니다",
+    "noArchivedSessions": "보관된 주제가 없습니다",
     "restoreNamed": "복원: {{title}}",
-    "addToGroup": "그룹에 추가",
+    "addToGroup": "분할 그룹에 추가",
     "selectNamed": "선택: {{title}}",
     "archiveNamed": "보관: {{title}}",
-    "removeFromGroup": "그룹에서 제거",
-    "removeFromGroupNamed": "그룹에서 제거: {{title}}",
-    "group": "그룹화",
-    "groupNamed": "그룹화: {{title}}",
+    "removeFromGroup": "분할에서 제거",
+    "removeFromGroupNamed": "분할에서 제거: {{title}}",
+    "group": "분할 그룹",
+    "groupNamed": "분할 그룹: {{title}}",
     "select": "선택",
     "deselect": "선택 해제",
     "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다."
@@ -2081,18 +2082,18 @@
       "failed": "컨텍스트 압축 실패",
       "succeeded": "컨텍스트를 압축했습니다"
     },
-    "loadingConversation": "대화 불러오는 중",
+    "loadingConversation": "주제 불러오는 중",
     "header": {
       "toggleSidebar": "사이드바 전환",
       "toggleTheme": "헤더에서 테마 전환",
-      "sessionInfo": "이 대화의 자동화"
+      "sessionInfo": "이 주제의 자동화"
     },
     "sessionInfo": {
       "automations": "자동화",
       "count": "{{count}}",
       "loading": "자동화를 불러오는 중",
       "loadFailed": "자동화를 불러오지 못했습니다.",
-      "empty": "이 세션에는 아직 자동화가 없습니다.",
+      "empty": "이 주제에는 아직 자동화가 없습니다.",
       "openCalendar": "캘린더에서 모두 보기",
       "next": {
         "label": "다음 {{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "불러오지 못했습니다. 다시 시도",
       "loadingNewer": "최신 메시지를 불러오는 중",
       "jumping": "메시지로 이동하는 중",
-      "loadFailed": "대화 기록을 불러오지 못했습니다",
+      "loadFailed": "주제 기록을 불러오지 못했습니다",
       "errors": {
         "changed": "기록이 변경되었습니다. 메시지를 다시 선택하세요",
         "unavailable": "기록을 더 이상 사용할 수 없습니다",
@@ -2330,7 +2331,7 @@
     "quoteCount": "인용 {{count}}개",
     "quoteUnavailable": "원문을 찾을 수 없습니다",
     "askAboutSelection": "선택한 내용 질문",
-    "forkFromHere": "여기서 새 대화",
+    "forkFromHere": "여기서 새 주제",
     "fallbackResponse": "이 응답은 대체 모델로 전환되어 {{preset}}이(가) 답변합니다.",
     "editMessage": "메시지 편집",
     "confirmEditResend": "다시 보내기",
@@ -2698,11 +2699,11 @@
     "splitNamed": "분할 보기: {{title}}",
     "aria": "작업대",
     "panesInTab": "{{title}}의 창",
-    "createGroup": "그룹 만들기",
-    "renameGroupTitle": "그룹 이름 변경",
-    "renameGroupDescription": "이 그룹에 이름을 지정하세요.",
-    "renameGroupPlaceholder": "그룹 이름",
-    "dissolveTab": "그룹 해제",
+    "createGroup": "분할 그룹 만들기",
+    "renameGroupTitle": "분할 그룹 이름 변경",
+    "renameGroupDescription": "이 분할 그룹에 이름을 지정하세요.",
+    "renameGroupPlaceholder": "분할 그룹 이름",
+    "dissolveTab": "분할 그룹 해제",
     "layout": "레이아웃",
     "addPane": "창 추가",
     "paneLimit": "최대 {{count}}개 창",
@@ -2710,7 +2711,7 @@
     "movePaneHint": "드래그하여 이동. 방향키로도 이동 가능",
     "resizePaneBoundary": "창 경계 {{index}} 크기 조절",
     "detachPane": "제거",
-    "detachPaneHint": "분할에서 제거 (토픽 유지)",
+    "detachPaneHint": "분할에서 제거 (주제 유지)",
     "detachPaneNamed": "분할에서 {{title}} 제거",
     "openInSplit": "분할 화면으로 열기",
     "newBlankPane": "새 빈 창",
@@ -2812,8 +2813,8 @@
       "breadcrumb": "탐색 경로",
       "switchView": "보기 전환",
       "switchProject": "프로젝트 전환",
-      "switchSession": "세션 전환",
-      "archiveSession": "세션 보관"
+      "switchSession": "주제 전환",
+      "archiveSession": "주제 보관"
     },
     "dialog": {
       "manual": "경로 붙여넣기",

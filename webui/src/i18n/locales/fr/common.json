@@ -470,7 +470,7 @@
     "newChat": "Nouveau sujet",
     "searchAria": "Rechercher",
     "searchPlaceholder": "Rechercher dans le contenu chargé",
-    "searchLimit": "Le texte correspond à {{count}} conversations. Affinez votre recherche.",
+    "searchLimit": "Le texte correspond à {{count}} sujets. Affinez votre recherche.",
     "noSearchResults": "Aucun sujet correspondant",
     "settings": "Paramètres",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Saisissez un nombre entier supérieur ou égal à {{min}}.",
       "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}."
     },
-    "backToChat": "Retour au chat",
+    "backToChat": "Retour au sujet",
     "sidebar": {
       "title": "Réglages",
       "ariaLabel": "Sections des réglages"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "Branche : {{title}}",
     "loading": "Chargement",
-    "noSessions": "Aucune session pour le moment",
+    "noSessions": "Aucun sujet pour le moment",
     "showMore": "Afficher {{count}} de plus",
     "actions": "Actions du sujet {{title}}",
     "newInProject": "Démarrer un nouveau sujet dans {{project}}",
     "activePanel": {
-      "title": "Sujets actifs",
-      "count": "Sujets actifs : {{count}}",
+      "title": "Récents et actifs",
+      "count": "Récents et actifs : {{count}}",
       "pin": "Épingler le panneau",
       "unpin": "Désépingler le panneau",
       "pinTopic": "Épingler le sujet",
       "unpinTopic": "Désépingler le sujet",
       "move": "Déplacer le panneau",
-      "empty": "Aucun sujet actif",
+      "empty": "Aucun sujet récent ou actif",
       "running": "En cours",
       "queued": "En file d’attente",
       "recovery": "À vérifier",
@@ -1955,7 +1955,7 @@
       "status": "Statut",
       "project": "Projet",
       "clearFilters": "Effacer les filtres",
-      "filteredEmpty": "Aucun sujet actif correspondant",
+      "filteredEmpty": "Aucun sujet récent ou actif correspondant",
       "backToGroups": "Retour aux groupes",
       "expandGroup": "Déplier {{title}}",
       "collapseGroup": "Replier {{title}}"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "{{count}} automatisations liées",
       "running": "Agent en cours",
       "updated": "Nouvelle activité",
-      "recovery": "Cette conversation nécessite votre attention"
+      "recovery": "Ce sujet nécessite votre attention"
     },
     "pin": "Épingler",
     "unpin": "Désépingler",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "Double-cliquez pour renommer",
     "renamePlaceholder": "Nom du sujet",
     "renameProjectTitle": "Renommer le projet",
-    "renameProjectDescription": "Changez seulement le nom du projet dans la barre latérale WebUI.",
+    "renameProjectDescription": "Modifie uniquement le nom affiché de ce projet dans WebUI.",
     "renameProjectPlaceholder": "Nom du projet",
     "renameSave": "Enregistrer",
     "renameFailed": "Impossible d’enregistrer le nom. Réessayez.",
@@ -1986,29 +1986,30 @@
     "newChat": "Nouveau sujet",
     "groups": {
       "all": "Sujets",
+      "general": "Général",
       "projects": "Projets",
       "archived": "Archivés"
     }
   },
   "missionControl": {
-    "selectStale": "Sélectionner les sessions inactives depuis 7 j",
+    "selectStale": "Sélectionner les sujets inactifs depuis 7 j",
     "stale": "Inactives depuis 7 j",
-    "activeSessions": "Sessions actives",
+    "activeSessions": "Ouverts",
     "liveSessions": "En cours",
-    "groups": "Groupes",
-    "noActiveSessions": "Aucune session active",
+    "groups": "Groupes partagés",
+    "noActiveSessions": "Aucun sujet ouvert",
     "channelEmptyHint": "Démarrez une nouvelle conversation dans l’application de messagerie pour la poursuivre ici.",
-    "filterArchived": "Filtrer les sessions archivées",
+    "filterArchived": "Filtrer les sujets archivés",
     "restoreAll": "Tout restaurer",
-    "noArchivedSessions": "Aucune session archivée",
+    "noArchivedSessions": "Aucun sujet archivé",
     "restoreNamed": "Restaurer : {{title}}",
-    "addToGroup": "Ajouter à un groupe",
+    "addToGroup": "Ajouter au groupe partagé",
     "selectNamed": "Sélectionner : {{title}}",
     "archiveNamed": "Archiver : {{title}}",
-    "removeFromGroup": "Retirer du groupe",
-    "removeFromGroupNamed": "Retirer du groupe : {{title}}",
-    "group": "Grouper",
-    "groupNamed": "Grouper : {{title}}",
+    "removeFromGroup": "Retirer de la vue partagée",
+    "removeFromGroupNamed": "Retirer de la vue partagée : {{title}}",
+    "group": "Groupe partagé",
+    "groupNamed": "Groupe partagé : {{title}}",
     "select": "Sélectionner",
     "deselect": "Désélectionner",
     "batchCheckFailed": "Impossible de vérifier les automatisations liées."
@@ -2081,18 +2082,18 @@
       "failed": "Échec de la compression du contexte",
       "succeeded": "Contexte compressé"
     },
-    "loadingConversation": "Chargement de la conversation",
+    "loadingConversation": "Chargement du sujet",
     "header": {
       "toggleSidebar": "Afficher ou masquer la barre latérale",
       "toggleTheme": "Changer le thème depuis l’en-tête",
-      "sessionInfo": "Automatisations de cette conversation"
+      "sessionInfo": "Automatisations de ce sujet"
     },
     "sessionInfo": {
       "automations": "Automatisations",
       "count": "{{count}}",
       "loading": "Chargement des automatisations",
       "loadFailed": "Impossible de charger les automatisations.",
-      "empty": "Aucune automatisation dans cette session pour le moment.",
+      "empty": "Aucune automatisation dans ce sujet pour le moment.",
       "openCalendar": "Tout voir dans le calendrier",
       "next": {
         "label": "Prochaine {{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "Échec du chargement. Réessayer",
       "loadingNewer": "Chargement des messages plus récents",
       "jumping": "Accès au message",
-      "loadFailed": "Impossible de charger l'historique de la conversation",
+      "loadFailed": "Impossible de charger l'historique du sujet",
       "errors": {
         "changed": "L'historique a changé ; sélectionnez à nouveau le message",
         "unavailable": "L'historique n'est plus disponible",
@@ -2330,7 +2331,7 @@
     "quoteCount": "Citations ({{count}})",
     "quoteUnavailable": "Passage d’origine indisponible",
     "askAboutSelection": "Questionner la sélection",
-    "forkFromHere": "Nouvelle discussion ici",
+    "forkFromHere": "Nouveau sujet à partir d'ici",
     "fallbackResponse": "Cette réponse utilise un modèle de secours : {{preset}}.",
     "editMessage": "Modifier le message",
     "confirmEditResend": "Renvoyer",
@@ -2698,11 +2699,11 @@
     "splitNamed": "Vue fractionnée : {{title}}",
     "aria": "Espace de travail",
     "panesInTab": "Volets dans {{title}}",
-    "createGroup": "Créer un groupe",
-    "renameGroupTitle": "Renommer le groupe",
-    "renameGroupDescription": "Donnez un nom à ce groupe.",
-    "renameGroupPlaceholder": "Nom du groupe",
-    "dissolveTab": "Dissoudre le groupe",
+    "createGroup": "Créer un groupe partagé",
+    "renameGroupTitle": "Renommer le groupe partagé",
+    "renameGroupDescription": "Donnez un nom à ce groupe partagé.",
+    "renameGroupPlaceholder": "Nom du groupe partagé",
+    "dissolveTab": "Dissoudre le groupe partagé",
     "layout": "Disposition",
     "addPane": "Ajouter un volet",
     "paneLimit": "{{count}} volets maximum",
@@ -2812,8 +2813,8 @@
       "breadcrumb": "Fil d’Ariane",
       "switchView": "Changer de vue",
       "switchProject": "Changer de projet",
-      "switchSession": "Changer de session",
-      "archiveSession": "Archiver la session"
+      "switchSession": "Changer de sujet",
+      "archiveSession": "Archiver le sujet"
     },
     "dialog": {
       "manual": "Coller un chemin",

@@ -243,7 +243,7 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
       if (view === "settings") {
         await screen.findByRole("navigation", { name: "Settings sections" });
       } else {
-        await screen.findByRole("button", { name: "Back to chat" });
+        await screen.findByRole("button", { name: "Back to topic" });
       }
       act(() => TestSocket.current.open());
       await waitFor(() => expect(window.location.hash, view).toBe(canonicalHash));

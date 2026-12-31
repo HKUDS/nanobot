@@ -470,7 +470,7 @@
     "newChat": "Новая тема",
     "searchAria": "Поиск",
     "searchPlaceholder": "Поиск загруженного содержимого",
-    "searchLimit": "Текст сообщения найден в {{count}} чатах. Уточните поиск, чтобы получить более точные результаты.",
+    "searchLimit": "Текст сообщения найден в {{count}} темах. Уточните поиск, чтобы получить более точные результаты.",
     "noSearchResults": "Подходящие темы не найдены",
     "settings": "Настройки",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Введите целое число не меньше {{min}}.",
       "numberRangeError": "Введите целое число от {{min}} до {{max}}."
     },
-    "backToChat": "Вернуться в чат",
+    "backToChat": "Вернуться к теме",
     "sidebar": {
       "title": "Настройки",
       "ariaLabel": "Разделы настроек"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "Ветка: {{title}}",
     "loading": "Загрузка",
-    "noSessions": "Пока нет чатов",
+    "noSessions": "Пока нет тем",
     "showMore": "Показать ещё {{count}}",
     "actions": "Действия с темой {{title}}",
     "newInProject": "Начать новую тему в проекте {{project}}",
     "activePanel": {
-      "title": "Активные темы",
-      "count": "Активные темы: {{count}}",
+      "title": "Недавние и активные",
+      "count": "Недавние и активные: {{count}}",
       "pin": "Закрепить панель",
       "unpin": "Открепить панель",
       "pinTopic": "Закрепить тему",
       "unpinTopic": "Открепить тему",
       "move": "Переместить панель",
-      "empty": "Нет активных тем",
+      "empty": "Нет недавних или активных тем",
       "running": "Выполняется",
       "queued": "В очереди",
       "recovery": "Требует внимания",
@@ -1955,7 +1955,7 @@
       "status": "Статус",
       "project": "Проект",
       "clearFilters": "Сбросить фильтры",
-      "filteredEmpty": "Подходящих активных тем нет",
+      "filteredEmpty": "Подходящих недавних или активных тем нет",
       "backToGroups": "Вернуться к группам",
       "expandGroup": "Развернуть {{title}}",
       "collapseGroup": "Свернуть {{title}}"
@@ -1969,7 +1969,7 @@
       "linkedAutomations_other": "{{count}} связанной автоматизации",
       "running": "Агент работает",
       "updated": "Новая активность",
-      "recovery": "Этот чат требует вашего внимания"
+      "recovery": "Эта тема требует вашего внимания"
     },
     "pin": "Закрепить",
     "unpin": "Открепить",
@@ -1977,7 +1977,7 @@
     "doubleClickRename": "Щёлкните дважды, чтобы переименовать",
     "renamePlaceholder": "Название темы",
     "renameProjectTitle": "Переименовать проект",
-    "renameProjectDescription": "Измените только название этого проекта в боковой панели WebUI.",
+    "renameProjectDescription": "Изменяет только отображаемое название этого проекта в WebUI.",
     "renameProjectPlaceholder": "Название проекта",
     "renameSave": "Сохранить",
     "renameFailed": "Не удалось сохранить название. Попробуйте ещё раз.",
@@ -1988,6 +1988,7 @@
     "newChat": "Новая тема",
     "groups": {
       "all": "Темы",
+      "general": "Общие",
       "projects": "Проекты",
       "archived": "Архив"
     }
@@ -1995,22 +1996,22 @@
   "missionControl": {
     "selectStale": "Выбрать устаревшие (7 дней)",
     "stale": "Устаревшие (7 дней)",
-    "activeSessions": "Активные",
-    "liveSessions": "Активные",
-    "groups": "Группы",
-    "noActiveSessions": "Нет активных чатов",
+    "activeSessions": "Открытые",
+    "liveSessions": "Выполняется",
+    "groups": "Группы разделения",
+    "noActiveSessions": "Нет открытых тем",
     "channelEmptyHint": "Начните новый разговор в чате, чтобы продолжить его здесь.",
     "filterArchived": "Только архивные",
     "restoreAll": "Восстановить все",
-    "noArchivedSessions": "Нет архивных чатов",
+    "noArchivedSessions": "Нет архивных тем",
     "restoreNamed": "Восстановить: {{title}}",
-    "addToGroup": "Добавить в группу",
+    "addToGroup": "Добавить в группу разделения",
     "selectNamed": "Выбрать: {{title}}",
     "archiveNamed": "Архивировать: {{title}}",
-    "removeFromGroup": "Удалить из группы",
-    "removeFromGroupNamed": "Удалить из группы: {{title}}",
-    "group": "Группа",
-    "groupNamed": "Группа: {{title}}",
+    "removeFromGroup": "Убрать из разделения",
+    "removeFromGroupNamed": "Убрать из разделения: {{title}}",
+    "group": "Группа разделения",
+    "groupNamed": "Группа разделения: {{title}}",
     "select": "Выбрать",
     "deselect": "Снять выбор",
     "batchCheckFailed": "Не удалось проверить связанные автоматизации."
@@ -2083,18 +2084,18 @@
       "failed": "Не удалось сжать контекст",
       "succeeded": "Контекст сжат"
     },
-    "loadingConversation": "Загрузка чата",
+    "loadingConversation": "Загрузка темы",
     "header": {
       "toggleSidebar": "Показать или скрыть боковую панель",
       "toggleTheme": "Переключить тему в шапке",
-      "sessionInfo": "Автоматизации для этого чата"
+      "sessionInfo": "Автоматизации для этой темы"
     },
     "sessionInfo": {
       "automations": "Автоматизации",
       "count": "{{count}}",
       "loading": "Загрузка автоматизаций",
       "loadFailed": "Не удалось загрузить автоматизации.",
-      "empty": "В этом чате пока нет автоматизаций.",
+      "empty": "В этой теме пока нет автоматизаций.",
       "openCalendar": "Показать все в календаре",
       "next": {
         "label": "{{time}}",
@@ -2284,7 +2285,7 @@
       "retryLabel": "Не удалось загрузить. Повторить",
       "loadingNewer": "Загрузка более новых сообщений",
       "jumping": "Переход к сообщению",
-      "loadFailed": "Не удалось загрузить историю переписки",
+      "loadFailed": "Не удалось загрузить историю темы",
       "errors": {
         "changed": "История изменилась; выберите сообщение снова",
         "unavailable": "История больше недоступна",
@@ -2603,7 +2604,7 @@
     "quoteCount": "Цитаты ({{count}})",
     "quoteUnavailable": "Исходный фрагмент недоступен",
     "askAboutSelection": "Задать вопрос о выделенном тексте",
-    "forkFromHere": "Новый чат отсюда",
+    "forkFromHere": "Новая тема отсюда",
     "fallbackResponse": "Этот ответ обработан резервной моделью из пресета {{preset}}.",
     "editMessage": "Изменить сообщение",
     "confirmEditResend": "Отправить повторно",
@@ -2718,11 +2719,11 @@
     "splitNamed": "Разделение: {{title}}",
     "aria": "Рабочая область",
     "panesInTab": "Панели в {{title}}",
-    "createGroup": "Создать группу",
-    "renameGroupTitle": "Переименовать группу",
-    "renameGroupDescription": "Введите название группы.",
-    "renameGroupPlaceholder": "Название группы",
-    "dissolveTab": "Распустить группу",
+    "createGroup": "Создать группу разделения",
+    "renameGroupTitle": "Переименовать группу разделения",
+    "renameGroupDescription": "Введите название группы разделения.",
+    "renameGroupPlaceholder": "Название группы разделения",
+    "dissolveTab": "Распустить группу разделения",
     "layout": "Макет",
     "addPane": "Добавить панель",
     "paneLimit": "Не более {{count}} панелей",
@@ -2832,8 +2833,8 @@
       "breadcrumb": "Хлебные крошки",
       "switchView": "Сменить вид",
       "switchProject": "Сменить проект",
-      "switchSession": "Сменить чат",
-      "archiveSession": "Архивировать чат"
+      "switchSession": "Сменить тему",
+      "archiveSession": "Архивировать тему"
     },
     "dialog": {
       "manual": "Вставьте путь",

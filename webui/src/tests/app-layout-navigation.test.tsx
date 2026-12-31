@@ -556,7 +556,7 @@ describe("App layout", () => {
       const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
       expect(settingsNav).toBeInTheDocument();
       expect(within(topBar).getByTestId("topbar-back-to-chat")).toBeInTheDocument();
-      expect(within(container.querySelector("main")!).queryByRole("button", { name: "Back to chat" })).not.toBeInTheDocument();
+      expect(within(container.querySelector("main")!).queryByRole("button", { name: "Back to topic" })).not.toBeInTheDocument();
       expect(container.querySelectorAll("main")).toHaveLength(1);
 
       fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));

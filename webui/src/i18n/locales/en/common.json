@@ -470,7 +470,7 @@
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",
-    "searchLimit": "Message text matched {{count}} conversations. Narrow your search for more specific results.",
+    "searchLimit": "Message text matched {{count}} topics. Narrow your search for more specific results.",
     "noSearchResults": "No matching topics",
     "settings": "Settings",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Enter a whole number of at least {{min}}.",
       "numberRangeError": "Enter a whole number from {{min}} to {{max}}."
     },
-    "backToChat": "Back to chat",
+    "backToChat": "Back to topic",
     "sidebar": {
       "title": "Settings",
       "ariaLabel": "Settings sections"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "Fork: {{title}}",
     "loading": "Loading",
-    "noSessions": "No sessions yet",
+    "noSessions": "No topics yet",
     "showMore": "Show {{count}} more",
     "actions": "Topic actions for {{title}}",
     "newInProject": "Start a new topic in {{project}}",
     "activePanel": {
-      "title": "Active topics",
-      "count": "Active topics: {{count}}",
+      "title": "Recent & active",
+      "count": "Recent & active: {{count}}",
       "pin": "Pin panel",
       "unpin": "Unpin panel",
       "pinTopic": "Pin topic",
       "unpinTopic": "Unpin topic",
       "move": "Move panel",
-      "empty": "No active topics",
+      "empty": "No recent or active topics",
       "running": "Running",
       "queued": "Queued",
       "recovery": "Needs attention",
@@ -1955,7 +1955,7 @@
       "status": "Status",
       "project": "Project",
       "clearFilters": "Clear filters",
-      "filteredEmpty": "No matching active topics",
+      "filteredEmpty": "No matching recent or active topics",
       "backToGroups": "Back to groups",
       "expandGroup": "Expand {{title}}",
       "collapseGroup": "Collapse {{title}}"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "{{count}} linked automations",
       "running": "Agent running",
       "updated": "New activity",
-      "recovery": "This conversation needs your attention"
+      "recovery": "This topic needs your attention"
     },
     "pin": "Pin",
     "unpin": "Unpin",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "Double-click to rename",
     "renamePlaceholder": "Topic name",
     "renameProjectTitle": "Rename project",
-    "renameProjectDescription": "Change only this project's name in the WebUI sidebar.",
+    "renameProjectDescription": "Change how this project is named in the WebUI.",
     "renameProjectPlaceholder": "Project name",
     "renameSave": "Save",
     "renameFailed": "Couldn't save the name. Try again.",
@@ -1986,6 +1986,7 @@
     "newChat": "New topic",
     "groups": {
       "all": "Topics",
+      "general": "General",
       "projects": "Projects",
       "archived": "Archived"
     }
@@ -1993,22 +1994,22 @@
   "missionControl": {
     "selectStale": "Select stale 7d",
     "stale": "Stale 7d",
-    "activeSessions": "Active",
-    "liveSessions": "Active",
-    "groups": "Groups",
-    "noActiveSessions": "No active sessions",
+    "activeSessions": "Open",
+    "liveSessions": "Running",
+    "groups": "Split groups",
+    "noActiveSessions": "No open topics",
     "channelEmptyHint": "Start a new conversation in the chat app to continue it here.",
     "filterArchived": "Filter archived",
     "restoreAll": "Restore all",
-    "noArchivedSessions": "No archived sessions",
+    "noArchivedSessions": "No archived topics",
     "restoreNamed": "Restore: {{title}}",
-    "addToGroup": "Add to group",
+    "addToGroup": "Add to split group",
     "selectNamed": "Select: {{title}}",
     "archiveNamed": "Archive: {{title}}",
-    "removeFromGroup": "Remove from group",
-    "removeFromGroupNamed": "Remove from group: {{title}}",
-    "group": "Group",
-    "groupNamed": "Group: {{title}}",
+    "removeFromGroup": "Remove from split",
+    "removeFromGroupNamed": "Remove from split: {{title}}",
+    "group": "Split group",
+    "groupNamed": "Split group: {{title}}",
     "select": "Select",
     "deselect": "Deselect",
     "batchCheckFailed": "Could not check linked automations."
@@ -2081,18 +2082,18 @@
       "failed": "Context compaction failed",
       "succeeded": "Context compacted"
     },
-    "loadingConversation": "Loading conversation",
+    "loadingConversation": "Loading topic",
     "header": {
       "toggleSidebar": "Toggle sidebar",
       "toggleTheme": "Toggle theme from header",
-      "sessionInfo": "Automations for this chat"
+      "sessionInfo": "Automations for this topic"
     },
     "sessionInfo": {
       "automations": "Automations",
       "count": "{{count}}",
       "loading": "Loading automations",
       "loadFailed": "Could not load automations.",
-      "empty": "No automations in this session yet.",
+      "empty": "No automations in this topic yet.",
       "openCalendar": "View all in calendar",
       "next": {
         "label": "{{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "Loading failed. Retry",
       "loadingNewer": "Loading newer messages",
       "jumping": "Jumping to message",
-      "loadFailed": "Could not load conversation history",
+      "loadFailed": "Could not load topic history",
       "errors": {
         "changed": "History changed; select the message again",
         "unavailable": "History is no longer available",
@@ -2585,7 +2586,7 @@
     "quoteCount": "Quotes ({{count}})",
     "quoteUnavailable": "Original passage unavailable",
     "askAboutSelection": "Ask about selection",
-    "forkFromHere": "New chat from here",
+    "forkFromHere": "New topic from here",
     "fallbackResponse": "This reply switched to a fallback model, answered by {{preset}}.",
     "editMessage": "Edit message",
     "confirmEditResend": "Resend",
@@ -2698,11 +2699,11 @@
     "splitNamed": "Split: {{title}}",
     "aria": "Workbench",
     "panesInTab": "Panes in {{title}}",
-    "createGroup": "Create group",
-    "renameGroupTitle": "Rename group",
-    "renameGroupDescription": "Give this group a name.",
-    "renameGroupPlaceholder": "Group name",
-    "dissolveTab": "Dissolve group",
+    "createGroup": "Create split group",
+    "renameGroupTitle": "Rename split group",
+    "renameGroupDescription": "Give this split group a name.",
+    "renameGroupPlaceholder": "Split group name",
+    "dissolveTab": "Dissolve split group",
     "layout": "Layout",
     "addPane": "Add pane",
     "paneLimit": "Maximum {{count}} panes",
@@ -2812,8 +2813,8 @@
       "breadcrumb": "Breadcrumb",
       "switchView": "Switch view",
       "switchProject": "Switch project",
-      "switchSession": "Switch session",
-      "archiveSession": "Archive session"
+      "switchSession": "Switch topic",
+      "archiveSession": "Archive topic"
     },
     "dialog": {
       "manual": "Paste path",

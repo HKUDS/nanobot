@@ -245,7 +245,7 @@ describe("ThreadShell", () => {
         rerender(wrap(client, <ThreadShell session={session("chat-b")} title="Chat chat-b" onToggleSidebar={() => {}} />));
       });
       expect(screen.queryByText("from chat a")).not.toBeInTheDocument();
-      const loading = screen.getByRole("status", { name: "Loading conversation" });
+      const loading = screen.getByRole("status", { name: "Loading topic" });
       expect(loading).toHaveAttribute("aria-busy", "true");
       expect(loading.querySelector("[aria-hidden]")).not.toBeEmptyDOMElement();
       expect(screen.getByRole("textbox", { name: "Message input" })).toBeEnabled();
@@ -257,7 +257,7 @@ describe("ThreadShell", () => {
       });
       await waitFor(() => expect(screen.getByText("from chat b")).toBeInTheDocument());
       expect(screen.queryByText("from chat a")).not.toBeInTheDocument();
-      expect(screen.queryByRole("status", { name: "Loading conversation" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Loading topic" })).not.toBeInTheDocument();
       expect(screen.getByTestId("thread-header")).toBe(header);
       expect(screen.getByTestId("thread-composer-motion")).toBe(composer);
       await resetThreadSubtest();
@@ -269,14 +269,14 @@ describe("ThreadShell", () => {
         ? new Promise<Response>((resolve) => { resolveHistory = resolve; })
         : Promise.resolve(new Response(null, { status: 404 })));
       render(wrap(makeClient(), <ThreadShell session={session("empty-topic")} title="Empty topic" onToggleSidebar={() => {}} />));
-      expect(screen.getByRole("status", { name: "Loading conversation" })).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByRole("status", { name: "Loading topic" })).toHaveAttribute("aria-busy", "true");
       await act(async () => {
         resolveHistory(httpJson(transcriptFromSimpleMessages(systemOnly
           ? [{ role: "assistant", content: "Model selected", turnId: "webui-system:model-preset" }]
           : [])));
       });
       await waitFor(() => expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero"));
-      expect(screen.queryByRole("status", { name: "Loading conversation" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Loading topic" })).not.toBeInTheDocument();
       expect(within(screen.getByTestId("thread-empty-region")).getByRole("heading", { level: 1, name: "Empty topic" })).toHaveClass("sr-only");
       expect(screen.getByRole("textbox", { name: "Message input" })).toBeEnabled();
       await resetThreadSubtest();
@@ -291,7 +291,7 @@ describe("ThreadShell", () => {
       : Promise.resolve(new Response(null, { status: 404 })));
     render(wrap(cachedClient, <ThreadShell session={session("cached-topic")} title="Cached topic" onToggleSidebar={() => {}} />));
     expect(await screen.findByText("Cached answer")).toBeVisible();
-    expect(screen.queryByRole("status", { name: "Loading conversation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading topic" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message input" })).toBeEnabled();
   });
 
@@ -312,14 +312,14 @@ describe("ThreadShell", () => {
     render(wrap(client, <ThreadShell session={session("cold-fail-chat")} title="Cold fail chat" onToggleSidebar={() => {}} />));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not load conversation history");
+    expect(alert).toHaveTextContent("Could not load topic history");
     expect(screen.getByTestId("thread-composer-motion").closest("[data-layout]")).toHaveAttribute("data-layout", "thread");
     expect(screen.queryByTestId("thread-welcome-layout")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Restored answer")).toBeInTheDocument();
     expect(historyCalls).toBe(2);
-    expect(screen.queryByText("Could not load conversation history")).not.toBeInTheDocument();
+    expect(screen.queryByText("Could not load topic history")).not.toBeInTheDocument();
   });
 
   it("mounts heroBelowComposer only on blank hero and transitions cleanly on first submit", async () => {
@@ -450,7 +450,7 @@ describe("ThreadShell", () => {
       }));
       render(wrap(client, <ThreadShell session={session("long-chat")} title="Long chat" onToggleSidebar={() => {}} onForkChat={onForkChat} />));
       const actions = await findSideActions("answer 100");
-      fireEvent.click(within(actions).getByRole("button", { name: "New chat from here" }));
+      fireEvent.click(within(actions).getByRole("button", { name: "New topic from here" }));
       await waitFor(() => expect(onForkChat).toHaveBeenCalledWith("long-chat", 101));
       await resetThreadSubtest();
     }

@@ -51,7 +51,7 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   }), [archive.archivedKeys, automationCountsByKey, fallback?.project_path, projectNameOverrides, recoveryChatIds,
     runningChatIds, titleOverrides, unread, visibleKey]);
   const intelligence = useMemo(() => buildSessionIntelligence(sidebar.loading ? [] : topicSessions, {
-    ...search, paneGroups, pinnedKeys: visiblePins, generalLabel: t("chat.groups.all", { defaultValue: "Topics" }),
+    ...search, paneGroups, pinnedKeys: visiblePins, generalLabel: t("chat.groups.general", { defaultValue: "General" }),
     channelLabel: platform => channelPlatformLabel(t, platform), fallbackTitle: t("chat.newChat"),
   }), [paneGroups, search, sidebar.loading, t, topicSessions, visiblePins]);
   const temporaryDialogues = useMemo(() => temps.map((session): TemporaryDialogue => ({

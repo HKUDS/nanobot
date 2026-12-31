@@ -470,7 +470,7 @@
     "newChat": "新建话题",
     "searchAria": "搜索",
     "searchPlaceholder": "搜索已加载内容",
-    "searchLimit": "正文命中已达 {{count}} 个会话，请缩小搜索范围。",
+    "searchLimit": "正文命中已达 {{count}} 个话题，请缩小搜索范围。",
     "noSearchResults": "没有匹配的话题",
     "settings": "设置",
     "language": {
@@ -479,7 +479,7 @@
     "apps": "应用",
     "automations": "任务",
     "searchFilterPlaceholder": "in:项目 is:已归档 is:进行中 @用户名",
-    "includeArchived": "包含已归档会话"
+    "includeArchived": "包含已归档话题"
   },
   "settings": {
     "timezoneNoMatches": "没有匹配的时区",
@@ -767,7 +767,7 @@
       "numberMinError": "请输入不小于 {{min}} 的整数。",
       "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。"
     },
-    "backToChat": "返回对话",
+    "backToChat": "返回话题",
     "sidebar": {
       "title": "设置",
       "ariaLabel": "设置分区"
@@ -1930,14 +1930,14 @@
     "actions": "“{{title}}” 的话题操作",
     "newInProject": "在 {{project}} 中开始新话题",
     "activePanel": {
-      "title": "活跃话题",
-      "count": "活跃话题 {{count}}",
+      "title": "近期活跃",
+      "count": "近期活跃 {{count}}",
       "pin": "固定面板",
       "unpin": "取消固定",
       "pinTopic": "置顶话题",
       "unpinTopic": "取消置顶",
       "move": "移动面板",
-      "empty": "暂无活跃话题",
+      "empty": "暂无近期活跃话题",
       "running": "运行中",
       "queued": "排队中",
       "recovery": "需要处理",
@@ -1955,7 +1955,7 @@
       "status": "状态",
       "project": "项目",
       "clearFilters": "清除筛选",
-      "filteredEmpty": "没有符合条件的活跃话题",
+      "filteredEmpty": "没有符合条件的近期活跃话题",
       "backToGroups": "返回分组",
       "expandGroup": "展开 {{title}}",
       "collapseGroup": "收起 {{title}}"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "已关联 {{count}} 个定时任务",
       "running": "智能体正在运行",
       "updated": "有新内容",
-      "recovery": "此对话需要你的处理"
+      "recovery": "此话题需要你的处理"
     },
     "pin": "置顶",
     "unpin": "取消置顶",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "双击标题可改名",
     "renamePlaceholder": "话题名称",
     "renameProjectTitle": "项目改名",
-    "renameProjectDescription": "仅修改 WebUI 中的项目名称",
+    "renameProjectDescription": "仅更改此项目在 WebUI 中的显示名称。",
     "renameProjectPlaceholder": "项目名称",
     "renameSave": "保存",
     "renameFailed": "名称保存失败，请重试。",
@@ -1986,29 +1986,30 @@
     "newChat": "新建话题",
     "groups": {
       "all": "话题",
+      "general": "通用",
       "projects": "项目",
       "archived": "已归档"
     }
   },
   "missionControl": {
-    "selectStale": "选中 7 天未活跃的会话",
+    "selectStale": "选中 7 天未活跃的话题",
     "stale": "7 天未活跃",
-    "activeSessions": "当前会话",
-    "liveSessions": "进行中",
-    "groups": "分组",
-    "noActiveSessions": "暂无活跃会话",
+    "activeSessions": "未归档",
+    "liveSessions": "运行中",
+    "groups": "分屏组",
+    "noActiveSessions": "暂无未归档话题",
     "channelEmptyHint": "在原聊天软件里发起新对话后，即可在这里继续。",
-    "filterArchived": "筛选已归档会话",
+    "filterArchived": "筛选已归档话题",
     "restoreAll": "全部恢复",
-    "noArchivedSessions": "暂无已归档会话",
+    "noArchivedSessions": "暂无已归档话题",
     "restoreNamed": "恢复：{{title}}",
-    "addToGroup": "加入分组",
+    "addToGroup": "加入分屏组",
     "selectNamed": "选择：{{title}}",
     "archiveNamed": "归档：{{title}}",
-    "removeFromGroup": "移出分组",
-    "removeFromGroupNamed": "移出分组：{{title}}",
-    "group": "分组",
-    "groupNamed": "分组：{{title}}",
+    "removeFromGroup": "移出分屏",
+    "removeFromGroupNamed": "移出分屏：{{title}}",
+    "group": "分屏组",
+    "groupNamed": "分屏组：{{title}}",
     "select": "选择",
     "deselect": "取消选择",
     "batchCheckFailed": "无法检查关联的自动化。"
@@ -2085,14 +2086,14 @@
     "header": {
       "toggleSidebar": "切换侧边栏",
       "toggleTheme": "从顶部切换主题",
-      "sessionInfo": "本会话的自动任务"
+      "sessionInfo": "本话题的自动任务"
     },
     "sessionInfo": {
       "automations": "自动任务",
       "count": "{{count}}",
       "loading": "正在加载自动任务",
       "loadFailed": "无法加载自动任务。",
-      "empty": "这个会话暂时没有自动任务。",
+      "empty": "此话题暂时没有自动任务。",
       "openCalendar": "在日历中查看全部",
       "next": {
         "label": "下次 {{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "加载失败，重试",
       "loadingNewer": "正在加载更新的消息",
       "jumping": "正在跳转到消息",
-      "loadFailed": "无法加载会话历史",
+      "loadFailed": "无法加载话题历史",
       "errors": {
         "changed": "历史记录已变更，请重新选择该消息",
         "unavailable": "历史记录已不可用",
@@ -2585,7 +2586,7 @@
     "quoteCount": "已引用 {{count}} 处",
     "quoteUnavailable": "暂时找不到原文",
     "askAboutSelection": "询问选文",
-    "forkFromHere": "另开对话",
+    "forkFromHere": "从此新建话题",
     "fallbackResponse": "本条回复已切换至备用模型，由 {{preset}} 回答。",
     "editMessage": "编辑消息",
     "confirmEditResend": "重新发送",
@@ -2698,11 +2699,11 @@
     "splitNamed": "分屏：{{title}}",
     "aria": "工作台",
     "panesInTab": "{{title}} 中的窗格",
-    "createGroup": "创建分组",
-    "renameGroupTitle": "分组改名",
-    "renameGroupDescription": "为这个分组命名。",
-    "renameGroupPlaceholder": "分组名称",
-    "dissolveTab": "解散分组",
+    "createGroup": "创建分屏组",
+    "renameGroupTitle": "重命名分屏组",
+    "renameGroupDescription": "为这个分屏组命名。",
+    "renameGroupPlaceholder": "分屏组名称",
+    "dissolveTab": "解散分屏组",
     "layout": "布局",
     "addPane": "添加窗格",
     "paneLimit": "最多 {{count}} 个窗格",

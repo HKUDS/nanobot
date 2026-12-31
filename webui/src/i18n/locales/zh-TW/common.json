@@ -470,7 +470,7 @@
     "newChat": "新增話題",
     "searchAria": "搜尋",
     "searchPlaceholder": "搜尋已載入內容",
-    "searchLimit": "內文已符合 {{count}} 個對話，請縮小搜尋範圍。",
+    "searchLimit": "內文已符合 {{count}} 個話題，請縮小搜尋範圍。",
     "noSearchResults": "沒有符合的話題",
     "settings": "設定",
     "language": {
@@ -479,7 +479,7 @@
     "apps": "應用程式",
     "automations": "任務",
     "searchFilterPlaceholder": "in:專案 is:已封存 is:進行中 @使用者",
-    "includeArchived": "包含已封存對話"
+    "includeArchived": "包含已封存話題"
   },
   "settings": {
     "timezoneNoMatches": "沒有符合的時區",
@@ -767,7 +767,7 @@
       "numberMinError": "請輸入不小於 {{min}} 的整數。",
       "numberRangeError": "請輸入 {{min}} 到 {{max}} 之間的整數。"
     },
-    "backToChat": "返回聊天",
+    "backToChat": "返回話題",
     "sidebar": {
       "title": "設定",
       "ariaLabel": "設定區段"
@@ -1930,14 +1930,14 @@
     "actions": "「{{title}}」的話題操作",
     "newInProject": "在 {{project}} 中開始新話題",
     "activePanel": {
-      "title": "活躍話題",
-      "count": "活躍話題 {{count}}",
+      "title": "近期活躍",
+      "count": "近期活躍 {{count}}",
       "pin": "固定面板",
       "unpin": "取消固定",
       "pinTopic": "置頂話題",
       "unpinTopic": "取消置頂",
       "move": "移動面板",
-      "empty": "目前沒有活躍話題",
+      "empty": "目前沒有近期活躍話題",
       "running": "執行中",
       "queued": "排隊中",
       "recovery": "需要處理",
@@ -1955,7 +1955,7 @@
       "status": "狀態",
       "project": "專案",
       "clearFilters": "清除篩選",
-      "filteredEmpty": "沒有符合條件的活躍話題",
+      "filteredEmpty": "沒有符合條件的近期活躍話題",
       "backToGroups": "返回分組",
       "expandGroup": "展開 {{title}}",
       "collapseGroup": "收合 {{title}}"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "已連結 {{count}} 個排程任務",
       "running": "智能體正在執行",
       "updated": "有新內容",
-      "recovery": "此對話需要你的處理"
+      "recovery": "此話題需要你的處理"
     },
     "pin": "置頂",
     "unpin": "取消置頂",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "按兩下標題即可重新命名",
     "renamePlaceholder": "話題名稱",
     "renameProjectTitle": "專案改名",
-    "renameProjectDescription": "僅修改 WebUI 側欄中的專案名稱",
+    "renameProjectDescription": "僅更改此專案在 WebUI 中的顯示名稱。",
     "renameProjectPlaceholder": "專案名稱",
     "renameSave": "儲存",
     "renameFailed": "名稱儲存失敗，請重試。",
@@ -1986,29 +1986,30 @@
     "newChat": "新增話題",
     "groups": {
       "all": "話題",
+      "general": "一般",
       "projects": "專案",
       "archived": "已封存"
     }
   },
   "missionControl": {
-    "selectStale": "選取 7 天未活動的對話",
+    "selectStale": "選取 7 天未活動的話題",
     "stale": "7 天未活動",
-    "activeSessions": "目前對話",
-    "liveSessions": "進行中",
-    "groups": "群組",
-    "noActiveSessions": "沒有未封存的對話",
+    "activeSessions": "未封存",
+    "liveSessions": "執行中",
+    "groups": "分割群組",
+    "noActiveSessions": "目前沒有未封存的話題",
     "channelEmptyHint": "在原聊天軟體中發起新對話後，即可在這裡繼續。",
-    "filterArchived": "篩選已封存的對話",
+    "filterArchived": "篩選已封存的話題",
     "restoreAll": "全部還原",
-    "noArchivedSessions": "沒有已封存的對話",
+    "noArchivedSessions": "目前沒有已封存的話題",
     "restoreNamed": "還原：{{title}}",
-    "addToGroup": "加入群組",
+    "addToGroup": "加入分割群組",
     "selectNamed": "選取：{{title}}",
     "archiveNamed": "封存：{{title}}",
-    "removeFromGroup": "移出群組",
-    "removeFromGroupNamed": "移出群組：{{title}}",
-    "group": "分組",
-    "groupNamed": "分組：{{title}}",
+    "removeFromGroup": "移出分割檢視",
+    "removeFromGroupNamed": "移出分割檢視：{{title}}",
+    "group": "分割群組",
+    "groupNamed": "分割群組：{{title}}",
     "select": "選取",
     "deselect": "取消選取",
     "batchCheckFailed": "無法檢查關聯的自動化。"
@@ -2085,14 +2086,14 @@
     "header": {
       "toggleSidebar": "切換側邊欄",
       "toggleTheme": "切換佈景主題",
-      "sessionInfo": "此對話的自動任務"
+      "sessionInfo": "此話題的自動任務"
     },
     "sessionInfo": {
       "automations": "自動任務",
       "count": "{{count}}",
       "loading": "正在載入自動任務",
       "loadFailed": "無法載入自動任務。",
-      "empty": "這個對話目前沒有自動任務。",
+      "empty": "此話題目前沒有自動任務。",
       "openCalendar": "在日曆中查看全部",
       "next": {
         "label": "{{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "載入失敗，重試",
       "loadingNewer": "正在載入更新的訊息",
       "jumping": "正在跳轉至訊息",
-      "loadFailed": "無法載入對話歷史",
+      "loadFailed": "無法載入話題歷史",
       "errors": {
         "changed": "歷史記錄已變更，請重新選擇該訊息",
         "unavailable": "歷史記錄已不可用",
@@ -2326,7 +2327,7 @@
     "dataTable": "資料表",
     "fileEditPreparing": "準備編輯檔案",
     "openLink": "開啟連結：{{label}}",
-    "forkFromHere": "另開對話",
+    "forkFromHere": "從此新增話題",
     "fallbackResponse": "本則回覆已切換至備用模型，由 {{preset}} 回答。",
     "editMessage": "編輯訊息",
     "confirmEditResend": "重新傳送",
@@ -2698,11 +2699,11 @@
     "splitNamed": "分割畫面：{{title}}",
     "aria": "工作臺",
     "panesInTab": "{{title}} 中的窗格",
-    "createGroup": "建立群組",
-    "renameGroupTitle": "分組改名",
-    "renameGroupDescription": "為這個群組命名。",
-    "renameGroupPlaceholder": "群組名稱",
-    "dissolveTab": "解散群組",
+    "createGroup": "建立分割群組",
+    "renameGroupTitle": "重新命名分割群組",
+    "renameGroupDescription": "為這個分割群組命名。",
+    "renameGroupPlaceholder": "分割群組名稱",
+    "dissolveTab": "解散分割群組",
     "layout": "佈局",
     "addPane": "新增窗格",
     "paneLimit": "最多 {{count}} 個窗格",
@@ -2812,8 +2813,8 @@
       "breadcrumb": "導覽路徑",
       "switchView": "切換檢視",
       "switchProject": "切換專案",
-      "switchSession": "切換對話",
-      "archiveSession": "封存對話"
+      "switchSession": "切換話題",
+      "archiveSession": "封存話題"
     },
     "dialog": {
       "manual": "貼上路徑",

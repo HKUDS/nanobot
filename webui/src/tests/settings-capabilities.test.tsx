@@ -385,7 +385,7 @@ describe("Settings capabilities", () => {
     };
     await enterInvalid(await openLanguage());
     await user.click(screen.getByRole("button", { name: "Close" }));
-    await user.click(screen.getByRole("button", { name: "Back to chat" }));
+    await user.click(screen.getByRole("button", { name: "Back to topic" }));
     expect(back).toHaveBeenCalledOnce();
     const appearance = screen.getByRole("button", { name: "Appearance" });
     await user.click(appearance);
@@ -950,7 +950,7 @@ describe("Settings capabilities", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Capabilities" })).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to topic" }));
     const blockedExit = await screen.findByRole("dialog", { name: "Unsaved changes" });
     fireEvent.click(within(blockedExit).getByRole("button", { name: "Discard changes" }));
     expect(back).toHaveBeenCalledOnce();

@@ -470,7 +470,7 @@
     "newChat": "新しいトピック",
     "searchAria": "検索",
     "searchPlaceholder": "読み込み済みの内容を検索",
-    "searchLimit": "本文が {{count}} 件の会話で一致しました。検索条件を絞り込んでください。",
+    "searchLimit": "本文が {{count}} 件のトピックで一致しました。検索条件を絞り込んでください。",
     "noSearchResults": "一致するトピックはありません",
     "settings": "設定",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "{{min}} 以上の整数を入力してください。",
       "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。"
     },
-    "backToChat": "チャットに戻る",
+    "backToChat": "トピックに戻る",
     "sidebar": {
       "title": "設定",
       "ariaLabel": "設定セクション"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "分岐：{{title}}",
     "loading": "読み込み中",
-    "noSessions": "まだセッションがありません",
+    "noSessions": "まだトピックがありません",
     "showMore": "さらに {{count}} 件表示",
     "actions": "「{{title}}」のトピック操作",
     "newInProject": "「{{project}}」で新しいトピックを開始",
     "activePanel": {
-      "title": "アクティブなトピック",
-      "count": "アクティブなトピック：{{count}}件",
+      "title": "最近のアクティブ",
+      "count": "最近のアクティブ：{{count}}件",
       "pin": "パネルを固定",
       "unpin": "パネルの固定を解除",
       "pinTopic": "トピックをピン留め",
       "unpinTopic": "ピン留めを解除",
       "move": "パネルを移動",
-      "empty": "アクティブなトピックはありません",
+      "empty": "最近またはアクティブなトピックはありません",
       "running": "実行中",
       "queued": "順番待ち",
       "recovery": "要確認",
@@ -1955,7 +1955,7 @@
       "status": "ステータス",
       "project": "プロジェクト",
       "clearFilters": "フィルターをクリア",
-      "filteredEmpty": "条件に一致するアクティブなトピックはありません",
+      "filteredEmpty": "条件に一致する最近またはアクティブなトピックはありません",
       "backToGroups": "グループ一覧に戻る",
       "expandGroup": "{{title}} を展開",
       "collapseGroup": "{{title}} を折りたたむ"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "関連する自動タスク {{count}} 件",
       "running": "エージェント実行中",
       "updated": "新しいアクティビティ",
-      "recovery": "この会話には対応が必要です"
+      "recovery": "このトピックには対応が必要です"
     },
     "pin": "ピン留め",
     "unpin": "ピン留めを解除",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "ダブルクリックして名前を変更",
     "renamePlaceholder": "トピック名",
     "renameProjectTitle": "プロジェクト名を変更",
-    "renameProjectDescription": "WebUI のサイドバーに表示するプロジェクト名だけを変更します。",
+    "renameProjectDescription": "WebUI で表示するこのプロジェクトの名前だけを変更します。",
     "renameProjectPlaceholder": "プロジェクト名",
     "renameSave": "保存",
     "renameFailed": "名前を保存できませんでした。再試行してください。",
@@ -1986,29 +1986,30 @@
     "newChat": "新しいトピック",
     "groups": {
       "all": "トピック",
+      "general": "一般",
       "projects": "プロジェクト",
       "archived": "アーカイブ済み"
     }
   },
   "missionControl": {
-    "selectStale": "7日間更新のないセッションを選択",
+    "selectStale": "7日間更新のないトピックを選択",
     "stale": "7日間更新なし",
     "activeSessions": "未アーカイブ",
-    "liveSessions": "進行中",
-    "groups": "グループ",
-    "noActiveSessions": "アクティブなセッションはありません",
+    "liveSessions": "実行中",
+    "groups": "分割グループ",
+    "noActiveSessions": "未アーカイブのトピックはありません",
     "channelEmptyHint": "チャットアプリで新しい会話を始めると、ここから続きを行えます。",
-    "filterArchived": "アーカイブ済みのセッションを絞り込む",
+    "filterArchived": "アーカイブ済みのトピックを絞り込む",
     "restoreAll": "すべて復元",
-    "noArchivedSessions": "アーカイブ済みのセッションはありません",
+    "noArchivedSessions": "アーカイブ済みのトピックはありません",
     "restoreNamed": "復元：{{title}}",
-    "addToGroup": "グループに追加",
+    "addToGroup": "分割グループに追加",
     "selectNamed": "選択：{{title}}",
     "archiveNamed": "アーカイブ：{{title}}",
-    "removeFromGroup": "グループから外す",
-    "removeFromGroupNamed": "グループから外す：{{title}}",
-    "group": "グループ化",
-    "groupNamed": "グループ化：{{title}}",
+    "removeFromGroup": "分割から外す",
+    "removeFromGroupNamed": "分割から外す：{{title}}",
+    "group": "分割グループ",
+    "groupNamed": "分割グループ：{{title}}",
     "select": "選択",
     "deselect": "選択解除",
     "batchCheckFailed": "関連する自動化を確認できませんでした。"
@@ -2081,18 +2082,18 @@
       "failed": "コンテキストの圧縮に失敗しました",
       "succeeded": "コンテキストを圧縮しました"
     },
-    "loadingConversation": "会話を読み込み中",
+    "loadingConversation": "トピックを読み込み中",
     "header": {
       "toggleSidebar": "サイドバーを切り替える",
       "toggleTheme": "ヘッダーからテーマを切り替える",
-      "sessionInfo": "このチャットの自動タスク"
+      "sessionInfo": "このトピックの自動タスク"
     },
     "sessionInfo": {
       "automations": "自動タスク",
       "count": "{{count}}",
       "loading": "自動タスクを読み込み中",
       "loadFailed": "自動タスクを読み込めませんでした。",
-      "empty": "このセッションにはまだ自動タスクがありません。",
+      "empty": "このトピックにはまだ自動タスクがありません。",
       "openCalendar": "カレンダーですべて表示",
       "next": {
         "label": "次回 {{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "読み込みに失敗しました。再試行",
       "loadingNewer": "新しいメッセージを読み込み中",
       "jumping": "メッセージへ移動中",
-      "loadFailed": "会話履歴を読み込めませんでした",
+      "loadFailed": "トピック履歴を読み込めませんでした",
       "errors": {
         "changed": "履歴が変更されました。メッセージをもう一度選択してください",
         "unavailable": "履歴は利用できなくなりました",
@@ -2330,7 +2331,7 @@
     "quoteCount": "引用（{{count}} 件）",
     "quoteUnavailable": "元の文章が見つかりません",
     "askAboutSelection": "選択した内容を質問",
-    "forkFromHere": "ここから別チャット",
+    "forkFromHere": "ここから新しいトピック",
     "fallbackResponse": "この返信では代替モデルに切り替わり、{{preset}} が回答しています。",
     "editMessage": "メッセージを編集",
     "confirmEditResend": "再送信",
@@ -2698,11 +2699,11 @@
     "splitNamed": "分割表示：{{title}}",
     "aria": "ワークベンチ",
     "panesInTab": "{{title}} のペイン",
-    "createGroup": "グループを作成",
-    "renameGroupTitle": "グループ名を変更",
-    "renameGroupDescription": "このグループに名前を付けます。",
-    "renameGroupPlaceholder": "グループ名",
-    "dissolveTab": "グループを解除",
+    "createGroup": "分割グループを作成",
+    "renameGroupTitle": "分割グループ名を変更",
+    "renameGroupDescription": "この分割グループに名前を付けます。",
+    "renameGroupPlaceholder": "分割グループ名",
+    "dissolveTab": "分割グループを解除",
     "layout": "レイアウト",
     "addPane": "ペインを追加",
     "paneLimit": "最大 {{count}} ペイン",
@@ -2812,8 +2813,8 @@
       "breadcrumb": "パンくずリスト",
       "switchView": "表示を切り替える",
       "switchProject": "プロジェクトを切り替える",
-      "switchSession": "セッションを切り替える",
-      "archiveSession": "セッションをアーカイブ"
+      "switchSession": "トピックを切り替える",
+      "archiveSession": "トピックをアーカイブ"
     },
     "dialog": {
       "manual": "パスを貼り付け",

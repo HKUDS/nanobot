@@ -823,7 +823,7 @@ describe("MessageBubble", () => {
         onForkFromHere={onForkFromHere}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "New chat from here" }));
+    fireEvent.click(screen.getByRole("button", { name: "New topic from here" }));
     expect(onForkFromHere).toHaveBeenCalledTimes(1);
     cleanup();
 

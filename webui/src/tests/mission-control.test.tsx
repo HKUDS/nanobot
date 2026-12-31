@@ -346,7 +346,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.click(screen.getByRole("button", { name: "Select: Fix arm64 cache" }));
     await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
     const groupBar = screen.getByTestId("mission-control-batch-bar");
-    await user.click(within(groupBar).getByRole("button", { name: "Create group" }));
+    await user.click(within(groupBar).getByRole("button", { name: "Create split group" }));
     expect(onCreateGroup).toHaveBeenCalledWith([
       "websocket:alpha-ready",
       "websocket:alpha-stale",
@@ -363,7 +363,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       return topBar({ intelligence, activeSession: intelligence.byKey.get(key)!, visibleSessionKeys: new Set([key]), onArchiveSession });
     };
     const mounted = render(view({ runningChatIds: ["alpha-run"] }));
-    const archive = { name: "Archiver la session" };
+    const archive = { name: "Archiver le sujet" };
     const openOverflow = () => user.click(screen.getByRole("button", { name: "Plus" }));
     const expectProtected = async () => {
       expect(screen.queryByRole("button", archive)).not.toBeInTheDocument();
@@ -401,7 +401,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       updatedAt: null, preview: "Private draft" };
     const intelligence = buildFixture([{ ...tempSession, kind: "channel", key: "telegram:42", channel: "telegram", chatId: "channel.dGVsZWdyYW06NDI", title: "Telegram group" }]);
     render(topBar({ intelligence, activeSession: null, activeTemporaryTitle: "Other draft", temporarySessions: [tempSession], onCloseTemporaryChat, onSelectSession: onSelectTemp }));
-    screen.getByRole("button", { name: "Switch session" }).focus();
+    screen.getByRole("button", { name: "Switch topic" }).focus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "New topic" })).toHaveFocus();
     expect(screen.queryByRole("menuitem", { name: "Telegram group" })).toBeNull();
@@ -435,7 +435,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     render(topBar({ intelligence: duplicateIntelligence, onSelectSession: onSelectDuplicate }));
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(breadcrumb).toHaveTextContent(/@malo\s*Fix arm64 cache/);
-    fireEvent.pointerDown(within(breadcrumb).getByRole("button", { name: "Switch session" }), { button: 0 });
+    fireEvent.pointerDown(within(breadcrumb).getByRole("button", { name: "Switch topic" }), { button: 0 });
     const menu = within(screen.getByTestId("topbar-session-switcher-popover"));
     const matches = menu.getAllByRole("menuitem", { name: /Fix arm64 cache/ });
     expect(matches).toHaveLength(1);
@@ -460,9 +460,9 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     });
 
     const splitMounted = render(splitView(panes.map(pane => pane.session.key)));
-    expect(screen.queryByRole("region", { name: "Active topics" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Recent & active" })).toBeNull();
     await user.click(screen.getByTestId("live-pulse-trigger"));
-    const splitDialog = screen.getByRole("dialog", { name: "Active topics" });
+    const splitDialog = screen.getByRole("dialog", { name: "Recent & active" });
     expect(within(splitDialog).getAllByRole("listitem")).toHaveLength(2);
     expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("aria-current", "page");
     expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("data-pane-state", "active");
@@ -470,8 +470,8 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).toHaveAttribute("data-pane-state", "visible");
     await user.keyboard("{Escape}");
     splitMounted.rerender(splitView([active.session.key]));
-    expect(within(screen.getByRole("region", { name: "Active topics" })).getAllByRole("listitem")).toHaveLength(2);
-    await user.click(within(screen.getByRole("region", { name: "Active topics" })).getByRole("button", { name: /Deploy ingress controller/ }));
+    expect(within(screen.getByRole("region", { name: "Recent & active" })).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(screen.getByRole("region", { name: "Recent & active" })).getByRole("button", { name: /Deploy ingress controller/ }));
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
 
     await resetScenario();
@@ -479,21 +479,21 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const pinMounted = render(topBar({
       intelligence, view: "chat", activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues,
     }));
-    expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
     for (const view of ["overview", "settings", "apps", "automations", "remote"] as const) {
       pinMounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
-      expect(screen.queryByRole("region", { name: "Active topics" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Recent & active" })).toBeNull();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
     }
     await user.click(screen.getByTestId("live-pulse-trigger"));
     await user.click(screen.getByRole("button", { name: "Pin panel" }));
     for (const view of ["overview", "settings", "apps", "automations", "remote", "chat"] as const) {
       pinMounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
-      expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+      expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
     }
   });
 
-  it("keeps the active conversation title visible when the Active topics panel is pinned and starts new topics in the chosen workspace", async () => {
+  it("keeps the active conversation title visible when the Recent & active panel is pinned and starts new topics in the chosen workspace", async () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     vi.stubGlobal("innerWidth", 1440);
     const onNewChat = vi.fn();
@@ -551,13 +551,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
         onNewChat,
         onNewChatInProject,
       }));
-      expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+      expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(breadcrumb).not.toHaveAttribute("data-menu-open");
       expect(titleButton()).toBeVisible();
       expect(titleButton().closest(".session-crumb-detail")).toBeVisible();
 
-      await user.click(within(breadcrumb).getByRole("button", { name: "Switch session" }));
+      await user.click(within(breadcrumb).getByRole("button", { name: "Switch topic" }));
       const switcherMenu = within(screen.getByTestId("topbar-session-switcher-popover"));
       await user.click(switcherMenu.getByRole("menuitem", { name: "New topic" }));
       expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/infra", "infra");
@@ -580,13 +580,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       expect(onNewChat).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole("button", { name: "Unpin panel" }));
-      expect(screen.queryByRole("region", { name: "Active topics" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Recent & active" })).toBeNull();
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(titleButton()).toBeVisible();
 
       await user.click(screen.getByTestId("live-pulse-trigger"));
       await user.click(screen.getByRole("button", { name: "Pin panel" }));
-      expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+      expect(screen.getByRole("region", { name: "Recent & active" })).toBeVisible();
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(titleButton()).toBeVisible();
     } finally {
@@ -654,7 +654,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Topic actions for Fix arm64 cache" }), { button: 0 });
-    expect(await screen.findByRole("menuitem", { name: "Remove from group" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Remove from split" })).toBeVisible();
     await user.click(screen.getByRole("menuitem", { name: "Select" }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(screen.getByTestId("mission-control-batch-bar")).toBeVisible();
@@ -780,7 +780,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(pinQuickAction).not.toHaveAttribute("tabindex", "-1");
     expect(pinQuickAction).toHaveFocus();
     await user.tab();
-    const groupQuickAction = screen.getByRole("button", { name: "Group: Fix arm64 cache" });
+    const groupQuickAction = screen.getByRole("button", { name: "Split group: Fix arm64 cache" });
     expect(groupQuickAction).not.toHaveAttribute("tabindex", "-1");
     expect(groupQuickAction).toHaveFocus();
   });
@@ -790,7 +790,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
 
     {
       render(topBar({ view: "remote", onBackToChat: vi.fn() }));
-      expect(screen.getByRole("button", { name: "Back to chat" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Back to topic" })).toBeVisible();
       const globalMenu = screen.getByTestId("topbar-global-menu");
       expect(globalMenu.querySelector("span")).toBeNull();
       expect(globalMenu.className).toMatch(/(^|\s)text-muted-foreground(\s|$)/);

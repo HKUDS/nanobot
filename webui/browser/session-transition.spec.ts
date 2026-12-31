@@ -389,7 +389,7 @@ test("selection quoting, blocked/cancelled/long goals, rapid navigation, and wor
         for (const name of ["goal", "tasks", "plain", "cold"]) buttons.find(button => button.textContent === name)!.click();
       });
       await expect(page.locator("main[data-session]")).toHaveAttribute("data-session", "cold");
-      await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
+      await expect(page.getByRole("status", { name: "Loading topic" })).toBeVisible();
       await page.getByRole("textbox").fill("Cold draft remains editable");
       release();
       await expect(page.getByText("Question for cold", { exact: true })).toBeVisible();

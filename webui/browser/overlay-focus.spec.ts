@@ -64,7 +64,7 @@ test("model picker, composer overlays, shared overlays, feature dialog, and prom
     await expect(outsideField).toBeFocused();
 
     // Composer popovers: pointer click -> Escape restores composer without focus ring; keyboard -> Escape restores trigger; outside click focuses outside
-    for (const name of ["First model", "Automations for this chat", "This reply switched to a fallback model, answered by Fallback model."]) {
+    for (const name of ["First model", "Automations for this topic", "This reply switched to a fallback model, answered by Fallback model."]) {
       const trigger = page.getByRole("button", { name, exact: true });
       await composer.click();
       await trigger.click();

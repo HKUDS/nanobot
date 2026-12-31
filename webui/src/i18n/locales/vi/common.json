@@ -470,7 +470,7 @@
     "newChat": "Chủ đề mới",
     "searchAria": "Tìm kiếm",
     "searchPlaceholder": "Tìm trong nội dung đã tải",
-    "searchLimit": "Nội dung khớp với {{count}} cuộc trò chuyện. Hãy thu hẹp tìm kiếm.",
+    "searchLimit": "Nội dung khớp với {{count}} chủ đề. Hãy thu hẹp tìm kiếm.",
     "noSearchResults": "Không có chủ đề phù hợp",
     "settings": "Cài đặt",
     "language": {
@@ -767,7 +767,7 @@
       "numberMinError": "Nhập số nguyên tối thiểu là {{min}}.",
       "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}."
     },
-    "backToChat": "Quay lại chat",
+    "backToChat": "Quay lại chủ đề",
     "sidebar": {
       "title": "Cài đặt",
       "ariaLabel": "Mục cài đặt"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "Nhánh: {{title}}",
     "loading": "Đang tải",
-    "noSessions": "Chưa có phiên nào",
+    "noSessions": "Chưa có chủ đề nào",
     "showMore": "Hiển thị thêm {{count}}",
     "actions": "Tác vụ cho chủ đề {{title}}",
     "newInProject": "Bắt đầu chủ đề mới trong {{project}}",
     "activePanel": {
-      "title": "Chủ đề đang hoạt động",
-      "count": "Chủ đề đang hoạt động: {{count}}",
+      "title": "Gần đây & đang hoạt động",
+      "count": "Gần đây & đang hoạt động: {{count}}",
       "pin": "Ghim bảng",
       "unpin": "Bỏ ghim bảng",
       "pinTopic": "Ghim chủ đề",
       "unpinTopic": "Bỏ ghim chủ đề",
       "move": "Di chuyển bảng",
-      "empty": "Chưa có chủ đề nào đang hoạt động",
+      "empty": "Chưa có chủ đề gần đây hoặc đang hoạt động",
       "running": "Đang chạy",
       "queued": "Trong hàng đợi",
       "recovery": "Cần chú ý",
@@ -1955,7 +1955,7 @@
       "status": "Trạng thái",
       "project": "Dự án",
       "clearFilters": "Xóa bộ lọc",
-      "filteredEmpty": "Không có chủ đề đang hoạt động nào phù hợp",
+      "filteredEmpty": "Không có chủ đề gần đây hoặc đang hoạt động nào phù hợp",
       "backToGroups": "Quay lại các nhóm",
       "expandGroup": "Mở rộng {{title}}",
       "collapseGroup": "Thu gọn {{title}}"
@@ -1967,7 +1967,7 @@
       "linkedAutomations_other": "{{count}} tác vụ tự động được liên kết",
       "running": "Tác nhân đang chạy",
       "updated": "Hoạt động mới",
-      "recovery": "Cuộc trò chuyện này cần bạn xử lý"
+      "recovery": "Chủ đề này cần bạn xử lý"
     },
     "pin": "Ghim",
     "unpin": "Bỏ ghim",
@@ -1975,7 +1975,7 @@
     "doubleClickRename": "Nhấp đúp để đổi tên",
     "renamePlaceholder": "Tên chủ đề",
     "renameProjectTitle": "Đổi tên dự án",
-    "renameProjectDescription": "Chỉ đổi tên dự án trong thanh bên WebUI.",
+    "renameProjectDescription": "Chỉ thay đổi tên hiển thị của dự án này trong WebUI.",
     "renameProjectPlaceholder": "Tên dự án",
     "renameSave": "Lưu",
     "renameFailed": "Không thể lưu tên. Vui lòng thử lại.",
@@ -1986,29 +1986,30 @@
     "newChat": "Chủ đề mới",
     "groups": {
       "all": "Chủ đề",
+      "general": "Chung",
       "projects": "Dự án",
       "archived": "Đã lưu trữ"
     }
   },
   "missionControl": {
-    "selectStale": "Chọn phiên không hoạt động trong 7 ngày",
+    "selectStale": "Chọn chủ đề không hoạt động trong 7 ngày",
     "stale": "Không hoạt động 7 ngày",
-    "activeSessions": "Phiên đang mở",
-    "liveSessions": "Đang hoạt động",
-    "groups": "Nhóm",
-    "noActiveSessions": "Không có phiên đang hoạt động",
+    "activeSessions": "Đang mở",
+    "liveSessions": "Đang chạy",
+    "groups": "Nhóm chia đôi",
+    "noActiveSessions": "Không có chủ đề đang mở",
     "channelEmptyHint": "Bắt đầu cuộc trò chuyện mới trong ứng dụng trò chuyện để tiếp tục tại đây.",
-    "filterArchived": "Lọc phiên đã lưu trữ",
+    "filterArchived": "Lọc chủ đề đã lưu trữ",
     "restoreAll": "Khôi phục tất cả",
-    "noArchivedSessions": "Không có phiên đã lưu trữ",
+    "noArchivedSessions": "Không có chủ đề đã lưu trữ",
     "restoreNamed": "Khôi phục: {{title}}",
-    "addToGroup": "Thêm vào nhóm",
+    "addToGroup": "Thêm vào nhóm chia đôi",
     "selectNamed": "Chọn: {{title}}",
     "archiveNamed": "Lưu trữ: {{title}}",
-    "removeFromGroup": "Gỡ khỏi nhóm",
-    "removeFromGroupNamed": "Gỡ khỏi nhóm: {{title}}",
-    "group": "Tạo nhóm",
-    "groupNamed": "Tạo nhóm: {{title}}",
+    "removeFromGroup": "Bỏ khỏi chế độ chia đôi",
+    "removeFromGroupNamed": "Bỏ khỏi chế độ chia đôi: {{title}}",
+    "group": "Nhóm chia đôi",
+    "groupNamed": "Nhóm chia đôi: {{title}}",
     "select": "Chọn",
     "deselect": "Bỏ chọn",
     "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết."
@@ -2081,18 +2082,18 @@
       "failed": "Nén ngữ cảnh không thành công",
       "succeeded": "Đã nén ngữ cảnh"
     },
-    "loadingConversation": "Đang tải cuộc trò chuyện",
+    "loadingConversation": "Đang tải chủ đề",
     "header": {
       "toggleSidebar": "Bật/tắt thanh bên",
       "toggleTheme": "Chuyển chủ đề từ header",
-      "sessionInfo": "Tác vụ tự động của cuộc trò chuyện này"
+      "sessionInfo": "Tác vụ tự động của chủ đề này"
     },
     "sessionInfo": {
       "automations": "Tự động hóa",
       "count": "{{count}}",
       "loading": "Đang tải tự động hóa",
       "loadFailed": "Không thể tải tự động hóa.",
-      "empty": "Phiên này chưa có tự động hóa.",
+      "empty": "Chủ đề này chưa có tác vụ tự động.",
       "openCalendar": "Xem tất cả trong lịch",
       "next": {
         "label": "Tiếp theo {{time}}",
@@ -2282,7 +2283,7 @@
       "retryLabel": "Tải thất bại. Thử lại",
       "loadingNewer": "Đang tải tin nhắn mới hơn",
       "jumping": "Đang chuyển đến tin nhắn",
-      "loadFailed": "Không thể tải lịch sử trò chuyện",
+      "loadFailed": "Không thể tải lịch sử chủ đề",
       "errors": {
         "changed": "Lịch sử đã thay đổi; hãy chọn lại tin nhắn",
         "unavailable": "Lịch sử không còn khả dụng",
@@ -2330,7 +2331,7 @@
     "quoteCount": "Trích dẫn ({{count}})",
     "quoteUnavailable": "Không tìm thấy đoạn gốc",
     "askAboutSelection": "Hỏi về nội dung chọn",
-    "forkFromHere": "Trò chuyện mới từ đây",
+    "forkFromHere": "Chủ đề mới từ đây",
     "fallbackResponse": "Phản hồi này đã chuyển sang mô hình dự phòng, do {{preset}} trả lời.",
     "editMessage": "Chỉnh sửa tin nhắn",
     "confirmEditResend": "Gửi lại",
@@ -2698,11 +2699,11 @@
     "splitNamed": "Chia khung: {{title}}",
     "aria": "Bàn làm việc",
     "panesInTab": "Các khung trong {{title}}",
-    "createGroup": "Tạo nhóm",
-    "renameGroupTitle": "Đổi tên nhóm",
-    "renameGroupDescription": "Đặt tên cho nhóm này.",
-    "renameGroupPlaceholder": "Tên nhóm",
-    "dissolveTab": "Giải tán nhóm",
+    "createGroup": "Tạo nhóm chia đôi",
+    "renameGroupTitle": "Đổi tên nhóm chia đôi",
+    "renameGroupDescription": "Đặt tên cho nhóm chia đôi này.",
+    "renameGroupPlaceholder": "Tên nhóm chia đôi",
+    "dissolveTab": "Giải tán nhóm chia đôi",
     "layout": "Bố cục",
     "addPane": "Thêm khung",
     "paneLimit": "Tối đa {{count}} khung",
@@ -2812,8 +2813,8 @@
       "breadcrumb": "Đường dẫn điều hướng",
       "switchView": "Chuyển chế độ xem",
       "switchProject": "Chuyển dự án",
-      "switchSession": "Chuyển phiên",
-      "archiveSession": "Lưu trữ phiên"
+      "switchSession": "Chuyển chủ đề",
+      "archiveSession": "Lưu trữ chủ đề"
     },
     "dialog": {
       "manual": "Dán đường dẫn",

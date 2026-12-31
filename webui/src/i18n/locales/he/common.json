@@ -470,7 +470,7 @@
     "newChat": "נושא חדש",
     "searchAria": "חיפוש",
     "searchPlaceholder": "חיפוש בתוכן שנטען",
-    "searchLimit": "הטקסט נמצא ב־{{count}} שיחות. כדאי לצמצם את החיפוש.",
+    "searchLimit": "הטקסט נמצא ב־{{count}} נושאים. כדאי לצמצם את החיפוש.",
     "noSearchResults": "לא נמצאו נושאים תואמים",
     "settings": "הגדרות",
     "language": {
@@ -479,7 +479,7 @@
     "apps": "יישומים",
     "automations": "אוטומציות",
     "searchFilterPlaceholder": "in:פרויקט is:ארכיון is:פעיל @משתמש",
-    "includeArchived": "כלול שיחות בארכיון"
+    "includeArchived": "כלול נושאים בארכיון"
   },
   "settings": {
     "timezoneNoMatches": "לא נמצאו אזורי זמן תואמים",
@@ -767,7 +767,7 @@
       "numberMinError": "הזן מספר שלם של {{min}} לפחות.",
       "numberRangeError": "הזן מספר שלם בין {{min}} ל-{{max}}."
     },
-    "backToChat": "חזרה לשיחה",
+    "backToChat": "חזרה לנושא",
     "sidebar": {
       "title": "הגדרות",
       "ariaLabel": "קטגוריות הגדרות"
@@ -1925,19 +1925,19 @@
   "chat": {
     "forkTitle": "הסתעפות: {{title}}",
     "loading": "בטעינה",
-    "noSessions": "אין עדיין שיחות",
+    "noSessions": "אין עדיין נושאים",
     "showMore": "הצגת {{count}} נוספים",
     "actions": "פעולות עבור הנושא {{title}}",
     "newInProject": "פתיחת נושא חדש בפרויקט {{project}}",
     "activePanel": {
-      "title": "נושאים פעילים",
-      "count": "נושאים פעילים: {{count}}",
+      "title": "אחרונים ופעילים",
+      "count": "אחרונים ופעילים: {{count}}",
       "pin": "הצמדת הלוח",
       "unpin": "ביטול הצמדת הלוח",
       "pinTopic": "נעיצת נושא",
       "unpinTopic": "ביטול נעיצת נושא",
       "move": "הזזת הלוח",
-      "empty": "אין נושאים פעילים",
+      "empty": "אין נושאים אחרונים או פעילים",
       "running": "בפעולה",
       "queued": "בתור",
       "recovery": "נדרש טיפול",
@@ -1955,7 +1955,7 @@
       "status": "סטטוס",
       "project": "פרויקט",
       "clearFilters": "ניקוי מסננים",
-      "filteredEmpty": "אין נושאים פעילים תואמים",
+      "filteredEmpty": "אין נושאים אחרונים או פעילים תואמים",
       "backToGroups": "חזרה לקבוצות",
       "expandGroup": "הרחב {{title}}",
       "collapseGroup": "כווץ {{title}}"
@@ -1968,7 +1968,7 @@
       "linkedAutomations_other": "{{count}} אוטומציות מקושרות",
       "running": "הסוכן עובד",
       "updated": "פעילות חדשה",
-      "recovery": "נדרשת תשומת לב לשיחה הזו"
+      "recovery": "נדרשת תשומת לב לנושא הזה"
     },
     "pin": "נעיצה",
     "unpin": "ביטול נעיצה",
@@ -1976,7 +1976,7 @@
     "doubleClickRename": "לחיצה כפולה לשינוי השם",
     "renamePlaceholder": "שם הנושא",
     "renameProjectTitle": "שינוי שם הפרויקט",
-    "renameProjectDescription": "שינוי שם הפרויקט בסרגל הצד בלבד.",
+    "renameProjectDescription": "שינוי שם הפרויקט המוצג ב-WebUI בלבד.",
     "renameProjectPlaceholder": "שם הפרויקט",
     "renameSave": "שמירה",
     "renameFailed": "שמירת השם נכשלה. נסו שוב.",
@@ -1987,29 +1987,30 @@
     "newChat": "נושא חדש",
     "groups": {
       "all": "נושאים",
+      "general": "כללי",
       "projects": "פרויקטים",
       "archived": "ארכיון"
     }
   },
   "missionControl": {
-    "selectStale": "בחירת שיחות ללא פעילות במשך 7 ימים",
+    "selectStale": "בחירת נושאים ללא פעילות במשך 7 ימים",
     "stale": "ללא פעילות במשך 7 ימים",
-    "activeSessions": "שיחות פעילות",
-    "liveSessions": "בפעילות כעת",
-    "groups": "קבוצות",
-    "noActiveSessions": "אין שיחות פעילות",
+    "activeSessions": "פתוחים",
+    "liveSessions": "בפעולה",
+    "groups": "קבוצות פיצול",
+    "noActiveSessions": "אין נושאים פתוחים",
     "channelEmptyHint": "התחילו שיחה חדשה באפליקציית הצ׳אט כדי להמשיך אותה כאן.",
-    "filterArchived": "סינון שיחות בארכיון",
+    "filterArchived": "סינון נושאים בארכיון",
     "restoreAll": "שחזור הכול",
-    "noArchivedSessions": "אין שיחות בארכיון",
+    "noArchivedSessions": "אין נושאים בארכיון",
     "restoreNamed": "שחזור: {{title}}",
-    "addToGroup": "הוספה לקבוצה",
+    "addToGroup": "הוספה לקבוצת פיצול",
     "selectNamed": "בחירה: {{title}}",
     "archiveNamed": "העברה לארכיון: {{title}}",
-    "removeFromGroup": "הסרה מהקבוצה",
-    "removeFromGroupNamed": "הסרה מהקבוצה: {{title}}",
-    "group": "קיבוץ",
-    "groupNamed": "קיבוץ: {{title}}",
+    "removeFromGroup": "הסרה מהפיצול",
+    "removeFromGroupNamed": "הסרה מהפיצול: {{title}}",
+    "group": "קבוצת פיצול",
+    "groupNamed": "קבוצת פיצול: {{title}}",
     "select": "בחר",
     "deselect": "בטל בחירה",
     "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות."
@@ -2082,18 +2083,18 @@
       "failed": "דחיסת ההקשר נכשלה",
       "succeeded": "ההקשר נדחס"
     },
-    "loadingConversation": "טוען את השיחה",
+    "loadingConversation": "טוען את הנושא",
     "header": {
       "toggleSidebar": "פתיחה או סגירה של סרגל הצד",
       "toggleTheme": "החלפת ערכת נושא מסרגל הכותרת",
-      "sessionInfo": "אוטומציות לשיחה הזו"
+      "sessionInfo": "אוטומציות לנושא הזה"
     },
     "sessionInfo": {
       "automations": "אוטומציות",
       "count": "{{count}}",
       "loading": "טוען אוטומציות",
       "loadFailed": "לא ניתן לטעון אוטומציות.",
-      "empty": "עדיין אין אוטומציות בשיחה הזו.",
+      "empty": "עדיין אין אוטומציות בנושא הזה.",
       "openCalendar": "הצגת כל האוטומציות בלוח השנה",
       "next": {
         "label": "{{time}}",
@@ -2283,7 +2284,7 @@
       "retryLabel": "הטעינה נכשלה. אפשר לנסות שוב",
       "loadingNewer": "טוען הודעות חדשות יותר",
       "jumping": "עובר להודעה",
-      "loadFailed": "לא ניתן לטעון את היסטוריית השיחה",
+      "loadFailed": "לא ניתן לטעון את היסטוריית הנושא",
       "errors": {
         "changed": "ההיסטוריה השתנתה; יש לבחור את ההודעה שוב",
         "unavailable": "ההיסטוריה אינה זמינה עוד",
@@ -2564,7 +2565,7 @@
     "quoteCount": "ציטוטים ({{count}})",
     "quoteUnavailable": "הקטע המקורי אינו זמין",
     "askAboutSelection": "שאלה על הטקסט שנבחר",
-    "forkFromHere": "יצירת הסתעפות מכאן",
+    "forkFromHere": "נושא חדש מכאן",
     "fallbackResponse": "בוצע מעבר למודל חלופי. התשובה התקבלה מהתצורה {{preset}}.",
     "editMessage": "עריכת הודעה",
     "confirmEditResend": "שליחה מחדש",
@@ -2708,11 +2709,11 @@
     "splitNamed": "תצוגה מפוצלת: {{title}}",
     "aria": "סביבת עבודה",
     "panesInTab": "חלוניות ב־{{title}}",
-    "createGroup": "יצירת קבוצה",
-    "renameGroupTitle": "שינוי שם הקבוצה",
-    "renameGroupDescription": "יש להזין שם לקבוצה.",
-    "renameGroupPlaceholder": "שם הקבוצה",
-    "dissolveTab": "פירוק קבוצה",
+    "createGroup": "יצירת קבוצת פיצול",
+    "renameGroupTitle": "שינוי שם קבוצת הפיצול",
+    "renameGroupDescription": "יש להזין שם לקבוצת הפיצול.",
+    "renameGroupPlaceholder": "שם קבוצת הפיצול",
+    "dissolveTab": "פירוק קבוצת פיצול",
     "layout": "פריסה",
     "addPane": "הוספת חלונית",
     "paneLimit": "עד {{count}} חלוניות",
@@ -2822,8 +2823,8 @@
       "breadcrumb": "נתיב ניווט",
       "switchView": "החלפת תצוגה",
       "switchProject": "החלפת פרויקט",
-      "switchSession": "החלפת שיחה",
-      "archiveSession": "העברה לארכיון"
+      "switchSession": "החלפת נושא",
+      "archiveSession": "העברת הנושא לארכיון"
     },
     "dialog": {
       "manual": "הדבקת נתיב",

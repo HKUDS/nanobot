@@ -591,7 +591,7 @@ describe("session-search-dialog", () => {
         await waitForSearch();
         expect(screen.getByText("没有匹配的话题")).toBeVisible();
         expect(screen.queryByText("Archived quarterly report")).not.toBeInTheDocument();
-        const includeButton = screen.getByRole("button", { name: "包含已归档会话" });
+        const includeButton = screen.getByRole("button", { name: "包含已归档话题" });
         fireEvent.click(includeButton);
         expect(await screen.findByRole("option", { name: /Archived quarterly report/ })).toBeVisible();
       } finally {
@@ -721,9 +721,9 @@ describe("session-info-popover", () => {
           />,
         );
 
-        const trigger = screen.getByRole("button", { name: "Automations for this chat" });
+        const trigger = screen.getByRole("button", { name: "Automations for this topic" });
         fireEvent.pointerMove(trigger, { pointerType: "mouse" });
-        expect(await screen.findByRole("tooltip")).toHaveTextContent("Automations for this chat");
+        expect(await screen.findByRole("tooltip")).toHaveTextContent("Automations for this topic");
         await user.click(trigger);
 
         expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -758,14 +758,14 @@ describe("session-info-popover", () => {
         let finish!: (response: Response) => void;
         vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
         const view = render(<SessionInfoPopover client={client} sessionKey="websocket:chat-1" token="tok" />);
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
         expect(screen.getByRole("status", { name: "Loading automations" })).toHaveAttribute("aria-busy", "true");
         await act(async () => finish(automationsResponse([automationJob()])));
         expect(await screen.findByRole("button", { name: /Morning check/ })).toBeVisible();
         await user.keyboard("{Escape}");
         let fail!: (error: Error) => void;
         vi.mocked(fetch).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
         expect(screen.getByRole("button", { name: /Morning check/ })).toBeVisible();
         expect(screen.queryByRole("status", { name: "Loading automations" })).not.toBeInTheDocument();
         await act(async () => fail(new Error("Refresh failed")));
@@ -775,7 +775,7 @@ describe("session-info-popover", () => {
         expect(screen.queryByRole("button", { name: /Morning check/ })).not.toBeInTheDocument();
         expect(screen.getByRole("status", { name: "Loading automations" })).toBeVisible();
         await act(async () => finish(automationsResponse([])));
-        expect(await screen.findByText("No automations in this session yet.")).toBeVisible();
+        expect(await screen.findByText("No automations in this topic yet.")).toBeVisible();
         cleanup();
       }
 
@@ -795,7 +795,7 @@ describe("session-info-popover", () => {
           />,
         );
 
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
         window.dispatchEvent(new Event("focus"));
@@ -828,7 +828,7 @@ describe("session-info-popover", () => {
           />,
         );
 
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
         await user.click(await screen.findByRole("button", { name: /Morning check/ }));
         await screen.findByText("Check the project status");
         const detail = screen.getByRole("dialog", { name: "Morning check" });
@@ -868,7 +868,7 @@ describe("session-info-popover", () => {
           />,
         );
 
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
         await user.click(await screen.findByRole("button", { name: /Morning check/ }));
         await user.click(await screen.findByRole("button", { name: "Edit" }));
         const editor = await screen.findByRole("dialog", { name: "Edit task" });
@@ -902,7 +902,7 @@ describe("session-info-popover", () => {
         render(<ToastProvider><AutomationDeletionProvider>
           <SessionInfoPopover client={client} sessionKey="websocket:chat-1" token="tok" />
         </AutomationDeletionProvider></ToastProvider>);
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
         await user.click(await screen.findByRole("button", { name: /Morning check/ }));
         const detail = await screen.findByRole("dialog", { name: "Morning check" });
         await user.click(within(detail).getByRole("button", { name: "More actions" }));
@@ -931,7 +931,7 @@ describe("session-info-popover", () => {
           />,
         );
 
-        await user.click(screen.getByRole("button", { name: "本会话的自动任务" }));
+        await user.click(screen.getByRole("button", { name: "本话题的自动任务" }));
 
         expect(await screen.findByText("自动任务")).toBeInTheDocument();
         expect(screen.getByText("Morning check")).toBeInTheDocument();
@@ -958,7 +958,7 @@ describe("session-info-popover", () => {
           />,
         );
 
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
 
         expect(await screen.findByText("Runs shortly")).toBeInTheDocument();
         expect(screen.queryByText(/ago/i)).not.toBeInTheDocument();
@@ -995,7 +995,7 @@ describe("session-info-popover", () => {
           />,
         );
 
-        await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+        await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
 
         const row = await screen.findByRole("button", { name: /PR monitor/ });
         expect(screen.queryByText("Review PR #4591")).not.toBeInTheDocument();
@@ -1026,7 +1026,7 @@ describe("session-info-popover", () => {
         />,
       );
 
-      await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+      await user.click(screen.getByRole("button", { name: "Automations for this topic" }));
       expect(await screen.findByText("Morning check")).toBeInTheDocument();
 
       await waitFor(
@@ -1035,7 +1035,7 @@ describe("session-info-popover", () => {
         },
         { timeout: 4500 },
       );
-      expect(screen.getByText("No automations in this session yet.")).toBeInTheDocument();
+      expect(screen.getByText("No automations in this topic yet.")).toBeInTheDocument();
     }, 8000);
   });
 });

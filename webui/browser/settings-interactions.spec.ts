@@ -268,7 +268,7 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
 
       const port = page.getByRole("spinbutton", { name: "Gateway port" });
       await port.fill("18791");
-      await page.getByRole("button", { name: "Back to chat" }).click();
+      await page.getByRole("button", { name: "Back to topic" }).click();
 
       const unsavedDialog = page.getByRole("dialog", { name: "Unsaved changes" });
       await expect(unsavedDialog).toBeVisible();
@@ -276,7 +276,7 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
       await expect(unsavedDialog).toHaveCount(0);
       await expect(port).toHaveValue("18791");
 
-      await page.getByRole("button", { name: "Back to chat" }).click();
+      await page.getByRole("button", { name: "Back to topic" }).click();
       await page.getByRole("dialog", { name: "Unsaved changes" }).getByRole("button", { name: "Discard changes" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page.getByTestId("settings-fixture-events")).toHaveText("restart,back");

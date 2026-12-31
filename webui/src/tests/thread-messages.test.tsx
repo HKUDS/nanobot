@@ -45,7 +45,7 @@ function assistantActionCounts(root: ParentNode = document) {
   for (const body of root.querySelectorAll("[data-assistant-message]")) {
     const row = body.closest<HTMLElement>("[data-thread-display-unit]")!;
     counts.copy += within(row).queryAllByRole("button", { name: "Copy" }).length;
-    counts.fork += within(row).queryAllByRole("button", { name: "New chat from here" }).length;
+    counts.fork += within(row).queryAllByRole("button", { name: "New topic from here" }).length;
   }
   return counts;
 }
@@ -1486,7 +1486,7 @@ describe("ThreadMessages", () => {
       expect(userB).toHaveAttribute("data-context-block-active", "true");
 
       const actions = within(sideActions(userA));
-      expect(actions.queryByRole("button", { name: "New chat from here" })).not.toBeInTheDocument();
+      expect(actions.queryByRole("button", { name: "New topic from here" })).not.toBeInTheDocument();
       fireEvent.focus(actions.getByRole("button", { name: "Copy" }));
       expect(userA).toHaveAttribute("data-context-block-active", "true");
       expect(userB).not.toHaveAttribute("data-context-block-active");
@@ -1817,7 +1817,7 @@ describe("ThreadMessages", () => {
         />,
       );
       const answerRow = screen.getByText("answer two").closest<HTMLElement>("[data-thread-display-unit]")!;
-      fireEvent.click(within(sideActions(answerRow)).getByRole("button", { name: "New chat from here" }));
+      fireEvent.click(within(sideActions(answerRow)).getByRole("button", { name: "New topic from here" }));
       expect(onForkFromMessage).toHaveBeenCalledWith(2);
     }
 

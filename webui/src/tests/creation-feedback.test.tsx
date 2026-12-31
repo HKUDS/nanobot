@@ -136,7 +136,7 @@ describe("creation feedback before the gateway assigns a topic", () => {
     expect(window.location.hash).toBe("#/new");
   });
 
-  it.each(["Add pane", "New chat from here"])("opens the gateway-assigned topic after %s on its originating view", async label => {
+  it.each(["Add pane", "New topic from here"])("opens the gateway-assigned topic after %s on its originating view", async label => {
     const socket = await open(regularRoute);
     fireEvent.click(await screen.findByRole("button", { name: label }));
     const request_id = await creationRequest(socket, label === "Add pane" ? "new_chat" : "fork_chat");
@@ -151,7 +151,7 @@ describe("creation feedback before the gateway assigns a topic", () => {
     }
   });
 
-  it.each(["Add pane", "New chat from here"])("shows pending and retryable failure for %s, without navigating on a later reply", async label => {
+  it.each(["Add pane", "New topic from here"])("shows pending and retryable failure for %s, without navigating on a later reply", async label => {
     const socket = await open(regularRoute);
     const type = label === "Add pane" ? "new_chat" : "fork_chat";
     const start = async () => fireEvent.click(await screen.findByRole("button", { name: label }));
