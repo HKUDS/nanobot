@@ -42,8 +42,10 @@ class FakeSimplex:
             return {"type": "versionInfo", "versionInfo": {"version": "6.4.8.0"}}
         if name == "/user":
             return {"type": "activeUser", "user": {"userId": 1}}
-        if name == "/_contacts":
-            return {"type": "contactsList", "contacts": [CONTACT]}
+        if command == "/_info @4":
+            return {"type": "contactInfo", "contact": CONTACT}
+        if name == "/_info":
+            return _error("contactNotFound")
         if name == "/_connect":
             return {"type": "invitation", "connLinkInvitation": LINK}
         if name == "/_show_address":

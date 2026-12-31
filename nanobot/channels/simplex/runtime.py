@@ -360,11 +360,10 @@ class SimplexChannel(BaseChannel):
     async def _member_sender_id(self, member: dict[str, Any]) -> str | None:
         contact_id = member.get("memberContactId")
         if isinstance(contact_id, int):
-            response = await self._require_client().command(f"/_contacts {self._user_id}")
-            for value in cast(list[object], response.get("contacts") or []):
-                contact = _record(value)
-                if contact.get("contactId") == contact_id:
-                    return _contact_sender_id(contact)
+            # A deleted contact is still a group member.
+            with suppress(SimplexCommandError):
+                response = await self._require_client().command(f"/_info @{contact_id}")
+                return _contact_sender_id(_record(response.get("contact")))
         group_id, member_id = member.get("groupId"), member.get("memberId")
         return f"member:{group_id}:{member_id}" if group_id and member_id else None
 
