@@ -2,6 +2,7 @@ namespace Nanobot.DesktopAgent;
 
 internal enum TrayStatus
 {
+    Starting,
     SetupRequired,
     Stopped,
     Running,
@@ -14,26 +15,29 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolStripMenuItem _statusItem = new();
-    private readonly ToolStripMenuItem _openItem = new("Open Nanobot");
-    private readonly ToolStripMenuItem _openBrowserItem = new("Open in Browser");
+    private readonly ToolStripMenuItem _openItem = new();
+    private readonly ToolStripMenuItem _openBrowserItem = new();
     private readonly ToolStripMenuItem _toggleGatewayItem = new();
-    private readonly ToolStripMenuItem _restartGatewayItem = new("Restart Gateway");
-    private readonly ToolStripMenuItem _autostartItem = new("Start with Windows");
-    private readonly ToolStripMenuItem _updateItem = new("Reinstall Bundled Nanobot");
+    private readonly ToolStripMenuItem _restartGatewayItem = new();
+    private readonly ToolStripMenuItem _autostartItem = new();
+    private readonly ToolStripMenuItem _updateItem = new();
 #if NANOBOT_BETA
-    private readonly ToolStripMenuItem _current = new("Current: —") { Enabled = false };
-    private readonly ToolStripMenuItem _latest = new("Latest main: —") { Enabled = false };
-    private readonly ToolStripMenuItem _ci = new("Checking main…") { Enabled = false };
+    private readonly ToolStripMenuItem _current = new() { Enabled = false };
+    private readonly ToolStripMenuItem _latest = new() { Enabled = false };
+    private readonly ToolStripMenuItem _ci = new() { Enabled = false };
     private string? _updateTarget;
+    private string? _currentCommitText;
+    private string? _latestCommitText;
     private bool _checkingMain;
     private DateTime _nextCheck;
 #endif
-    private readonly ToolStripMenuItem _repairItem = new("Install / Repair Runtime");
-    private readonly ToolStripMenuItem _viewLogsItem = new("View Logs");
-    private readonly ToolStripMenuItem _removeTerminalItem = new("Remove Old Terminal Shortcut");
-    private readonly ToolStripMenuItem _installDirItem = new("Open App Folder");
-    private readonly ToolStripMenuItem _dataDirItem = new("Open Data Folder");
-    private readonly ToolStripMenuItem _exitItem = new("Quit Nanobot");
+    private readonly ToolStripMenuItem _advancedItem = new();
+    private readonly ToolStripMenuItem _repairItem = new();
+    private readonly ToolStripMenuItem _viewLogsItem = new();
+    private readonly ToolStripMenuItem _removeTerminalItem = new();
+    private readonly ToolStripMenuItem _installDirItem = new();
+    private readonly ToolStripMenuItem _dataDirItem = new();
+    private readonly ToolStripMenuItem _exitItem = new();
     private readonly System.Windows.Forms.Timer _statusTimer = new();
     private readonly Control _dispatcher = new();
     private readonly DesktopWindow _desktopWindow = new();
@@ -43,8 +47,9 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly AutostartManager _autostart = new();
     private readonly GatewayManager _gateway;
 
-    private TrayStatus _status = TrayStatus.Stopped;
-    private string _statusText = "Starting...";
+    private TrayStrings _strings;
+    private TrayStatus _status = TrayStatus.Starting;
+    private string? _customStatusText;
     private bool _busy;
     private bool _running;
     private bool _quitting;
@@ -54,6 +59,8 @@ internal sealed class TrayAppContext : ApplicationContext
     public TrayAppContext(bool restoreGateway)
     {
         AppPaths.EnsureRuntimeDirectories();
+        _strings = TrayStrings.For(NanobotState.Load().Locale);
+        _desktopWindow.SetStrings(_strings);
         _gateway = new GatewayManager(_bootstrapper);
 
         _dispatcher.CreateControl();
@@ -62,15 +69,13 @@ internal sealed class TrayAppContext : ApplicationContext
         _notifyIcon = new NotifyIcon
         {
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application,
-            Text = DesktopChannel.DisplayName,
+            Text = TrayStrings.ClampNotifyIconText(DesktopChannel.DisplayName),
             Visible = true,
             ContextMenuStrip = _menu
         };
 
         BuildMenu();
-#if NANOBOT_BETA
-        _updateItem.Text = "Update to main…";
-#endif
+        ApplyStrings();
         WireEvents();
 
         _statusTimer.Interval = 5000;
@@ -117,18 +122,19 @@ internal sealed class TrayAppContext : ApplicationContext
         await RefreshStatusAsync();
         if (restoreGateway && NanobotState.Load().GatewayWasRunning && _bootstrapper.IsNanobotInstalled)
         {
-            await RunOperationAsync("Restoring gateway", () => _gateway.StartAsync());
+            await RunOperationAsync(_strings.OpRestoringGateway, () => _gateway.StartAsync());
         }
     }
 
     private void BuildMenu()
     {
+        _menu.ShowImageMargin = false;
+        _menu.ShowCheckMargin = true;
         _statusItem.Enabled = false;
         _statusItem.Font = new Font(_statusItem.Font, FontStyle.Bold);
         _autostartItem.CheckOnClick = false;
 
-        var advanced = new ToolStripMenuItem("Advanced");
-        advanced.DropDownItems.AddRange([
+        _advancedItem.DropDownItems.AddRange([
             _repairItem,
             _removeTerminalItem,
             _viewLogsItem,
@@ -150,10 +156,61 @@ internal sealed class TrayAppContext : ApplicationContext
             _current, _latest, _ci,
 #endif
             _updateItem,
-            advanced,
+            _advancedItem,
             new ToolStripSeparator(),
             _exitItem
         ]);
+
+    }
+
+    private void ApplyLocale(string locale)
+    {
+        var next = TrayStrings.For(locale);
+        var state = NanobotState.Load();
+        if (!string.Equals(state.Locale, next.Code, StringComparison.Ordinal))
+        {
+            state.Locale = next.Code;
+            state.Save();
+        }
+
+        if (string.Equals(_strings.Code, next.Code, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _strings = next;
+        _desktopWindow.SetStrings(_strings);
+        ApplyStrings();
+    }
+
+    private void ApplyStrings()
+    {
+        var rtl = _strings.IsRtl ? RightToLeft.Yes : RightToLeft.No;
+        _menu.RightToLeft = rtl;
+        _advancedItem.RightToLeft = rtl;
+
+        _openItem.Text = _strings.OpenNanobot;
+        _openBrowserItem.Text = _strings.OpenInBrowser;
+        _restartGatewayItem.Text = _strings.RestartGateway;
+        _autostartItem.Text = _strings.StartWithWindows;
+#if NANOBOT_BETA
+        _updateItem.Text = _strings.UpdateToMain;
+        _current.Text = string.Format(_strings.BetaCurrentFormat, _currentCommitText ?? "—");
+        _latest.Text = string.Format(_strings.BetaLatestFormat, _latestCommitText ?? "—");
+        if (!_checkingMain && string.IsNullOrEmpty(_ci.Text))
+        {
+            _ci.Text = _strings.BetaCheckingMain;
+        }
+#else
+        _updateItem.Text = _strings.ReinstallBundledNanobot;
+#endif
+        _advancedItem.Text = _strings.Advanced;
+        _repairItem.Text = _strings.InstallRepairRuntime;
+        _removeTerminalItem.Text = _strings.RemoveOldTerminalShortcut;
+        _viewLogsItem.Text = _strings.ViewLogs;
+        _installDirItem.Text = _strings.OpenAppFolder;
+        _dataDirItem.Text = _strings.OpenDataFolder;
+        _exitItem.Text = _strings.QuitNanobot;
 
         RefreshMenu();
     }
@@ -168,6 +225,7 @@ internal sealed class TrayAppContext : ApplicationContext
             }
         };
         _desktopWindow.HiddenToTray += (_, _) => ShowWindowCloseTip();
+        _desktopWindow.LocaleChanged += (_, locale) => ApplyLocale(locale);
 
         _menu.Opening += (_, _) => RefreshMenu();
 #if NANOBOT_BETA
@@ -178,7 +236,7 @@ internal sealed class TrayAppContext : ApplicationContext
         _toggleGatewayItem.Click += async (_, _) => await ToggleGatewayAsync();
         _restartGatewayItem.Click += async (_, _) =>
             await RunOperationAsync(
-                "Restarting Nanobot",
+                _strings.OpRestartingNanobot,
                 async () =>
                 {
                     _desktopWindow.MarkContentStale();
@@ -197,12 +255,12 @@ internal sealed class TrayAppContext : ApplicationContext
     private async Task OpenNanobotAsync()
     {
         await RunOperationAsync(
-            "Opening Nanobot",
+            _strings.OpOpeningNanobot,
             async () =>
             {
                 if (!_bootstrapper.IsNanobotInstalled)
                 {
-                    await _bootstrapper.UpgradeNanobotAsync(SetBusyText);
+                    await _bootstrapper.UpgradeNanobotAsync(step => SetBusyText(step(_strings)));
                 }
                 var endpoints = await _gateway.EnsureRunningAsync();
                 try
@@ -216,8 +274,8 @@ internal sealed class TrayAppContext : ApplicationContext
                         ex.Message
                         + Environment.NewLine
                         + Environment.NewLine
-                        + "Open Nanobot in your browser instead?",
-                        "Nanobot",
+                        + _strings.OpenInBrowserPrompt,
+                        DesktopChannel.DisplayName,
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning);
                     if (answer == DialogResult.Yes)
@@ -231,7 +289,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private async Task OpenInBrowserAsync()
     {
         await RunOperationAsync(
-            "Opening Nanobot in browser",
+            _strings.OpOpeningInBrowser,
             () => _gateway.OpenWebUiInBrowserAsync());
     }
 
@@ -247,17 +305,17 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             _desktopWindow.MarkContentStale();
             _desktopWindow.Hide();
-            await RunOperationAsync("Stopping Nanobot", () => _gateway.StopAsync());
+            await RunOperationAsync(_strings.OpStoppingNanobot, () => _gateway.StopAsync());
         }
         else
         {
-            await RunOperationAsync("Starting gateway", () => _gateway.StartAsync());
+            await RunOperationAsync(_strings.OpStartingGateway, () => _gateway.StartAsync());
         }
     }
 
     private async Task RepairRuntimeAsync()
     {
-        await ReinstallRuntimeAsync("Installing Nanobot runtime");
+        await ReinstallRuntimeAsync(_strings.OpInstallingRuntime);
     }
 
 #if NANOBOT_BETA
@@ -267,14 +325,16 @@ internal sealed class TrayAppContext : ApplicationContext
         _checkingMain = true;
         _updateTarget = null;
         _updateItem.Enabled = false;
-        _ci.Text = "Checking main…";
+        _ci.Text = _strings.BetaCheckingMain;
         try
         {
             using var result = System.Text.Json.JsonDocument.Parse(await UvBootstrapper.LocalMainAsync("status"));
             if (_quitting) return;
             var info = result.RootElement;
-            _current.Text = "Current: " + info.GetProperty("current").GetString();
-            _latest.Text = "Latest main: " + info.GetProperty("latest").GetString();
+            _currentCommitText = info.GetProperty("current").GetString();
+            _latestCommitText = info.GetProperty("latest").GetString();
+            _current.Text = string.Format(_strings.BetaCurrentFormat, _currentCommitText);
+            _latest.Text = string.Format(_strings.BetaLatestFormat, _latestCommitText);
             _ci.Text = info.GetProperty("status").GetString();
             _updateTarget = info.GetProperty("target").GetString();
             _nextCheck = DateTime.UtcNow.AddSeconds(30);
@@ -283,7 +343,7 @@ internal sealed class TrayAppContext : ApplicationContext
         catch (Exception ex)
         {
             AppLog.Error("Checking main", ex);
-            if (!_quitting) _ci.Text = "Check failed · reopen to retry";
+            if (!_quitting) _ci.Text = _strings.BetaCheckFailed;
         }
         finally { _checkingMain = false; }
     }
@@ -295,15 +355,15 @@ internal sealed class TrayAppContext : ApplicationContext
         if (_updateTarget is not { } target) return;
         _updateTarget = null;
         _nextCheck = default;
-        _ci.Text = $"Building {target[..7]}…";
-        await RunOperationAsync("Update to main", async () =>
+        _ci.Text = string.Format(_strings.BetaBuildingFormat, target[..7]);
+        await RunOperationAsync(_strings.OpUpdatingToMain, async () =>
         {
             var result = await UvBootstrapper.LocalMainAsync(expected: target);
             _desktopWindow.ReloadAfterUpdate();
             MessageBox.Show(result, DesktopChannel.DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         });
 #else
-        await ReinstallRuntimeAsync("Reinstalling bundled nanobot-ai");
+        await ReinstallRuntimeAsync(_strings.OpReinstallingRuntime);
 #endif
     }
 
@@ -322,7 +382,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
                 try
                 {
-                    await _bootstrapper.UpgradeNanobotAsync(SetBusyText);
+                    await _bootstrapper.UpgradeNanobotAsync(step => SetBusyText(step(_strings)));
                 }
                 finally
                 {
@@ -352,17 +412,21 @@ internal sealed class TrayAppContext : ApplicationContext
             var state = NanobotState.Load();
             state.LastError = null;
             state.Save();
-            _notifyIcon.ShowBalloonTip(2500, "Nanobot", $"{label} completed.", ToolTipIcon.Info);
+            _notifyIcon.ShowBalloonTip(
+                2500,
+                DesktopChannel.DisplayName,
+                string.Format(_strings.OperationCompletedFormat, label),
+                ToolTipIcon.Info);
         }
         catch (Exception ex)
         {
             AppLog.Error(label, ex);
             var state = NanobotState.Load();
-            state.LastError = $"{label} failed.";
+            state.LastError = string.Format(_strings.OperationFailedFormat, label);
             state.Save();
             _status = TrayStatus.Error;
-            _statusText = Shorten(ex.Message, 80);
-            _notifyIcon.ShowBalloonTip(5000, "Nanobot", Shorten(ex.Message, 180), ToolTipIcon.Error);
+            _customStatusText = Shorten(ex.Message, 80);
+            _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, Shorten(ex.Message, 180), ToolTipIcon.Error);
         }
         finally
         {
@@ -384,27 +448,25 @@ internal sealed class TrayAppContext : ApplicationContext
             if (!_bootstrapper.IsNanobotInstalled)
             {
                 _status = TrayStatus.SetupRequired;
-                _statusText = "Runtime setup required";
+                _customStatusText = null;
             }
             else if (_running)
             {
                 _status = TrayStatus.Running;
-                _statusText = "Gateway running";
+                _customStatusText = null;
             }
             else
             {
                 var lastError = NanobotState.Load().LastError;
                 _status = string.IsNullOrWhiteSpace(lastError) ? TrayStatus.Stopped : TrayStatus.Error;
-                _statusText = string.IsNullOrWhiteSpace(lastError)
-                    ? "Gateway stopped"
-                    : Shorten(lastError, 80);
+                _customStatusText = string.IsNullOrWhiteSpace(lastError) ? null : Shorten(lastError, 80);
             }
         }
         catch (Exception ex)
         {
             AppLog.Error("Refresh status failed.", ex);
             _status = TrayStatus.Error;
-            _statusText = "Status check failed";
+            _customStatusText = null;
         }
 
         RefreshMenu();
@@ -412,15 +474,22 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void RefreshMenu()
     {
-        _statusItem.Text = _statusText;
+        _statusItem.Text = _customStatusText ?? _status switch
+        {
+            TrayStatus.Starting => _strings.Starting,
+            TrayStatus.SetupRequired => _strings.RuntimeSetupRequired,
+            TrayStatus.Running => _strings.GatewayRunning,
+            TrayStatus.Error => _strings.StatusCheckFailed,
+            _ => _strings.GatewayStopped
+        };
         _openItem.Enabled = !_busy;
         _openBrowserItem.Enabled = !_busy;
 
         _toggleGatewayItem.Text = !_bootstrapper.IsNanobotInstalled
-            ? "Install / Repair Runtime"
+            ? _strings.InstallRepairRuntime
             : _running
-                ? "Stop Gateway"
-                : "Start Gateway";
+                ? _strings.StopGateway
+                : _strings.StartGateway;
         _toggleGatewayItem.Enabled = !_busy;
 
         _restartGatewayItem.Enabled = !_busy && _bootstrapper.IsNanobotInstalled;
@@ -435,20 +504,21 @@ internal sealed class TrayAppContext : ApplicationContext
         _removeTerminalItem.Enabled = !_busy;
         _exitItem.Enabled = !_busy;
 
-        _notifyIcon.Text = _status switch
+        var tooltipStatus = _status switch
         {
-            TrayStatus.Running => DesktopChannel.DisplayName + " - Gateway running",
-            TrayStatus.SetupRequired => DesktopChannel.DisplayName + " - Setup required",
-            TrayStatus.Busy => DesktopChannel.DisplayName + " - Working",
-            TrayStatus.Error => DesktopChannel.DisplayName + " - Attention required",
-            _ => DesktopChannel.DisplayName + " - Gateway stopped"
+            TrayStatus.Running => _strings.GatewayRunning,
+            TrayStatus.SetupRequired => _strings.TooltipSetupRequired,
+            TrayStatus.Busy => _strings.TooltipWorking,
+            TrayStatus.Error => _strings.TooltipAttentionRequired,
+            _ => _strings.GatewayStopped
         };
+        _notifyIcon.Text = TrayStrings.ClampNotifyIconText($"{DesktopChannel.DisplayName} - {tooltipStatus}");
     }
 
     private void SetBusyText(string text)
     {
         _status = TrayStatus.Busy;
-        _statusText = text;
+        _customStatusText = text;
         RefreshMenu();
     }
 
@@ -462,7 +532,7 @@ internal sealed class TrayAppContext : ApplicationContext
         catch (Exception ex)
         {
             AppLog.Error("Failed to toggle autostart.", ex);
-            _notifyIcon.ShowBalloonTip(4000, "Nanobot", ex.Message, ToolTipIcon.Error);
+            _notifyIcon.ShowBalloonTip(4000, DesktopChannel.DisplayName, ex.Message, ToolTipIcon.Error);
         }
     }
 
@@ -478,8 +548,8 @@ internal sealed class TrayAppContext : ApplicationContext
         state.Save();
         _notifyIcon.ShowBalloonTip(
             5000,
-            "Nanobot is still running",
-            "Tasks and automations continue in the background. Double-click the tray icon to reopen Nanobot.",
+            _strings.StillRunningTitle,
+            _strings.StillRunningBody,
             ToolTipIcon.Info);
     }
 
@@ -503,7 +573,7 @@ internal sealed class TrayAppContext : ApplicationContext
         if (_busy) return;
         _busy = _quitting = true;
         _terminalGeneration++;
-        SetBusyText("Stopping Nanobot");
+        SetBusyText(_strings.OpStoppingNanobot);
         try
         {
             await _gateway.StopAsync();
@@ -513,9 +583,9 @@ internal sealed class TrayAppContext : ApplicationContext
             AppLog.Error("Gateway stop during exit failed.", ex);
             _busy = _quitting = false;
             _status = TrayStatus.Error;
-            _statusText = "Could not confirm shutdown. Try Quit again.";
+            _customStatusText = _strings.ShutdownUnconfirmed;
             RefreshMenu();
-            _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, _statusText, ToolTipIcon.Error);
+            _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, _strings.ShutdownUnconfirmed, ToolTipIcon.Error);
             return;
         }
 
@@ -579,15 +649,17 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void RemoveTerminalCommand()
     {
-        const string title = "Desktop Terminal Shortcut";
         try
         {
             var removed = new TerminalRegistration(AppPaths.InstallDir).Remove();
             RefreshMenu();
-            var message = removed ? "Desktop's old shortcut was removed. Your CLI and PATH were left unchanged." : "No old Desktop shortcut was found.";
-            MessageBox.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            var message = removed ? _strings.TerminalShortcutRemoved : _strings.TerminalShortcutNotFound;
+            MessageBox.Show(message, _strings.TerminalShortcutTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
-        catch (Exception ex) { MessageBox.Show(ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, _strings.TerminalShortcutTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private static string Shorten(string text, int maxLength)

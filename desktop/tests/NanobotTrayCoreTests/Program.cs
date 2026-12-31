@@ -117,12 +117,41 @@ internal static class Program
         }
 
         GatewayIndependenceTests.RunAsync().GetAwaiter().GetResult();
+        VerifyTrayLocales();
         VerifySingleInstance();
         VerifyAbandonedInstance();
         TerminalAccessTests.RunAsync().GetAwaiter().GetResult();
         BrowserHandoffTests.RunAsync().GetAwaiter().GetResult();
         Console.WriteLine("Nanobot tray core tests passed.");
         return 0;
+    }
+
+    private static void VerifyTrayLocales()
+    {
+        Require(TrayStrings.For("zh-Hans-SG").Code == "zh-CN" && TrayStrings.For("zh-HK").Code == "zh-TW"
+            && TrayStrings.For("pt-PT").Code == "pt-BR" && TrayStrings.For("iw-IL").IsRtl
+            && TrayStrings.For("unknown").Code == "en", "Windows language fallback");
+        foreach (var invalid in new[] { "", "null", "{}", "{\"nanobotLocale\":1}", "{\"nanobotLocale\":\"unknown\"}" })
+            Require(TrayStrings.ReadLocale(invalid) == null, "invalid locale must not replace the saved language");
+
+        var english = TrayStrings.For("en");
+        foreach (var code in "en zh-CN zh-TW fr ja ko es pt-BR vi id he ru sv lv pl".Split())
+        {
+            var strings = TrayStrings.For(code);
+            Require(TrayStrings.ReadLocale($$"""{"nanobotLocale":"{{code}}"}""") == code, $"locale message {code}");
+            Require(strings.Code == code && strings.IsRtl == (code == "he"), $"offline locale {code}");
+            Require(code == "en" || (strings.OpenNanobot != english.OpenNanobot
+                && strings.GatewayRunning != english.GatewayRunning && strings.QuitNanobot != english.QuitNanobot),
+                $"untranslated menu in {code}");
+            foreach (var property in typeof(TrayStrings).GetProperties().Where(p => p.PropertyType == typeof(string)))
+            {
+                var value = (string)property.GetValue(strings)!;
+                Require(!string.IsNullOrWhiteSpace(value), $"empty {code} {property.Name}");
+                if (property.Name.EndsWith("Format"))
+                    Require(string.Format(value, "sample").Contains("sample"), $"missing placeholder {code} {property.Name}");
+            }
+        }
+        Require(TrayStrings.ClampNotifyIconText(new string('x', 80)).Length == 63, "NotifyIcon tooltip length");
     }
 
     private static void VerifySingleInstance()
