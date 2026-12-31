@@ -178,6 +178,17 @@ function Test-InstallerTransition([string]$upgradeDir) {
         }
     }
 
+    $heldTray = [IO.File]::OpenRead($tray)
+    try {
+        Invoke-Checked $installer @("/S", "/D=$upgradeDir") "Upgrade with locked launcher" 1 -AppDir $upgradeDir
+    }
+    finally {
+        $heldTray.Dispose()
+    }
+    if ((Get-FileHash -LiteralPath $tray).Hash -ne $oldHost) {
+        throw "A failed launcher replacement changed the installed executable."
+    }
+
     $lock = [System.IO.File]::Open((Join-Path $upgradeDir "runtime\install.lock"), "OpenOrCreate", "ReadWrite", "None")
     try {
         Invoke-Checked $installer @("/S", "/D=$upgradeDir") "Upgrade with held runtime lock" 1 -AppDir $upgradeDir
