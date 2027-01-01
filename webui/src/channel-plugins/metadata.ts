@@ -19,6 +19,7 @@ export const CHANNEL_METADATA: Readonly<Record<string, ChannelMetadata>> = {
   napcat: { owner: "napcat", displayName: "NapCat" },
   qq: { owner: "qq", displayName: "QQ" },
   signal: { owner: "signal", displayName: "Signal" },
+  simplex: { owner: "simplex", displayName: "SimpleX Chat" },
   slack: { owner: "slack", displayName: "Slack" },
   telegram: { owner: "telegram", displayName: "Telegram" },
   websocket: { owner: "websocket", displayName: "nanobot WebUI" },

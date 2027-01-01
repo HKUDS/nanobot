@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "SimpleX 設定ガイドを開く",
+    "officialLabel": "SimpleX CLI ガイドを開く",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket URL",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "暗号化されていないリモート接続を許可",
+        "choices": {
+          "true": "オン",
+          "false": "オフ"
+        }
+      },
+      "linkType": {
+        "label": "リンクの種類",
+        "choices": {
+          "one-time": "使い切りリンク",
+          "address": "再利用できるアドレス"
+        }
+      },
+      "allowFrom": {
+        "label": "許可ユーザー",
+        "placeholder": "* または SimpleX 送信者 ID"
+      },
+      "groupPolicy": {
+        "label": "グループのルール",
+        "choices": {
+          "mention": "メンションのみ",
+          "open": "全メッセージ"
+        }
+      },
+      "streaming": {
+        "label": "ストリーミング",
+        "choices": {
+          "true": "オン",
+          "false": "オフ"
+        }
+      },
+      "replyToMessage": {
+        "label": "メッセージに返信する",
+        "choices": {
+          "true": "オン",
+          "false": "オフ"
+        }
+      },
+      "reactEmoji": {
+        "label": "リアクションの絵文字"
+      }
+    }
+  }
+}
