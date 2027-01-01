@@ -2096,7 +2096,11 @@ class GatewayHTTPHandler:
         extra_headers: list[tuple[str, str]] = []
         if compressible:
             extra_headers.append(("Vary", "Accept-Encoding"))
-            gzip_candidate = candidate.parent / f"{candidate.name}.gz"
+            gzip_candidate = (
+                zipfile.Path(candidate.root, candidate.at + ".gz")
+                if isinstance(candidate, zipfile.Path)
+                else candidate.with_name(candidate.name + ".gz")
+            )
             if _accepts_gzip(accept_encoding) and gzip_candidate.is_file():
                 response_path = gzip_candidate
                 extra_headers.append(("Content-Encoding", "gzip"))
