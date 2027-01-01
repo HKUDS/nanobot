@@ -32,7 +32,8 @@ export function createFilePreviewResource(fetchPreview: (path: string) => Promis
         entry.payload = payload;
         entry.pending = undefined;
         entry.loadedAt = Date.now();
-        entry.bytes = 2 * (payload.kind === "image" ? payload.data_url.length : payload.content.length);
+        const body = "url" in payload ? payload.url : payload.kind === "image" ? payload.data_url : payload.content;
+        entry.bytes = 2 * body.length;
         let total = [...entries.values()].reduce((sum, item) => sum + item.bytes, 0);
         for (const [key, item] of entries) {
           if (total <= MAX_BYTES) break;

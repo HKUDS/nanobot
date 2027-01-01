@@ -167,6 +167,8 @@ In a streaming reply, a Mermaid block shows source until its closing fence arriv
 
 File edits show the path and changed line counts. Change **Settings → Appearance → Edit preview** between **Summary**, inline **Diff**, and **Collapsed diff**. Click any filename to open a read-only preview tab (text previews up to 384 KiB; PNG/JPEG/GIF/WebP images up to 8 MiB; Markdown renders with a **Source** toggle; Mermaid diagrams render automatically). Right-click a file reference or tab to copy its path.
 
+Click a local video link in a reply to play it in the preview tab (MP4, WebM or MOV, depending on your browser). You can also download the video, other binary files such as ZIP archives, and images above the preview limit. These links use the original file, which must still be readable from the conversation.
+
 ### Model failures
 
 If a model call fails after automatic retries stop, any partial reply is preserved and the WebUI shows why it failed. Click **Continue** to resume from the saved conversation, or open model settings to fix credentials or switch models. Review completed tool calls before continuing, as the model may re-run tools if needed.

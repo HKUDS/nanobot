@@ -13,6 +13,7 @@ from websockets.http11 import Response
 
 from nanobot.config.paths import get_media_dir
 from nanobot.security.workspace_access import WorkspaceScope
+from nanobot.webui.file_preview import file_preview_payload
 from nanobot.webui.media_api import (
     media_attachment_kind,
     serve_signed_media,
@@ -126,6 +127,12 @@ class WebUIMediaGateway:
             saved_urls=saved_urls,
             sign_path=lambda path, url: self.sign_or_stage_media_path(path, session_key=session_key, saved_url=url),
         )
+
+    def file_preview(self, path: str | None, *, scope: WorkspaceScope, session_key: str) -> dict[str, Any]:
+        preview = file_preview_payload(path, scope=scope)
+        if preview["kind"] in {"video", "download"}:
+            preview["url"] = self.local_attachment_url(preview["path"], session_key=session_key)
+        return preview
 
     def local_attachment_url(self, path: str, *, session_key: str) -> str:
         return sign_local_attachment(path, session_key=session_key, secret=self.secret)

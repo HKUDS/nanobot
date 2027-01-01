@@ -59,7 +59,6 @@ from nanobot.webui.cli_apps_api import normalize_cli_app_mentions
 from nanobot.webui.file_preview import (
     WebUIFilePreviewError,
     file_preview_availability_payload,
-    file_preview_payload,
     file_reference_payload,
 )
 from nanobot.webui.forking import handle_webui_fork_chat
@@ -1199,14 +1198,15 @@ class WebUICommandRouter:
                     )
                 else:
                     result = await asyncio.to_thread(
-                        file_preview_payload, path, scope=policy.workspace_scope,
+                        self._media.file_preview, path, scope=policy.workspace_scope,
+                        session_key=webui_session_key(chat_id),
                     )
             except TemporaryChatError as exc:
                 await self.send_webui_response(
                     connection, request_id, status=404, message=exc.detail,
                 )
             except WebUIFilePreviewError as exc:
-                if probe and not metadata_only and exc.status in {400, 403, 404, 413, 415}:
+                if probe and not metadata_only and exc.status in {400, 403, 404}:
                     await self.send_webui_response(
                         connection, request_id, result={"available": False},
                     )

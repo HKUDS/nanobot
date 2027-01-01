@@ -394,6 +394,7 @@ async def test_temporary_file_preview_is_owned_restricted_and_not_cached(bus, tm
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     (workspace / "notes.txt").write_text("synthetic preview")
+    (workspace / "clip.mp4").write_bytes(b"\0\0\0\x18ftypisom")
     outside = tmp_path / "outside.txt"
     outside.write_text("outside")
     sessions = SessionManager(workspace)
@@ -424,6 +425,12 @@ async def test_temporary_file_preview_is_owned_restricted_and_not_cached(bus, tm
     assert (await preview(owner, metadata=True))["result"] == {
         "path": str((workspace / "notes.txt").resolve()), "relative_path": "notes.txt",
     }
+    assert (await preview(owner, "clip.mp4", probe=True))["result"] == {"available": True}
+    video = (await preview(owner, "clip.mp4"))["result"]
+    assert video["kind"] == "video"
+    sig, payload = video["url"].split("/")[-2:]
+    assert channel.gateway.http._handle_media_fetch(sig, payload).body == (workspace / "clip.mp4").read_bytes()
+    assert (await preview(other, "clip.mp4"))["error"]["status"] == 404
     assert (await preview(other, metadata=True))["error"]["status"] == 404
     assert (await preview(owner, str(outside), metadata=True))["error"]["status"] == 403
     assert (await preview(other))["error"]["status"] == 404
@@ -439,6 +446,7 @@ async def test_temporary_file_preview_is_owned_restricted_and_not_cached(bus, tm
     })
     assert (await preview(owner))["error"]["status"] == 404
     assert (await preview(owner, metadata=True))["error"]["status"] == 404
+    assert channel.gateway.http._handle_media_fetch(sig, payload).status_code == 404
     assert not channel._commands.request_operations
 
 
@@ -5133,8 +5141,14 @@ def test_http_file_preview_metadata_probe_normalization_and_workspace_access(tmp
     outside = tmp_path / "secret.py"
     outside.write_text("value = 42\n", encoding="utf-8")
 
-    enc_prev = quote("websocket:file-preview", safe="")
-    gw_full = _basic_handler(MagicMock(), workspace_path=workspace, default_restrict_to_workspace=False)
+    sessions = SessionManager(workspace)
+    session = sessions.get_or_create("websocket:file-preview")
+    session.add_message("user", "Show the video and source files")
+    sessions.save(session)
+    enc_prev = quote(session.key, safe="")
+    gw_full = _basic_handler(
+        MagicMock(), workspace_path=workspace, session_manager=sessions, default_restrict_to_workspace=False,
+    )
     auth_hdr = _api_headers(gw_full)
 
     resp_file = gw_full.http._handle_file_preview(
@@ -5149,10 +5163,31 @@ def test_http_file_preview_metadata_probe_normalization_and_workspace_access(tmp
     assert body_file["truncated"] is False
     assert resp_file.headers["Cache-Control"] == "no-store"
 
+    for name, kind, data in (
+        ("demo clip.mp4", "video", b"\0\0\0\x18ftypisom"),
+        ("source.zip", "download", b"PK\x03\x04\0source"),
+    ):
+        path = workspace / name
+        path.write_bytes(data)
+        route = f"/api/sessions/{enc_prev}/file-preview?path={quote(str(path), safe='')}"
+        probe = gw_full.http._handle_file_preview(Request(route + "&probe=1", auth_hdr), enc_prev)
+        assert json.loads(probe.body) == {"available": True}
+        preview = json.loads(gw_full.http._handle_file_preview(Request(route, auth_hdr), enc_prev).body)
+        assert preview["kind"] == kind
+        assert preview["display_path"] == name
+        sig, payload = preview["url"].split("/")[-2:]
+        headers = Headers({"Range": "bytes=4-7"}) if kind == "video" else Headers()
+        media = gw_full.http._handle_media_fetch(sig, payload, Request(preview["url"], headers))
+        assert media.headers["Cache-Control"] == "no-store"
+        assert media.status_code == (206 if kind == "video" else 200)
+        assert media.body == (data[4:8] if kind == "video" else data)
+        path.unlink()
+        assert gw_full.http._handle_media_fetch(sig, payload).status_code == 404
+
     for rel, expected_available in (
         ("notes/ready.md", True),
         ("notes/missing.md", False),
-        ("image.png", False),
+        ("image.png", True),
     ):
         probe_resp = gw_full.http._handle_file_preview(
             Request(f"/api/sessions/{enc_prev}/file-preview?path={quote(rel, safe='')}&probe=1", auth_hdr),
