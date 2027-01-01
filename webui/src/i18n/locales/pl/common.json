@@ -2603,6 +2603,8 @@
     "quoteCount": "Cytaty ({{count}})",
     "quoteUnavailable": "Oryginalny fragment jest niedostępny",
     "askAboutSelection": "Zapytaj o zaznaczony fragment",
+    "copySelection": "Kopiuj zaznaczony fragment",
+    "quoteTruncated": "Cytat skrócono do {{limit}} znaków",
     "forkFromHere": "Nowy czat od tego miejsca",
     "fallbackResponse": "Przełączono na model zapasowy. Odpowiedź wygenerował {{preset}}.",
     "editMessage": "Edytuj wiadomość",

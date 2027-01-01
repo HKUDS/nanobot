@@ -48,6 +48,21 @@ function nestedScroller(target: EventTarget | null, boundary: HTMLElement, delta
 
 const KEY_DELTA: Record<string, number> = { ArrowUp: -1, PageUp: -1, Home: -1, ArrowDown: 1, PageDown: 1, End: 1 };
 
+function hasViewportSelection(el: HTMLElement): boolean {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
+  if ((selection.anchorNode && el.contains(selection.anchorNode))
+    || (selection.focusNode && el.contains(selection.focusNode))) return true;
+  try {
+    const range = selection.getRangeAt(0);
+    return el.contains(range.startContainer)
+      || el.contains(range.endContainer)
+      || el.contains(range.commonAncestorContainer);
+  } catch {
+    return false;
+  }
+}
+
 export class ViewportTouch {
   gesture: { target: Node; lastY: number; startX: number; startY: number; horizontal: boolean } | null = null;
   detach?: () => void;
@@ -63,8 +78,20 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
   scroll.scroll(el, false);
   const listeners = new AbortController();
   const { signal } = listeners;
+  let pointerHeld = false;
+  const syncHold = () => {
+    if (signal.aborted) return;
+    scroll.setAutoFollowSuppressed(pointerHeld || hasViewportSelection(el));
+  };
+  if (hasViewportSelection(el)) syncHold();
+  const releasePointer = () => {
+    if (!pointerHeld) return;
+    pointerHeld = false;
+    syncHold();
+  };
   el.addEventListener("scroll", () => scroll.scroll(el), { signal, passive: true });
   el.addEventListener("wheel", event => {
+    if (pointerHeld && typeof event.buttons === "number" && (event.buttons & 1) === 0) releasePointer();
     if (event.defaultPrevented || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)
       || nestedScroller(event.target, el, event.deltaY)) return;
     const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
@@ -77,9 +104,26 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
     anchor(target);
     return true;
   };
-  el.addEventListener("pointerdown", ({ button, target }) => {
-    if (button === 0 && !disclosure(target) && target === el) scroll.yieldToUser();
+  el.addEventListener("pointerdown", ({ button, pointerType, target }) => {
+    if (button !== 0) return;
+    if (disclosure(target)) return;
+    if (pointerType === "touch") {
+      scroll.yieldToUser();
+      return;
+    }
+    pointerHeld = true;
+    syncHold();
   }, { signal });
+  const capture = { capture: true, signal };
+  document.addEventListener("pointerdown", ({ target }) => {
+    if (pointerHeld && (!(target instanceof Node) || !el.contains(target))) releasePointer();
+  }, capture);
+  for (const target of [document, window]) {
+    target.addEventListener("pointerup", releasePointer, capture);
+    target.addEventListener("pointercancel", releasePointer, capture);
+  }
+  window.addEventListener("blur", releasePointer, { signal });
+  document.addEventListener("selectionchange", syncHold, { signal });
   el.addEventListener("keydown", event => {
     const { target } = event;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || editable(target)) return;
@@ -89,6 +133,7 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
     if (!nestedScroller(target, el, delta)) scroll.intent(el, delta, "keyboard");
   }, { signal });
   const finish = (cancelled: boolean) => {
+    releasePointer();
     touch.clear();
     scroll.endTouch(el, cancelled);
   };
@@ -128,6 +173,8 @@ function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch
   return () => {
     touch.detach?.();
     touch.detach = undefined;
+    if (pointerHeld || hasViewportSelection(el)) scroll.setAutoFollowSuppressed(false);
+    pointerHeld = false;
     listeners.abort();
   };
 }

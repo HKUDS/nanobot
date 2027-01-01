@@ -44,6 +44,7 @@ interface MarkdownTextRendererProps {
   highlightCode?: boolean;
   streaming?: boolean;
   preserveStreamingLayout?: boolean;
+  streamedLayout?: boolean;
   streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
@@ -507,8 +508,10 @@ function useMarkdownComponents(documentPath: string | undefined, onOpen: Markdow
 
 export default function MarkdownTextRenderer({
   children, className, highlightCode = true, streaming = false, preserveStreamingLayout = false,
-  streamingBlur = false, onOpenFilePreview, documentPath,
+  streamedLayout = false, streamingBlur = false, onOpenFilePreview, documentPath,
 }: MarkdownTextRendererProps) {
+  const [streamed, setStreamed] = useState(streaming || streamedLayout);
+  if ((streaming || streamedLayout) && !streamed) setStreamed(true);
   const blurConfigured = streamingBlur && !MotionGlobalConfig.skipAnimations;
   const blur = useStreamingBlur(children, streaming, blurConfigured);
   const rehypePlugins = useMathPlugins(children);
@@ -539,6 +542,7 @@ export default function MarkdownTextRenderer({
           className={cn(
             "markdown-content prose max-w-none dark:prose-invert",
             (streaming || blur.active) && "markdown-streaming",
+            streamed && "markdown-streamed",
             blur.active && "markdown-blur-in",
             "prose-blockquote:my-3 prose-blockquote:border-s-2 prose-blockquote:font-normal",
             "prose-blockquote:not-italic prose-blockquote:text-foreground/80",

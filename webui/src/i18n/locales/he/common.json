@@ -2564,6 +2564,8 @@
     "quoteCount": "ציטוטים ({{count}})",
     "quoteUnavailable": "הקטע המקורי אינו זמין",
     "askAboutSelection": "שאלה על הטקסט שנבחר",
+    "copySelection": "העתקת הטקסט שנבחר",
+    "quoteTruncated": "הציטוט קוצר ל-{{limit}} תווים",
     "forkFromHere": "יצירת הסתעפות מכאן",
     "fallbackResponse": "בוצע מעבר למודל חלופי. התשובה התקבלה מהתצורה {{preset}}.",
     "editMessage": "עריכת הודעה",

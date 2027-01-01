@@ -2722,4 +2722,85 @@ describe("ThreadViewport", () => {
       resizeObserver.restore();
     }
   });
+
+  it("yields auto-follow on pointerdown over message content or active text selection and suppresses near-bottom recapture", () => {
+    const takeUserControl = vi.spyOn(ThreadMotionCoordinator.prototype, "takeUserControl");
+    const observeScroll = vi.spyOn(ThreadMotionCoordinator.prototype, "observeScroll");
+    const { container } = render(
+      <ThreadViewport
+        messages={[
+          { id: "u1", role: "user", content: "Explain streaming", turnId: "t1", createdAt: 1 },
+          { id: "a1", role: "assistant", content: "Streaming response line", turnId: "t1", isStreaming: true, createdAt: 2 },
+        ]}
+        isStreaming
+        activeTurnId="t1"
+        composer={<div>composer</div>}
+      />,
+    );
+    const scroller = getScroller(container);
+    mockScrollGeometry(scroller, 2_000, 600, 1_380);
+    const answerText = screen.getByText("Streaming response line");
+    const dispatchWheel = (deltaY: number, buttons?: number) => {
+      const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });
+      // happy-dom 16's WheelEvent extends UIEvent instead of MouseEvent and drops MouseEvent.buttons.
+      if (buttons !== undefined) Object.defineProperty(event, "buttons", { value: buttons });
+      fireEvent(scroller, event);
+    };
+
+    takeUserControl.mockClear();
+    fireEvent.pointerDown(answerText, { button: 0, pointerType: "mouse" });
+    expect(takeUserControl).toHaveBeenCalledTimes(1);
+
+    dispatchWheel(120, 1);
+    scroller.scrollTop = 1_385;
+    fireEvent.scroll(scroller);
+    expect(observeScroll).toHaveLastReturnedWith("user");
+
+    dispatchWheel(120);
+    scroller.scrollTop = 1_390;
+    fireEvent.scroll(scroller);
+    expect(observeScroll).toHaveLastReturnedWith("user");
+
+    const range = document.createRange();
+    range.selectNodeContents(answerText);
+    const getSelectionSpy = vi.spyOn(window, "getSelection").mockReturnValue({
+      isCollapsed: false,
+      rangeCount: 1,
+      anchorNode: answerText.firstChild,
+      focusNode: answerText.firstChild,
+      getRangeAt: () => range,
+    } as unknown as Selection);
+    try {
+      fireEvent.pointerUp(window, { button: 0, pointerType: "mouse" });
+      dispatchWheel(120, 0);
+      scroller.scrollTop = 1_395;
+      fireEvent.scroll(scroller);
+      expect(observeScroll).toHaveLastReturnedWith("user");
+
+      getSelectionSpy.mockReturnValue({
+        isCollapsed: true,
+        rangeCount: 0,
+        anchorNode: null,
+        focusNode: null,
+      } as unknown as Selection);
+      document.dispatchEvent(new Event("selectionchange"));
+      dispatchWheel(120, 0);
+      scroller.scrollTop = 1_400;
+      fireEvent.scroll(scroller);
+      expect(observeScroll).toHaveLastReturnedWith("automatic");
+
+      takeUserControl.mockClear();
+      fireEvent.pointerDown(answerText, { button: 0, pointerType: "mouse" });
+      expect(takeUserControl).toHaveBeenCalledTimes(1);
+      scroller.scrollTop = 1_390;
+      fireEvent.scroll(scroller);
+      expect(observeScroll).toHaveLastReturnedWith("user");
+      dispatchWheel(120, 0);
+      scroller.scrollTop = 1_400;
+      fireEvent.scroll(scroller);
+      expect(observeScroll).toHaveLastReturnedWith("automatic");
+    } finally {
+      getSelectionSpy.mockRestore();
+    }
+  });
 });

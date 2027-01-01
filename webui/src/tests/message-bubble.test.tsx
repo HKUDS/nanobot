@@ -258,6 +258,7 @@ describe("MessageBubble", () => {
     const { container, rerender } = render(<ThreadMessages messages={[message]} isStreaming />);
     const streamingBadge = screen.getByRole("button", { name: /fallback model.*grok/i });
     expect(streamingBadge).toBeVisible();
+    expect(streamingBadge.parentElement).toHaveClass("absolute");
     expect(streamingBadge).not.toHaveTextContent("grok");
     expect(screen.queryByText("codex")).not.toBeInTheDocument();
     expect(screen.queryByText("grok-4.5")).not.toBeInTheDocument();

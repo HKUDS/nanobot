@@ -2330,6 +2330,8 @@
     "quoteCount": "Citas ({{count}})",
     "quoteUnavailable": "El texto original no está disponible",
     "askAboutSelection": "Preguntar sobre selección",
+    "copySelection": "Copiar selección",
+    "quoteTruncated": "Cita recortada a {{limit}} caracteres",
     "forkFromHere": "Nuevo chat desde aquí",
     "fallbackResponse": "Esta respuesta usa un modelo de respaldo: {{preset}}.",
     "editMessage": "Editar mensaje",

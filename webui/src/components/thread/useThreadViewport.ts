@@ -127,7 +127,10 @@ export function useThreadViewport({
         return frame > 0 && (scrollRef.current?.clientHeight ?? 0) > frame;
       },
     });
-    const jumpToBottom = () => destinations.returnToLive(current.current.navigation);
+    const jumpToBottom = () => {
+      scroll.setAutoFollowSuppressed(false);
+      destinations.returnToLive(current.current.navigation);
+    };
     const scroll = new ViewportScroll({
       current: () => current.current, destinations, endTop: dom.endTop, firstKey: dom.firstKey, setAtTop: setAtHistoryTop,
       resetHeader, holdHeader: dom.holdHeader, clearAnchor, expand: setCount, updateVisibility,

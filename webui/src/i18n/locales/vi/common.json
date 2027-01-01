@@ -2330,6 +2330,8 @@
     "quoteCount": "Trích dẫn ({{count}})",
     "quoteUnavailable": "Không tìm thấy đoạn gốc",
     "askAboutSelection": "Hỏi về nội dung chọn",
+    "copySelection": "Sao chép nội dung chọn",
+    "quoteTruncated": "Trích dẫn đã được rút gọn còn {{limit}} ký tự",
     "forkFromHere": "Trò chuyện mới từ đây",
     "fallbackResponse": "Phản hồi này đã chuyển sang mô hình dự phòng, do {{preset}} trả lời.",
     "editMessage": "Chỉnh sửa tin nhắn",

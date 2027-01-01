@@ -2559,6 +2559,8 @@
     "quoteCount": "Citações ({{count}})",
     "quoteUnavailable": "Trecho original indisponível",
     "askAboutSelection": "Perguntar sobre seleção",
+    "copySelection": "Copiar seleção",
+    "quoteTruncated": "Citação reduzida para {{limit}} caracteres",
     "forkFromHere": "Nova conversa daqui",
     "fallbackResponse": "Esta resposta usa um modelo alternativo: {{preset}}.",
     "editMessage": "Editar mensagem",

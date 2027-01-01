@@ -2330,6 +2330,8 @@
     "quoteCount": "인용 {{count}}개",
     "quoteUnavailable": "원문을 찾을 수 없습니다",
     "askAboutSelection": "선택한 내용 질문",
+    "copySelection": "선택한 내용 복사",
+    "quoteTruncated": "인용이 {{limit}}자로 줄어들었습니다",
     "forkFromHere": "여기서 새 대화",
     "fallbackResponse": "이 응답은 대체 모델로 전환되어 {{preset}}이(가) 답변합니다.",
     "editMessage": "메시지 편집",

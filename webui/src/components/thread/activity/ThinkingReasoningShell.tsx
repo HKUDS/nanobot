@@ -165,6 +165,9 @@ function Details({ contentId, active, expanded, children, minimapMarkers, minima
     const wheel = (event: WheelEvent) => {
       if (event.deltaY < 0) pause();
     };
+    const pointerDown = (event: PointerEvent) => {
+      if (event.button === 0) pause();
+    };
     const scroll = () => {
       const { scrollHeight, scrollTop, clientHeight } = node;
       if (expected === null || Math.abs(scrollTop - expected) > 2) {
@@ -181,6 +184,7 @@ function Details({ contentId, active, expanded, children, minimapMarkers, minima
     if (content.current) observer?.observe(content.current);
     node.addEventListener("scroll", scroll, { passive: true });
     node.addEventListener("wheel", wheel, { passive: true });
+    node.addEventListener("pointerdown", pointerDown, { passive: true });
     node.addEventListener("touchstart", interrupt, { passive: true });
     return () => {
       controls.current = undefined;
@@ -189,6 +193,7 @@ function Details({ contentId, active, expanded, children, minimapMarkers, minima
       observer?.disconnect();
       node.removeEventListener("scroll", scroll);
       node.removeEventListener("wheel", wheel);
+      node.removeEventListener("pointerdown", pointerDown);
       node.removeEventListener("touchstart", interrupt);
     };
   }, [expanded]);

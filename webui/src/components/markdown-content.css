@@ -80,7 +80,7 @@
     line-height: inherit;
   }
 
-  .markdown-content:not(.markdown-streaming) :is(p, li, blockquote) {
+  .markdown-content:not(.markdown-streaming):not(.markdown-streamed) :is(p, li, blockquote) {
     text-wrap: pretty;
   }
 

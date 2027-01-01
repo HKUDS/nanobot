@@ -2591,6 +2591,8 @@
     "quoteCount": "已引用 {{count}} 處",
     "quoteUnavailable": "暫時找不到原文",
     "askAboutSelection": "詢問選文",
+    "copySelection": "複製選文",
+    "quoteTruncated": "引用已截斷至前 {{limit}} 字",
     "activityLive": {
       "thinking": "思考中",
       "reading": "讀取中",

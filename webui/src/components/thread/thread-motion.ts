@@ -35,6 +35,7 @@ export class ThreadMotionCoordinator {
   private promptId: string | null = null;
   private frame: number | null = null;
   private resumeFollowArmed = false;
+  private autoFollowSuppressed = false;
 
   constructor(private readonly options: ThreadMotionCoordinatorOptions) {
     this.camera = options.camera;
@@ -44,6 +45,7 @@ export class ThreadMotionCoordinator {
   snapshot() { return { mode: this.mode }; }
   isNavigatingToBottom() { return this.mode === "navigating-latest" || this.mode === "follow-stream"; }
   isBrowsingHistory() { return this.mode === "browsing-history"; }
+  isAutoFollowSuppressed() { return this.autoFollowSuppressed; }
 
   private automaticMode(): ThreadMotionMode { return this.turnId || this.streaming ? "idle" : "follow-latest"; }
   private isPromptMode() { return this.mode === "anchor-prompt" || this.mode === "reading-prompt"; }
@@ -96,16 +98,24 @@ export class ThreadMotionCoordinator {
 
   takeUserControl() { this.handleUserScrollIntent(true); }
 
+  setAutoFollowSuppressed(suppressed: boolean) {
+    this.autoFollowSuppressed = suppressed;
+    if (!suppressed) return;
+    this.resumeFollowArmed = false;
+    if (!this.isBrowsingHistory()) this.takeUserControl();
+  }
+
   handleUserScrollIntent(canScroll: boolean, towardLatest = false) {
     this.camera.consumeNavigationScroll?.();
-    if (this.mode === "follow-stream" && towardLatest) return;
+    const armResume = !this.autoFollowSuppressed && towardLatest;
+    if (this.mode === "follow-stream" && armResume) return;
     if (this.isBrowsingHistory()) {
-      if (canScroll) this.resumeFollowArmed = towardLatest;
-      else if (towardLatest) this.resume(false);
+      if (canScroll) this.resumeFollowArmed = armResume;
+      else if (armResume) this.resume(false);
       return;
     }
-    if (!canScroll && (this.mode === "idle" || this.mode === "follow-latest")) return;
-    this.resumeFollowArmed = canScroll && towardLatest;
+    if (!canScroll && !this.autoFollowSuppressed && (this.mode === "idle" || this.mode === "follow-latest")) return;
+    this.resumeFollowArmed = canScroll && armResume;
     this.mode = "browsing-history";
     this.camera.cancel();
   }
@@ -125,6 +135,7 @@ export class ThreadMotionCoordinator {
   jumpTo(top: number) { this.camera.jumpTo(top); }
 
   navigateLatestTo(top: number) {
+    this.autoFollowSuppressed = false;
     if (!this.streaming || this.mode !== "follow-stream") this.camera.cancel();
     this.mode = this.streaming ? "follow-stream" : "navigating-latest";
     if (!this.streaming) return this.navigate(top);
@@ -174,7 +185,7 @@ export class ThreadMotionCoordinator {
       if (this.camera.isFollowing()) return "navigation";
       if (this.mode === "navigating-history") {
         this.mode = "browsing-history";
-        if (nearLiveTail) this.resumeAutoFollow();
+        if (nearLiveTail && !this.autoFollowSuppressed) this.resumeAutoFollow();
         else this.resumeFollowArmed = false;
       } else if (nearLiveTail) this.settle(true);
       else this.invalidateGeometry();
@@ -182,7 +193,7 @@ export class ThreadMotionCoordinator {
     }
     if (this.isBrowsingHistory()) {
       if (navigationScroll) return "navigation";
-      if (!nearLiveTail) this.resumeFollowArmed = false;
+      if (!nearLiveTail || this.autoFollowSuppressed) this.resumeFollowArmed = false;
       if (!this.resumeFollowArmed) return "user";
       this.resumeAutoFollow();
     } else if (!nearLiveTail) this.invalidateGeometry();
@@ -193,7 +204,7 @@ export class ThreadMotionCoordinator {
     this.cancelFrame();
     this.camera.reset();
     this.turnId = this.promptId = null;
-    this.streaming = this.resumeFollowArmed = false;
+    this.streaming = this.resumeFollowArmed = this.autoFollowSuppressed = false;
     this.mode = "idle";
   }
 

@@ -9,6 +9,10 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 
   if (typeof document.execCommand !== "function") return false;
+  const selection = typeof window !== "undefined" ? window.getSelection() : null;
+  const savedRanges = selection && !selection.isCollapsed && selection.rangeCount
+    ? Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange())
+    : [];
   const textarea = document.createElement("textarea");
   textarea.value = text;
   textarea.readOnly = true;
@@ -23,5 +27,13 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     return false;
   } finally {
     textarea.remove();
+    if (savedRanges.length && selection) {
+      try {
+        selection.removeAllRanges();
+        for (const range of savedRanges) selection.addRange(range);
+      } catch {
+        // Ignore if the original DOM nodes were detached while copying.
+      }
+    }
   }
 }

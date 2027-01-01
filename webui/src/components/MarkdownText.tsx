@@ -1,4 +1,4 @@
-import { lazy, memo, useEffect, type ComponentProps } from "react";
+import { lazy, memo, useEffect, useState, type ComponentProps } from "react";
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
@@ -7,7 +7,7 @@ import { MarkdownRenderBoundary } from "./MarkdownRenderBoundary";
 
 const loadMarkdownRenderer = () => import("@/components/MarkdownTextRenderer");
 const MemoizedMarkdownRenderer = memo(lazy(loadMarkdownRenderer));
-type MarkdownTextProps = Omit<ComponentProps<typeof MemoizedMarkdownRenderer>, "highlightCode" | "streamingBlur">;
+type MarkdownTextProps = Omit<ComponentProps<typeof MemoizedMarkdownRenderer>, "highlightCode" | "streamingBlur" | "streamedLayout">;
 
 export function preloadMarkdownText(): Promise<void> {
   return loadMarkdownRenderer().then(() => undefined);
@@ -16,6 +16,8 @@ export function preloadMarkdownText(): Promise<void> {
 export function MarkdownText({ children, streaming = false, preserveStreamingLayout = false, ...props }: MarkdownTextProps) {
   const { streamingTextMode } = useLocalPreferences();
   const { text, active } = useStreamingBuffer(children, streaming, { unit: streamingTextMode, enabled: true });
+  const [streamed, setStreamed] = useState(streaming || active);
+  if ((streaming || active) && !streamed) setStreamed(true);
   useEffect(() => {
     if (streaming) void preloadMarkdownText();
   }, [streaming]);
@@ -31,7 +33,7 @@ export function MarkdownText({ children, streaming = false, preserveStreamingLay
   return (
     <MarkdownRenderBoundary resetKey={active} fallback={fallback(false)} pending={active ? fallback(true) : undefined}>
       <MemoizedMarkdownRenderer {...props} streaming={active} preserveStreamingLayout={preserveStreamingLayout}
-        highlightCode={!active} streamingBlur>{text}</MemoizedMarkdownRenderer>
+        streamedLayout={streamed || undefined} highlightCode={!active} streamingBlur>{text}</MemoizedMarkdownRenderer>
     </MarkdownRenderBoundary>
   );
 }

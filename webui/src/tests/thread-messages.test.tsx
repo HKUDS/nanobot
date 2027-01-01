@@ -10,8 +10,12 @@ import {
   unitKeysForDisplay,
 } from "@/components/thread/ThreadMessages";
 import { AnswerStream } from "@/application/thread/thread-session";
+import { MAX_QUOTED_CONTEXT_CHARS } from "@/components/thread/AssistantSelectionAction";
+import { selectionInk } from "@/components/thread/SelectionInk";
 import { AnswerStreamContext } from "@/components/thread/streaming-answer";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { ToastProvider } from "@/components/ui/toast";
+import * as clipboard from "@/lib/clipboard";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { ThreadTranscript } from "@/lib/thread-transcript";
@@ -1906,5 +1910,173 @@ describe("ThreadMessages", () => {
     expect(row2).not.toHaveAttribute("data-context-block-active");
 
     expect(onRender).toHaveBeenCalledTimes(initialRenders);
+  });
+
+  it("copies full selection without clearing it and notifies honestly when quoting selections over 4,000 characters", async () => {
+    await preloadMarkdownText();
+    const longContent = `${"x".repeat(MAX_QUOTED_CONTEXT_CHARS)}\u00a0${"x".repeat(249)}`;
+    const onQuoteSelection = vi.fn();
+    const copySpy = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValue(true);
+
+    render(
+      <ToastProvider>
+        <ThreadMessages
+          messages={[{
+            id: "a-long",
+            role: "assistant",
+            content: longContent,
+            createdAt: 1,
+          }]}
+          isStreaming={false}
+          onQuoteSelection={onQuoteSelection}
+        />
+      </ToastProvider>,
+    );
+
+    const paragraph = await screen.findByText(longContent, { selector: "p", normalizer: text => text });
+    const textNode = paragraph.firstChild!;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, longContent.length);
+    vi.spyOn(range, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 100, y: 100, width: 200, height: 24 }),
+    );
+    const removeAllRanges = vi.fn();
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => range,
+      toString: () => longContent,
+      removeAllRanges,
+    } as unknown as Selection);
+
+    document.dispatchEvent(new Event("selectionchange"));
+    const copyButton = await screen.findByRole("button", { name: "Copy selection" });
+    fireEvent.click(copyButton);
+
+    await waitFor(() => expect(copySpy).toHaveBeenCalledWith(longContent));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument());
+    expect(removeAllRanges).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Ask about selection" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask about selection" }));
+    expect(onQuoteSelection).toHaveBeenCalledWith(
+      `${"x".repeat(MAX_QUOTED_CONTEXT_CHARS)}…`,
+      { unit: "a-long", start: 0, end: MAX_QUOTED_CONTEXT_CHARS },
+      true,
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(/4,000/);
+    expect(removeAllRanges).toHaveBeenCalled();
+  });
+
+  it("renders selection ink across paragraphs, headings, lists, and retains prose ink when crossing into code blocks", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-assistant-selectable", "true");
+    root.innerHTML = [
+      "<p>Intro paragraph</p>",
+      "<h2>Section heading</h2>",
+      "<ul><li>First item</li><li>Second item</li></ul>",
+      "<pre><code>const answer = 42;</code></pre>",
+    ].join("");
+    document.body.appendChild(root);
+    const rectsSpy = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
+      [DOMRect.fromRect({ x: 0, y: 0, width: 80, height: 18 })] as unknown as DOMRectList,
+    );
+    try {
+      const p = root.querySelector("p")!;
+      const h2 = root.querySelector("h2")!;
+      const items = root.querySelectorAll("li");
+      const code = root.querySelector("pre code")!;
+
+      const proseRange = document.createRange();
+      proseRange.setStart(p.firstChild!, 0);
+      proseRange.setEnd(items[1].firstChild!, 6);
+      const proseLayers = selectionInk(proseRange, "selection");
+      expect(proseLayers?.map((layer) => layer.block)).toEqual([p, h2, items[0], items[1]]);
+
+      const mixedRange = document.createRange();
+      mixedRange.setStart(p.firstChild!, 0);
+      mixedRange.setEnd(code.firstChild!, 5);
+      const mixedSelectionLayers = selectionInk(mixedRange, "selection");
+      expect(mixedSelectionLayers?.map((layer) => layer.block)).toEqual([p, h2, items[0], items[1]]);
+      expect(selectionInk(mixedRange, "quote")).toBeNull();
+
+      const elementBoundaryRange = document.createRange();
+      elementBoundaryRange.setStart(root, 1);
+      elementBoundaryRange.setEnd(root, 3);
+      expect(selectionInk(elementBoundaryRange, "selection")?.map((layer) => layer.block)).toEqual([h2, items[0], items[1]]);
+    } finally {
+      rectsSpy.mockRestore();
+      root.remove();
+    }
+  });
+
+  it("keeps streamed markdown wrap class stable on completion and avoids unmounting a header on file-edit-only turns", async () => {
+    await preloadMarkdownText();
+    localStorage.setItem(
+      "nanobot-webui.settings-preferences",
+      JSON.stringify({ fileEditDisplayMode: "collapsed_diff" }),
+    );
+    const fileEdit: UIMessage = {
+      id: "t-file-only-live",
+      role: "tool",
+      kind: "trace",
+      content: "edit_file()",
+      traces: ["edit_file()"],
+      fileEdits: [{
+        call_id: "call-live-edit",
+        tool: "edit_file",
+        path: "src/stream.ts",
+        phase: "end",
+        added: 3,
+        deleted: 1,
+        status: "done",
+      }],
+      turnId: "turn-stable",
+      turnPhase: "activity",
+      turnSeq: 1,
+      createdAt: 1,
+    };
+    const answer: UIMessage = {
+      id: "a-stable",
+      role: "assistant",
+      content: "A streamed paragraph that must not rewrap when finished.",
+      isStreaming: true,
+      turnId: "turn-stable",
+      turnPhase: "answer",
+      turnSeq: 2,
+      createdAt: 2,
+    };
+
+    const { container, rerender } = render(
+      <ThreadMessages messages={[fileEdit, answer]} isStreaming activeTurnId="turn-stable" />,
+    );
+    await waitFor(() => expect(container.querySelector(".markdown-content")).not.toBeNull());
+    expect(container.querySelector("button[data-thread-disclosure]")).toBeNull();
+    expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("src/stream.ts");
+    const markdown = container.querySelector(".markdown-content")!;
+    expect(markdown).toHaveClass("markdown-streamed");
+
+    rerender(
+      <ThreadMessages
+        messages={[fileEdit, { ...answer, isStreaming: false }]}
+        isStreaming={false}
+        activeTurnId={null}
+      />,
+    );
+    expect(container.querySelector("button[data-thread-disclosure]")).toBeNull();
+    expect(container.querySelector(".markdown-content")).toBe(markdown);
+    expect(markdown).toHaveClass("markdown-streamed");
+    expect(markdown).not.toHaveClass("markdown-streaming");
+
+    resetScenario();
+    const staticView = render(
+      <ThreadMessages
+        messages={[{ id: "a-static", role: "assistant", content: "Historical prose.", createdAt: 1 }]}
+        isStreaming={false}
+      />,
+    );
+    await waitFor(() => expect(staticView.container.querySelector(".markdown-content")).not.toBeNull());
+    expect(staticView.container.querySelector(".markdown-content")).not.toHaveClass("markdown-streamed");
   });
 });

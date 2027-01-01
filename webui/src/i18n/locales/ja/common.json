@@ -2330,6 +2330,8 @@
     "quoteCount": "引用（{{count}} 件）",
     "quoteUnavailable": "元の文章が見つかりません",
     "askAboutSelection": "選択した内容を質問",
+    "copySelection": "選択した内容をコピー",
+    "quoteTruncated": "引用は先頭 {{limit}} 文字までに短縮されました",
     "forkFromHere": "ここから別チャット",
     "fallbackResponse": "この返信では代替モデルに切り替わり、{{preset}} が回答しています。",
     "editMessage": "メッセージを編集",

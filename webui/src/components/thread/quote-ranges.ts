@@ -30,7 +30,9 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote) {
   if (!answer) return;
   const range = textRange(textNodes(answer), source.start, source.end);
   // Native selection text can include line breaks between blocks that Range.toString() omits.
-  if (range?.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
+  const raw = range?.toString().replace(/\s/g, "");
+  const expected = text.replace(/\s/g, "");
+  if (raw && (raw === expected || (expected.endsWith("…") && raw === expected.slice(0, -1)))) return range;
 }
 
 function searchHitRange(root: Element, query: string) {
