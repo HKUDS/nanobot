@@ -5,19 +5,17 @@ import json
 import os
 import sqlite3
 import threading
-import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from nanobot.llm_usage.models import LLMCallRecord
 
 SCHEMA_VERSION = 1
-MAX_DAYS_RETAINED = 400
-MAX_CALLS_RETAINED = 100_000
+_SUMMARY_DAYS = 400
 
 _ERROR_KINDS = frozenset({
     "authentication",
@@ -124,8 +122,15 @@ def _sum_rows(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
     totals = _empty_totals()
     for row in rows:
         for key in totals:
-            totals[key] += max(0, int(row.get(key) or 0))
+            totals[key] += row[key]
     return totals
+
+
+class _PastDays(NamedTuple):
+    zone: str
+    until_ms: int
+    data_version: int
+    rows: list[dict[str, Any]]
 
 
 class LLMUsageStore:
@@ -134,9 +139,8 @@ class LLMUsageStore:
         self._lock = threading.RLock()
         self._connection: sqlite3.Connection | None = None
         self._connection_pid: int | None = None
-        self._last_prune_utc_day: int | None = None
-        self._writes_since_size_prune = 0
         self._write_version = 0
+        self._past_days: _PastDays | None = None
         self._cached_payloads: dict[
             str, tuple[tuple[str, str, int, int], dict[str, Any]]
         ] = {}
@@ -160,7 +164,6 @@ class LLMUsageStore:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = NORMAL")
         connection.execute("PRAGMA temp_store = MEMORY")
-        connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS llm_calls (
@@ -193,6 +196,7 @@ class LLMUsageStore:
             """
         )
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self._past_days = None
         self._connection = connection
         self._connection_pid = pid
         return connection
@@ -207,15 +211,7 @@ class LLMUsageStore:
         connection.execute("PRAGMA busy_timeout = 250")
         connection.execute("PRAGMA query_only = ON")
         connection.execute("PRAGMA temp_store = MEMORY")
-        connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
         return connection
-
-    @staticmethod
-    def _local_day(started_at_ms: object, timezone_name: object) -> str | None:
-        if not isinstance(started_at_ms, int) or not isinstance(timezone_name, str):
-            return None
-        dt = datetime.fromtimestamp(started_at_ms / 1000, timezone.utc)
-        return dt.astimezone(_zone(timezone_name)).date().isoformat()
 
     def close(self) -> None:
         with self._lock:
@@ -223,6 +219,7 @@ class LLMUsageStore:
                 self._connection.close()
             self._connection = None
             self._connection_pid = None
+            self._past_days = None
             self._cached_payloads.clear()
 
     def record(self, call: LLMCallRecord) -> None:
@@ -273,32 +270,12 @@ class LLMUsageStore:
             )
             self._write_version += 1
             self._cached_payloads.clear()
-            self._prune_if_due(connection)
+            # A request finishing after midnight still belongs to the day it started.
+            if self._past_days and call.started_at_ms < self._past_days.until_ms:
+                self._past_days = None
 
-    def _prune_if_due(self, connection: sqlite3.Connection) -> None:
-        utc_day = int(time.time() // 86_400)
-        self._writes_since_size_prune += 1
-        prune_age = self._last_prune_utc_day != utc_day
-        prune_size = self._writes_since_size_prune >= 1_024
-        if not prune_age and not prune_size:
-            return
-        if prune_age:
-            cutoff_ms = int(
-                (datetime.now(timezone.utc) - timedelta(days=MAX_DAYS_RETAINED)).timestamp()
-                * 1000
-            )
-            connection.execute("DELETE FROM llm_calls WHERE started_at_ms < ?", (cutoff_ms,))
-        connection.execute(
-            """
-            DELETE FROM llm_calls
-            WHERE id <= COALESCE((
-                SELECT id FROM llm_calls ORDER BY id DESC LIMIT 1 OFFSET ?
-            ), -1)
-            """,
-            (MAX_CALLS_RETAINED,),
-        )
-        self._last_prune_utc_day = utc_day
-        self._writes_since_size_prune = 0
+    def _data_version(self) -> int:
+        return int(self._connect().execute("PRAGMA data_version").fetchone()[0])
 
     def count(self) -> int:
         with self._lock:
@@ -313,11 +290,28 @@ class LLMUsageStore:
         end_ms: int,
     ) -> list[sqlite3.Row]:
         query = (
-            f"SELECT provider, model, {_AGGREGATE_SQL} FROM llm_calls "
+            f"SELECT provider, model, {_AGGREGATE_SQL} FROM llm_calls INDEXED BY llm_calls_started_at_idx "
             "WHERE started_at_ms >= ? AND started_at_ms < ? "
             "GROUP BY provider, model ORDER BY total_tokens DESC LIMIT ?"
         )
         return list(connection.execute(query, (start_ms, end_ms, 50)).fetchall())
+
+    def _day_ranges(
+        self, connection: sqlite3.Connection, start_ms: int, end_ms: int, zone: timezone | ZoneInfo,
+    ) -> Iterator[tuple[str, int, int]]:
+        # Convert local midnights, not every request or fixed 24h spans.
+        first = connection.execute(
+            "SELECT MIN(started_at_ms) FROM llm_calls WHERE started_at_ms >= ? AND started_at_ms < ?",
+            (start_ms, end_ms),
+        ).fetchone()[0]
+        if first is None:
+            return
+        day = datetime.fromtimestamp(first / 1000, zone).date()
+        while start_ms < end_ms:
+            tomorrow = day + timedelta(days=1)
+            stop_ms = self._midnight_ms(tomorrow, zone)
+            yield day.isoformat(), start_ms, stop_ms
+            start_ms, day = stop_ms, tomorrow
 
     def _daily_rows(
         self,
@@ -325,34 +319,19 @@ class LLMUsageStore:
         connection: sqlite3.Connection,
         start_ms: int,
         end_ms: int,
-        timezone_name: str,
+        zone: timezone | ZoneInfo,
     ) -> list[dict[str, Any]]:
         query = f"""
-            SELECT llm_usage_local_day(started_at_ms, ?) AS date, source,
-                   {_AGGREGATE_SQL}
-            FROM llm_calls
+            SELECT source, {_AGGREGATE_SQL} FROM llm_calls
             WHERE started_at_ms >= ? AND started_at_ms < ?
-            GROUP BY date, source
-            ORDER BY date, source
+            GROUP BY source ORDER BY source
         """
-        rows = connection.execute(
-            query,
-            (timezone_name, start_ms, end_ms),
-        ).fetchall()
-        by_date: dict[str, dict[str, Any]] = {}
-        for row in rows:
-            day = cast(str | None, row["date"])
-            if day is None:
-                continue
-            values = _as_int_row(row)
-            aggregate = by_date.setdefault(
-                day,
-                {"date": day, **_empty_totals(), "sources": {}},
-            )
-            for key, value in values.items():
-                aggregate[key] += value
-            aggregate["sources"][str(row["source"])] = values
-        return list(by_date.values())
+        daily: list[dict[str, Any]] = []
+        for day, start, stop in self._day_ranges(connection, start_ms, end_ms, zone):
+            sources = {str(row["source"]): _as_int_row(row) for row in connection.execute(query, (start, stop))}
+            if sources:
+                daily.append({"date": day, **_sum_rows(sources.values()), "sources": sources})
+        return daily
 
     @staticmethod
     def _midnight_ms(value: date, zone: timezone | ZoneInfo) -> int:
@@ -370,34 +349,42 @@ class LLMUsageStore:
         if current.tzinfo is None:
             current = current.replace(tzinfo=timezone.utc)
         today = current.astimezone(zone).date()
+        today_iso = today.isoformat()
         include_models = view in {"history", "models"}
         zone_name = getattr(zone, "key", "UTC")
 
         with self._lock:
-            data_version_row = self._connect().execute("PRAGMA data_version").fetchone()
-            data_version = int(data_version_row[0]) if data_version_row is not None else 0
+            data_version = self._data_version()
             write_version = self._write_version
             cache_key = (
                 zone_name,
-                today.isoformat(),
+                today_iso,
                 write_version,
                 data_version,
             )
             cached = self._cached_payloads.get(view)
             if cached is not None and cached[0] == cache_key:
                 return deepcopy(cached[1])
+            past = self._past_days
 
         connection = self._read_connection()
         try:
             connection.execute("BEGIN")
+            latest = connection.execute("SELECT MAX(started_at_ms) FROM llm_calls").fetchone()[0]
+            today_ms = self._midnight_ms(today, zone)
             end_ms = self._midnight_ms(today + timedelta(days=1), zone)
-            retained_start = today - timedelta(days=MAX_DAYS_RETAINED - 1)
-            retained_start_ms = self._midnight_ms(retained_start, zone)
-            daily = self._daily_rows(
+            start_ms = self._midnight_ms(today - timedelta(days=_SUMMARY_DAYS - 1), zone)
+            past_rows: list[dict[str, Any]] = []
+            if past and past.zone == zone_name and past.until_ms == today_ms:
+                # Pin the read snapshot above before checking for writes from another connection.
+                with self._lock:
+                    if self._past_days is past and past.data_version == self._data_version():
+                        start_ms, past_rows = today_ms, past.rows
+            daily = past_rows + self._daily_rows(
                 connection=connection,
-                start_ms=retained_start_ms,
+                start_ms=start_ms,
                 end_ms=end_ms,
-                timezone_name=zone_name,
+                zone=zone,
             )
 
             requested_start = today - timedelta(days=370)
@@ -420,7 +407,7 @@ class LLMUsageStore:
             ]
             model_days_30d = [
                 {
-                    "date": str(row["date"]),
+                    "date": day,
                     "provider": str(row["provider"]),
                     "model": str(row["model"]),
                     "total_tokens": int(row["total_tokens"]),
@@ -433,17 +420,16 @@ class LLMUsageStore:
                         row["cache_read_observed_input_tokens"]
                     ),
                 }
+                for day, start, stop in self._day_ranges(connection, last_30_start_ms, end_ms, zone)
                 for row in connection.execute(
                     f"""
-                    SELECT llm_usage_local_day(started_at_ms, ?) AS date, provider, model,
-                           {_AGGREGATE_SQL}
-                    FROM llm_calls
+                    SELECT provider, model, {_AGGREGATE_SQL} FROM llm_calls INDEXED BY llm_calls_started_at_idx
                     WHERE started_at_ms >= ? AND started_at_ms < ?
-                    GROUP BY date, provider, model
+                    GROUP BY provider, model
                     HAVING SUM(total_tokens) > 0
-                    ORDER BY date, provider, model
+                    ORDER BY provider, model
                     """,
-                    (zone_name, last_30_start_ms, end_ms),
+                    (start, stop),
                 )
             ] if include_models else []
 
@@ -465,15 +451,12 @@ class LLMUsageStore:
                 running_streak = running_streak + 1 if previous == cursor - timedelta(days=1) else 1
                 longest_streak = max(longest_streak, running_streak)
                 previous = cursor
-            latest = connection.execute(
-                "SELECT MAX(started_at_ms) AS updated_at_ms FROM llm_calls"
-            ).fetchone()
-            updated_at_ms = int(latest["updated_at_ms"] or 0) if latest is not None else 0
+            updated_at_ms = int(latest or 0)
             denominator = totals_30["cache_read_observed_input_tokens"]
             payload = {
                 "days": visible_days,
                 "range_start": requested_start.isoformat(),
-                "range_end": today.isoformat(),
+                "range_end": today_iso,
                 "total_tokens": _sum_rows(daily)["total_tokens"],
                 "total_tokens_30d": totals_30["total_tokens"],
                 "total_tokens_365d": totals_365["total_tokens"],
@@ -508,12 +491,9 @@ class LLMUsageStore:
             connection.close()
 
         with self._lock:
-            latest_data_version_row = self._connect().execute("PRAGMA data_version").fetchone()
-            latest_data_version = (
-                int(latest_data_version_row[0])
-                if latest_data_version_row is not None
-                else 0
-            )
-            if self._write_version == write_version and latest_data_version == data_version:
+            if self._write_version == write_version and self._data_version() == data_version:
+                self._past_days = _PastDays(
+                    zone_name, today_ms, data_version, [row for row in daily if row["date"] < today_iso],
+                )
                 self._cached_payloads[view] = (cache_key, payload)
         return deepcopy(payload)

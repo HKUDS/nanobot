@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +86,40 @@ def test_store_metadata_bounds_and_failure_sanitization(tmp_path: Path) -> None:
     assert payload["failed_requests_30d"] == 1
     with sqlite3.connect(cancel_path) as connection:
         assert connection.execute("SELECT error_kind FROM llm_calls LIMIT 1").fetchone()[0] == "other"
+
+
+def test_failed_calls_do_not_evict_heatmap_history(tmp_path: Path) -> None:
+    path = tmp_path / "llm_usage.sqlite3"
+    store = LLMUsageStore(path)
+    now = datetime.now(timezone.utc)
+    yesterday = now - timedelta(days=1)
+    store.record(_call(yesterday.isoformat(), usage=LLMUsage.reported(input_tokens=10, output_tokens=2)))
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """
+            WITH RECURSIVE retries(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM retries WHERE n<99999)
+            INSERT INTO llm_calls (started_at_ms, duration_ms, provider, model, source, stream, finish_reason)
+            SELECT ?, 1, 'openai', 'gpt-5', 'dream', 1, 'error' FROM retries
+            """,
+            (int(now.timestamp() * 1000),),
+        )
+    store = LLMUsageStore(path)
+    store.record(_call(now.isoformat(), finish_reason="error"))
+    overview = store.usage_payload(view="overview", now=now)
+    assert overview["days"][0]["date"] == yesterday.date().isoformat()
+    assert overview["total_tokens_365d"] == 12
+    assert overview["failed_requests_30d"] == 100_000
+    assert store.count() == 100_001
+
+
+def test_usage_windows_do_not_delete_older_calls(tmp_path: Path) -> None:
+    store = LLMUsageStore(tmp_path / "llm_usage.sqlite3")
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    store.record(_call(old.isoformat(), usage=LLMUsage.reported(input_tokens=100, output_tokens=20)))
+    store.record(_call("2026-06-03T00:00:00+00:00", usage=LLMUsage.reported(input_tokens=10, output_tokens=2)))
+    assert store.usage_payload(now=datetime(2026, 6, 3, tzinfo=timezone.utc))["total_tokens"] == 12
+    assert store.usage_payload(now=old)["total_tokens_365d"] == 120
 
 
 def test_usage_payload_aggregation_and_cache_partitioning(tmp_path: Path) -> None:
@@ -322,11 +356,14 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         assert models["revision"] != overview["revision"]
         assert dash_store.usage_payload(view="overview", **dash_kwargs) == overview
         assert dash_store.usage_payload(view="models", **dash_kwargs) == models
-        assert queries == [(_timestamp("2025-04-30T00:00:00+00:00"),
-                            _timestamp("2026-06-04T00:00:00+00:00"))] * 2
+        end_ms = _timestamp("2026-06-04T00:00:00+00:00")
+        assert queries == [
+            (_timestamp("2025-04-30T00:00:00+00:00"), end_ms),
+            (_timestamp("2026-06-03T00:00:00+00:00"), end_ms),
+        ]
 
         other = LLMUsageStore(dash_path)
-        other.record(_call("2026-06-03T13:00:00+00:00", usage=LLMUsage.reported(input_tokens=5, output_tokens=0)))
+        other.record(_call("2026-06-02T13:00:00+00:00", usage=LLMUsage.reported(input_tokens=5, output_tokens=0)))
         other.close()
         refreshed = dash_store.usage_payload(view="overview", **dash_kwargs)
         assert refreshed["total_tokens_30d"] == 17
@@ -341,6 +378,25 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         assert next_day["days"] == refreshed["days"]
         assert next_day["range_end"] == "2026-06-04"
         assert next_day["revision"] != refreshed["revision"]
+
+
+def test_history_refresh_after_midnight_and_late_calls(tmp_path: Path) -> None:
+    store = LLMUsageStore(tmp_path / "llm_usage.sqlite3")
+    now = datetime(2026, 11, 2, 6, tzinfo=timezone.utc)
+    zone = "America/New_York"
+    usage = LLMUsage.reported(input_tokens=1, output_tokens=0)
+    # The clocks went back on November 1. Both calls are on the same 25-hour local day.
+    store.record(_call("2026-11-01T04:00:00+00:00", usage=usage))
+    store.record(_call("2026-11-02T04:59:59+00:00", usage=usage))
+    assert store.usage_payload(now=now, timezone_name=zone)["days"][0]["total_tokens"] == 2
+    store.record(_call("2026-11-02T05:00:00+00:00", usage=usage))
+    current = store.usage_payload(now=now, timezone_name=zone)
+    assert [row["total_tokens"] for row in current["days"]] == [2, 1]
+    store.record(_call("2026-11-02T04:59:59+00:00", usage=usage))
+    late = store.usage_payload(now=now, timezone_name=zone)
+    assert [row["total_tokens"] for row in late["days"]] == [3, 1]
+    assert [row["total_tokens"] for row in late["model_days_30d"]] == [3, 1]
+    assert [row["total_tokens"] for row in store.usage_payload(now=now)["days"]] == [1, 3]
 
 
 def test_scheduled_child_and_parent_report_count_as_cron() -> None:
