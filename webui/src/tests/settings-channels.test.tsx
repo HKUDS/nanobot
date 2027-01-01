@@ -2680,7 +2680,7 @@ describe("Settings channels", () => {
       expect(token).toHaveValue("");
       expect(requestMutationMock).toHaveBeenCalledTimes(1);
       fireEvent.change(token, { target: { value: "new-token" } });
-      fireEvent.click(firstCard.getByRole("button", { name: "Save", exact: true }));
+      fireEvent.click(firstCard.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(token).toHaveValue(""));
       expect(requestMutationMock).toHaveBeenLastCalledWith("settings.channel.configure", expect.objectContaining({
         instance_id: "first", values: { "channels.multiplugin.token": "new-token" },
