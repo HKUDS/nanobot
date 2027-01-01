@@ -2645,6 +2645,10 @@
   "recovery": {
     "details": "Szczegóły",
     "restart": "Brama uruchomiła się ponownie przed zakończeniem zadania",
+    "autoResumed_one": "Po restarcie bramy automatycznie wznowiono {{count}} zadanie",
+    "autoResumed_few": "Po restarcie bramy automatycznie wznowiono {{count}} zadania",
+    "autoResumed_many": "Po restarcie bramy automatycznie wznowiono {{count}} zadań",
+    "autoResumed_other": "Po restarcie bramy automatycznie wznowiono {{count}} zadania",
     "uncertainTool": "Narzędzie mogło już zostać uruchomione",
     "interruptedAgain": "Zadanie zostało ponownie przerwane",
     "actionFailed": "Spróbuj ponownie przywrócić zadanie",

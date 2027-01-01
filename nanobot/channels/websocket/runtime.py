@@ -844,14 +844,16 @@ class WebSocketChannel(BaseChannel):
         default_chat_id = str(uuid.uuid4())
 
         try:
+            allowed = self.is_allowed(client_id)
+            notice = self.gateway.startup_notice() if allowed and self.gateway.startup_notice else None
             await connection.send(
                 json.dumps(
                     {
                         "event": "ready",
                         "chat_id": default_chat_id,
                         "client_id": client_id,
-                        **({"upload": self._uploads.issue(connection)}
-                           if self.is_allowed(client_id) else {}),
+                        **({"upload": self._uploads.issue(connection)} if allowed else {}),
+                        **({"startup_recovery": notice} if notice else {}),
                         **({"terminal": self.gateway.http.gateway_identity()}
                            if _query_first(query, "terminal_protocol") == "1" else {}),
                     },

@@ -2627,6 +2627,8 @@
   "recovery": {
     "details": "詳情",
     "restart": "任務完成前閘道已重新啟動",
+    "autoResumed_one": "閘道已重新啟動，已自動繼續執行 {{count}} 個任務",
+    "autoResumed_other": "閘道已重新啟動，已自動繼續執行 {{count}} 個任務",
     "uncertainTool": "工具可能已經執行",
     "interruptedAgain": "任務再次中斷",
     "actionFailed": "請重試復原操作",

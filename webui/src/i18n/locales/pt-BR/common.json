@@ -2627,6 +2627,8 @@
   "recovery": {
     "details": "Detalhes",
     "restart": "O gateway reiniciou antes de concluir a tarefa",
+    "autoResumed_one": "O gateway reiniciou e retomou {{count}} tarefa",
+    "autoResumed_other": "O gateway reiniciou e retomou {{count}} tarefas",
     "uncertainTool": "Uma ferramenta pode já ter sido executada",
     "interruptedAgain": "A tarefa foi interrompida novamente",
     "actionFailed": "Tente a recuperação novamente",

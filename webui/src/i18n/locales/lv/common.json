@@ -2636,6 +2636,9 @@
   "recovery": {
     "details": "Detaļas",
     "restart": "Vārteja restartējās pirms uzdevuma pabeigšanas",
+    "autoResumed_zero": "Vārteja restartējās un atsāka {{count}} uzdevumu",
+    "autoResumed_one": "Vārteja restartējās un atsāka {{count}} uzdevumu",
+    "autoResumed_other": "Vārteja restartējās un atsāka {{count}} uzdevumus",
     "uncertainTool": "Iespējams, rīks jau tika palaists",
     "interruptedAgain": "Uzdevums atkal tika pārtraukts",
     "actionFailed": "Mēģiniet atkopšanas darbību vēlreiz",

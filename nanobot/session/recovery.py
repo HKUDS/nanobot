@@ -96,6 +96,10 @@ def record_pending_followup(session: Session, message: InboundMessage) -> str | 
     return followup_id
 
 
+def has_unconsumed_followups(session: Session) -> bool:
+    return any(row.get("id") not in session.consumed_followup_ids for row in _pending_followup_records(session))
+
+
 def pending_followups(session: Session) -> list[InboundMessage]:
     messages: list[InboundMessage] = []
     for record in _pending_followup_records(session):

@@ -2627,6 +2627,8 @@
   "recovery": {
     "details": "자세히",
     "restart": "작업을 마치기 전에 게이트웨이가 다시 시작되었습니다",
+    "autoResumed_one": "게이트웨이 재시작 후 작업 {{count}}개가 자동으로 재개되었습니다",
+    "autoResumed_other": "게이트웨이 재시작 후 작업 {{count}}개가 자동으로 재개되었습니다",
     "uncertainTool": "도구가 이미 실행되었을 수 있습니다",
     "interruptedAgain": "작업이 다시 중단되었습니다",
     "actionFailed": "복구 작업을 다시 시도하세요",

@@ -2627,6 +2627,8 @@
   "recovery": {
     "details": "Detalles",
     "restart": "La puerta de enlace se reinició antes de terminar la tarea",
+    "autoResumed_one": "La puerta de enlace se reinició y reanudó {{count}} tarea",
+    "autoResumed_other": "La puerta de enlace se reinició y reanudó {{count}} tareas",
     "uncertainTool": "Es posible que ya se haya ejecutado una herramienta",
     "interruptedAgain": "La tarea se interrumpió de nuevo",
     "actionFailed": "Vuelve a intentar la recuperación",
