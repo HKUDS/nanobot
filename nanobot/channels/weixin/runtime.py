@@ -113,6 +113,19 @@ _VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv"}
 _VOICE_EXTS = {".mp3", ".wav", ".amr", ".silk", ".ogg", ".m4a", ".aac", ".flac"}
 
 
+def _inbound_media_item(item: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
+    item_type = item.get("type", 0)
+    if item_type == ITEM_IMAGE:
+        return cast(dict[str, Any], item.get("image_item") or {}), "image"
+    if item_type == ITEM_VOICE:
+        return cast(dict[str, Any], item.get("voice_item") or {}), "voice"
+    if item_type == ITEM_FILE:
+        return cast(dict[str, Any], item.get("file_item") or {}), "file"
+    if item_type == ITEM_VIDEO:
+        return cast(dict[str, Any], item.get("video_item") or {}), "video"
+    return None
+
+
 def _has_downloadable_media_locator(media: dict[str, Any] | None) -> bool:
     if not isinstance(media, dict):
         return False
@@ -1128,12 +1141,7 @@ class WeixinChannel(BaseChannel):
                             dict[str, Any] | None,
                             ref.get("message_item"),
                         )
-                        if ref_item and ref_item.get("type", 0) in (
-                            ITEM_IMAGE,
-                            ITEM_VOICE,
-                            ITEM_FILE,
-                            ITEM_VIDEO,
-                        ):
+                        if ref_item and _inbound_media_item(ref_item):
                             content_parts.append(text)
                         else:
                             parts: list[str] = []
@@ -1154,117 +1162,32 @@ class WeixinChannel(BaseChannel):
                     else:
                         content_parts.append(text)
 
-            elif item_type == ITEM_IMAGE:
-                image_item = cast(dict[str, Any], item.get("image_item") or {})
-                if _has_downloadable_media_locator(image_item.get("media")):
-                    has_top_level_downloadable_media = True
-                file_path = await self._download_media_item(image_item, "image")
-                if file_path:
-                    content_parts.append(f"[image]\n[Image: source: {file_path}]")
-                    media_paths.append(file_path)
-                else:
-                    content_parts.append("[image]")
-
-            elif item_type == ITEM_VOICE:
-                voice_item = cast(dict[str, Any], item.get("voice_item") or {})
-                voice_text = cast(str, voice_item.get("text", ""))
-                if voice_text:
+            elif media := _inbound_media_item(item):
+                typed_item, media_type = media
+                if media_type == "voice" and (voice_text := typed_item.get("text", "")):
                     content_parts.append(f"[voice] {voice_text}")
-                else:
-                    if _has_downloadable_media_locator(voice_item.get("media")):
-                        has_top_level_downloadable_media = True
-                    file_path = await self._download_media_item(voice_item, "voice")
-                    if file_path:
-                        transcription = await self.transcribe_audio(file_path)
-                        if transcription:
-                            content_parts.append(f"[voice] {transcription}")
-                        else:
-                            content_parts.append(f"[voice]\n[Audio: source: {file_path}]")
-                        media_paths.append(file_path)
-                    else:
-                        content_parts.append("[voice]")
-
-            elif item_type == ITEM_FILE:
-                file_item = cast(dict[str, Any], item.get("file_item") or {})
-                if _has_downloadable_media_locator(file_item.get("media")):
+                    continue
+                if _has_downloadable_media_locator(typed_item.get("media")):
                     has_top_level_downloadable_media = True
-                file_name = cast(str, file_item.get("file_name", "unknown"))
-                file_path = await self._download_media_item(
-                    file_item,
-                    "file",
-                    file_name,
-                )
+                caption, file_path = await self._render_inbound_media(typed_item, media_type)
+                content_parts.append(caption)
                 if file_path:
-                    content_parts.append(f"[file: {file_name}]\n[File: source: {file_path}]")
                     media_paths.append(file_path)
-                else:
-                    content_parts.append(f"[file: {file_name}]")
-
-            elif item_type == ITEM_VIDEO:
-                video_item = cast(dict[str, Any], item.get("video_item") or {})
-                if _has_downloadable_media_locator(video_item.get("media")):
-                    has_top_level_downloadable_media = True
-                file_path = await self._download_media_item(video_item, "video")
-                if file_path:
-                    content_parts.append(f"[video]\n[Video: source: {file_path}]")
-                    media_paths.append(file_path)
-                else:
-                    content_parts.append("[video]")
 
         if not media_paths and not has_top_level_downloadable_media:
-            ref_media_item: dict[str, Any] | None = None
             for item in item_list:
                 if item.get("type", 0) != ITEM_TEXT:
                     continue
                 ref = cast(dict[str, Any], item.get("ref_msg") or {})
                 candidate = cast(dict[str, Any], ref.get("message_item") or {})
-                if candidate.get("type", 0) in (ITEM_IMAGE, ITEM_VOICE, ITEM_FILE, ITEM_VIDEO):
-                    ref_media_item = candidate
-                    break
-
-            if ref_media_item:
-                ref_type = ref_media_item.get("type", 0)
-                if ref_type == ITEM_IMAGE:
-                    image_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("image_item") or {},
-                    )
-                    file_path = await self._download_media_item(image_item, "image")
-                    if file_path:
-                        content_parts.append(f"[image]\n[Image: source: {file_path}]")
-                        media_paths.append(file_path)
-                elif ref_type == ITEM_VOICE:
-                    voice_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("voice_item") or {},
-                    )
-                    file_path = await self._download_media_item(voice_item, "voice")
-                    if file_path:
-                        transcription = await self.transcribe_audio(file_path)
-                        if transcription:
-                            content_parts.append(f"[voice] {transcription}")
-                        else:
-                            content_parts.append(f"[voice]\n[Audio: source: {file_path}]")
-                        media_paths.append(file_path)
-                elif ref_type == ITEM_FILE:
-                    file_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("file_item") or {},
-                    )
-                    file_name = cast(str, file_item.get("file_name", "unknown"))
-                    file_path = await self._download_media_item(file_item, "file", file_name)
-                    if file_path:
-                        content_parts.append(f"[file: {file_name}]\n[File: source: {file_path}]")
-                        media_paths.append(file_path)
-                elif ref_type == ITEM_VIDEO:
-                    video_item = cast(
-                        dict[str, Any],
-                        ref_media_item.get("video_item") or {},
-                    )
-                    file_path = await self._download_media_item(video_item, "video")
-                    if file_path:
-                        content_parts.append(f"[video]\n[Video: source: {file_path}]")
-                        media_paths.append(file_path)
+                ref_media = _inbound_media_item(candidate)
+                if not ref_media:
+                    continue
+                caption, file_path = await self._render_inbound_media(*ref_media)
+                if file_path:
+                    content_parts.append(caption)
+                    media_paths.append(file_path)
+                break
 
         content = "\n".join(content_parts)
         if not content:
@@ -1286,6 +1209,28 @@ class WeixinChannel(BaseChannel):
             media=media_paths or None,
             metadata={"message_id": msg_id},
         )
+
+    async def _render_inbound_media(
+        self, typed_item: dict[str, Any], media_type: str,
+    ) -> tuple[str, str | None]:
+        if media_type == "file":
+            file_name = cast(str, typed_item.get("file_name", "unknown"))
+            file_path = await self._download_media_item(typed_item, "file", file_name)
+            caption = f"[file: {file_name}]"
+        else:
+            file_path = await self._download_media_item(typed_item, media_type)
+            caption = f"[{media_type}]"
+
+        if not file_path:
+            return caption, None
+
+        source_type = media_type.capitalize()
+        if media_type == "voice":
+            transcription = await self.transcribe_audio(file_path)
+            if transcription:
+                return f"[voice] {transcription}", file_path
+            source_type = "Audio"
+        return f"{caption}\n[{source_type}: source: {file_path}]", file_path
 
     async def _download_media_item(
         self,

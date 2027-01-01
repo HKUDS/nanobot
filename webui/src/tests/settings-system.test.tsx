@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { describe, expect, it, vi } from "vitest";
 import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
 import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
+import { ProfileImport } from "@/components/settings/system/ProfileImport";
+import { ToastProvider } from "@/components/ui/toast";
 import { ClientProvider } from "@/providers/ClientProvider";
 import type { McpPresetInfo } from "@/lib/types";
 import { NanobotClient } from "@/lib/nanobot-client";
@@ -472,17 +474,19 @@ describe("Settings system domains", () => {
       requirements: { bins: ["gh"], env: [], missing_bins: ["gh"], missing_env: [] },
     })));
     const toggle = within(detail).getByRole("switch");
-    expect(within(detail).getByText("Skill instructions")).toBeVisible();
+    const body = await within(detail).findByText("Review repository changes.");
+    expect(body).toBeVisible();
+    expect(toggle.closest("label")).toHaveTextContent("Enable skill");
     let fail!: (error: Error) => void;
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
     fireEvent.click(within(detail).getByRole("button", { name: "Check again" }));
-    expect(within(detail).getByText("Skill instructions")).toBeVisible();
+    expect(body).toBeVisible();
     expect(toggle).toBeDisabled();
     expect(within(detail).queryByRole("status", { name: "Loading skill details" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Read failed")));
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
-    expect(within(detail).getByText("Skill instructions")).toBeVisible();
+    expect(body).toBeVisible();
     expect(toggle).toBeEnabled();
     resetScenario();
 
@@ -507,6 +511,45 @@ describe("Settings system domains", () => {
     expect(screen.queryByRole("heading", { name: "Other" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Built-in" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Open details for cron" })).toBeVisible();
+    resetScenario();
+
+    const project = { ...skill, source: "project", available: true, description: "Project review" };
+    const shared = { ...project, name: "deploy", source: "shared", description: "Shared deployment" };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/webui/shared-skills?project_path=%2Fteam&session_key=websocket%3Ateam") {
+        return jsonResponse({ skills: [project, shared] });
+      }
+      if (url === "/api/webui/shared-skills/project/pr-review?project_path=%2Fteam&session_key=websocket%3Ateam") {
+        return jsonResponse({ ...project, raw_markdown: "---\nname: pr-review\n---\n## Review team changes.\n\n![Sample](https://example.org/image.png)",
+          requirements: { bins: [], env: [], missing_bins: [], missing_env: [] } });
+      }
+      if (url === "/api/webui/shared-skills?project_path=%2Fdocs&session_key=websocket%3Adocs") {
+        return jsonResponse({ skills: [{ ...project, description: "Documentation review" }, shared] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const catalog = (project: string) => <ClientProvider client={{} as never} token="tok">
+      <SkillsCatalogSettings skills={[skill]} projectPath={`/${project}`} sessionKey={`websocket:${project}`} />
+    </ClientProvider>;
+    const view = render(catalog("team"));
+    expect(await screen.findByRole("heading", { name: "Project" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Shared" })).toBeVisible();
+    expect(screen.getByText("Review pull requests")).toBeVisible();
+    fireEvent.click(screen.getByText("Project review"));
+    const drawer = screen.getByRole("dialog");
+    expect(drawer).toHaveClass("rounded-t-modal");
+    const sheet = within(drawer);
+    expect(sheet.getByText("Read-only")).toBeVisible();
+    expect(sheet.queryByRole("switch")).toBeNull();
+    expect(await sheet.findByRole("heading", { name: "Review team changes." })).toBeVisible();
+    expect(drawer.querySelector("img")).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "More actions" }));
+    expect(sheet.queryByRole("button", { name: "Delete skill" })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "View SKILL.md" }));
+    expect(sheet.getByText(/name: pr-review/)).toHaveTextContent("## Review team changes.");
+    view.rerender(catalog("docs"));
+    expect(await screen.findByText("Documentation review")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open details for deploy" })).toBeVisible();
   });
 
   it("reuses the automation list after a chat action but always rechecks editable settings", async () => {
@@ -874,5 +917,76 @@ describe("Settings system domains", () => {
     await waitFor(() =>
       expect(screen.getByRole("switch", { name: "Matrix channel" })).toHaveAttribute("aria-checked", "false"),
     );
+  });
+
+  it("preserves loaded profiles for retry on import or refresh errors and hides the empty state on load errors", async () => {
+    const profiles = [
+      { id: "work", name: "work", path: "/profiles/work", workspace: "", other: false, chats: 138, existing: 0, models: true },
+      { id: "personal", name: "personal", path: "/profiles/personal", workspace: "", other: false, chats: 14, existing: 0, models: true },
+    ];
+    const client = {
+      requestMutation: requestMutationMock,
+      status: "open",
+      onStatus: (handler: (status: "open") => void) => { handler("open"); return () => {}; },
+    } as unknown as NanobotClient;
+    const onModelsImported = vi.fn();
+
+    requestMutationMock
+      .mockResolvedValueOnce({ profiles })
+      .mockRejectedValueOnce(new Error("Disk busy"))
+      .mockRejectedValueOnce(new Error("Refresh failed"))
+      .mockResolvedValueOnce({ chats: 138, models: true });
+
+    render(
+      <ToastProvider>
+        <ClientProvider client={client} token="tok" webuiCapabilities={["webui.profile-import.v1"]}>
+          <ProfileImport onModelsImported={onModelsImported} />
+        </ClientProvider>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose source" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import nanobot data" });
+    const chatsSwitch = await within(dialog).findByRole("switch", { name: "Chats: 138" });
+    const modelsSwitch = within(dialog).getByRole("switch", { name: "Model settings and API keys" });
+    expect(chatsSwitch).toBeChecked();
+    expect(modelsSwitch).not.toBeChecked();
+    fireEvent.click(modelsSwitch);
+    expect(modelsSwitch).toBeChecked();
+
+    const importButton = within(dialog).getByRole("button", { name: "Import" });
+    fireEvent.click(importButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish importing. Refresh and try again.");
+    expect(within(dialog).queryByText(/No data to import/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Data source" })).toHaveTextContent("work");
+    expect(within(dialog).getByRole("switch", { name: "Chats: 138" })).toBeChecked();
+    expect(within(dialog).getByRole("switch", { name: "Model settings and API keys" })).toBeChecked();
+    expect(importButton).toBeEnabled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish importing. Refresh and try again.");
+    expect(within(dialog).queryByText(/No data to import/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Data source" })).toHaveTextContent("work");
+    expect(importButton).toBeEnabled();
+
+    fireEvent.click(importButton);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "profile_import.apply", { id: "work", parts: ["chats", "models"] }, 300_000,
+    ));
+    expect(onModelsImported).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    resetScenario();
+    requestMutationMock.mockRejectedValueOnce(new Error("Preview unavailable"));
+    render(
+      <ClientProvider client={client} token="tok" webuiCapabilities={["webui.profile-import.v1"]}>
+        <ProfileImport onModelsImported={vi.fn()} />
+      </ClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose source" }));
+    const failedDialog = await screen.findByRole("dialog", { name: "Import nanobot data" });
+    expect(await within(failedDialog).findByRole("alert")).toHaveTextContent("Couldn’t finish importing. Refresh and try again.");
+    expect(within(failedDialog).queryByText(/No data to import/)).not.toBeInTheDocument();
   });
 });

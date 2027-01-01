@@ -357,7 +357,7 @@ describe("NanobotTui composer", () => {
       expect(ui.status.plainText).toContain("Pasted Image #1")
       const placeholderStyle = ui.composer.syntaxStyle?.getStyle("image.placeholder")
       expect(placeholderStyle?.bold).toBeTrue()
-      expect(placeholderStyle?.fg?.intent).toBe("default")
+      expect(placeholderStyle?.fg?.intent).toBe("indexed")
       const placeholderStyleId = ui.composer.syntaxStyle?.getStyleId("image.placeholder")
       if (placeholderStyleId === null || placeholderStyleId === undefined) {
         throw new Error("image placeholder style was not registered")
@@ -397,7 +397,7 @@ describe("NanobotTui composer", () => {
       expect(userContent).toBeInstanceOf(StyledText)
       const imageChunk = (userContent as StyledText).chunks.find(({ text }) => text === "[Image #1]")
       expect(imageChunk?.attributes).toBe(TextAttributes.BOLD)
-      expect(imageChunk?.fg?.intent).toBe("default")
+      expect(imageChunk?.fg?.intent).toBe("indexed")
 
       await s.mockInput.typeText("这是什么？ ")
       s.mockInput.pressKey("v", { ctrl: true })

@@ -284,6 +284,26 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     ch_m2._download_media_item.assert_awaited_once_with({"media": {"encrypt_query_param": "ref-enc"}}, "image")
     assert in2.media == ["/tmp/ref.jpg"] and "reply to image" in in2.content and "[image]" in in2.content
 
+    ch_voice, bus_voice = _make_channel()
+    ref_voice = {"text": "quoted", "media": {"encrypt_query_param": "ref-voice"}}
+    top_voice = {"text": "inline", "media": {"encrypt_query_param": "top-voice"}}
+    ch_voice._download_media_item = AsyncMock(return_value="/tmp/ref.silk")
+    ch_voice.transcribe_audio = AsyncMock(return_value="transcribed")
+    await ch_voice._process_message({
+        "message_type": 1, "message_id": "m3-ref-voice", "from_user_id": "wx-user",
+        "item_list": [
+            {
+                "type": ITEM_TEXT, "text_item": {"text": "reply"},
+                "ref_msg": {"message_item": {"type": weixin_mod.ITEM_VOICE, "voice_item": ref_voice}},
+            },
+            {"type": weixin_mod.ITEM_VOICE, "voice_item": top_voice},
+        ],
+    })
+    voice_msg = await asyncio.wait_for(bus_voice.consume_inbound(), timeout=1.0)
+    ch_voice._download_media_item.assert_awaited_once_with(ref_voice, "voice")
+    assert voice_msg.content == "reply\n[voice] inline\n[voice] transcribed"
+    assert voice_msg.media == ["/tmp/ref.silk"]
+
     for mid, side_effect, expected_media in (
         ("m3-ref-no-fallback", ["/tmp/top.jpg", "/tmp/ref.jpg"], ["/tmp/top.jpg"]),
         ("m3-ref-no-fallback-on-failure", [None, "/tmp/ref.jpg"], []),

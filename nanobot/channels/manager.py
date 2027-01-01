@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.gateway_services import EnqueueIfIdle
+    from nanobot.webui.recovery import RecoveryCoordinator
     from nanobot.webui.settings_apply import SettingsApplyState
 
 
@@ -121,9 +122,7 @@ class ChannelManager:
         webui_image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         webui_skill_state_action: Callable[[set[str]], None] | None = None,
         webui_request_gateway_stop: Callable[[], None] | None = None,
-        webui_recovery_action: (
-            Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
-        ) = None,
+        webui_recovery: RecoveryCoordinator | None = None,
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
         webui_subagent_service: SubagentService | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
@@ -153,7 +152,7 @@ class ChannelManager:
         self._webui_mcp_apply_proxy = webui_mcp_apply_proxy
         self._webui_image_generation_reload = webui_image_generation_reload
         self._webui_skill_state_action = webui_skill_state_action
-        self._webui_recovery_action = webui_recovery_action
+        self._webui_recovery = webui_recovery
         self._webui_request_gateway_stop = webui_request_gateway_stop
         self._webui_discard_session = webui_discard_session
         self._webui_subagent_service = webui_subagent_service
@@ -256,7 +255,8 @@ class ChannelManager:
                 mcp_apply_proxy=self._webui_mcp_apply_proxy,
                 image_generation_reload=self._webui_image_generation_reload,
                 skill_state_action=self._webui_skill_state_action,
-                recovery_action=self._webui_recovery_action,
+                recovery_action=self._webui_recovery.handle_action if self._webui_recovery else None,
+                startup_notice=self._webui_recovery.startup_notice if self._webui_recovery else None,
                 request_gateway_stop=self._webui_request_gateway_stop,
                 discard_session=self._webui_discard_session,
                 subagent_service=self._webui_subagent_service,

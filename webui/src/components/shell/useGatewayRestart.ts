@@ -12,9 +12,9 @@ interface Attempt {
   disconnected: boolean;
 }
 
-export interface GatewayRestartBusyState {
-  activeTurnCount: number;
-  temporaryChatCount: number;
+interface PendingRestart {
+  warning: string;
+  proceed: () => void;
 }
 
 function restoredAttempt(): Attempt | null {
@@ -28,57 +28,48 @@ function restoredAttempt(): Attempt | null {
 export function useGatewayRestart(
   session: ChatSummary | null,
   settings: ReturnType<typeof useShellSettings>,
-  guard?: GatewayRestartBusyState,
+  active: boolean,
+  temporary: boolean,
 ) {
   const { client, getToken } = useClient();
   const { t } = useTranslation();
   const showToast = useToast()!;
   const { setSettingsSnapshot, settingsRefreshGenerationRef: generation } = settings;
   const attempt = useRef<Attempt | null>(null);
+  const lastBatch = useRef<string | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
-  const [pendingConfirmation, setPendingConfirmation] = useState<GatewayRestartBusyState | null>(null);
-  const pendingAction = useRef<(() => void) | null>(null);
-  const busyRef = useRef<GatewayRestartBusyState>({
-    activeTurnCount: guard?.activeTurnCount ?? 0,
-    temporaryChatCount: guard?.temporaryChatCount ?? 0,
-  });
-  busyRef.current = {
-    activeTurnCount: guard?.activeTurnCount ?? 0,
-    temporaryChatCount: guard?.temporaryChatCount ?? 0,
-  };
+  const [pending, setPending] = useState<PendingRestart | null>(null);
+  // Retry can outlive the settings page and the turn that failed to restart.
+  const busy = useRef({ active, temporary });
+  busy.current = { active, temporary };
   const chatId = useRef<string | null>(null);
   chatId.current = session?.kind === "channel" ? null : session?.chatId ?? null;
 
   const finish = useCallback(() => {
     attempt.current = null;
-    pendingAction.current = null;
-    setPendingConfirmation(null);
+    setPending(null);
     setIsRestarting(false);
     try {
       localStorage.removeItem(RESTART_STARTED_KEY);
       localStorage.removeItem(RESTART_ROUTE_KEY);
     } catch { /* Storage is optional. */ }
   }, []);
-  const requestRestart = useCallback((action: () => void) => {
-    const { activeTurnCount, temporaryChatCount } = busyRef.current;
-    if (activeTurnCount > 0 || temporaryChatCount > 0) {
-      pendingAction.current = action;
-      setPendingConfirmation({ activeTurnCount, temporaryChatCount });
-      return;
-    }
-    action();
-  }, []);
+  const confirmBeforeRestart = useCallback((proceed: () => void) => {
+    const { active, temporary } = busy.current;
+    if (!active && !temporary) return proceed();
+    const warning = active && temporary ? t("app.restart.busyConfirmBoth")
+      : active ? t("app.restart.busyConfirmActiveTurns") : t("app.restart.busyConfirmTemporaryChats");
+    setPending({ warning, proceed });
+  }, [t]);
 
-  const executeRestart = useCallback(function restart() {
+  const onRestart = useCallback(function restart() {
     function fail(detail?: string) {
       finish();
       showToast({
         message: t("app.restart.failed"), detail: detail || undefined, tone: "error", dedupeKey: "restart-failed",
-        action: { label: t("common.retry"), run: () => requestRestart(restart) },
+        action: { label: t("common.retry"), run: () => confirmBeforeRestart(restart) },
       });
     }
-    pendingAction.current = null;
-    setPendingConfirmation(null);
     if (["reconnecting", "closed", "error"].includes(client.status)) return fail(t("connection.closed"));
     const id = chatId.current ?? client.defaultChatId;
     if (!id) return fail();
@@ -91,21 +82,7 @@ export function useGatewayRestart(
     void client.sendSystemCommand(id, "/restart").catch(error => {
       if (attempt.current === next && !next.disconnected) fail(error instanceof Error ? error.message : String(error));
     });
-  }, [client, finish, requestRestart, showToast, t]);
-
-  const confirmRestart = useCallback(() => {
-    const action = pendingAction.current ?? executeRestart;
-    pendingAction.current = null;
-    setPendingConfirmation(null);
-    action();
-  }, [executeRestart]);
-
-  const cancelRestart = useCallback(() => {
-    pendingAction.current = null;
-    setPendingConfirmation(null);
-  }, []);
-
-  const onRestart = useCallback(() => requestRestart(executeRestart), [executeRestart, requestRestart]);
+  }, [client, confirmBeforeRestart, finish, showToast, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,33 +97,53 @@ export function useGatewayRestart(
       }
     }
     const unsubscribe = client.onStatus(status => {
+      if (status === "open") return;
       const current = attempt.current ?? restoredAttempt();
-      if (!current) return;
-      if (status !== "open") {
-        current.disconnected = true;
-        attempt.current = current;
-        return;
-      }
+      if (current) attempt.current = { ...current, disconnected: true };
+    });
+    function announce(elapsed?: number) {
+      const batch = client.startupRecovery;
+      let message: string;
+      if (batch && batch.expiresAt > Date.now()) {
+        if (document.hidden || batch.id === lastBatch.current) return;
+        lastBatch.current = batch.id;
+        const key = `nanobot-webui.recovery.${client.preferenceScope}`;
+        try {
+          if (localStorage.getItem(key) === batch.id) return;
+          localStorage.setItem(key, batch.id);
+        } catch { /* Storage is optional. */ }
+        message = t("recovery.autoResumed", { count: batch.count });
+      } else if (elapsed !== undefined) {
+        message = t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) });
+      } else return;
+      showToast({ message, tone: "success", dedupeKey: "restart-completed" });
+    }
+    // The ready frame, not the socket opening, tells us which confirmation to show.
+    function ready() {
+      const current = attempt.current ?? restoredAttempt();
+      if (!current) return announce();
       const elapsed = Date.now() - current.started;
       if (!current.disconnected && elapsed < 1500) return;
       finish();
-      showToast({ message: t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
+      announce(elapsed);
       void refresh(++generation.current);
-    });
+    }
+    const offReady = client.onReady(ready);
+    if (client.defaultChatId && client.status === "open") ready();
+    const onVisibility = () => { if (client.status === "open") announce(); };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       unsubscribe();
+      offReady();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(timer);
     };
   }, [client, finish, generation, getToken, setSettingsSnapshot, showToast, t]);
 
   return {
-    isRestarting,
-    onRestart,
-    executeRestart,
-    requestRestart,
-    pendingConfirmation,
-    confirmRestart,
-    cancelRestart,
+    settingsProps: { isRestarting, onRestart, confirmBeforeRestart },
+    pending,
+    dismiss: () => setPending(null),
   };
 }

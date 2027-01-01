@@ -9,13 +9,6 @@ import { ComposerDraftStore } from "@/lib/composer-draft";
 import type { UIMessage } from "@/lib/types";
 import { ToastProvider } from "@/components/ui/toast";
 
-export function installMissingMicrophonePreview() {
-  Object.defineProperty(navigator, "mediaDevices", {
-    configurable: true,
-    value: { getUserMedia: async () => { throw new DOMException("No microphone", "NotFoundError"); } },
-  });
-}
-
 export function ComposerActionFixture({ parameters }: { parameters: URLSearchParams }) {
   const { t } = useTranslation();
   const [running, setRunning] = useState(false);
@@ -52,7 +45,6 @@ export function ComposerActionFixture({ parameters }: { parameters: URLSearchPar
       modelNeedsSetup={needsModel}
       onModelBadgeClick={needsModel ? () => setNeedsModel(false) : undefined}
       isStreaming={running}
-      onTranscribeAudio={async () => "Voice draft"}
       draftKey={paths ? "browser-paths" : undefined} draftStore={draftStore} persistDraft={paths}
       onInspectAttachment={paths ? async (path) => ({
         path, name: "chart.png", kind: "image", mime: "image/png", size: 12, url: "/api/media/" + path.slice(2),

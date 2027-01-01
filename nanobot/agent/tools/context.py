@@ -47,6 +47,7 @@ class RequestContext:
     log_content: bool = True
     can_receive_background_results: bool = True
     persist_session: bool = True
+    disabled_tools: frozenset[str] = field(default=frozenset(), kw_only=True)
     workspace_scope: WorkspaceScope | None = None
     inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 

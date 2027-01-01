@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "Buka panduan SimpleX",
+    "officialLabel": "Buka panduan SimpleX CLI",
+    "fields": {
+      "wsUrl": {
+        "label": "URL WebSocket",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "Izinkan koneksi jarak jauh tanpa enkripsi",
+        "choices": {
+          "true": "Aktif",
+          "false": "Mati"
+        }
+      },
+      "linkType": {
+        "label": "Jenis tautan",
+        "choices": {
+          "one-time": "Tautan sekali pakai",
+          "address": "Alamat yang dapat dipakai ulang"
+        }
+      },
+      "allowFrom": {
+        "label": "Pengguna diizinkan",
+        "placeholder": "* atau ID pengirim SimpleX"
+      },
+      "groupPolicy": {
+        "label": "Aturan grup",
+        "choices": {
+          "mention": "Hanya mention",
+          "open": "Semua pesan"
+        }
+      },
+      "streaming": {
+        "label": "Streaming",
+        "choices": {
+          "true": "Aktif",
+          "false": "Mati"
+        }
+      },
+      "replyToMessage": {
+        "label": "Membalas pesan",
+        "choices": {
+          "true": "Aktif",
+          "false": "Mati"
+        }
+      },
+      "reactEmoji": {
+        "label": "Emoji reaksi"
+      }
+    }
+  }
+}

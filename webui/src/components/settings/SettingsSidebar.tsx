@@ -11,6 +11,7 @@ import {
   LogOut,
   ModelsIcon,
   OverviewIcon,
+  PhoneIcon,
   RestartIcon,
   StopIcon,
   SystemIcon,
@@ -28,10 +29,7 @@ import {
 } from "@/components/SidebarSelectionHighlight";
 import { sectionGroup, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SettingsSidebarSearch, SIDEBAR_ICON_BUTTON, type SidebarSearchProps } from "./SettingsSidebarSearch";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
-} from "@/components/ui/alert-dialog";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
@@ -54,6 +52,7 @@ const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; 
   { key: "usage", icon: Activity, fallback: "Usage" },
   { key: "appearance", icon: AppearanceIcon, fallback: "Appearance" },
   { key: "notifications", icon: Bell, fallback: "Notifications" },
+  { key: "devices", icon: PhoneIcon, fallback: "Devices" },
   { key: "models", icon: ModelsIcon, fallback: "Models" },
   { key: "capabilities", icon: CapabilitiesIcon, fallback: "Capabilities" },
   { key: "runtime", icon: SystemIcon, fallback: "System" },
@@ -76,6 +75,7 @@ interface SettingsSidebarProps extends Partial<SidebarSearchProps> {
   onLogout?: () => void;
   onStopInstance?: (trigger: HTMLButtonElement) => void;
   stopDisabled?: boolean;
+  devicesSupported?: boolean;
   hostChromeInset?: boolean;
   onRestart?: () => void;
   isRestarting?: boolean;
@@ -98,18 +98,18 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const logoutTrigger = useRef<HTMLButtonElement | null>(null);
-  const logoutConfirmed = useRef(false);
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
   function requestLogout(triggerEl: HTMLButtonElement | null) {
     logoutTrigger.current = triggerEl;
-    logoutConfirmed.current = false;
     setConfirmingLogout(true);
   }
   const navSection = sectionGroup(props.activeSection);
   const navLabel = t("settings.sidebar.ariaLabel");
-  const sections = SETTINGS_NAV_ITEMS.map(({ key, icon, fallback }) => ({
-    key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
-  }));
+  const sections = SETTINGS_NAV_ITEMS
+    .filter(({ key }) => key !== "devices" || props.devicesSupported)
+    .map(({ key, icon, fallback }) => ({
+      key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
+    }));
   const items = sections.map(({ key, icon: Icon, active, label }) => {
     const select = () => props.onSelectSection(key);
     const current = active ? "page" : undefined;
@@ -206,33 +206,23 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     {logoutAction}
   </>;
   const logoutDialog = onLogout && (
-    <AlertDialog open={confirmingLogout} onOpenChange={setConfirmingLogout}>
-      <AlertDialogContent className={compactAlert.content} onCloseAutoFocus={(event) => {
-        if (logoutConfirmed.current) {
-          logoutConfirmed.current = false;
-          return;
-        }
+    <CompactConfirmation
+      open={confirmingLogout}
+      title={t("app.account.logoutConfirmTitle")}
+      description={t("app.account.logoutConfirmDescription")}
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("app.account.logout")}
+      onDismiss={() => setConfirmingLogout(false)}
+      onConfirm={() => {
+        logoutTrigger.current = null;
+        onLogout();
+      }}
+      onCloseAutoFocus={event => {
+        if (!logoutTrigger.current) return;
         event.preventDefault();
-        logoutTrigger.current?.focus();
-      }}>
-        <AlertDialogHeader className={compactAlert.header}>
-          <AlertDialogTitle className={compactAlert.title}>{t("app.account.logoutConfirmTitle")}</AlertDialogTitle>
-          <AlertDialogDescription className="text-ui">{t("app.account.logoutConfirmDescription")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className={compactAlert.footer}>
-          <AlertDialogCancel className={compactAlert.cancel}>{t("settings.actions.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => {
-              logoutConfirmed.current = true;
-              onLogout();
-            }}
-            className={compactAlert.destructive}
-          >
-            {t("app.account.logout")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        logoutTrigger.current.focus();
+      }}
+    />
   );
 
   if (!mobile) {

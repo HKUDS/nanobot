@@ -290,6 +290,4 @@ export interface ImageGenerationSettingsUpdate extends ModelIdentity, Pick<Model
 export interface TranscriptionSettingsUpdate extends ModelIdentity {
   enabled: boolean;
   language: string;
-  maxDurationSec: number;
-  maxUploadMb: number;
 }

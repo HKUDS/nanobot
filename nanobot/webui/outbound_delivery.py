@@ -63,6 +63,7 @@ from nanobot.webui.outbound_wire import (
     GoalStatusWirePayload,
     MessageWirePayload,
     NotificationProjection,
+    PairingChange,
     RuntimeModelWirePayload,
     SessionUpdatedWirePayload,
     StreamWirePayload,
@@ -199,6 +200,11 @@ class WebUIOutboundDelivery:
             await bus.publish_event(event, channel=channel, chat_id="*")
 
         return bus.subscribe(queue_changed, PairingChanged)
+
+    async def pairing_changed(self, event: PairingChange) -> None:
+        await self._fanout(
+            self._transport.webui_recipients("authenticated_webui"), {"event": event}, label=f" {event} ",
+        )
 
     def _persists_transcript(self, chat_id: str) -> bool:
         return channel_session_key(chat_id) is None and self._temporary_chats.should_persist_transcript(chat_id)
@@ -415,11 +421,7 @@ class WebUIOutboundDelivery:
             )
             return
         if isinstance(event, PairingChanged):
-            await self._fanout(
-                self._transport.webui_recipients("authenticated_webui"),
-                {"event": "pairing_changed"},
-                label=" pairing_changed ",
-            )
+            await self.pairing_changed("pairing_changed")
             return
         if isinstance(event, RetryWaitEvent):
             return

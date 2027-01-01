@@ -29,6 +29,7 @@ import App, { MissionControlView, preloadAuthForm } from "@/App";
 export const scenario = {
   mockSessions: [] as ChatSummary[],
   mockDefaultChatId: null as string | null,
+  startupRecovery: undefined as { id: string; count: number; expiresAt: number } | undefined,
   mockClientStatus: "idle" as ConnectionStatus,
   mockArchivedKeys: [] as string[],
   restoreBrowserFocus: undefined as (() => void) | undefined,
@@ -349,6 +350,7 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
     get status() { return scenario.mockClientStatus; }
     setWorkspaceScope = setWorkspaceScopeSpy;
     defaultChatId = scenario.mockDefaultChatId;
+    get startupRecovery() { return scenario.startupRecovery; }
     sendSystemCommand = sendSystemCommandSpy;
     connect = connectSpy;
     onStatus = (handler: (status: ConnectionStatus) => void) => {
@@ -462,6 +464,7 @@ export async function resetAppScenario(): Promise<void> {
   sendMessageSpy.mockReset();
   sendSystemCommandSpy.mockReset().mockResolvedValue(undefined);
   scenario.mockDefaultChatId = null;
+  scenario.startupRecovery = undefined;
   scenario.mockClientStatus = "idle";
   setWorkspaceScopeSpy.mockClear();
   errorHandlers.clear();

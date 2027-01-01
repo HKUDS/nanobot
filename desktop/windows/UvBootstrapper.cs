@@ -88,7 +88,7 @@ internal sealed class UvBootstrapper
 
     public async Task BootstrapAsync(
         bool force,
-        Action<string>? progress = null,
+        Action<Func<TrayStrings, string>>? progress = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -101,7 +101,7 @@ internal sealed class UvBootstrapper
                 "Private uv.exe was not found. Re-run the installer.",
                 AppPaths.UvExe);
         }
-        progress?.Invoke("Checking bundled files...");
+        progress?.Invoke(text => text.ProgressCheckingBundledFiles);
         var release = ReleaseManifest.Current;
         var wheelPath = ValidateReleaseArtifacts(release);
 
@@ -112,16 +112,16 @@ internal sealed class UvBootstrapper
         }
         else
         {
-            progress?.Invoke("Reusing the installed runtime.");
+            progress?.Invoke(text => text.ProgressReusingRuntime);
             await EnsureConfigAsync(cancellationToken, factory);
         }
 
         SweepFactory(release);
-        progress?.Invoke("Setup complete.");
+        progress?.Invoke(text => text.ProgressSetupComplete);
     }
 
     public Task UpgradeNanobotAsync(
-        Action<string>? progress = null,
+        Action<Func<TrayStrings, string>>? progress = null,
         CancellationToken cancellationToken = default) =>
         BootstrapAsync(force: true, progress, cancellationToken);
 
@@ -141,7 +141,7 @@ internal sealed class UvBootstrapper
     }
 
     private async Task InstallRuntimeTransactionallyAsync(
-        ReleaseManifest release, string wheelPath, Action<string>? progress, CancellationToken cancellationToken)
+        ReleaseManifest release, string wheelPath, Action<Func<TrayStrings, string>>? progress, CancellationToken cancellationToken)
     {
         var runtimeRelease = "release-" + Guid.NewGuid().ToString("N");
         var layout = RuntimeLayout.Under(Path.Combine(AppPaths.RuntimeReleasesDir, runtimeRelease));
@@ -156,7 +156,7 @@ internal sealed class UvBootstrapper
 
             var archive = Path.Combine(AppPaths.ResourcesDir, "offline.zip");
             AssertSha256(archive, release.OfflineSha256);
-            progress?.Invoke("Installing private Python...");
+            progress?.Invoke(text => text.ProgressInstallingPython);
             ZipFile.ExtractToDirectory(archive, offline);
             await RunUvCheckedAsync(
                 [
@@ -175,7 +175,7 @@ internal sealed class UvBootstrapper
                 cancellationToken,
                 layout);
 
-            progress?.Invoke("Unpacking dependencies...");
+            progress?.Invoke(text => text.ProgressUnpackingDependencies);
             await RunUvCheckedAsync(
                 [
                     "--no-config", "--offline", "run", "--no-project", "--no-env-file",
@@ -187,7 +187,7 @@ internal sealed class UvBootstrapper
                 cancellationToken,
                 layout);
 
-            progress?.Invoke("Installing nanobot and dependencies...");
+            progress?.Invoke(text => text.ProgressInstallingNanobot);
             await RunUvCheckedAsync(
                 [
                     "--no-config",
@@ -211,11 +211,11 @@ internal sealed class UvBootstrapper
                 cancellationToken,
                 layout);
 
-            progress?.Invoke("Verifying the installation...");
+            progress?.Invoke(text => text.ProgressVerifyingInstall);
             Directory.Delete(offline, recursive: true);
             File.WriteAllText(layout.ApplicationMarker, string.Empty);
             await VerifyNanobotAsync(layout, cancellationToken);
-            progress?.Invoke("Preparing settings...");
+            progress?.Invoke(text => text.ProgressPreparingSettings);
             await EnsureConfigAsync(cancellationToken, layout);
             cancellationToken.ThrowIfCancellationRequested();
             RuntimeInstallState.FromRelease(release, runtimeRelease).Save();

@@ -4,10 +4,7 @@ import { useNarrowGoalViewport } from "./useNarrowGoalViewport";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText, preloadMarkdownText } from "@/components/MarkdownText";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
-} from "@/components/ui/alert-dialog";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
@@ -200,33 +197,16 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           </div>
         </PopoverContent>
       </Popover>
-      <AlertDialog open={confirmOpen && !cancelDisabled} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent className={compactAlert.content}>
-          <AlertDialogHeader className={compactAlert.header}>
-            <AlertDialogTitle className={compactAlert.title}>
-              {t("thread.composer.cancelGoalConfirmTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-ui">
-              {t("thread.composer.cancelGoalConfirmDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className={compactAlert.footer}>
-            <AlertDialogCancel className={compactAlert.cancel}>
-              {t("thread.composer.keepGoal")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className={compactAlert.destructive}
-              disabled={cancelDisabled || cancelling}
-              onClick={() => {
-                setConfirmOpen(false);
-                void runCancel();
-              }}
-            >
-              {t("thread.composer.cancelGoal")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <CompactConfirmation
+        open={confirmOpen}
+        title={t("thread.composer.cancelGoalConfirmTitle")}
+        description={t("thread.composer.cancelGoalConfirmDescription")}
+        cancelLabel={t("thread.composer.keepGoal")}
+        confirmLabel={t("thread.composer.cancelGoal")}
+        disabled={cancelDisabled || cancelling}
+        onDismiss={() => setConfirmOpen(false)}
+        onConfirm={runCancel}
+      />
     </div>
   );
 }

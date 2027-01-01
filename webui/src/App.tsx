@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AutomationDeletionProvider } from "@/components/AutomationDeletion";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
@@ -10,6 +10,7 @@ import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnect
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
+import { DesktopWindowChrome } from "@/components/shell/DesktopWindowControls";
 import { useChatCreation } from "@/components/shell/useChatCreation";
 import { useGatewayRestart } from "@/components/shell/useGatewayRestart";
 import { useOverview } from "@/components/shell/useOverview";
@@ -24,10 +25,7 @@ import { useTemporaryChats } from "@/components/shell/useTemporaryChats";
 import { useVisiblePanes } from "@/components/shell/useVisiblePanes";
 import { useWorkbenchActions } from "@/components/shell/useWorkbenchActions";
 import { LazyThreadShell as ThreadShell, preloadThreadShell, preloadThreadViewport } from "@/components/thread/lazy-thread-shell";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
-} from "@/components/ui/alert-dialog";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { PersistentToast, ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
@@ -91,18 +89,17 @@ export default function App() {
   const { t } = useTranslation();
   const { state, bootstrapWithSecret, retryBootstrap, openAuth, changeModelName, logout, restartEngine } = useLocalGateway(prefetchChat);
 
+  let content: ReactNode;
   if (state.status === "loading") {
-    return <StartupShell />;
-  }
-  if (state.status === "auth") {
-    return (
+    content = <StartupShell />;
+  } else if (state.status === "auth") {
+    content = (
       <Suspense fallback={<StartupShell />}>
         <AuthForm onSecret={bootstrapWithSecret} sessionExpired={state.reason === "expired"} />
       </Suspense>
     );
-  }
-  if (state.status === "error") {
-    return (
+  } else if (state.status === "error") {
+    content = (
       <main className="flex h-full w-full items-center justify-center px-4 text-center">
         <div role="alert" className="flex max-w-md flex-col items-center gap-3">
           <p className="text-lg font-semibold">{t("app.error.title")}</p>
@@ -124,29 +121,36 @@ export default function App() {
         </div>
       </main>
     );
+  } else {
+    content = (
+      <ClientProvider
+        key={state.generation}
+        client={state.client}
+        token={state.token}
+        modelName={state.modelName}
+        ingressLimits={state.ingressLimits}
+        webuiCapabilities={state.webuiCapabilities}
+        allowUpdateFlow={state.runtimeSurface !== "native"}
+      >
+        <BrowserNotifications client={state.client} />
+        <QueuedGuidanceContext.Provider value={state.queue}>
+          <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
+            runtimeSurface={state.runtimeSurface}
+            draftStore={state.draftStore}
+            onModelNameChange={changeModelName}
+            onLogout={logout}
+            onNativeEngineRestart={restartEngine}
+          /></AutomationDeletionProvider></ToastProvider></RemoteInstances></BackgroundProvider>
+        </QueuedGuidanceContext.Provider>
+      </ClientProvider>
+    );
   }
 
   return (
-    <ClientProvider
-      key={state.generation}
-      client={state.client}
-      token={state.token}
-      modelName={state.modelName}
-      ingressLimits={state.ingressLimits}
-      webuiCapabilities={state.webuiCapabilities}
-      allowUpdateFlow={state.runtimeSurface !== "native"}
-    >
-      <BrowserNotifications client={state.client} />
-      <QueuedGuidanceContext.Provider value={state.queue}>
-        <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
-          runtimeSurface={state.runtimeSurface}
-          draftStore={state.draftStore}
-          onModelNameChange={changeModelName}
-          onLogout={logout}
-          onNativeEngineRestart={restartEngine}
-        /></AutomationDeletionProvider></ToastProvider></RemoteInstances></BackgroundProvider>
-      </QueuedGuidanceContext.Provider>
-    </ClientProvider>
+    <>
+      {content}
+      <DesktopWindowChrome fallbackDrag={state.status === "auth" || state.status === "error"} />
+    </>
   );
 }
 
@@ -188,10 +192,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
   // The thread scopes image error toasts to these handlers.
   const onOpenModelSettings = useCallback(() => openSettings("models"), [openSettings]);
   const onInspectImagePreset = useCallback((name: string) => openSettings("models", `image-input:${name}`), [openSettings]);
-  const restart = useGatewayRestart(session, settings, {
-    activeTurnCount: catalog.runningChatIds.length,
-    temporaryChatCount: temporary.sessions.length,
-  });
+  const restart = useGatewayRestart(session, settings, catalog.runningChatIds.length > 0, temporary.sessions.length > 0);
   const onTurnEnd = useDeferredTitleRefresh(currentTemp ? null : session, refresh);
   const [actionsPortalTarget, setActionsHost] = useState<HTMLDivElement | null>(null);
   const [goalPortalTarget, setGoalHost] = useState<HTMLDivElement | null>(null);
@@ -432,9 +433,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                     : <Suspense fallback={<StartupShell embedded />}>
                       <SettingsView
                         {...nav.settings}
-                        isRestarting={restart.isRestarting}
-                        onRestart={restart.executeRestart}
-                        confirmBeforeRestart={restart.requestRestart}
+                        {...restart.settingsProps}
                         {...topics}
                         themePreference={preference}
                         initialSection={settingsSection}
@@ -447,6 +446,8 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                         onModelNameChange={onModelNameChange}
                         onSettingsChange={setSettingsSnapshot}
                         skills={skills}
+                        projectPath={overlay.activeWorkspaceScope?.project_path}
+                        sessionKey={session?.kind === "channel" || currentTemp ? undefined : session?.key}
                         skillsLoading={skillsLoading}
                         skillsError={skillsError}
                         onStartAutomationChat={onStartAutomationChat}
@@ -467,35 +468,15 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
           </div>
           {rename.tabDialog}
           {rename.projectDialog}
-          <AlertDialog
-            open={restart.pendingConfirmation !== null}
-            onOpenChange={open => { if (!open) restart.cancelRestart(); }}
-          >
-            <AlertDialogContent className={compactAlert.content}>
-              <AlertDialogHeader className={compactAlert.header}>
-                <AlertDialogTitle className={compactAlert.title}>
-                  {t("app.restart.busyConfirmTitle")}
-                </AlertDialogTitle>
-                <AlertDialogDescription className="text-ui">
-                  {restart.pendingConfirmation
-                    ? restart.pendingConfirmation.activeTurnCount > 0 && restart.pendingConfirmation.temporaryChatCount > 0
-                      ? t("app.restart.busyConfirmBoth")
-                      : restart.pendingConfirmation.activeTurnCount > 0
-                        ? t("app.restart.busyConfirmActiveTurns")
-                        : t("app.restart.busyConfirmTemporaryChats")
-                    : ""}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter className={compactAlert.footer}>
-                <AlertDialogCancel className={compactAlert.cancel}>
-                  {t("settings.actions.cancel")}
-                </AlertDialogCancel>
-                <AlertDialogAction className={compactAlert.destructive} onClick={restart.confirmRestart}>
-                  {t("app.system.restartAction")}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <CompactConfirmation
+            open={restart.pending !== null}
+            title={t("app.restart.busyConfirmTitle")}
+            description={restart.pending?.warning ?? ""}
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("app.system.restartAction")}
+            onConfirm={() => restart.pending?.proceed()}
+            onDismiss={restart.dismiss}
+          />
         </div>
       </ChannelPairingProvider>
     </ThemeProvider>

@@ -467,7 +467,6 @@
     "nextPane": "החלונית הבאה",
     "browse": "דפדוף בנושאים בדף הבית",
     "newline": "שורה חדשה",
-    "voice": "לחיצה ממושכת לדיבור",
     "notices": "מעבר להתראה",
     "theme": "מעבר בין מצב בהיר לכהה",
     "run": "הפעלה"
@@ -789,6 +788,7 @@
       "usage": "שימוש",
       "appearance": "מראה",
       "notifications": "התראות",
+      "devices": "מכשירים",
       "models": "מודלים",
       "providers": "ספקים",
       "image": "תמונות",
@@ -992,8 +992,6 @@
       "transcriptionProviderStatus": "מצב הגדרה",
       "transcriptionModel": "מודל",
       "transcriptionLanguage": "שפה",
-      "voiceDuration": "משך מרבי (בשניות)",
-      "voiceUpload": "גודל העלאה מרבי (MB)",
       "streamingText": "טקסט זורם"
     },
     "help": {
@@ -1007,7 +1005,7 @@
       "webuiDefaultAccess": "משמש כאשר לפרויקט אין הרשאה מותאמת אישית.\n\nבשימוש בצ'אטים באינטרנט ללא הרשאה ספציפית לפרויקט.",
       "localServiceAccessNative": "פקודות מעטפת גישה מלאה יכולות להגיע לשירותים ב־Mac זה.\n\nAאפשר לפקודות מעטפת גישה מלאה להגיע לשירותים ב־Mac זה.",
       "webuiDefaultAccessNative": "ברירת מחדל עבור שיחות שולחניים ללא הרשאות פרויקט.\n\nבשימוש על ידי שיחות מקוריים ללא הרשאה ספציפית לפרויקט.",
-      "transcription": "תמלל אודיו תחילה; פלטפורמות שיחה חולקות את ההגדרות האלה.\n\nתמלל קלט מיקרופון לפני שליחתו. הודעות קוליות של ערוץ השיחה משתמשות באותן הגדרות.",
+      "transcription": "רק הודעות קוליות שמתקבלות בערוצי הצ׳אט יתומללו.",
       "transcriptionProviderStatus": "מפתחות API נשמרים ב־Providers.\n\nAPI מפתחות נשארים תחת הספקים, לא בהגדרות התמלול.",
       "transcriptionModel": "השתמש בברירת המחדל, או הזן את מזהה המודל הנדרש.\n\nשמור את מודל ברירת המחדל אלא אם הספק שלך דורש מזהה מודל ספציפי.",
       "transcriptionLanguage": "קוד שפה, כגון zh או en.\n\nקוד שפה אופציונלי, כגון en עבור אנגלית, zh עבור סינית, ja עבור יפנית, או ko עבור קוריאנית."
@@ -1853,6 +1851,8 @@
       "installedTab": "מיומנויות מותקנות",
       "discoverTab": "קטלוג מיומנויות",
       "customGroup": "מותאם אישית",
+      "projectGroup": "של הפרויקט",
+      "sharedGroup": "משותפות",
       "builtinGroup": "מובנה",
       "otherGroup": "אחר",
       "searchInstalled": "חיפוש מיומנויות מותקנות",
@@ -1866,9 +1866,12 @@
       "statusDisabled": "כבוי",
       "statusEnabled": "פעיל",
       "statusNeedsSetup": "נדרשת הגדרה",
+      "readOnly": "לקריאה בלבד",
+      "copyName": "העתקת השם",
+      "viewSource": "הצגת SKILL.md",
       "showLess": "הצגה מצומצמת",
       "showMore": "הצגת פרטים נוספים",
-      "enabledControl": "שימוש במיומנות",
+      "enabledControl": "הפעלת המיומנות",
       "enableSkill": "הפעלת {{name}}",
       "disableSkill": "השבתת {{name}}",
       "updateFailed": "לא ניתן היה לעדכן את המיומנות הזו.",
@@ -1876,10 +1879,8 @@
       "deleteDescription": "הסרת המיומנות מסביבת העבודה הנוכחית.",
       "deleteAction": "מחיקה",
       "deleteFailed": "לא ניתן למחוק את המיומנות הזו.",
-      "deleteConfirmName": "יש להקליד {{name}} כדי לאשר את המחיקה.",
       "deleteConfirmTitle": "למחוק את {{name}}?",
       "deleteConfirmDescription": "קובצי המיומנות יימחקו מסביבת העבודה. לא ניתן לבטל את המחיקה.",
-      "deleteConfirmAction": "מחיקת מיומנות",
       "instructionsTitle": "הוראות מיומנות",
       "setupRequired": "נדרשת הגדרה",
       "setupDescription": "יש להתקין את הרכיבים הנדרשים במחשב שבו פועל שער החיבור ולבדוק שוב.\n\nלאחר התקנת הרכיב החסר במחשב שבו פועל nanobot יש לבצע בדיקה חוזרת.",
@@ -1915,6 +1916,8 @@
       "featured": "מיומנויות",
       "empty": "אין מיומנויות זמינות",
       "sourceWorkspace": "מותאם אישית",
+      "sourceProject": "של הפרויקט",
+      "sourceShared": "משותפת",
       "sourceBuiltin": "מובנה",
       "openDetails": "הצגת הפרטים של {{name}}",
       "loadingDetail": "טוען פרטי מיומנות",
@@ -2134,6 +2137,7 @@
       "expandDraft": "הרחבת העורך",
       "collapseDraft": "כיווץ העורך",
       "send": "שליחת הודעה",
+      "queue": "הוספה לתור לסבב הבא",
       "stop": "עצירת התשובה",
       "stopSharedTurn": "עצירת התגובה הנוכחית, גם אם היא התחילה באפליקציית הצ׳אט.",
       "quotedContext": "הקשר מצוטט",
@@ -2215,25 +2219,6 @@
         "edit": "עריכת הודעה"
       },
       "attachImage": "צירוף קבצים",
-      "tools": {
-        "voice": "קלט קולי"
-      },
-      "voice": {
-        "hint": "לחיצה להכתבה, לחיצה ממושכת להקלטה.",
-        "stop": "עצירת ההקלטה",
-        "transcribing": "מתמלל",
-        "recordingStatus": "בהקלטה: {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "מטעמי אבטחה, Chrome ודפדפנים נוספים חוסמים גישה למיקרופון באתרים מרוחקים בחיבור HTTP. כדי להשתמש בקלט קולי יש לפתוח את ה־WebUI בחיבור HTTPS.",
-        "unsupported": "קלט קולי אינו נתמך בדפדפן זה.",
-        "permission": "יש לאפשר גישה למיקרופון דרך שורת הכתובת ולנסות שוב.",
-        "notConfigured": "תחילה יש להגדיר ספק תמלול.",
-        "tooLong": "ההקלטה ארוכה מדי.",
-        "tooShort": "כדי להקליט יש להמשיך ללחוץ עוד קצת.",
-        "noDevice": "כדי להקליט יש לחבר מיקרופון.",
-        "failed": "תמלול השמע נכשל."
-      },
       "slash": {
         "ariaLabel": "פקודות לוכסן",
         "navigateHint": "↑↓ ניווט",
@@ -2649,6 +2634,9 @@
   "recovery": {
     "details": "פרטים",
     "restart": "שער החיבור הופעל מחדש לפני השלמת המשימה",
+    "autoResumed_one": "שער החיבור הופעל מחדש. משימות שחודשו אוטומטית: {{count}}",
+    "autoResumed_two": "שער החיבור הופעל מחדש. חודשו אוטומטית {{count}} משימות",
+    "autoResumed_other": "שער החיבור הופעל מחדש. חודשו אוטומטית {{count}} משימות",
     "uncertainTool": "ייתכן שכלי כבר פעל",
     "interruptedAgain": "המשימה נקטעה שוב",
     "actionFailed": "נסו שוב את פעולת השחזור",
@@ -2841,7 +2829,11 @@
       "switchView": "החלפת תצוגה",
       "switchProject": "החלפת פרויקט",
       "switchSession": "החלפת שיחה",
-      "archiveSession": "העברה לארכיון"
+      "archiveSession": "העברה לארכיון",
+      "windowControls": "פקדי חלון",
+      "minimizeWindow": "מזער",
+      "maximizeWindow": "הגדל",
+      "restoreWindow": "שחזר"
     },
     "dialog": {
       "manual": "הדבקת נתיב",
@@ -2881,5 +2873,36 @@
       "cancel": "ביטול",
       "switchDirectory": "החלפת תיקייה"
     }
+  },
+  "mobileDevices": {
+    "section": "מכשירים מצומדים",
+    "emptyTitle": "השתמש ב-nanobot בטלפון שלך",
+    "connect": "חבר טלפון",
+    "add": "הוסף מכשיר",
+    "scan": "סרוק עם nanobot בטלפון שלך",
+    "qrAlt": "קוד QR לצימוד נייד",
+    "deviceMeta": "{{platform}}, חיבור אחרון: {{lastSeen}}",
+    "remove": "הסר",
+    "removeTitle": "להסיר את {{name}}?",
+    "removeDescription": "המכשיר יתנתק מיד. כדי לחבר אותו שוב, יש לצמד אותו מחדש.",
+    "removeFailed": "לא ניתן להסיר את המכשיר",
+    "paired": "הצימוד של {{name}} הושלם",
+    "loadFailed": "לא ניתן לטעון מכשירים ניידים",
+    "pairFailed": "לא ניתן ליצור קוד צימוד",
+    "expired": "תוקף הקוד פג",
+    "regenerate": "קוד חדש",
+    "copyCode": "העתק קוד צימוד",
+    "copied": "הועתק",
+    "copyFailed": "לא ניתן להעתיק את קוד הצימוד",
+    "copiedHint": "גם אחרי הסגירה אפשר להשתמש בקוד עד שיפוג תוקפו",
+    "invalidate": "בטל קוד",
+    "cancelFailed": "לא ניתן לבטל את הקוד",
+    "httpsRequired": "פתחו את ממשק האינטרנט בכתובת IP פרטית ברשת המקומית או בכתובת HTTPS שנגישה מהטלפון.",
+    "lanWarning": "HTTP מעביר את פרטי ההתחברות ואת השיחות ללא הצפנה. המשיכו רק ברשת מקומית שאתם סומכים עליה.",
+    "lanContinue": "המשך באמצעות HTTP",
+    "confirm": "לאפשר ל־{{name}} להתחבר?",
+    "access": "אשרו רק את הטלפון שאיתו סרקתם עכשיו את הקוד. תהיה לו גישה לשיחות, להגדרות ולכלים עד להסרתו.",
+    "allow": "אישור",
+    "decisionFailed": "הצימוד נכשל. סרקו קוד חדש."
   }
 }

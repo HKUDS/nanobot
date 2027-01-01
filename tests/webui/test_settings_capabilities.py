@@ -192,14 +192,14 @@ def test_native_json_mutation_params_fast_path_and_strict_type_rejection() -> No
         MutationParams({
             "enabled": False,
             "provider": "openrouter",
-            "maxDurationSec": 180,
-            "maxUploadMb": 25,
         }),
     )
     assert transcription_changed is True
     assert config.transcription.enabled is False
-    assert config.transcription.max_duration_sec == 180
-    assert config.transcription.max_upload_mb == 25
+    assert config.transcription.provider == "openrouter"
+    assert not update_transcription_settings(
+        config, MutationParams({"maxDurationSec": 180, "maxUploadMb": 12}),
+    )
 
     net_changed, access_mode = update_network_safety_settings(
         config,

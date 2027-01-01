@@ -1,12 +1,7 @@
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { COMMANDS, mockBlobUrls, resetComposerTest, mockVoiceRecorder, stubCoarsePointer, CLI_APPS, session } from "./thread-composer-fixtures";
-
-function advanceVoiceCapture(ms = 700): void {
-  const now = Date.now();
-  vi.spyOn(Date, "now").mockReturnValue(now + ms);
-}
+import { COMMANDS, mockBlobUrls, resetComposerTest, stubCoarsePointer, CLI_APPS, session } from "./thread-composer-fixtures";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { encodeImage } from "@/lib/imageEncode";
 import { ToastProvider } from "@/components/ui/toast";
@@ -16,7 +11,32 @@ import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 afterEach(resetComposerTest);
 
 describe("ThreadComposer", () => {
-  it("manages streaming stop/send switching, coarse interjection, waiting guidance merging, and encoding stop", () => {
+  it("enables the same send button for a nonblank draft or a ready attachment", async () => {
+    mockBlobUrls();
+    const onSend = vi.fn();
+    const { container } = render(<ThreadComposer onSend={onSend} />);
+    const input = screen.getByRole("textbox");
+    const send = screen.getByRole("button", { name: "Send message" });
+    expect(send).toBeDisabled();
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(send).toBeDisabled();
+    fireEvent.change(input, { target: { value: "send this" } });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    expect(onSend).toHaveBeenCalledWith("send this", undefined, undefined);
+    expect(input).toHaveValue("");
+    expect(send).toBeDisabled();
+
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["image"], "photo.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Remove attachment" }));
+    expect(screen.getByRole("button", { name: "Send message" })).toBe(send);
+    expect(send).toBeDisabled();
+  });
+
+  it("reuses the streaming action for stop and queue, including touch, commands and encoding", () => {
     const onStopOnly = vi.fn();
     render(<ThreadComposer onSend={vi.fn()} onStop={onStopOnly} isStreaming placeholder="Type your message..." />);
     fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
@@ -27,13 +47,20 @@ describe("ThreadComposer", () => {
     const onSwitchSend = vi.fn();
     const onSwitchStop = vi.fn();
     render(<ThreadComposer onSend={onSwitchSend} onStop={onSwitchStop} isStreaming placeholder="Type your message..." />);
-    expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
+    const action = screen.getByRole("button", { name: "Stop response" });
     const switchInput = screen.getByLabelText("Message input");
     fireEvent.change(switchInput, { target: { value: "one more thing: " } });
     expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(action).toHaveAccessibleName("Queue for next turn");
+    expect(action).not.toHaveAttribute("aria-keyshortcuts");
+    fireEvent.click(action, { detail: 1 });
+    expect(action).toHaveAccessibleName("Stop response");
+    fireEvent.click(action, { detail: 2 });
     expect(onSwitchStop).not.toHaveBeenCalled();
-    expect(onSwitchSend).toHaveBeenCalledWith("one more thing:", undefined, { continueActiveTurn: true });
+    expect(onSwitchSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("one more thing:");
+    fireEvent.click(action, { detail: 0 });
+    expect(onSwitchStop).toHaveBeenCalledOnce();
 
     resetComposerTest();
     stubCoarsePointer();
@@ -45,8 +72,9 @@ describe("ThreadComposer", () => {
     fireEvent(coarseInput, keyEvent);
     expect(keyEvent.defaultPrevented).toBe(false);
     expect(onCoarseSend).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(onCoarseSend).toHaveBeenCalledWith("hold on, actually…", undefined, { continueActiveTurn: true });
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onCoarseSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("hold on, actually…");
 
     resetComposerTest();
     const onMergeSend = vi.fn();
@@ -55,7 +83,11 @@ describe("ThreadComposer", () => {
     fireEvent.change(mergeInput, { target: { value: "waiting guidance" } });
     fireEvent.keyDown(mergeInput, { key: "Enter" });
     fireEvent.change(mergeInput, { target: { value: "send this now" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onMergeSend).not.toHaveBeenCalled();
+    fireEvent.change(mergeInput, { target: { value: "keep drafting" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(mergeInput).toHaveValue("keep drafting");
     expect(onMergeSend).toHaveBeenCalledWith("waiting guidance\nsend this now", undefined, { continueActiveTurn: true });
     expect(onMergeSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
@@ -124,7 +156,7 @@ describe("ThreadComposer", () => {
     }
   });
 
-  it("handles queued guidance Enter interjection, voice recording guard, stop pause, modifiers, IME, and consecutive merges", async () => {
+  it("keeps empty Enter inert across stop, focus and IME, and flushes consecutive drafts once", async () => {
     const onRepeatSend = vi.fn();
     render(<ThreadComposer onSend={onRepeatSend} onStop={vi.fn()} isStreaming placeholder="Type your message..." />);
     const repeatInput = screen.getByLabelText("Message input");
@@ -136,33 +168,11 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(repeatInput, { key: "Enter", repeat: true });
     expect(onRepeatSend).not.toHaveBeenCalled();
     fireEvent.keyDown(repeatInput, { key: "Enter" });
+    expect(onRepeatSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onRepeatSend).toHaveBeenCalledWith("send this guidance now", undefined, { continueActiveTurn: true });
     expect(onRepeatSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("send this guidance now")).not.toBeInTheDocument();
-
-    resetComposerTest();
-    mockVoiceRecorder();
-    const onVoiceSend = vi.fn();
-    let finishTranscription!: (text: string) => void;
-    const onTranscribeAudio = vi.fn(() => new Promise<string>((resolve) => { finishTranscription = resolve; }));
-    render(<ThreadComposer onSend={onVoiceSend} onStop={vi.fn()} onTranscribeAudio={onTranscribeAudio} isStreaming placeholder="Type your message..." />);
-    const voiceInput = screen.getByLabelText("Message input");
-    fireEvent.change(voiceInput, { target: { value: "keep this queued" } });
-    fireEvent.keyDown(voiceInput, { key: "Enter" });
-    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    expect(voiceInput).toHaveFocus();
-    fireEvent.keyDown(voiceInput, { key: "Enter" });
-    expect(onVoiceSend).not.toHaveBeenCalled();
-    expect(screen.getByText("keep this queued")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.keyUp(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    await waitFor(() => expect(onTranscribeAudio).toHaveBeenCalled());
-    fireEvent.keyDown(voiceInput, { key: "Enter" });
-    expect(onVoiceSend).not.toHaveBeenCalled();
-    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("keep this queued");
-    await act(async () => { finishTranscription("voice guidance"); });
-    expect(voiceInput).toHaveValue("voice guidance");
 
     resetComposerTest();
     const onPausedSend = vi.fn();
@@ -179,6 +189,8 @@ describe("ThreadComposer", () => {
     pausedView.rerender(<ThreadComposer onSend={onPausedSend} onStop={onPausedStop} isStreaming placeholder="Type your message..." />);
     expect(onPausedSend).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onPausedSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onPausedSend).toHaveBeenCalledTimes(1);
     expect(onPausedSend).toHaveBeenCalledWith("keep this queued", undefined, { continueActiveTurn: true });
 
@@ -193,6 +205,8 @@ describe("ThreadComposer", () => {
       else { fireEvent.change(input, { target: { value: "x" } }); fireEvent.change(input, { target: { value: "" } }); }
       expect(onSend, interaction).not.toHaveBeenCalled();
       fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSend, interaction).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
       expect(onSend, interaction).toHaveBeenCalledTimes(1);
       expect(onSend, interaction).toHaveBeenCalledWith("leave this queued", undefined, { continueActiveTurn: true });
       expect(screen.queryByRole("group", { name: "Waiting to send" }), interaction).not.toBeInTheDocument();
@@ -209,6 +223,8 @@ describe("ThreadComposer", () => {
       expect(onSend, modifier).not.toHaveBeenCalled();
       expect(screen.getByRole("group", { name: "Waiting to send" }), modifier).toHaveTextContent("waiting guidance");
       fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSend, modifier).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
       expect(onSend, modifier).toHaveBeenCalledTimes(1);
       expect(onSend, modifier).toHaveBeenCalledWith("waiting guidance", undefined, { continueActiveTurn: true });
     }
@@ -225,6 +241,8 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("waiting guidance");
     fireEvent.compositionEnd(imeInput, { data: "" });
     fireEvent.keyDown(imeInput, { key: "Enter" });
+    expect(onImeSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onImeSend).toHaveBeenCalledTimes(1);
     expect(onImeSend).toHaveBeenCalledWith("waiting guidance", undefined, { continueActiveTurn: true });
 
@@ -237,6 +255,8 @@ describe("ThreadComposer", () => {
     fireEvent.change(doubleInput, { target: { value: "guide this one now" } });
     fireEvent.keyDown(doubleInput, { key: "Enter" });
     fireEvent.keyDown(doubleInput, { key: "Enter" });
+    expect(onDoubleSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onDoubleSend).toHaveBeenCalledWith("older guidance\nguide this one now", undefined, { continueActiveTurn: true });
     expect(onDoubleSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
@@ -248,7 +268,8 @@ describe("ThreadComposer", () => {
     fireEvent.change(flushInput, { target: { value: "first follow-up" } });
     fireEvent.keyDown(flushInput, { key: "Enter" });
     fireEvent.change(flushInput, { target: { value: "second follow-up" } });
-    fireEvent.keyDown(flushInput, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onFlushSend).not.toHaveBeenCalled();
     const queue = screen.getByRole("group", { name: "Waiting to send" });
     expect(queue).toHaveClass("composer-status-strip", "mx-3");
     expect(queue.parentElement?.className).toContain("group/composer");
@@ -382,6 +403,8 @@ describe("ThreadComposer", () => {
     expect(await screen.findByText("remember this edited follow-up")).toBeInTheDocument();
     expect(onPersistSend).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onPersistSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onPersistSend).toHaveBeenCalledTimes(1);
     expect(onPersistSend).toHaveBeenCalledWith("remember this edited follow-up", undefined, { continueActiveTurn: true });
     remount.unmount();
@@ -763,7 +786,7 @@ describe("session composer drafts", () => {
     expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute("data-offline-degraded", "true");
   });
 
-  it("aligns highlight overlay scrollbar/casing, handles IME voice & keyCode 229, palette a11y/Shift+Tab, /stop with attachments, quote preservation, and locked workspace error toasts", async () => {
+  it("aligns highlight overlay scrollbar/casing, handles IME & keyCode 229, palette a11y/Shift+Tab, /stop with attachments, quote preservation, and locked workspace error toasts", async () => {
     const onSend = vi.fn();
     const onStop = vi.fn();
     const onQuotedContextChange = vi.fn();
@@ -776,7 +799,6 @@ describe("session composer drafts", () => {
         cliApps={CLI_APPS}
         quotedContext="Keep this quote"
         onQuotedContextChange={onQuotedContextChange}
-        onTranscribeAudio={vi.fn(async () => "voice")}
       />,
       { wrapper: ToastProvider },
     );
@@ -819,16 +841,18 @@ describe("session composer drafts", () => {
     expect(screen.getByTestId("composer-chip")).toBeInTheDocument();
 
     resetComposerTest();
-    const { getUserMedia } = mockVoiceRecorder();
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "phantom")} />);
+    const onImeSend = vi.fn();
+    render(<ThreadComposer onSend={onImeSend} />);
     const imeInput = screen.getByLabelText("Message input");
-    const micButton = screen.getByRole("button", { name: "Voice input" });
-    fireEvent.pointerDown(micButton, { button: 0, pointerId: 1, pointerType: "mouse" });
     fireEvent.compositionStart(imeInput);
     fireEvent.change(imeInput, { target: { value: "ni" } });
-    expect(screen.getByRole("button", { name: "Send message" })).toBeInTheDocument();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
-    expect(getUserMedia).not.toHaveBeenCalled();
+    fireEvent.keyDown(imeInput, { key: "Enter" });
+    expect(onImeSend).not.toHaveBeenCalled();
+    expect(imeInput).toHaveValue("ni");
+    fireEvent.change(imeInput, { target: { value: "你" } });
+    fireEvent.compositionEnd(imeInput, { data: "你" });
+    fireEvent.keyDown(imeInput, { key: "Enter" });
+    expect(onImeSend).toHaveBeenCalledWith("你", undefined, undefined);
 
     resetComposerTest();
     const lockedScope: WorkspaceScopePayload = { project_path: "/srv/workspace", access_mode: "restricted" };
@@ -846,402 +870,5 @@ describe("session composer drafts", () => {
     const workspaceAlert = screen.getByRole("alert");
     expect(workspaceAlert).toHaveTextContent("Failed to switch workspace access mode.");
     expect(workspaceAlert.closest("[data-toast-tone=error]")).not.toBeNull();
-  });
-});
-
-function mockVoiceAudioInput(
-  sample = 128,
-  state: AudioContextState = "running",
-  decodedChannels?: Float32Array[],
-) {
-  const decodeAudioDataMock = vi.fn(async () => {
-    if (!decodedChannels) throw new Error("decodeAudioData not mocked");
-    return {
-      numberOfChannels: decodedChannels.length,
-      sampleRate: 16_000,
-      getChannelData: (channel: number) => decodedChannels[channel],
-    } as AudioBuffer;
-  });
-
-  class FakeAudioContext {
-    state = state;
-
-    createMediaStreamSource() {
-      return { connect: vi.fn(), disconnect: vi.fn() };
-    }
-
-    createAnalyser() {
-      return {
-        fftSize: 256,
-        smoothingTimeConstant: 0,
-        disconnect: vi.fn(),
-        getByteTimeDomainData: (data: Uint8Array) => data.fill(sample),
-      };
-    }
-
-    close = vi.fn(async () => undefined);
-    decodeAudioData = decodeAudioDataMock;
-    resume = vi.fn(async () => undefined);
-  }
-
-  vi.stubGlobal("AudioContext", FakeAudioContext);
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
-    window.setTimeout(() => callback(performance.now()), 16) as unknown as number
-  );
-  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) =>
-    window.clearTimeout(id as unknown as number)
-  );
-  return { decodeAudioData: decodeAudioDataMock };
-}
-
-function bytesFromDataUrl(dataUrl: string): Uint8Array {
-  const [, base64 = ""] = dataUrl.split(",");
-  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
-function ascii(bytes: Uint8Array, offset: number, length: number): string {
-  return String.fromCharCode(...bytes.slice(offset, offset + length));
-}
-
-describe("ThreadComposer", () => {
-  it("switches primary voice/send button with drafts and transcribes standard or MiMo WAV voice input", async () => {
-    const onSend = vi.fn();
-    render(<ThreadComposer onSend={onSend} onTranscribeAudio={vi.fn(async () => "voice")} />);
-    const input = screen.getByRole("textbox");
-    const action = screen.getByRole("button", { name: "Voice input" });
-    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
-    fireEvent.change(input, { target: { value: "   " } });
-    expect(screen.getByRole("button", { name: "Voice input" })).toBe(action);
-    fireEvent.change(input, { target: { value: "send this" } });
-    expect(screen.getByRole("button", { name: "Send message" })).toBe(action);
-    expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
-    fireEvent.click(action);
-    expect(onSend).toHaveBeenCalledWith("send this", undefined, undefined);
-    expect(screen.getByRole("button", { name: "Voice input" })).toBe(action);
-
-    resetComposerTest();
-    mockBlobUrls();
-    const attachView = render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "voice")} />);
-    fireEvent.change(attachView.container.querySelector('input[type="file"]')!, {
-      target: { files: [new File(["image"], "photo.png", { type: "image/png" })] },
-    });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
-    expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove attachment" }));
-    expect(screen.getByRole("button", { name: "Voice input" })).toBeInTheDocument();
-
-    resetComposerTest();
-    mockVoiceRecorder();
-    const onWebmSend = vi.fn();
-    const onWebmTranscribe = vi.fn(async () => "hello voice");
-    render(<ThreadComposer onSend={onWebmSend} onTranscribeAudio={onWebmTranscribe} placeholder="Type your message..." />);
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    await waitFor(() => expect(onWebmTranscribe).toHaveBeenCalledWith(
-      expect.stringMatching(/^data:audio\/webm;base64,/),
-      expect.objectContaining({ durationMs: expect.any(Number) }),
-    ));
-    await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveValue("hello voice"));
-    expect(onWebmSend).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    mockVoiceRecorder(new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" }));
-    const { decodeAudioData } = mockVoiceAudioInput(180, "running", [new Float32Array([0, 0.5, -0.5])]);
-    const onMimoTranscribe = vi.fn<NonNullable<React.ComponentProps<typeof ThreadComposer>["onTranscribeAudio"]>>(
-      async () => "mimo voice",
-    );
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onMimoTranscribe} placeholder="Type your message..." transcriptionProvider="xiaomi_mimo" />);
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    await waitFor(() => expect(onMimoTranscribe).toHaveBeenCalledTimes(1));
-    const [dataUrl, options] = onMimoTranscribe.mock.calls[0];
-    expect(dataUrl).toMatch(/^data:audio\/wav;base64,/);
-    expect(options).toEqual(expect.objectContaining({ durationMs: expect.any(Number) }));
-    expect(decodeAudioData).toHaveBeenCalledTimes(1);
-    const bytes = bytesFromDataUrl(dataUrl);
-    const view = new DataView(bytes.buffer);
-    expect(ascii(bytes, 0, 4)).toBe("RIFF");
-    expect(ascii(bytes, 8, 4)).toBe("WAVE");
-    expect(ascii(bytes, 12, 4)).toBe("fmt ");
-    expect(view.getUint16(20, true)).toBe(1);
-    expect(view.getUint16(22, true)).toBe(1);
-    expect(view.getUint32(24, true)).toBe(16_000);
-    expect(view.getUint16(34, true)).toBe(16);
-    expect(ascii(bytes, 36, 4)).toBe("data");
-    await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveValue("mimo voice"));
-  });
-
-  it("handles voice capability errors, microphone retries, too-short captures, and duplicate-start guards", async () => {
-    const insecure = mockVoiceRecorder();
-    vi.stubGlobal("isSecureContext", false);
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "unused")} placeholder="Type your message..." />, { wrapper: ToastProvider });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    expect(await screen.findByText(
-      "Chrome and other browsers block microphone access on remote HTTP pages for security. Open this WebUI over HTTPS to use voice input.",
-    )).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), { target: { value: "Continue by typing" } });
-    expect(screen.getByRole("alert").closest("[data-toast-tone=error]")).not.toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent("Open this WebUI over HTTPS");
-    expect(insecure.getUserMedia).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    const unsupported = mockVoiceRecorder();
-    vi.stubGlobal("isSecureContext", true);
-    vi.stubGlobal("MediaRecorder", undefined);
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "unused")} />, { wrapper: ToastProvider });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    expect(await screen.findByText("Voice input is not supported in this browser.")).toBeInTheDocument();
-    expect(unsupported.getUserMedia).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    const notFound = mockVoiceRecorder();
-    notFound.getUserMedia.mockRejectedValue(new DOMException("No microphone", "NotFoundError"));
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "unused")} />, { wrapper: ToastProvider });
-    const retry = screen.getByRole("button", { name: "Voice input" });
-    fireEvent.click(retry);
-    const firstToast = await screen.findByRole("alert");
-    expect(firstToast.closest("[data-toast-tone=error]")).not.toBeNull();
-    expect(firstToast).toHaveTextContent("Connect a microphone to record.");
-    fireEvent.click(retry);
-    await waitFor(() => expect(firstToast).not.toBeInTheDocument());
-    expect(notFound.getUserMedia).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("alert")).toHaveTextContent("Connect a microphone to record.");
-
-    resetComposerTest();
-    const perm = mockVoiceRecorder();
-    perm.getUserMedia.mockRejectedValueOnce(new Error("permission denied"));
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "voice retry")} placeholder="Type your message..." />, { wrapper: ToastProvider });
-    const permBtn = screen.getByRole("button", { name: "Voice input" });
-    fireEvent.click(permBtn);
-    const permission = await screen.findByRole("alert");
-    expect(permission).toHaveTextContent("Allow microphone access in the address bar, then retry.");
-    expect(permission.closest("[data-toast-tone=error]")).not.toBeNull();
-    fireEvent.click(permBtn);
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-
-    resetComposerTest();
-    mockVoiceRecorder();
-    const shortTranscribe = vi.fn(async () => "should not appear");
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={shortTranscribe} />, { wrapper: ToastProvider });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    await waitFor(() => expect(screen.getByText("Hold a little longer to record voice.")).toBeInTheDocument());
-    expect(shortTranscribe).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    const pending = mockVoiceRecorder();
-    let resolveStream: ((stream: Awaited<ReturnType<typeof pending.getUserMedia>>) => void) | undefined;
-    pending.getUserMedia.mockImplementation(() => new Promise((resolve) => { resolveStream = resolve; }));
-    const onPendingTranscribe = vi.fn(async () => "one recording");
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onPendingTranscribe} placeholder="Type your message..." />);
-    const dupBtn = screen.getByRole("button", { name: "Voice input" });
-    fireEvent.click(dupBtn);
-    fireEvent.click(dupBtn);
-    expect(pending.getUserMedia).toHaveBeenCalledTimes(1);
-    await act(async () => { resolveStream?.({ getTracks: () => [{ stop: pending.stopTrack }] }); });
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    await waitFor(() => expect(onPendingTranscribe).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveValue("one recording"));
-  });
-
-  it("supports press-and-hold touch recording and ignores delayed synthetic clicks", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    try {
-      const { getUserMedia } = mockVoiceRecorder();
-      const onSend = vi.fn();
-      const onTranscribeAudio = vi.fn(async () => "held once");
-      render(<ThreadComposer onSend={onSend} onTranscribeAudio={onTranscribeAudio} placeholder="Type your message..." />);
-      const voiceButton = screen.getByRole("button", { name: "Voice input" });
-      fireEvent.pointerDown(voiceButton, { button: 0, pointerId: 1, pointerType: "touch" });
-      await act(async () => { await vi.advanceTimersByTimeAsync(180); });
-      expect(screen.getByLabelText("Recording 0:00")).toBeInTheDocument();
-      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
-      fireEvent.pointerUp(screen.getByRole("button", { name: "Stop recording" }), { pointerId: 1, pointerType: "touch" });
-      vi.useRealTimers();
-      await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveValue("held once"));
-      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-      expect(onSend).not.toHaveBeenCalled();
-      expect(getUserMedia).toHaveBeenCalledTimes(1);
-      expect(onTranscribeAudio).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it.each(["pointerUp", "pointerCancel"] as const)("stops a held recording on %s after going offline", async (release) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const { stopTrack } = mockVoiceRecorder();
-    const props = { onSend: vi.fn(), onTranscribeAudio: vi.fn(async () => "unused") };
-    const { rerender } = render(<ThreadComposer {...props} />, { wrapper: ToastProvider });
-    const voiceButton = screen.getByRole("button", { name: "Voice input" });
-    const touch = { button: 0, pointerId: 1, pointerType: "touch" };
-    fireEvent.pointerDown(voiceButton, touch);
-    await act(async () => { await vi.advanceTimersByTimeAsync(180); });
-    expect(screen.getByLabelText("Recording 0:00")).toBeInTheDocument();
-
-    rerender(<ThreadComposer {...props} connectionOffline />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
-    expect(stopTrack).not.toHaveBeenCalled();
-    fireEvent[release](voiceButton, touch);
-    expect(stopTrack).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText(/Recording /)).not.toBeInTheDocument();
-    vi.useRealTimers();
-    expect(await screen.findByRole("button", { name: "Voice input" })).toBeDisabled();
-    expect(props.onTranscribeAudio).not.toHaveBeenCalled();
-  });
-
-  it("supports keyboard-hold voice recording and preserves draft text on transcription failure", async () => {
-    mockVoiceRecorder();
-    const onShortcutSend = vi.fn();
-    const onShortcutTranscribe = vi.fn(async () => "shortcut voice");
-    render(<ThreadComposer onSend={onShortcutSend} onTranscribeAudio={onShortcutTranscribe} placeholder="Type your message..." />);
-    const voiceButton = screen.getByRole("button", { name: "Voice input" });
-    expect(voiceButton).not.toHaveAttribute("title");
-    expect(voiceButton).toHaveAttribute("aria-keyshortcuts", "Control+Shift+D");
-    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.keyUp(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    await waitFor(() => expect(onShortcutTranscribe).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveValue("shortcut voice"));
-    expect(onShortcutSend).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    mockVoiceRecorder();
-    const onFailSend = vi.fn();
-    const onFailTranscribe = vi.fn(async () => { throw new Error("not_configured"); });
-    render(<ThreadComposer onSend={onFailSend} onTranscribeAudio={onFailTranscribe} placeholder="Type your message..." />, { wrapper: ToastProvider });
-    const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "draft" } });
-    fireEvent.keyDown(window, { key: "D", code: "KeyD", ctrlKey: true, shiftKey: true });
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    await waitFor(() => expect(screen.getByText("Configure a transcription provider first.")).toBeInTheDocument());
-    expect(input).toHaveValue("draft");
-    expect(onFailSend).not.toHaveBeenCalled();
-  });
-
-  it("transcribes audio even when waveform samples are silent or AudioContext is suspended", async () => {
-    for (const [state, text] of [["running", "quiet voice"], ["suspended", "voice text"]] as const) {
-      resetComposerTest();
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-      try {
-        mockVoiceRecorder();
-        mockVoiceAudioInput(128, state);
-        const onTranscribeAudio = vi.fn(async () => text);
-        render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onTranscribeAudio} placeholder="Type your message..." />);
-        fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-        expect(screen.getByLabelText("Recording 0:00")).toBeInTheDocument();
-        await act(async () => { await vi.advanceTimersByTimeAsync(1_150); });
-        expect(screen.queryByText("No microphone input detected."), state).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-        vi.useRealTimers();
-        await waitFor(() => expect(onTranscribeAudio, state).toHaveBeenCalledTimes(1));
-        expect(screen.getByDisplayValue(text), state).toBeInTheDocument();
-      } finally {
-        vi.useRealTimers();
-      }
-    }
-  });
-});
-
-describe("session composer drafts", () => {
-  it("cancels active or transcribing voice input via button/Escape, disables Mic offline, and cleans up pending getUserMedia on unmount", async () => {
-    const { stopTrack } = mockVoiceRecorder();
-    const onTranscribe = vi.fn(async () => "should not arrive");
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onTranscribe} />, { wrapper: ToastProvider });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument();
-    expect(stopTrack).toHaveBeenCalled();
-    expect(onTranscribe).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    mockVoiceRecorder();
-    let finishTranscribe!: (text: string) => void;
-    const onSlowTranscribe = vi.fn(() => new Promise<string>((resolve) => { finishTranscribe = resolve; }));
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onSlowTranscribe} />, { wrapper: ToastProvider });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
-    advanceVoiceCapture();
-    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-    expect(await screen.findByRole("button", { name: "Transcribing" })).toBeDisabled();
-    await waitFor(() => expect(onSlowTranscribe).toHaveBeenCalledTimes(1));
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Voice input" })).toBeEnabled());
-    await act(async () => { finishTranscribe("late transcript"); });
-    expect(screen.getByLabelText("Message input")).toHaveValue("");
-
-    resetComposerTest();
-    const { getUserMedia } = mockVoiceRecorder();
-    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "offline")} connectionOffline />, { wrapper: ToastProvider });
-    expect(screen.getByRole("button", { name: "Voice input" })).toBeDisabled();
-    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    expect(getUserMedia).not.toHaveBeenCalled();
-
-    resetComposerTest();
-    mockVoiceRecorder();
-    const pendingStop = vi.fn();
-    let resolveMedia!: (stream: MediaStream) => void;
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: vi.fn(() => new Promise<MediaStream>((resolve) => { resolveMedia = resolve; })),
-      },
-    });
-    const pendingView = render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "late")} />);
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-    pendingView.unmount();
-    await act(async () => {
-      resolveMedia({ getTracks: () => [{ stop: pendingStop }] } as unknown as MediaStream);
-    });
-    expect(pendingStop).toHaveBeenCalledTimes(1);
-  });
-
-  it("gates Ctrl+Shift+D behind open dialogs, hidden split panes, and active-pane vs subagent composer ownership", async () => {
-    const { getUserMedia } = mockVoiceRecorder();
-    const onMainTranscribe = vi.fn(async () => "main");
-    const onHiddenTranscribe = vi.fn(async () => "hidden");
-    const onSubagentTranscribe = vi.fn(async () => "subagent");
-    render(
-      <div>
-        <div role="dialog" aria-label="Open modal">Modal content</div>
-        <div data-active-composer="true">
-          <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onMainTranscribe} inputAriaLabel="Main input" />
-        </div>
-        <div hidden aria-hidden="true">
-          <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onHiddenTranscribe} inputAriaLabel="Hidden input" />
-        </div>
-        <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onSubagentTranscribe} inputAriaLabel="Subagent input" autoFocus={false} />
-      </div>,
-    );
-    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    expect(getUserMedia).not.toHaveBeenCalled();
-
-    screen.getByRole("dialog", { name: "Open modal" }).remove();
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
-    expect(await screen.findAllByLabelText("Recording 0:00")).toHaveLength(1);
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument());
-
-    const subagentInput = screen.getByLabelText("Subagent input");
-    subagentInput.focus();
-    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
-    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
-    expect(await screen.findAllByLabelText("Recording 0:00")).toHaveLength(1);
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument());
   });
 });

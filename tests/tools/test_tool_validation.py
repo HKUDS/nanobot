@@ -368,9 +368,11 @@ def test_type_union_nullable_and_strict_type_validation() -> None:
     assert StringSchema(nullable=True, enum=["fast", None]).validate_value(None) == []
 
 
-def test_exec_extract_absolute_paths_cases() -> None:
-    assert ExecTool._extract_absolute_paths(r"type C:\user\workspace\txt") == [r"C:\user\workspace\txt"]
-    assert ExecTool._extract_absolute_paths("dir E:\\") == ["E:\\"]
+def test_exec_extract_absolute_paths_cases(monkeypatch) -> None:
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.agent.tools.shell._IS_WINDOWS", True)
+        assert ExecTool._extract_absolute_paths(r"type C:\user\workspace\txt") == [r"C:\user\workspace\txt"]
+        assert ExecTool._extract_absolute_paths("dir E:\\") == ["E:\\"]
     assert "/bin/python" not in ExecTool._extract_absolute_paths(".venv/bin/python script.py")
     assert ExecTool._extract_absolute_paths(
         'curl -s -o /dev/null -w "%{http_code}" https://www.google.com'
@@ -485,6 +487,7 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
             return isinstance(other, FakeWindowsPath) and self.raw.lower() == other.raw.lower()
 
     with monkeypatch.context() as mp:
+        mp.setattr(shell_mod, "_IS_WINDOWS", True)
         mp.setattr(shell_mod, "Path", FakeWindowsPath)
         win_err = tool._guard_command("dir E:\\", "E:\\workspace")
         assert win_err is not None

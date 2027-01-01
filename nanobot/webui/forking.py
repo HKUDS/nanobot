@@ -46,10 +46,13 @@ async def create_webui_chat_fork(
     before_user_index: int,
     title: str | None = None,
 ) -> tuple[str, str] | None:
-    new_id = str(uuid.uuid4())
     source_key = webui_session_key(source_chat_id)
+    identity = session_manager.state.peek_identity(source_key)
+    if identity is not None and not identity.policy.persist:
+        return None
     if await session_manager.state.is_private(source_key):
         return None
+    new_id = str(uuid.uuid4())
     target_key = webui_session_key(new_id)
     label = " ".join(strip_think(title or "").split())
     forked = await session_manager.state.fork(

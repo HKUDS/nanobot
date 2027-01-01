@@ -93,7 +93,7 @@ starlette==1.10.0
 tiktoken==0.14.0
 truststore==0.10.5
 tuf==7.0.1
-typer==0.29.3
+typer==0.33.0
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 tzdata==2026.6

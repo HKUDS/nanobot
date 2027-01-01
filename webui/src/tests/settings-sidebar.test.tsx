@@ -39,6 +39,28 @@ describe("settings-sidebar", () => {
       onBackToChat={() => {}} {...props} />;
   }
 
+  describe("Devices navigation", () => {
+    installSettingsViewTestHooks();
+
+    it.each([false, true])("offers Devices only for a capable gateway (mobile: %s)", async mobile => {
+      if (mobile) mockMobileMedia();
+      const options = { initialSection: "runtime" as const, initialSettings: settingsPayload() };
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const open = async () => {
+        if (mobile) await user.click(screen.getByRole("button", { name: "Settings: System" }));
+        await screen.findByRole(mobile ? "menuitem" : "button", { name: "System" });
+      };
+      const entry = () => screen.queryByRole(mobile ? "menuitem" : "button", { name: "Devices" });
+      renderSettingsView(options);
+      await open();
+      expect(entry()).toBeNull();
+      cleanup();
+      renderSettingsView({ ...options, webuiCapabilities: ["webui.mobile-devices.v1"] });
+      await open();
+      expect(entry()).toBeVisible();
+    });
+  });
+
   describe("Stop the current gateway from settings", () => {
     installSettingsViewTestHooks();
 

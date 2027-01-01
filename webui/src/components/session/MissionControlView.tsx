@@ -38,17 +38,7 @@ import {
   SplitGroupBadge,
   SubtlePinMark,
 } from "@/components/session/SessionVisuals";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  compactAlert,
-} from "@/components/ui/alert-dialog";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1184,22 +1174,15 @@ function ArchivedTopics({ model }: { model: Controller }) {
 function BatchDeleteDialog({ batch }: { batch: Controller["batch"] }) {
   const { t } = useTranslation();
   return (
-    <AlertDialog open={batch.deleteCount > 0} onOpenChange={open => { if (!open) batch.dismissDelete(); }}>
-      <AlertDialogContent className={compactAlert.content}>
-        <AlertDialogHeader className={compactAlert.header}>
-          <AlertDialogTitle className={compactAlert.title}>
-            {t("missionControl.deleteConfirmTitleMany", { count: batch.deleteCount })}
-          </AlertDialogTitle>
-          <AlertDialogDescription className="text-ui">{t("missionControl.deleteConfirmDescriptionMany")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className={compactAlert.footer}>
-          <AlertDialogCancel className={compactAlert.cancel}>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction className={compactAlert.destructive} onClick={batch.confirmDelete}>
-            {t("chat.delete")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <CompactConfirmation
+      open={batch.deleteCount > 0}
+      title={t("missionControl.deleteConfirmTitleMany", { count: batch.deleteCount })}
+      description={t("missionControl.deleteConfirmDescriptionMany")}
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("chat.delete")}
+      onDismiss={batch.dismissDelete}
+      onConfirm={batch.confirmDelete}
+    />
   );
 }
 

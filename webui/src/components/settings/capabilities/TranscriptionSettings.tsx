@@ -1,8 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DEFAULT_TRANSCRIPTION_SETTINGS, limits, transcriptionNumbersValid } from "@/application/settings/editors/capabilities";
-import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
-import { NumberInput, SettingsInput, RestartSettingsFooter, SettingsRow } from "@/components/settings/shared/SettingsControls";
+import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/application/settings/editors/capabilities";
+import { SettingsInput, RestartSettingsFooter, SettingsRow } from "@/components/settings/shared/SettingsControls";
 import type { TranscriptionSettingsUpdate } from "@/lib/types";
 import { MediaGroup, useCapabilityForm, type MediaCapability } from "./CapabilityForm";
 
@@ -44,7 +43,7 @@ function TranscriptionLanguageInput({ value, onChange }: { value: string; onChan
 export function TranscriptionSettings(props: MediaCapability<TranscriptionSettingsUpdate>) {
   const { t } = useTranslation();
   const { form, settings } = props;
-  const { select, change, events, footer } = useCapabilityForm(props, transcriptionNumbersValid(form));
+  const { select, change, events, footer } = useCapabilityForm(props);
   const { providers } = settings.transcription ?? DEFAULT_TRANSCRIPTION_SETTINGS;
   const selected = providers.find((provider) => provider.name === form.provider) ?? providers[0];
 
@@ -60,16 +59,6 @@ export function TranscriptionSettings(props: MediaCapability<TranscriptionSettin
         description={t("settings.help.transcriptionLanguage", "Optional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean.")}>
         <TranscriptionLanguageInput value={form.language} onChange={(language) => change({ language })} />
       </SettingsRow>
-      <SettingsAdvancedOptions openSignal={props.advancedOpenSignal}>
-        <SettingsRow targetId="voice:duration" title={t("settings.rows.voiceDuration", "Maximum duration (seconds)")}>
-          <NumberInput value={form.maxDurationSec} min={1} max={limits.maxDurationSec} suffix="s"
-            onChange={(maxDurationSec) => change({ maxDurationSec })} />
-        </SettingsRow>
-        <SettingsRow targetId="voice:upload" title={t("settings.rows.voiceUpload", "Maximum upload size (MB)")}>
-          <NumberInput value={form.maxUploadMb} min={1} max={limits.maxUploadMb} suffix="MB"
-            onChange={(maxUploadMb) => change({ maxUploadMb })} />
-        </SettingsRow>
-      </SettingsAdvancedOptions>
     </MediaGroup>
   </section>;
 }

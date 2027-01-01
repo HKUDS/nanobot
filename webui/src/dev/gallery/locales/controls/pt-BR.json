@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Configurações de transcrição",
-    "description": "Ative a transcrição, edite modelo, idioma e limites de duração e tamanho de envio; experimente o salvamento automático.",
+    "description": "Ative a transcrição de mensagens de voz dos canais de chat. Escolha o provedor, o modelo e o idioma e teste o salvamento automático.",
     "options": "settings fornece informações do provedor; o pai gerencia form e os callbacks de salvamento."
   },
   "safety": {

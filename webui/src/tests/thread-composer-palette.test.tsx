@@ -446,7 +446,7 @@ describe("ThreadComposer", () => {
   it("renders hero/thread composer styles and intrinsic model preset labels", () => {
     render(<ThreadComposer onSend={vi.fn()} modelLabel="claude-opus-4-5" placeholder="Ask anything..." variant="hero" />);
     expect(screen.getByText("claude-opus-4-5")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     const heroInput = screen.getByPlaceholderText("Ask anything...");
     expect(heroInput.className).toContain("min-h-[78px]");
     expect(heroInput.className).toContain("text-composer");

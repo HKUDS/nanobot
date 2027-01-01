@@ -21,7 +21,7 @@ from nanobot.webui.channel_history import (
     channel_replay_identity,
     external_session_title,
 )
-from nanobot.webui.http_utils import bearer_token, read_bounded_json_body, trusted_proxy_peer
+from nanobot.webui.http_utils import read_bounded_json_body, trusted_proxy_peer
 from nanobot.webui.metadata import WEBUI_SYSTEM_COMMAND_TURN_PREFIX
 from nanobot.webui.session_identity import (
     WEBUI_SESSION_STORAGE_PREFIX,
@@ -315,7 +315,7 @@ class SessionSearchHTTP:
         try:
             if request.method != 'POST':
                 raise web.HTTPMethodNotAllowed(request.method, ['POST'])
-            if not (self.tokens.valid_api_token(bearer_token(request.headers))
+            if not (self.tokens.check_body_token(request)
                     or trusted_proxy_peer(request.remote, request.headers, self.config)):
                 raise web.HTTPUnauthorized()
             if self.sessions is None:

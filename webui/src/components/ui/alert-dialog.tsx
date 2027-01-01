@@ -1,4 +1,4 @@
-import { forwardRef, type HTMLAttributes } from "react";
+import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
 import * as Alert from "@radix-ui/react-alert-dialog";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
@@ -43,4 +43,39 @@ export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDi
 
 export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn(modalFooter, className)} {...props} />;
+}
+
+export function CompactConfirmation({
+  open, onDismiss, title, description, children, cancelLabel, confirmLabel, onConfirm,
+  destructive = true, disabled, onCloseAutoFocus,
+}: {
+  open: boolean;
+  onDismiss: () => void;
+  title: string;
+  description: string;
+  children?: ReactNode;
+  cancelLabel: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+  onCloseAutoFocus?: Alert.AlertDialogContentProps["onCloseAutoFocus"];
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={next => { if (!next) onDismiss(); }}>
+      <AlertDialogContent className={compactAlert.content} onCloseAutoFocus={onCloseAutoFocus}>
+        <AlertDialogHeader className={compactAlert.header}>
+          <AlertDialogTitle className={compactAlert.title}>{title}</AlertDialogTitle>
+          <AlertDialogDescription className="text-ui">{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {children}
+        <AlertDialogFooter className={compactAlert.footer}>
+          <AlertDialogCancel className={compactAlert.cancel}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogAction className={destructive ? compactAlert.destructive : undefined} disabled={disabled} onClick={onConfirm}>
+            {confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }

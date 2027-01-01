@@ -1088,6 +1088,8 @@ describe("NanobotClient", () => {
     const pairing = vi.fn();
     client.onPairingChange(() => { throw new Error("view failed"); });
     const unsubPairing = client.onPairingChange(pairing);
+    const mobile = vi.fn();
+    const unsubMobile = client.onMobileDevicesChanged(mobile);
     const runtimeModel = vi.fn();
     client.onRuntimeModelUpdate(runtimeModel);
     const chatModel = vi.fn();
@@ -1106,6 +1108,12 @@ describe("NanobotClient", () => {
     socket.fakeMessage({ event: "pairing_changed" });
     expect(pairing).toHaveBeenCalledTimes(1);
     expect(pairing).toHaveBeenCalledWith();
+    expect(mobile).not.toHaveBeenCalled();
+    socket.fakeMessage({ event: "mobile_devices_changed" });
+    expect(mobile).toHaveBeenCalledWith();
+    unsubMobile();
+    socket.fakeMessage({ event: "mobile_devices_changed" });
+    expect(mobile).toHaveBeenCalledTimes(1);
     unsubPairing();
     socket.fakeMessage({ event: "pairing_changed" });
     expect(pairing).toHaveBeenCalledTimes(1);
@@ -1514,51 +1522,19 @@ describe("NanobotClient", () => {
     }
   });
 
-  it("does not upload expired audio or run a timed-out silent command when the socket opens", async () => {
+  it("does not run a timed-out silent command when the socket opens", async () => {
     const client = createClient();
     client.connect();
-    const audio = expect(client.transcribeAudio("data:audio/webm;base64,AAAA", { timeoutMs: 20 })).rejects.toThrow("timed out");
     const command = expect(client.sendSystemCommand("chat", "/model fast", { timeoutMs: 20 })).rejects.toThrow("timed out");
     client.sendMessage("chat", "keep me");
     await vi.advanceTimersByTimeAsync(20);
-    await Promise.all([audio, command]);
+    await command;
     const socket = lastSocket();
     socket.fakeOpen();
     expect(socket.sent.map(raw => JSON.parse(raw))).toEqual([
       { type: "attach", chat_id: "chat" },
       expect.objectContaining({ type: "message", content: "keep me" }),
     ]);
-    client.close();
-  });
-
-  it("handles audio transcription requests, results outside chat dispatch, errors, and socket close", async () => {
-    const client = createClient();
-    const handler = vi.fn();
-    client.onChat("chat-a", handler);
-    client.connect();
-    const socket = lastSocket();
-    socket.fakeOpen();
-
-    const promise = client.transcribeAudio("data:audio/webm;base64,AAAA", { durationMs: 1234, timeoutMs: 1_000 });
-    const frame = JSON.parse(socket.sent.at(-1)!);
-    expect(frame).toMatchObject({
-      type: "transcribe_audio",
-      data_url: "data:audio/webm;base64,AAAA",
-      duration_ms: 1234,
-    });
-    expect(typeof frame.request_id).toBe("string");
-    socket.fakeMessage({ event: "transcription_result", request_id: frame.request_id, text: "hello from voice" });
-    await expect(promise).resolves.toBe("hello from voice");
-    expect(handler).not.toHaveBeenCalled();
-
-    const errored = client.transcribeAudio("data:audio/webm;base64,AAAA", { timeoutMs: 1_000 });
-    const errorFrame = JSON.parse(socket.sent.at(-1)!);
-    socket.fakeMessage({ event: "transcription_error", request_id: errorFrame.request_id, detail: "not_configured" });
-    await expect(errored).rejects.toThrow("not_configured");
-
-    const dropped = client.transcribeAudio("data:audio/webm;base64,BBBB", { timeoutMs: 1_000 });
-    socket.close();
-    await expect(dropped).rejects.toThrow("socket closed");
     client.close();
   });
 
@@ -2254,12 +2230,12 @@ describe("NanobotClient", () => {
       client.connect();
       const socket = lastSocket();
       socket.fakeOpen();
-      client.sendMessage("chat-before-audio", "question", undefined, { turnId: "turn-before-audio" });
-      const transcription = client.transcribeAudio("data:audio/webm;base64,AAAA");
+      client.sendMessage("active-chat", "question", undefined, { turnId: "active-turn" });
+      const creation = client.newChat();
       socket.fakeCloseWithCode(1009);
-      await expect(transcription).rejects.toThrow("socket closed");
+      await expect(creation).rejects.toThrow("socket closed");
       expect(errors).toEqual([{ kind: "message_too_big" }]);
-      expect(client.hasUnsettledRun("chat-before-audio")).toBe(true);
+      expect(client.hasUnsettledRun("active-chat")).toBe(true);
       client.close();
     }
   });

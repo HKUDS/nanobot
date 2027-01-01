@@ -15,10 +15,7 @@ import { ProxySettingsControl } from "@/components/settings/shared/ProxySettings
 import { RestartRequiredNotice, SettingsSectionTitle } from "@/components/settings/shared/SettingsControls";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
-} from "@/components/ui/alert-dialog";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -808,6 +805,25 @@ function parseImportDiff(source: string, presets: McpPresetInfo[] | undefined): 
   } catch { return null; }
 }
 
+function ImportServerNames({ names, overwrite }: { names: string[]; overwrite?: boolean }) {
+  const { t } = useTranslation();
+  if (!names.length) return null;
+  return (
+    <div className={cn("space-y-1.5", overwrite ? "text-destructive" : "text-foreground")}>
+      <p className="text-ui-label font-semibold">
+        {t(overwrite ? "settings.mcp.importOverwriteHeading" : "settings.mcp.importAddHeading", { count: names.length })}
+      </p>
+      <ul className="flex flex-wrap gap-1.5">
+        {names.map(name => (
+          <li key={name} className={cn("rounded-control px-2 py-0.5 font-mono text-ui-label", overwrite ? "bg-destructive/10" : "bg-muted")}>
+            {name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function McpCustomServerPanel({
   mcpPresets, customMcpForm: form, mcpConfigImport: configImport, mcpActionKey,
   onCustomMcpFormChange, onMcpConfigImportChange, onSaveCustomMcp, onImportMcpConfig, onConfigureProxy,
@@ -818,8 +834,9 @@ function McpCustomServerPanel({
   const headersHelpId = useId();
   const [activeMode, setActiveMode] = useState<"custom" | "import" | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [importPreview, setImportPreview] = useState<McpImportDiff | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const importDiff = useMemo(() => parseImportDiff(configImport, mcpPresets?.presets), [configImport, mcpPresets?.presets]);
+  const overwrites = !!importDiff?.overwritten.length;
   const remote = form.transport !== "stdio";
   const busy = hasActionPrefix(mcpActionKey, "custom:");
   const importBusy = hasActionKey(mcpActionKey, "import");
@@ -978,7 +995,7 @@ function McpCustomServerPanel({
             {editor("import", t("settings.mcp.configImport", "Import mcp.json"), '{"mcpServers":{"docs":{"command":"npx","args":["-y","docs-mcp"]}}}')}
             <SettingsSaveButton
               size="sm"
-              onSave={() => { if (importDiff) setImportPreview(importDiff); }}
+              onSave={() => setPreviewOpen(true)}
               disabled={importBusy}
               reason={!importDiff && t("settings.mcp.enterImportConfig", "Enter a JSON configuration with at least one MCP server.")}
               className="h-9 shrink-0 rounded-full px-4 text-[12.5px] font-semibold"
@@ -989,73 +1006,22 @@ function McpCustomServerPanel({
           </div>
         </div>
       </AnimatedPresencePanel>
-      <AlertDialog open={importPreview !== null} onOpenChange={open => { if (!open && !importBusy) setImportPreview(null); }}>
-        <AlertDialogContent className={compactAlert.content}>
-          <AlertDialogHeader className={compactAlert.header}>
-            <AlertDialogTitle className={compactAlert.title}>
-              {t("settings.mcp.importConfirmTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-ui">
-              {importPreview?.overwritten.length
-                ? t("settings.mcp.importConfirmOverwriteDescription")
-                : t("settings.mcp.importConfirmAddDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {importPreview && (
-            <div className="max-h-56 space-y-3 overflow-y-auto">
-              {importPreview.overwritten.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-ui-label font-semibold text-destructive">
-                    {t("settings.mcp.importOverwriteHeading", { count: importPreview.overwritten.length })}
-                  </p>
-                  <ul className="flex flex-wrap gap-1.5">
-                    {importPreview.overwritten.map(name => (
-                      <li key={name}>
-                        <code className="inline-block rounded-control bg-destructive/10 px-2 py-0.5 font-mono text-ui-label text-destructive">
-                          {name}
-                        </code>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {importPreview.added.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-ui-label font-semibold text-foreground">
-                    {t("settings.mcp.importAddHeading", { count: importPreview.added.length })}
-                  </p>
-                  <ul className="flex flex-wrap gap-1.5">
-                    {importPreview.added.map(name => (
-                      <li key={name}>
-                        <code className="inline-block rounded-control bg-muted px-2 py-0.5 font-mono text-ui-label text-foreground">
-                          {name}
-                        </code>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-          <AlertDialogFooter className={compactAlert.footer}>
-            <AlertDialogCancel className={compactAlert.cancel} disabled={importBusy}>
-              {t("settings.actions.cancel", "Cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className={importPreview?.overwritten.length ? compactAlert.destructive : undefined}
-              disabled={importBusy}
-              onClick={() => {
-                setImportPreview(null);
-                onImportMcpConfig();
-              }}
-            >
-              {importPreview?.overwritten.length
-                ? t("settings.mcp.importConfirmOverwriteAction")
-                : t("settings.mcp.importConfig", "Import")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <CompactConfirmation
+        open={previewOpen && !!importDiff}
+        title={t("settings.mcp.importConfirmTitle")}
+        description={t(overwrites ? "settings.mcp.importConfirmOverwriteDescription" : "settings.mcp.importConfirmAddDescription")}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t(overwrites ? "settings.mcp.importConfirmOverwriteAction" : "settings.mcp.importConfig")}
+        destructive={overwrites}
+        disabled={importBusy}
+        onDismiss={() => setPreviewOpen(false)}
+        onConfirm={onImportMcpConfig}
+      >
+        {importDiff && <div className="max-h-56 space-y-3 overflow-y-auto">
+          <ImportServerNames names={importDiff.overwritten} overwrite />
+          <ImportServerNames names={importDiff.added} />
+        </div>}
+      </CompactConfirmation>
     </section>
   );
 }

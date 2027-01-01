@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Ustawienia transkrypcji",
-    "description": "Włącz lub wyłącz transkrypcję. Zmień model, język, maksymalny czas nagrania i limit rozmiaru przesyłanego pliku. Wypróbuj automatyczny zapis.",
+    "description": "Włącz lub wyłącz transkrypcję wiadomości głosowych z kanałów czatu. Wybierz dostawcę, model i język, a następnie wypróbuj automatyczny zapis.",
     "options": "Właściwość settings zawiera informacje o dostawcy. Komponent nadrzędny zarządza stanem formularza (form) i funkcjami zapisu."
   },
   "safety": {

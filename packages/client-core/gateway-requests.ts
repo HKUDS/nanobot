@@ -8,13 +8,10 @@ type ChatRequest =
 
 export type GatewayRequest = (
   | ChatRequest
-  | { type: "transcribe_audio"; data_url: string; duration_ms?: number }
   | { type: "webui_request"; action: string; payload: Record<string, unknown> }
 ) & { request_id: string };
 
 export type GatewayReply =
-  | { event: "transcription_result"; request_id: string; text: string }
-  | { event: "transcription_error"; request_id?: string; detail?: string; provider?: string }
   | { event: "webui_response"; request_id: string; ok: true; result: unknown }
   | { event: "webui_response"; request_id: string; ok: false; error: { status: number; message: string } };
 
@@ -43,7 +40,7 @@ const connectionOnly = new Set(["gateway.stop", "attachment.inspect", "temporary
 const chatNames = { new_chat: "newChat", new_temporary_chat: "newTemporaryChat", fork_chat: "forkChat" };
 
 interface Pending {
-  kind: "chat" | "audio" | "mutation";
+  kind: "chat" | "mutation";
   frame: string;
   replayable: boolean;
   sent: boolean;
@@ -74,12 +71,6 @@ export class GatewayRequests {
     return true;
   }
 
-  transcribeAudio(dataUrl: string, options?: { durationMs?: number; timeoutMs?: number }): Promise<string> {
-    return this.start({
-      type: "transcribe_audio", request_id: this.host.requestId(), data_url: dataUrl, duration_ms: options?.durationMs,
-    }, options?.timeoutMs ?? 120_000, () => new Error("transcription timed out"));
-  }
-
   requestMutation<T>(action: string, payload: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<T> {
     if (!this.connection.writableSession) {
       return Promise.reject(new WebUIMutationError(503, "WebUI connection is not open"));
@@ -91,7 +82,7 @@ export class GatewayRequests {
   private start<T>(request: GatewayRequest, timeoutMs: number, timeout: (sent: boolean) => Error): Promise<T> {
     if (this.connection.intentionallyClosed) return Promise.reject(new Error("socket closed"));
     const id = request.request_id;
-    const kind = request.type === "webui_request" ? "mutation" : request.type === "transcribe_audio" ? "audio" : "chat";
+    const kind = request.type === "webui_request" ? "mutation" : "chat";
     return new Promise<T>((resolve, reject) => {
       let frame: string;
       try {
@@ -161,20 +152,13 @@ export class GatewayRequests {
 
   reply(reply: GatewayReply) {
     const id = reply.request_id;
-    if (!id) return;
     const pending = this.pending.get(id);
-    if (!pending?.sent) return;
-    if (reply.event === "webui_response") {
-      if (pending.kind !== "mutation") return;
-      if (reply.ok) this.finish(id, undefined, reply.result);
-      else this.finish(id, new WebUIMutationError(
-        Number.isFinite(reply.error?.status) ? reply.error.status : 500,
-        reply.error?.message || "WebUI mutation failed",
-      ));
-    } else if (pending.kind === "audio") {
-      if (reply.event === "transcription_result") this.finish(id, undefined, reply.text);
-      else this.finish(id, new Error(reply.detail || "error"));
-    }
+    if (!pending?.sent || pending.kind !== "mutation") return;
+    if (reply.ok) this.finish(id, undefined, reply.result);
+    else this.finish(id, new WebUIMutationError(
+      Number.isFinite(reply.error?.status) ? reply.error.status : 500,
+      reply.error?.message || "WebUI mutation failed",
+    ));
   }
 
   private finish(id: string, error?: Error, result?: unknown) {

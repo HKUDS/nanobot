@@ -24,19 +24,15 @@ test("matching IDs on different clients and responses of the wrong kind never cr
   const a = setup(), b = setup();
   const write = a.requests.requestMutation("sessions.archive");
   const chat = b.requests.createChat({ type: "new_chat" });
-  const voice = b.requests.transcribeAudio("audio");
   expect(a.sent[0].request_id).toBe(b.sent[0].request_id);
   const response = { event: "webui_response", request_id: "1", ok: true, result: "saved" };
   b.requests.reply(response);
-  b.requests.reply({ event: "transcription_error", detail: "missing id" });
-  b.requests.reply({ event: "transcription_result", request_id: "1", text: "wrong" });
-  expect(b.requests.attached("2", "wrong")).toBe(false);
-  b.requests.reply({ event: "transcription_result", request_id: "2", text: "spoken" });
+  expect(a.requests.attached("1", "wrong")).toBe(false);
   expect(b.requests.attached("1", "created")).toBe(true);
   expect(b.requests.attached("1", "duplicate")).toBe(false);
   expect(a.timers[0].cancel).not.toHaveBeenCalled();
   a.requests.reply(response);
-  await expect(Promise.all([write, chat, voice])).resolves.toEqual(["saved", "created", "spoken"]);
+  await expect(Promise.all([write, chat])).resolves.toEqual(["saved", "created"]);
   for (const { cancel } of [...a.timers, ...b.timers]) expect(cancel).toHaveBeenCalledTimes(1);
 });
 
@@ -60,10 +56,10 @@ test("encoding and write failures leave nothing to replay", async () => {
   const { requests, timers, connection, sent } = setup();
   await expect(requests.requestMutation("sidebar.update", { n: 1n })).rejects.toMatchObject({ status: 503 });
   expect(timers).toHaveLength(0);
-  const audio = requests.transcribeAudio("audio");
+  const chat = requests.createChat({ type: "new_chat" });
   const write = requests.requestMutation("sidebar.update");
   requests.disconnected(true);
-  await expect(audio).rejects.toThrow("socket closed");
+  await expect(chat).rejects.toThrow("socket closed");
   const failedSend = mock(() => false);
   connection.send = failedSend;
   requests.opened();
