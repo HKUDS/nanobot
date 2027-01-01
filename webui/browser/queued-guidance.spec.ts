@@ -10,12 +10,6 @@ async function queue(page: Page, text = "Confirm this instruction") {
   await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText(text);
 }
 
-async function confirmWaitingMessage(page: Page) {
-  await page.getByRole("textbox", { name: "Message input", exact: true }).press("Enter");
-  await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
-  await page.getByRole("button", { name: "Send now", exact: true }).click();
-}
-
 test("queued drafts follow persistence, keyboard, topic-switch, history, and legacy delivery rules", async ({ context }) => {
   const withFreshPage = async (fn: (page: Page) => Promise<void>) => {
     const page = await context.newPage();
@@ -38,7 +32,7 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await page.goto(`${fixture}&complete`);
     await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
-    await confirmWaitingMessage(page);
+    await page.getByRole("textbox", { name: "Message input", exact: true }).press("Enter");
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction"}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -53,7 +47,7 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
-    await confirmWaitingMessage(page);
+    await page.keyboard.press("Enter");
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -71,7 +65,7 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await input.press("Backspace");
     await input.press("Backspace");
     await expect(input).toHaveValue("");
-    await confirmWaitingMessage(page);
+    await input.press("Enter");
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -82,7 +76,7 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await page.getByRole("button", { name: "Switch topic" }).click();
     await page.getByRole("button", { name: "Switch topic" }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
-    await confirmWaitingMessage(page);
+    await page.getByRole("textbox", { name: "Message input", exact: true }).press("Enter");
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });

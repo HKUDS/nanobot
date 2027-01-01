@@ -493,6 +493,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
     if (plain && hasCoarsePointer) return;
     e.preventDefault();
+    if (plain && queuedPrompt && !value && !images.length) {
+      if (!e.repeat) queue.send(queuedPrompt);
+      return;
+    }
     if (e.repeat && (canQueueGuidance || requiresModelSetup)) return;
     submit();
   };
