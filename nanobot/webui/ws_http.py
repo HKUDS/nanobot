@@ -47,7 +47,6 @@ from nanobot.webui.channel_history import (
 from nanobot.webui.file_preview import (
     WebUIFilePreviewError,
     file_preview_availability_payload,
-    file_preview_payload,
     file_reference_payload,
 )
 from nanobot.webui.gateway_tokens import GatewayTokenStore, token_response_payload
@@ -1494,9 +1493,9 @@ class GatewayHTTPHandler:
             elif is_probe:
                 payload = file_preview_availability_payload(path, scope=scope)
             else:
-                payload = file_preview_payload(path, scope=scope)
+                payload = self.media.file_preview(path, scope=scope, session_key=decoded_key)
         except WebUIFilePreviewError as e:
-            if is_probe and not metadata_only and e.status in {400, 403, 404, 413, 415}:
+            if is_probe and not metadata_only and e.status in {400, 403, 404}:
                 return _http_json_response({"available": False}, extra_headers=_NO_STORE_HEADERS)
             return _http_error(e.status, e.message)
         return _http_json_response(

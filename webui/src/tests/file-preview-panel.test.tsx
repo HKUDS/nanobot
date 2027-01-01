@@ -51,6 +51,28 @@ describe("FilePreviewPanel", () => {
   beforeEach(resetScenario);
   afterEach(cleanup);
 
+  it.each(["video", "download"] as const)("opens a signed %s preview and keeps the original download name", async kind => {
+    const name = kind === "video" ? "Demo clip.mp4" : "Source files.zip";
+    const url = "/api/media/signature/payload";
+    const resource = createFilePreviewResource(async path => ({
+      path, display_path: `results/${name}`, project_path: "/workspace", size: 1024, kind, url,
+    }));
+    render(<FilePreviewPanel sessionKey="websocket:a" path={name} token="test" loadPreview={resource.load} />);
+    const link = await screen.findByRole("link", { name: `Download ${name}` });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("download", name);
+    const player = screen.getByTestId("file-preview-panel").querySelector("video");
+    if (kind === "video") {
+      expect(player).toHaveAttribute("src", url);
+      expect(player).toHaveAttribute("controls");
+      expect(player).toHaveAttribute("playsinline");
+      fireEvent.error(player!);
+      expect(link).toBeVisible();
+    } else {
+      expect(player).toBeNull();
+    }
+  });
+
   it("renders raster previews, handles decoding failure, opens the zoomable viewer, and preserves zoom across token renewal", async () => {
     const dataUrl = "data:image/png;base64,example";
     const imagePayload = {
