@@ -5,13 +5,20 @@ internal sealed record RuntimeLayout(
     string PythonDir,
     string PythonBinDir,
     string ToolDir,
-    string BinDir)
+    string LegacyBinDir)
 {
-    public string NanobotExe => Path.Combine(BinDir, "nanobot.exe");
+    // The selected uv slot must stay runnable until a packed replacement is committed.
+    private bool UsesUvLayout { get; } = File.Exists(Path.Combine(LegacyBinDir, "nanobot.exe"));
     public string AppDir => Path.Combine(ToolDir, "nanobot-ai");
-    public string PythonExe => Path.Combine(AppDir, "Scripts", "python.exe");
+    public string BinDir => UsesUvLayout ? LegacyBinDir : AppDir;
+    public string NanobotExe => Path.Combine(BinDir, "nanobot.exe");
+    public string PythonExe => UsesUvLayout
+        ? Path.Combine(AppDir, "Scripts", "python.exe")
+        : Path.Combine(AppDir, "python.exe");
+    public string FactoryJson => Path.Combine(AppDir, "factory.json");
     public string ApplicationMarker => Path.Combine(AppDir, "nanobot-application");
-    public bool IsComplete => File.Exists(NanobotExe) && File.Exists(PythonExe) && File.Exists(ApplicationMarker);
+    public bool IsComplete => File.Exists(NanobotExe) && File.Exists(PythonExe)
+        && File.Exists(FactoryJson) && File.Exists(ApplicationMarker);
 
     public static RuntimeLayout Under(string rootDir) => new(
         rootDir,

@@ -44,7 +44,7 @@ internal sealed class UvBootstrapper
         {
             // A link into an apparently inactive slot would make deletion break the active runtime.
             if (!IsPrivatePath(active.NanobotExe) || !IsPrivatePath(active.PythonExe)
-                || !IsPrivatePath(active.ApplicationMarker)) return;
+                || !IsPrivatePath(active.FactoryJson) || !IsPrivatePath(active.ApplicationMarker)) return;
             foreach (var slot in Directory.EnumerateDirectories(AppPaths.RuntimeReleasesDir, "release-*"))
             {
                 if (!slot.Equals(active.RootDir, StringComparison.OrdinalIgnoreCase)
@@ -53,12 +53,6 @@ internal sealed class UvBootstrapper
                     DeleteDirectoryBestEffort(slot);
             }
 #if NANOBOT_BETA
-            if (!IsPrivatePath(AppPaths.NanobotWheelDir)) return;
-            foreach (var wheel in Directory.EnumerateFiles(AppPaths.NanobotWheelDir, "nanobot_ai-*-py3-none-any.whl"))
-            {
-                if (!Path.GetFileName(wheel).Equals(release.Nanobot.Wheel, StringComparison.OrdinalIgnoreCase))
-                    File.Delete(wheel);
-            }
             if (IsPrivatePath(AppPaths.CacheDir)) DeleteDirectoryBestEffort(AppPaths.CacheDir);
 #endif
         }
@@ -103,15 +97,17 @@ internal sealed class UvBootstrapper
         }
         progress?.Invoke(text => text.ProgressCheckingBundledFiles);
         var release = ReleaseManifest.Current;
-        var wheelPath = ValidateReleaseArtifacts(release);
+        AssertSha256(AppPaths.ConstraintsPath, release.Nanobot.ConstraintsSha256);
+        AssertSha256(AppPaths.UvExe, release.Uv.ExecutableSha256);
 
         var factory = force ? null : InstalledFactory(release);
         if (factory is null)
         {
-            await InstallRuntimeTransactionallyAsync(release, wheelPath, progress, cancellationToken);
+            await InstallRuntimeTransactionallyAsync(release, progress, cancellationToken);
         }
         else
         {
+            VerifyFactory(factory, release.Nanobot);
             progress?.Invoke(text => text.ProgressReusingRuntime);
             await EnsureConfigAsync(cancellationToken, factory);
         }
@@ -141,78 +137,21 @@ internal sealed class UvBootstrapper
     }
 
     private async Task InstallRuntimeTransactionallyAsync(
-        ReleaseManifest release, string wheelPath, Action<Func<TrayStrings, string>>? progress, CancellationToken cancellationToken)
+        ReleaseManifest release, Action<Func<TrayStrings, string>>? progress, CancellationToken cancellationToken)
     {
         var runtimeRelease = "release-" + Guid.NewGuid().ToString("N");
         var layout = RuntimeLayout.Under(Path.Combine(AppPaths.RuntimeReleasesDir, runtimeRelease));
-        var offline = Path.Combine(layout.RootDir, "offline");
         var committed = false;
         try
         {
-            Directory.CreateDirectory(layout.PythonDir);
-            Directory.CreateDirectory(layout.PythonBinDir);
-            Directory.CreateDirectory(layout.ToolDir);
-            Directory.CreateDirectory(layout.BinDir);
-
             var archive = Path.Combine(AppPaths.ResourcesDir, "offline.zip");
             AssertSha256(archive, release.OfflineSha256);
-            progress?.Invoke(text => text.ProgressInstallingPython);
-            ZipFile.ExtractToDirectory(archive, offline);
-            await RunUvCheckedAsync(
-                [
-                    "--no-config",
-                    "--offline",
-                    "python",
-                    "install",
-                    release.PythonVersion,
-                    "--mirror", new Uri(offline).AbsoluteUri,
-                    "--install-dir",
-                    layout.PythonDir,
-                    "--managed-python",
-                    "--no-registry"
-                ],
-                "uv python install",
-                cancellationToken,
-                layout);
-
-            progress?.Invoke(text => text.ProgressUnpackingDependencies);
-            await RunUvCheckedAsync(
-                [
-                    "--no-config", "--offline", "run", "--no-project", "--no-env-file",
-                    "--managed-python", "--no-python-downloads", "--python", release.PythonVersion,
-                    "python", "-I", "-B", "-m", "tarfile", "--filter", "data",
-                    "-e", Path.Combine(offline, "wheels.tar.xz"), offline
-                ],
-                "Unpack bundled wheels",
-                cancellationToken,
-                layout);
-
             progress?.Invoke(text => text.ProgressInstallingNanobot);
-            await RunUvCheckedAsync(
-                [
-                    "--no-config",
-                    "--offline",
-                    "tool",
-                    "install",
-                    "--no-index", "--no-build",
-                    // Stage on the target volume: --no-cache uses %TEMP%, which can force cross-drive copies.
-                    "--cache-dir", Path.Combine(offline, "cache"), "--link-mode", "hardlink",
-                    "--find-links", Path.GetRelativePath(AppPaths.InstallDir, Path.Combine(offline, "wheels")),
-                    "--managed-python",
-                    "--no-python-downloads",
-                    "--python",
-                    release.PythonVersion,
-                    "--constraint",
-                    // ProcessRunner starts in InstallDir; pinned uv splits constraint paths on spaces.
-                    Path.GetRelativePath(AppPaths.InstallDir, AppPaths.ConstraintsPath),
-                    wheelPath + "[api]"
-                ],
-                "uv tool install bundled nanobot-ai",
-                cancellationToken,
-                layout);
+            ZipFile.ExtractToDirectory(archive, layout.AppDir);
 
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Invoke(text => text.ProgressVerifyingInstall);
-            Directory.Delete(offline, recursive: true);
+            VerifyFactory(layout, release.Nanobot);
             File.WriteAllText(layout.ApplicationMarker, string.Empty);
             await VerifyNanobotAsync(layout, cancellationToken);
             progress?.Invoke(text => text.ProgressPreparingSettings);
@@ -418,21 +357,14 @@ internal sealed class UvBootstrapper
         }
     }
 
-    private static string ValidateReleaseArtifacts(ReleaseManifest release)
+    private static void VerifyFactory(RuntimeLayout layout, NanobotRelease expected)
     {
-        var name = release.Nanobot.Wheel;
-        if (!name.StartsWith("nanobot_ai-", StringComparison.OrdinalIgnoreCase)
-            || !name.EndsWith(".whl", StringComparison.OrdinalIgnoreCase)
-            || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        var factory = JsonNode.Parse(File.ReadAllText(layout.FactoryJson));
+        if (!expected.WheelSha256.Equals(StringValue(factory?["wheelSha256"]), StringComparison.OrdinalIgnoreCase)
+            || !expected.ConstraintsSha256.Equals(StringValue(factory?["constraintsSha256"]), StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("The release manifest must name a bundled nanobot-ai wheel.");
+            throw new InvalidDataException("The wheel or constraints hash in factory.json does not match the release manifest.");
         }
-
-        var wheel = Path.Combine(AppPaths.NanobotWheelDir, name);
-        AssertSha256(wheel, release.Nanobot.WheelSha256);
-        AssertSha256(AppPaths.ConstraintsPath, release.Nanobot.ConstraintsSha256);
-        AssertSha256(AppPaths.UvExe, release.Uv.ExecutableSha256);
-        return wheel;
     }
 
     private static void AssertSha256(string path, string expected)
@@ -504,32 +436,6 @@ internal sealed class UvBootstrapper
         }
         obj[key] = value;
         return true;
-    }
-
-    private async Task RunUvCheckedAsync(
-        string[] arguments,
-        string label,
-        CancellationToken cancellationToken,
-        RuntimeLayout runtimeLayout)
-    {
-        // Report the offline install policy without recording filenames or user directories.
-        var policy = arguments.Select(arg => arg switch
-        {
-            "--offline" or "python" or "tool" or "run" or "install" or "--mirror" or "--no-index" or "--find-links" => arg,
-            _ when arg.StartsWith("file:", StringComparison.Ordinal) => "file:",
-            _ => null
-        }).OfType<string>();
-        var result = await _runner.RunAsync(
-            AppPaths.UvExe,
-            arguments,
-            $"{label} ({string.Join(" ", policy)})",
-            cancellationToken,
-            runtimeLayout);
-        if (!result.Success)
-        {
-            throw new InvalidOperationException(
-                $"{label} failed with exit code {result.ExitCode}.{Environment.NewLine}{result.StandardError}");
-        }
     }
 
     private static void DeleteDirectoryBestEffort(string path)

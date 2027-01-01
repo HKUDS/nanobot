@@ -28,7 +28,9 @@ internal static class BrowserHandoffTests
             var layout = RuntimeLayout.Under(root);
             AppPaths.ActiveRuntimeLayout = layout;
             var start = BrowserHandoff.CreateStartInfo(layout);
-            Require(start.FileName == Path.Combine(layout.ToolDir, "nanobot-ai", "Scripts", "python.exe"), "private Python path");
+            Require(start.FileName == Path.Combine(layout.ToolDir, "nanobot-ai", "python.exe"), "private Python path");
+            Require(layout.NanobotExe == Path.Combine(layout.AppDir, "nanobot.exe")
+                && start.Environment["UV_TOOL_BIN_DIR"] == layout.AppDir, "private CLI beside Python");
             Require(start.ArgumentList.SequenceEqual(new[] { "-I", "-S",
                 Path.Combine(layout.ToolDir, "nanobot-ai", "Lib", "site-packages", "nanobot", "cli", "windows_browser.py"), "--serve" }), "isolated helper argv");
             Require(!start.UseShellExecute && start.CreateNoWindow && start.RedirectStandardInput
@@ -38,6 +40,18 @@ internal static class BrowserHandoffTests
             Require(!start.FileName.Contains(Canary) && start.ArgumentList.All(arg => !arg.Contains(Canary))
                 && start.Environment.Values.All(value => value is null || !value.Contains(Canary)), "no URL credentials in argv/environment");
             await ExpectFailure(() => BrowserHandoff.OpenAsync(Addresses[0])); // Missing private helper, no fallback.
+
+            var oldRoot = Path.Combine(root, "previous");
+            var oldCli = Path.Combine(oldRoot, "bin", "nanobot.exe");
+            var oldPython = Path.Combine(oldRoot, "tools", "nanobot-ai", "Scripts", "python.exe");
+            foreach (var path in new[] { oldCli, oldPython })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, string.Empty);
+            }
+            var old = RuntimeLayout.Under(oldRoot);
+            Require(old.NanobotExe == oldCli && BrowserHandoff.CreateStartInfo(old).FileName == oldPython,
+                "previous runtime remains usable before activation");
 
             for (var i = 0; i < Addresses.Length; i++)
                 await FixtureAsync(root, layout, "success-" + i, Addresses[i], false);

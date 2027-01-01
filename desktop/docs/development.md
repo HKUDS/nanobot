@@ -185,24 +185,19 @@ the client PATH and checks selection, cancellation, client-only exit and gateway
 
 ## Runtime Invariant
 
-Both Windows channels stage the standalone Python archive and compatible wheels
-in `offline.zip` at build time. When bumping uv or Python, update the win-x64
-`pythonBuild` date and `pythonSha256` to match uv's CPython download. The build
-uses curl and rechecks cached files by SHA-256. The installer keeps the archive
-for offline repair, not the extracted mirror.
+Both Windows channels build a relocatable runtime on Windows. When bumping uv or
+Python, update the win-x64 `pythonBuild` date and `pythonSha256`. The builder
+rechecks cached downloads by SHA-256 and installs the locked wheels offline.
+Only the pinned interpreter may compile the bytecode in `python312.zip`.
+Keep native extensions and packages that access files by path on disk.
 
-Windows leaves the tray and core wheel uncompressed for NSIS to compress together.
-The WinForms host omits WPF-only components, not the shared .NET runtime. The
-original CPython archive boots first; that private interpreter unpacks the
-dependency wheels from a single XZ stream. Repacking changes ZIP compression,
-not the files in each wheel or its RECORD. Compare `installer_size_bytes` in
-the build summary using the same core lock. This is download size, not disk use.
+The installer keeps `offline.zip` for repair. NSIS compresses the image and tray
+together, so the retained archive takes more disk space than its download size.
+Compare `installer_size_bytes` and installed disk usage with the same core lock.
 
-Test setup with WebView2 present, network disabled and a clean profile.
-Time setup and first window separately. Include a custom installation drive
-different from %TEMP%: uv stages its short-lived cache next to the runtime
-so it can hard-link dependencies. Check the interactive installer's status
-messages as well as unattended setup.
+Test setup with WebView2 present, network disabled and a clean profile. Include
+a custom installation drive different from %TEMP%. Time setup and first usable
+input separately. Check both the interactive installer and unattended setup.
 
 For a beta shell-only patch, keep the original wheel, constraints and offline
 archive unchanged. On a disposable Windows account run
@@ -284,9 +279,7 @@ The following tests rewrite the fixture's configuration and runtime.
 
 For native Windows acceptance, use a previously accepted installer and the
 candidate. Test a clean install into a path with spaces, then upgrade, roll back,
-and upgrade again in place. The Windows package keeps the new wheel and constraints in
-`resources/nanobot/webui` so legacy installers can still find their own wheel
-when reinstalled over the candidate. Bootstrap checks the wheel named by the
-release manifest; it does not pick an older file left by an update.
+and upgrade again in place. Bootstrap checks the image against the release manifest
+and verifies its wheel and constraints hashes before activating a fresh slot.
 A blocked bootstrap must report failure and leave the old runtime usable; the
 successful transitions must preserve settings and workspace data.

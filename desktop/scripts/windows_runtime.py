@@ -1,17 +1,15 @@
-"""Stage an offline uv mirror and wheelhouse for the locked Windows factory runtime."""
+"""Build a relocatable Windows factory from the locked interpreter and wheels."""
 
 import argparse
-import lzma
 import re
+import shutil
 import subprocess
 import tarfile
+import tempfile
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
-from io import BytesIO
 from pathlib import Path
-from zipfile import ZipFile, ZipInfo
 
-from build_core_wheel import store_wheel
 from release_manifest import ROOT, digest, load, require_uv_version, staged_output
 
 
@@ -52,38 +50,41 @@ def fetch(item):
     return name, cached
 
 
-def pack_wheels(archive, wheels):
-    # One solid stream can share a dictionary across wheels, unlike per-file deflate.
-    filters = [{"id": lzma.FILTER_X86}, {"id": lzma.FILTER_LZMA2, "preset": 9}]
-    with (
-        archive.open(ZipInfo("wheels.tar.xz"), "w") as entry,
-        lzma.LZMAFile(entry, "w", filters=filters) as compressed,
-        tarfile.open(fileobj=compressed, mode="w|") as bundle,
-    ):
+def assemble(uv, wheel, constraints, inputs, output):
+    (_, interpreter), *wheels = inputs
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with tarfile.open(interpreter) as bundle:
+            bundle.extractall(root, filter="data")
+        (root / "wheels").mkdir()
         for name, path in wheels:
-            wheel = BytesIO()
-            store_wheel(path, wheel)
-            info = tarfile.TarInfo(name)
-            info.size = wheel.tell()
-            wheel.seek(0)
-            bundle.addfile(info, wheel)
+            shutil.copyfile(path, root / "wheels" / Path(name).name)
+        shutil.copyfile(wheel, root / wheel.name)
+        shutil.copyfile(constraints, root / "constraints.txt")
+
+        def run(*args):
+            subprocess.run([uv, "--no-config", "--offline", *args], cwd=root, check=True)
+
+        run("venv", "--relocatable", "--python", "python/python.exe", "factory")
+        run("pip", "install", "--python", "factory/Scripts/python.exe", "--no-index", "--no-build",
+            "--link-mode", "copy", "--find-links", "wheels", "--constraint", "constraints.txt", wheel.name + "[api]")
+        run("pip", "check", "--python", "factory/Scripts/python.exe")
+        subprocess.run([
+            root / "python/python.exe", "-IB", Path(__file__).with_name("pack_windows.py"), output.resolve(),
+            digest(root / wheel.name), digest(root / "constraints.txt"),
+        ], cwd=root, check=True)
 
 
-def build(uv, output):
-    with (
-        staged_output(output) as temporary,
-        ThreadPoolExecutor(max_workers=6) as pool,
-        ZipFile(temporary, "w") as archive,
-    ):
-        # uv authenticates the original CPython archive before Python is available.
-        (name, python), *wheels = pool.map(fetch, downloads(uv))
-        archive.writestr(ZipInfo(name), python.read_bytes())
-        pack_wheels(archive, wheels)
+def build(uv, output, wheel):
+    with staged_output(output) as temporary, ThreadPoolExecutor(max_workers=6) as pool:
+        inputs = list(pool.map(fetch, downloads(uv)))
+        assemble(uv.resolve(), wheel, ROOT / "artifacts/win-x64/constraints.txt", inputs, temporary)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--uv", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--wheel", required=True, type=Path)
     args = parser.parse_args()
-    build(args.uv, args.output)
+    build(args.uv, args.output, args.wheel)

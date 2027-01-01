@@ -5,7 +5,6 @@ import json
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 from io import BytesIO
@@ -15,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_core_wheel
+import pack_windows
 import prepare_core
 import release_manifest
 import windows_runtime
@@ -489,30 +489,61 @@ class DesktopWheelTests(PackagingTest):
             (cache / expected).write_bytes(content)
             return key, "https://example.invalid", expected
 
+        self.wheel.write_bytes(b"core")
         package = cached(name, wheel.getvalue())
         inputs = [cached("date/python.tar.gz", b"python"), package]
+        def stage(uv, wheel, constraints, verified, output):
+            self.assertEqual([p.read_bytes() for _, p in verified], [b"python", (cache / package[2]).read_bytes()])
+            python = self.root / "python"
+            venv = self.root / "factory"
+            files = {
+                "python/python312.dll": b"dll", "python/python.exe": b"exe", "python/Lib/os.py": b"stdlib",
+                "factory/Scripts/nanobot.exe": b"relative launcher", "factory/pyvenv.cfg": b"local paths",
+                "factory/Lib/site-packages/example/__init__.py": b"x = 1",
+                "factory/Lib/site-packages/example/nested/decoder.py": b"x = 2",
+                "factory/Lib/site-packages/native/__init__.py": b"native",
+                "factory/Lib/site-packages/native/ext.pyd": b"pyd",
+                "factory/Lib/site-packages/nanobot/webui/ws_http.py": b'"assets.zip"',
+                "factory/Lib/site-packages/nanobot/web/dist/index.html": b"html",
+                "factory/Lib/site-packages/nanobot/web/dist/assets/app.js.gz": b"gzip",
+            }
+            for key, data in files.items():
+                path = self.root / key
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            constraints.write_bytes(b"constraints")
+            with ZipFile(output, "w") as bundle:
+                pack_windows.pack(bundle, python, venv, release_manifest.digest(wheel), release_manifest.digest(constraints))
+
         with (
             patch.object(windows_runtime, "ROOT", self.root),
+            patch.object(windows_runtime, "assemble", side_effect=stage),
             patch.object(windows_runtime, "downloads", return_value=inputs),
             patch.object(subprocess, "run") as curl,
         ):
-            windows_runtime.build(self.uv, archive)
+            windows_runtime.build(self.uv, archive, self.wheel)
             curl.assert_not_called()
             (cache / package[2]).write_bytes(b"invalid")
             with self.assertRaisesRegex(SystemExit, "SHA256 mismatch"):
-                windows_runtime.build(self.uv, archive)
+                windows_runtime.build(self.uv, archive, self.wheel)
             curl.assert_called_once()
             self.assertFalse(archive.with_suffix(".tmp").exists())
-        with (
-            ZipFile(archive) as bundle,
-            bundle.open("wheels.tar.xz") as stream,
-            tarfile.open(fileobj=stream, mode="r:xz") as wheels,
-            ZipFile(BytesIO(wheels.extractfile(name).read())) as repacked,
-        ):
-            self.assertEqual(bundle.read("date/python.tar.gz"), b"python")
-            self.assertEqual(repacked.getinfo("example/__init__.py").compress_type, ZIP_STORED)
-            self.assertEqual(repacked.read("example/__init__.py"), b"verified wheel")
-            self.assertEqual(repacked.read("example.dist-info/RECORD"), b"original record")
+        with ZipFile(archive) as bundle:
+            self.assertEqual(bundle.read("nanobot.exe"), b"relative launcher")
+            self.assertNotIn("pyvenv.cfg", bundle.namelist())
+            self.assertEqual(json.loads(bundle.read("factory.json"))["wheelSha256"], release_manifest.digest(self.wheel))
+            self.assertEqual(bundle.read("Lib/site-packages/native/ext.pyd"), b"pyd")
+            with ZipFile(BytesIO(bundle.read("python312.zip"))) as library:
+                self.assertIn("os.pyc", library.namelist())
+                self.assertIn("example/__init__.pyc", library.namelist())
+                self.assertIn("example/nested/", library.namelist())
+                self.assertNotIn("native/__init__.py", library.namelist())
+            dist = "Lib/site-packages/nanobot/web/dist/"
+            self.assertEqual(bundle.read(dist + "index.html"), b"html")
+            self.assertNotIn(dist + "assets/app.js.gz", bundle.namelist())
+            with ZipFile(BytesIO(bundle.read(dist + "assets.zip"))) as assets:
+                self.assertEqual(assets.getinfo("assets/app.js.gz").compress_type, ZIP_STORED)
+                self.assertEqual(assets.read("assets/app.js.gz"), b"gzip")
 
     def test_offline_build_does_not_truncate_shared_cache_or_existing_temp_files(self):
         cache = self.root / "artifacts/win-x64/downloads"
@@ -531,8 +562,9 @@ class DesktopWheelTests(PackagingTest):
             patch.object(windows_runtime, "ROOT", self.root),
             patch.object(windows_runtime, "downloads", return_value=[("python", "fixture", checksum)]),
             patch.object(subprocess, "run", side_effect=fetch),
+            patch.object(windows_runtime, "assemble", side_effect=lambda *args: args[-1].touch()),
         ):
-            windows_runtime.build(self.uv, archive)
+            windows_runtime.build(self.uv, archive, self.wheel)
         self.assertEqual((cache / checksum).read_bytes(), b"python")
         self.assertEqual(other.read_bytes(), b"keep")
         self.assertEqual(archive.with_suffix(".tmp").read_bytes(), b"unrelated")
