@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from nanobot.agent.goal_permission import (
+    current_goal_permission,
     goal_mutation_allowed,
     revoke_goal_mutation_permission,
 )
@@ -23,6 +24,7 @@ from nanobot.session.goal_state import (
     goal_state_runtime_lines,
     read_goal_state,
 )
+from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.prompt_templates import render_template
 
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
 
 
 _GOAL_ACTIONS = ("complete", "block", "replace")
+_GOAL_CHANGED_ERROR = "Error: the goal changed or was cancelled. No changes were made. Do not retry."
 _CREATE_UNAVAILABLE_ERROR = (
     "Error: create_goal is unavailable for this turn. Ask the user to submit the complete "
     "objective as `/goal <task>`."
@@ -76,24 +79,31 @@ class _GoalToolsMixin:
         blob: dict[str, Any],
         *,
         revoke_permission: bool = False,
-    ) -> None:
-        saved = False
+    ) -> bool:
+        expected = read_goal_state(sess.metadata)
+        permission = current_goal_permission()
 
-        async def save_and_publish() -> None:
-            nonlocal saved
-            def change(metadata: dict[str, Any]) -> None:
-                metadata[GOAL_STATE_KEY] = deepcopy(blob)
-            _, sess.metadata = await self._sessions.state.mutate_metadata(
-                sess.key, change, expected_generation=sess.generation,
-            )
-            saved = True
-            await self._publish_goal_state_changed(sess.metadata)
+        def change(metadata: dict[str, Any]) -> None:
+            # A first /goal can be cancelled before there is any saved state to compare.
+            if permission is not None and not permission.allowed:
+                raise SessionConflictError("goal request revoked")
+            if read_goal_state(metadata) != expected:
+                raise SessionConflictError("goal changed before save")
+            metadata[GOAL_STATE_KEY] = deepcopy(blob)
 
-        try:
-            await shield_and_drain(save_and_publish())
-        finally:
-            if revoke_permission and saved:
+        async def save_and_publish() -> bool:
+            try:
+                _, sess.metadata = await self._sessions.state.mutate_metadata(
+                    sess.key, change, expected_generation=sess.generation,
+                )
+            except SessionConflictError:
+                return False
+            if revoke_permission:
                 revoke_goal_mutation_permission()
+            await self._publish_goal_state_changed(sess.metadata)
+            return True
+
+        return await shield_and_drain(save_and_publish())
 
     async def _publish_goal_state_changed(self, metadata: dict[str, Any]) -> None:
         bus = self._bus
@@ -199,6 +209,8 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
                 "Error: create_goal requires an active chat session (missing routing context)."
             )
         if not self._goal_mutation_allowed():
+            if current_goal_permission() is not None:
+                return ToolResult.error("Error: create_goal is unavailable for this turn. Do not retry.")
             return ToolResult.error(_CREATE_UNAVAILABLE_ERROR)
         prior = read_goal_state(sess.metadata)
         if prior is not None and prior.get("status") == "active":
@@ -221,7 +233,8 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
             "ui_summary": summary,
             "started_at": _iso_now(),
         }
-        await self._save_goal_state(sess, blob)
+        if not await self._save_goal_state(sess, blob):
+            return ToolResult.error(_GOAL_CHANGED_ERROR)
         extra = f"\nSummary line: {summary}" if summary else ""
         return (
             "Goal recorded. Keep working toward the objective using ordinary tools. "
@@ -320,7 +333,8 @@ class UpdateGoalTool(Tool, _GoalToolsMixin):
                 "previous_objective": str(prior.get("objective") or ""),
                 "recap": (recap or "").strip(),
             }
-            await self._save_goal_state(sess, blob)
+            if not await self._save_goal_state(sess, blob):
+                return ToolResult.error(_GOAL_CHANGED_ERROR)
             extra = f"\nSummary line: {summary}" if summary else ""
             return "Goal replaced. Continue toward the new objective using ordinary tools." + extra
 
@@ -334,7 +348,8 @@ class UpdateGoalTool(Tool, _GoalToolsMixin):
         }
         if normalized == "complete":
             blob["completed_at"] = ended
-        await self._save_goal_state(sess, blob, revoke_permission=True)
+        if not await self._save_goal_state(sess, blob, revoke_permission=True):
+            return ToolResult.error(_GOAL_CHANGED_ERROR)
 
         tail = (recap or "").strip()
         label = {"complete": "complete", "block": "blocked"}[normalized]
