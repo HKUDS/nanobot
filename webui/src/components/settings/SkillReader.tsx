@@ -142,7 +142,9 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
   const title = <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
     {drawer ? <DialogTitle className="select-text text-[19px] leading-[26px] [overflow-wrap:anywhere]">{name}</DialogTitle>
       : <h2 id={titleId} className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{name}</h2>}
-    <span className="text-caption text-muted-foreground">{sourceLabel}{external && <> · <span>{t("settings.skills.readOnly")}</span></>}</span>
+    <span className="inline-flex flex-wrap gap-x-2 text-caption text-muted-foreground">
+      {sourceLabel}{external && <span>{t("settings.skills.readOnly")}</span>}
+    </span>
   </div>;
   const hasRequirements = enabled && detail && (detail.requirements.missing_bins.length || detail.requirements.missing_env.length);
   const long = active.description.length > 240;
