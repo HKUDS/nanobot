@@ -1861,7 +1861,7 @@
       "viewSource": "查看 SKILL.md",
       "showLess": "收合",
       "showMore": "展開",
-      "enabledControl": "使用技能",
+      "enabledControl": "啟用技能",
       "enableSkill": "啟用 {{name}}",
       "disableSkill": "停用 {{name}}",
       "updateFailed": "無法更新此技能。",

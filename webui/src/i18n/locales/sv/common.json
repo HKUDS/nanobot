@@ -1861,7 +1861,7 @@
       "viewSource": "Visa SKILL.md",
       "showLess": "Visa mindre",
       "showMore": "Visa mer",
-      "enabledControl": "Använd färdighet",
+      "enabledControl": "Aktivera färdighet",
       "enableSkill": "Aktivera {{name}}",
       "disableSkill": "Inaktivera {{name}}",
       "updateFailed": "Kunde inte uppdatera den här färdigheten.",

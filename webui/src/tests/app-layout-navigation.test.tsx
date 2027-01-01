@@ -873,7 +873,6 @@ describe("App layout", () => {
       expect(screen.getByText("Setup required")).toBeInTheDocument();
       expect(screen.getByText("brew install gh")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
-      fireEvent.click(screen.getByText("Skill instructions"));
       expect(await screen.findByText(/Use GitHub CLI/)).toBeInTheDocument();
       const enabledSwitch = screen.getByRole("switch", { name: "Disable github" });
       expect(enabledSwitch).toHaveAttribute("aria-checked", "true");

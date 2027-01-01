@@ -1861,7 +1861,7 @@
       "viewSource": "Skatīt SKILL.md",
       "showLess": "Rādīt mazāk",
       "showMore": "Rādīt vairāk",
-      "enabledControl": "Izmantot prasmi",
+      "enabledControl": "Iespējot prasmi",
       "enableSkill": "Iespējot {{name}}",
       "disableSkill": "Atspējot {{name}}",
       "updateFailed": "Neizdevās atjaunināt šo prasmi.",

@@ -575,7 +575,7 @@ describe("SkillsMarketplace", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await act(async () => {});
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(screen.getByText("Skill instructions")).toBeInTheDocument();
+      expect(screen.getByText("Use gh CLI.")).toBeVisible();
 
       const copyButton = screen.getByRole("button", { name: "Copy command" });
       fireEvent.click(copyButton);

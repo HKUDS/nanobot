@@ -1,9 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BookOpen, Check, ChevronDown, ChevronUp, CircleAlert, Copy, FileCode2, KeyRound, MoreHorizontal, RefreshCw, Terminal, Trash2 } from "@/icons";
+import { BookOpen, Check, CircleAlert, Copy, FileCode2, KeyRound, MoreHorizontal, RefreshCw, Terminal, Trash2 } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { DisclosureContent } from "@/components/ui/disclosure";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { MorphCopyIcon } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -42,11 +41,8 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const [raw, setRaw] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [closing, setClosing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const descriptionId = useId();
-  const instructionsId = useId();
   const titleId = useId();
   const more = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -106,7 +102,6 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
   };
   const changeView = () => {
     setRaw(!raw);
-    setExpanded(true);
     setMenu(false);
     if (scroll.current) scroll.current.scrollTop = 0;
   };
@@ -123,7 +118,10 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
     className="settings-hover -me-2 grid size-9 shrink-0 place-items-center rounded-control text-muted-foreground touch-target"
     onClick={() => { setCopied(false); if (drawer) setMenu(true); }}><MoreHorizontal className="size-4" /></button>;
   const initial = loading && !detail;
-  const toggleClass = "inline-flex min-h-9 shrink-0 items-center gap-2.5 text-ui [@media(pointer:coarse)]:-me-1.5 [@media(pointer:coarse)]:gap-1";
+  const toggleClass = drawer
+    ? "mt-2 flex min-h-12 shrink-0 items-center justify-between gap-3 text-sm font-medium"
+    : "inline-flex min-h-9 shrink-0 items-center gap-2.5 text-ui [@media(pointer:coarse)]:-me-1.5 [@media(pointer:coarse)]:gap-1";
+  const toggleLabel = drawer ? t("settings.skills.enabledControl") : status;
   const toggle = external ? (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
       {enabled && !active.available ? <CircleAlert className="size-3.5 text-[color:var(--inline-token-highlight)]" /> :
@@ -132,23 +130,23 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
     </span>
   ) : (
     initial ? <div data-skill-toggle-skeleton className={toggleClass}>
-      <span className="invisible">{status}</span><ToggleButtonSkeleton />
+      <span className="invisible">{toggleLabel}</span><ToggleButtonSkeleton />
     </div> : <label className={cn(toggleClass, "cursor-pointer")}>
-      {status}
+      {toggleLabel}
       <ToggleButton checked={enabled} disabled={busy} onChange={applyChange}
         label={enabled ? t("settings.skills.disableSkill", { name }) : t("settings.skills.enableSkill", { name })} />
     </label>
   );
   const title = <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
-    {drawer ? <DialogTitle className="select-text text-[19px] leading-[26px] [overflow-wrap:anywhere]">{name}</DialogTitle>
+    {drawer ? <DialogTitle className="select-text text-[20px] leading-[26px] [overflow-wrap:anywhere]">{name}</DialogTitle>
       : <h2 id={titleId} className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{name}</h2>}
-    <span className="inline-flex flex-wrap gap-x-2 text-caption text-muted-foreground">
+    <span className="inline-flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
       {sourceLabel}{external && <span>{t("settings.skills.readOnly")}</span>}
+      {drawer && external && !menu && toggle}
     </span>
   </div>;
   const hasRequirements = enabled && detail && (detail.requirements.missing_bins.length || detail.requirements.missing_env.length);
   const long = active.description.length > 240;
-  const instructions = detail && <SkillInstructions markdown={detail.raw_markdown} raw={raw} />;
   const description = t("settings.skills.deleteConfirmDescription");
   const dismiss = () => { setMenu(false); setConfirm(false); };
   const previousPanel = useRef(false);
@@ -178,40 +176,23 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
     <div ref={scroll} className={cn("min-h-0 overflow-y-auto overscroll-contain", drawer ? "-mx-4 mt-1.5 px-4" : "skill-document mt-2 flex-1")}>
       <Scrollbar compact={drawer || raw} />
       <ExpandableText id={descriptionId} expanded={showAll || !long} lines={5}
-        className={cn("text-muted-foreground [overflow-wrap:anywhere]", drawer ? "text-ui" : "text-sm")}>
+        className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
         {active.description}
       </ExpandableText>
       {long && <button type="button" aria-expanded={showAll} aria-controls={descriptionId} onClick={() => setShowAll(!showAll)}
         className="min-h-8 rounded-full text-caption text-muted-foreground touch-target">{t(showAll ? "settings.skills.showLess" : "settings.skills.showMore")}</button>}
-      {initial && !drawer && <SkeletonStatus label={t("settings.skills.loadingDetail")} className="mt-5 space-y-3">
-        {bar("h-3 w-28")}{bar("h-3 w-4/5")}
-      </SkeletonStatus>}
       {hasRequirements ? <RequirementsSection detail={detail} checking={loading} onRefresh={refresh} onReportError={onReportError} /> : null}
-      {drawer ? <DisclosureContent id={instructionsId} open={expanded} onExitComplete={() => setClosing(false)} className="pb-2 pt-5">
-          {(expanded || closing) && instructions}
-        </DisclosureContent>
-        : <div className="pb-8 pt-8">
-          {raw && <button type="button" onClick={changeView} className="mb-4 inline-flex items-center gap-2 text-ui text-muted-foreground">
-            <BookOpen className="size-4" />{t("settings.skills.instructionsTitle")}
-          </button>}
-          {instructions}
-        </div>}
+      {initial && <SkeletonStatus label={t("settings.skills.loadingDetail")} className={drawer ? "mt-6 space-y-3 pb-4" : "mt-5 space-y-3"}>
+        {bar("h-3 w-28")}{bar("h-3 w-4/5")}{drawer && bar("h-3 w-2/3")}
+      </SkeletonStatus>}
+      {detail && <div className={drawer ? "pb-3 pt-6" : "py-8"}>
+        {raw && !drawer && <button type="button" onClick={changeView} className="mb-4 inline-flex items-center gap-2 text-ui text-muted-foreground">
+          <BookOpen className="size-4" />{t("settings.skills.instructionsTitle")}
+        </button>}
+        <SkillInstructions markdown={detail.raw_markdown} raw={raw} />
+      </div>}
     </div>
-    {drawer && <div className="mt-3 flex min-h-12 shrink-0 items-center justify-between gap-2">
-      {initial ? <SkeletonStatus label={t("settings.skills.loadingDetail")} className="min-w-0">
-        <div data-skill-instructions-skeleton className="-ms-2 flex min-h-12 min-w-0 items-center gap-1.5 px-2 text-ui font-medium">
-          {bar("size-4")}
-          <span className="truncate rounded bg-muted-foreground/20 text-transparent">{t("settings.skills.instructionsTitle")}</span>
-          {bar("size-3.5")}
-        </div>
-      </SkeletonStatus> : <button type="button" aria-expanded={expanded} aria-controls={instructionsId} disabled={!detail}
-        className="settings-hover -ms-2 inline-flex min-h-12 min-w-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium disabled:opacity-50"
-        onClick={() => { setClosing(expanded); setExpanded(!expanded); if (scroll.current) scroll.current.scrollTop = 0; }}>
-        {raw ? <FileCode2 className="size-4 shrink-0" /> : <BookOpen className="size-4 shrink-0" />}
-        <span className="truncate">{expanded ? t("settings.skills.showLess") : raw ? "SKILL.md" : t("settings.skills.instructionsTitle")}</span>
-        {expanded ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronUp className="size-3.5 shrink-0" />}
-      </button>}{toggle}
-    </div>}
+    {drawer && !external && toggle}
   </>;
 
   if (!drawer) return <article aria-labelledby={titleId} className="skill-reader relative flex min-h-0 flex-col bg-settings-surface">
@@ -221,7 +202,7 @@ export function SkillReader({ skill, scope, drawer, preview, patchSkill, onRepor
   </article>;
 
   return <DialogContent placement="bottom" padding="none"
-    className="flex max-w-none flex-col gap-0 overflow-hidden px-5 text-ui data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:fade-in-100 data-[state=closed]:fade-out-100"
+    className="flex max-h-[min(72dvh,100%,var(--app-viewport-height,100dvh))] max-w-none flex-col gap-0 overflow-hidden px-5 text-ui data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:fade-in-100 data-[state=closed]:fade-out-100"
     onCloseAutoFocus={event => { event.preventDefault(); onClosed(); }}
     onEscapeKeyDown={event => { if (menu || confirm) { event.preventDefault(); dismiss(); } }}>
     {!confirm && <DialogDescription className="sr-only">{t("settings.skills.detailDescription", { name })}</DialogDescription>}

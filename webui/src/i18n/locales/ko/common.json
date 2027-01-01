@@ -1861,7 +1861,7 @@
       "viewSource": "SKILL.md 보기",
       "showLess": "접기",
       "showMore": "더 보기",
-      "enabledControl": "스킬 사용",
+      "enabledControl": "스킬 활성화",
       "enableSkill": "{{name}} 활성화",
       "disableSkill": "{{name}} 비활성화",
       "updateFailed": "이 스킬을 업데이트할 수 없습니다.",

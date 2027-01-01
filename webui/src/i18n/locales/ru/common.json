@@ -1861,7 +1861,7 @@
       "viewSource": "Просмотреть SKILL.md",
       "showLess": "Показать меньше",
       "showMore": "Показать больше",
-      "enabledControl": "Использовать навык",
+      "enabledControl": "Включить навык",
       "enableSkill": "Включить {{name}}",
       "disableSkill": "Отключить {{name}}",
       "updateFailed": "Не удалось обновить навык.",

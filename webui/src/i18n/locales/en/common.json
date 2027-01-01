@@ -1861,7 +1861,7 @@
       "viewSource": "View SKILL.md",
       "showLess": "Show less",
       "showMore": "Show more",
-      "enabledControl": "Use skill",
+      "enabledControl": "Enable skill",
       "enableSkill": "Enable {{name}}",
       "disableSkill": "Disable {{name}}",
       "updateFailed": "Could not update this skill.",

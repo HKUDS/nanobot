@@ -1861,7 +1861,7 @@
       "viewSource": "Xem SKILL.md",
       "showLess": "Thu gọn",
       "showMore": "Hiển thị thêm",
-      "enabledControl": "Dùng kỹ năng",
+      "enabledControl": "Bật kỹ năng",
       "enableSkill": "Bật {{name}}",
       "disableSkill": "Tắt {{name}}",
       "updateFailed": "Không thể cập nhật kỹ năng này.",
