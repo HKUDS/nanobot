@@ -13,7 +13,13 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from nanobot.providers.base import ProviderCallContext
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
-from nanobot.providers.registry import ModelAPICapabilities, ProviderModelSpec, find_by_name
+from nanobot.providers.registry import (
+    ModelAPICapabilities,
+    ProviderModelSpec,
+    ProviderSpec,
+    create_dynamic_spec,
+    find_by_name,
+)
 
 
 def _fake_chat_response(content: str = "ok") -> ChatCompletion:
@@ -905,7 +911,7 @@ async def test_gpt6_temperature_requires_explicit_none_effort() -> None:
 @pytest.mark.parametrize("stream", [False, True])
 async def test_chat_wire_preserves_tools_and_options(stream):
     requests = []
-    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"id":7}'}}
+    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": json.dumps({"id": 7})}}
     tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
 
     def handler(request):
@@ -921,9 +927,17 @@ async def test_chat_wire_preserves_tools_and_options(stream):
             "choices": [{"message": message, "finish_reason": "tool_calls"}], "usage": usage,
         })
 
-    provider = OpenAICompatProvider(api_key="fixture", default_model="example", extra_body={"vendor": {"flag": True}})
-    messages = [{"role": "user", "content": "查一下"}]
-    async with AsyncOpenAI(api_key="fixture", base_url="https://example.invalid/v1", default_query={"v": "2"},
+    provider = OpenAICompatProvider(
+        api_key="fixture", api_base="https://example.invalid/v1", spec=find_by_name("openai"),
+        default_model="example", extra_body={"vendor": {"flag": True}},
+    )
+    history = [
+        {"role": "user", "name": "alice", "content": "查一下"},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+    ]
+    tool = {"role": "tool", "tool_call_id": call["id"], "content": "ok"}
+    messages = [*history, {**tool, "name": "lookup"}]
+    async with AsyncOpenAI(api_key="fixture", base_url=provider.api_base, default_query={"v": "2"},
                            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
         provider._client = client
         result = await (provider.chat_stream if stream else provider.chat)(messages, tools=tools)
@@ -932,7 +946,9 @@ async def test_chat_wire_preserves_tools_and_options(stream):
     assert request.url.params["v"] == "2"
     assert request.headers["authorization"] == "Bearer fixture"
     body = json.loads(request.content)
-    assert (body["messages"], body["tools"], body["vendor"]) == (messages, tools, {"flag": True})
+    assert body["messages"] == [*history, tool]
+    assert messages[-1]["name"] == "lookup"
+    assert (body["tools"], body["vendor"]) == (tools, {"flag": True})
     if stream:
         assert body["stream_options"] == {"include_usage": True}
         assert "timeout" not in body
@@ -1205,6 +1221,22 @@ def test_message_sanitization_preserves_reasoning_commentary_and_tool_call_ids()
     assert tool_call_ids[0] == "ab1b45c2a"
     assert len(tool_call_ids) == len(set(tool_call_ids)) == 2
     assert tool_result_ids == tool_call_ids
+
+
+@pytest.mark.parametrize(("spec", "keep_name"), [
+    (None, False),
+    (find_by_name("custom"), False),
+    (create_dynamic_spec("my-gateway"), False),
+    (find_by_name("mistral"), False),
+    (find_by_name("moonshot"), False),
+    (find_by_name("gemini"), True),
+])
+def test_tool_result_fields(spec: ProviderSpec | None, keep_name: bool) -> None:
+    tool = {"role": "tool", "tool_call_id": "call12345", "content": "ok"}
+    history = {**tool, "name": "exec", "reasoning_content": "private", "extra_content": {}}
+    [result] = OpenAICompatProvider(spec=spec)._sanitize_messages([history])
+    assert result == ({**tool, "name": "exec"} if keep_name else tool)
+    assert history["name"] == "exec"
 
 
 def test_message_sanitization_normalizes_history_tool_arguments() -> None:
