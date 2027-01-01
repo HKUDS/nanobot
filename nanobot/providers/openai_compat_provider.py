@@ -1395,6 +1395,9 @@ class OpenAICompatProvider(LLMProvider):
         if interrupted := self._chat_interruption(finish_reason, usage):
             return interrupted
 
+        refusal = self._extract_text_content(msg0.get("refusal"))
+        if refusal:
+            content = (content or "") + refusal
         raw_tool_calls: list[object] = []
         if not content and msg0.get("reasoning") and self._spec and self._spec.reasoning_as_content:
             content = self._extract_text_content(msg0.get("reasoning"))
@@ -1441,7 +1444,7 @@ class OpenAICompatProvider(LLMProvider):
         return LLMResponse(
             content=content,
             tool_calls=parsed_tool_calls,
-            finish_reason=finish_reason,
+            finish_reason="refusal" if refusal else finish_reason,
             usage=usage,
             reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
         )
@@ -1627,6 +1630,8 @@ class OpenAICompatProvider(LLMProvider):
                             text = self._extract_text_content(raw_delta_content)
                             if text:
                                 await _emit_chat_delta(on_content_delta, text)
+                            if refusal := self._extract_text_content(_get(delta_obj, "refusal")):
+                                await _emit_chat_delta(on_content_delta, refusal)
                         if on_tool_call_delta:
                             indexed_calls = accumulator.indexed_calls(_get(delta_obj, "tool_calls") or [])
                             for tool_index, tool_delta in indexed_calls:
@@ -1783,13 +1788,17 @@ class OpenAICompatProvider(LLMProvider):
                     self._content_parts.append(text)
                 return
             choice = cls._maybe_mapping(choices[0]) or {}
-            if choice.get("finish_reason"):
+            # A refusal can be followed by a separate stop or tool_calls chunk.
+            if choice.get("finish_reason") and self._finish_reason != "refusal":
                 self._finish_reason = str(choice["finish_reason"])
             delta = cls._maybe_mapping(choice.get("delta")) or {}
             raw_delta_content = delta.get("content")
             text = cls._extract_text_content(raw_delta_content)
             if text:
                 self._content_parts.append(text)
+            if refusal := cls._extract_text_content(delta.get("refusal")):
+                self._content_parts.append(refusal)
+                self._finish_reason = "refusal"
             text = cls._extract_text_content(delta.get("reasoning_content"))
             if not text:
                 text = cls._extract_text_content(delta.get("reasoning"))
