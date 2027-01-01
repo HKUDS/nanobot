@@ -1861,7 +1861,7 @@
       "viewSource": "Ver SKILL.md",
       "showLess": "Mostrar menos",
       "showMore": "Mostrar más",
-      "enabledControl": "Usar habilidad",
+      "enabledControl": "Activar habilidad",
       "enableSkill": "Activar {{name}}",
       "disableSkill": "Desactivar {{name}}",
       "updateFailed": "No se pudo actualizar esta habilidad.",

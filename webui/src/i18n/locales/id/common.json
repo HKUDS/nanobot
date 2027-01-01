@@ -1861,7 +1861,7 @@
       "viewSource": "Lihat SKILL.md",
       "showLess": "Tampilkan lebih sedikit",
       "showMore": "Tampilkan lebih banyak",
-      "enabledControl": "Gunakan skill",
+      "enabledControl": "Aktifkan skill",
       "enableSkill": "Aktifkan {{name}}",
       "disableSkill": "Nonaktifkan {{name}}",
       "updateFailed": "Keterampilan ini tidak dapat diperbarui.",

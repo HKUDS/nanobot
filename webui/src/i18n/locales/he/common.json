@@ -1861,7 +1861,7 @@
       "viewSource": "הצגת SKILL.md",
       "showLess": "הצגה מצומצמת",
       "showMore": "הצגת פרטים נוספים",
-      "enabledControl": "שימוש במיומנות",
+      "enabledControl": "הפעלת המיומנות",
       "enableSkill": "הפעלת {{name}}",
       "disableSkill": "השבתת {{name}}",
       "updateFailed": "לא ניתן היה לעדכן את המיומנות הזו.",

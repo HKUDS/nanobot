@@ -251,11 +251,17 @@ for (const width of [390, 1440]) {
         await settle(page);
       };
       await openSkill("loaded");
-      await expect(page.getByRole("dialog").getByRole("switch")).toBeEnabled();
+      const drawer = page.getByRole("dialog");
+      const titleInDrawer = async () => {
+        const [title] = await boxes(drawer.getByRole("heading", { name: "project-review" }));
+        const [sheet] = await boxes(drawer);
+        return [{ ...title, y: title.y - sheet.y }];
+      };
+      await expect(drawer.getByRole("switch")).toBeEnabled();
+      await expect(drawer.getByRole("heading", { name: "Project review" })).toBeVisible();
       const loadedSkill = await measureByLocale(page, async () => ({
-        toggle: await boxes(page.getByRole("dialog").getByRole("switch").locator("..")),
-        instructions: await boxes(page.getByRole("dialog").locator("button[aria-expanded]")),
-        title: await boxes(page.getByRole("dialog").getByRole("heading", { name: "project-review" })),
+        toggle: await boxes(drawer.getByRole("switch").locator("..")),
+        title: await titleInDrawer(),
       }));
       if (width === 1440) {
         // Give the same catalog enough space for the inline reader while a drawer is open.
@@ -271,8 +277,7 @@ for (const width of [390, 1440]) {
       await measureByLocale(page, async (locale) => {
         await expect(page.getByRole("dialog").getByText("Review the repository and summarize actionable changes.")).toBeVisible();
         sameBoxes(await boxes(page.locator("[data-skill-toggle-skeleton]")), loadedSkill[locale].toggle, `skill toggle ${locale}`);
-        sameBoxes(await boxes(page.locator("[data-skill-instructions-skeleton]")), loadedSkill[locale].instructions, `skill instructions ${locale}`);
-        sameBoxes(await boxes(page.getByRole("dialog").getByRole("heading", { name: "project-review" })), loadedSkill[locale].title, `skill title ${locale}`);
+        sameBoxes(await titleInDrawer(), loadedSkill[locale].title, `skill title ${locale}`);
         await accessibleSkeleton(page);
       });
 

@@ -474,17 +474,19 @@ describe("Settings system domains", () => {
       requirements: { bins: ["gh"], env: [], missing_bins: ["gh"], missing_env: [] },
     })));
     const toggle = within(detail).getByRole("switch");
-    expect(within(detail).getByText("Skill instructions")).toBeVisible();
+    const body = await within(detail).findByText("Review repository changes.");
+    expect(body).toBeVisible();
+    expect(toggle.closest("label")).toHaveTextContent("Enable skill");
     let fail!: (error: Error) => void;
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
     fireEvent.click(within(detail).getByRole("button", { name: "Check again" }));
-    expect(within(detail).getByText("Skill instructions")).toBeVisible();
+    expect(body).toBeVisible();
     expect(toggle).toBeDisabled();
     expect(within(detail).queryByRole("status", { name: "Loading skill details" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Read failed")));
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
-    expect(within(detail).getByText("Skill instructions")).toBeVisible();
+    expect(body).toBeVisible();
     expect(toggle).toBeEnabled();
     resetScenario();
 
@@ -538,7 +540,7 @@ describe("Settings system domains", () => {
     expect(drawer).toHaveClass("rounded-t-modal");
     const sheet = within(drawer);
     expect(sheet.getByText("Read-only")).toBeVisible();
-    fireEvent.click(await sheet.findByRole("button", { name: "Skill instructions" }));
+    expect(sheet.queryByRole("switch")).toBeNull();
     expect(await sheet.findByRole("heading", { name: "Review team changes." })).toBeVisible();
     expect(drawer.querySelector("img")).toBeNull();
     fireEvent.click(sheet.getByRole("button", { name: "More actions" }));

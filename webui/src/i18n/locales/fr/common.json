@@ -1861,7 +1861,7 @@
       "viewSource": "Voir SKILL.md",
       "showLess": "Afficher moins",
       "showMore": "Afficher plus",
-      "enabledControl": "Utiliser la compétence",
+      "enabledControl": "Activer la compétence",
       "enableSkill": "Activer {{name}}",
       "disableSkill": "Désactiver {{name}}",
       "updateFailed": "Impossible de mettre à jour cette compétence.",

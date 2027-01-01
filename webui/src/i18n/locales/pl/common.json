@@ -1861,7 +1861,7 @@
       "viewSource": "Pokaż SKILL.md",
       "showLess": "Pokaż mniej",
       "showMore": "Pokaż więcej",
-      "enabledControl": "Używaj umiejętności",
+      "enabledControl": "Włącz umiejętność",
       "enableSkill": "Włącz {{name}}",
       "disableSkill": "Wyłącz {{name}}",
       "updateFailed": "Nie udało się zaktualizować tej umiejętności.",

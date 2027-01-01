@@ -1861,7 +1861,7 @@
       "viewSource": "SKILL.md を表示",
       "showLess": "折りたたむ",
       "showMore": "さらに表示",
-      "enabledControl": "スキルを使う",
+      "enabledControl": "スキルを有効にする",
       "enableSkill": "{{name}} を有効にする",
       "disableSkill": "{{name}} を無効にする",
       "updateFailed": "このスキルを更新できませんでした。",
