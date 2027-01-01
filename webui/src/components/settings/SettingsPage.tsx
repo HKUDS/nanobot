@@ -212,6 +212,7 @@ function useCatalogSearch({ activeSection, systemState, t }: SettingsController)
     apps: { query: appsSearch.query, searchPending: appsSearch.pending, searchRef },
     channels: { query: channelSearch.query, searchPending: channelSearch.pending },
     skills: {
+      searchRef,
       searchPending: installed && installedSearch.pending,
       searchState: installed ? { ...skills, search: { ...skills.search, value: installedSearch.query } } : skills,
     },

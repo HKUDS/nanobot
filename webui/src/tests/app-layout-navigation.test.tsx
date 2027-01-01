@@ -874,7 +874,7 @@ describe("App layout", () => {
       expect(screen.getByText("brew install gh")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
       fireEvent.click(screen.getByText("Skill instructions"));
-      expect(screen.getByText(/Use GitHub CLI/)).toBeInTheDocument();
+      expect(await screen.findByText(/Use GitHub CLI/)).toBeInTheDocument();
       const enabledSwitch = screen.getByRole("switch", { name: "Disable github" });
       expect(enabledSwitch).toHaveAttribute("aria-checked", "true");
       expect(enabledSwitch).toHaveClass("h-5", "w-9", "bg-foreground");
@@ -932,16 +932,18 @@ describe("App layout", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Open details for custom-skill" }, { timeout: 10_000 }));
       expect(await screen.findByRole("heading", { name: "custom-skill" })).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-      const dialog = screen.getByRole("alertdialog", { name: "Delete custom-skill?" });
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete skill" }));
+      const dialog = screen.getByRole("dialog", { name: "Delete custom-skill?" });
       expect(within(dialog).getByRole("heading")).toHaveTextContent("Delete custom-skill?");
       const cancel = within(dialog).getByRole("button", { name: "Cancel" });
       expect(cancel).toHaveFocus();
       fireEvent.click(cancel);
-      const deleteButton = await screen.findByRole("button", { name: "Delete" });
-      await waitFor(() => expect(deleteButton).toHaveFocus());
-      fireEvent.click(deleteButton);
-      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+      const more = await screen.findByRole("button", { name: "More actions" });
+      await waitFor(() => expect(more).toHaveFocus());
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole("button", { name: "Delete skill" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
       expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toEqual([
         ["skill.delete", { name: "custom-skill" }, 20_000],
       ]);

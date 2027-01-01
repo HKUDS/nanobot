@@ -12,7 +12,7 @@ const catalogRows = {
   channels: [".settings-list-row", ".settings-list-row"],
   apps: ["article > .group", ".px-3.py-3"],
   cli: [".apps-catalog-row", ".px-3.py-3"],
-  skills: ["button:has(h3)", ".px-2.py-3"],
+  skills: ["[data-skill-row]", ".px-2.py-2"],
 };
 
 async function setLocale(page: Page, locale: Locale) {
@@ -83,7 +83,7 @@ for (const width of [390, 1440]) {
             icon: await box(surface === "channels" ? loaded.locator('[data-testid^="channel-logo"]')
               : loaded.locator(surface === "apps" ? ":scope > :first-child > :first-child" : ":scope > :first-child")),
             title: await box(loaded.locator("h3")),
-            action: width === 1440 || surface !== "skills" ? await box(loaded.locator(":scope > :last-child")) : null,
+            action: await box(loaded.locator(":scope > :last-child")),
           };
         }
         await page.goto(fixture(surface, true));
