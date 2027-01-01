@@ -2622,6 +2622,8 @@
   "recovery": {
     "details": "Details",
     "restart": "The gateway restarted before the task finished",
+    "autoResumed_one": "Gateway restarted. Resumed {{count}} task",
+    "autoResumed_other": "Gateway restarted. Resumed {{count}} tasks",
     "uncertainTool": "A tool may already have run",
     "interruptedAgain": "The task was interrupted again",
     "actionFailed": "Try the recovery action again",

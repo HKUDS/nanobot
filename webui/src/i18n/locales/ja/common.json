@@ -2622,6 +2622,8 @@
   "recovery": {
     "details": "詳細",
     "restart": "タスクが完了する前にゲートウェイが再起動しました",
+    "autoResumed_one": "ゲートウェイの再起動後、{{count}} 件のタスクを自動で再開しました",
+    "autoResumed_other": "ゲートウェイの再起動後、{{count}} 件のタスクを自動で再開しました",
     "uncertainTool": "ツールはすでに実行された可能性があります",
     "interruptedAgain": "タスクが再び中断されました",
     "actionFailed": "復元操作をもう一度お試しください",

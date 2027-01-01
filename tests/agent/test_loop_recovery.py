@@ -219,13 +219,17 @@ async def test_recovery_distinguishes_explicit_stop_from_gateway_shutdown(
                 for row in saved.messages
             )
 
-        await RecoveryCoordinator(restarted, MessageBus()).scan()
+        startup = RecoveryCoordinator(restarted, MessageBus())
+        await startup.scan()
         restored = await restarted.state.get(request.session_key)
         if gateway_shutdown:
-            assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
-            assert restored.metadata[RECOVERY_METADATA_KEY]["reason"] == "restart_requires_confirmation"
+            assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "resuming"
+            continuation = startup.bus.inbound.get_nowait()
+            assert continuation.session_key == request.session_key
+            assert await startup.admit(continuation)
         else:
             assert RECOVERY_METADATA_KEY not in restored.metadata
+        assert startup.bus.inbound.empty()
     finally:
         await restarted.state.aclose()
 
@@ -403,15 +407,18 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
             "Read two notes", "Keep both results",
         ]
         assert pending_followups(stored) == []
-        assert resumed.bus.inbound.empty()
+        assert resumed.bus.inbound.qsize() == int(gateway_shutdown and boundary == "tools_completed")
         calls = [call["id"] for row in stored.messages for call in row.get("tool_calls", [])]
         assert calls == ["A", second_id]
         if boundary in {"final_response", "completed"}:
             assert stored.messages[-1]["content"] == "Both results received."
         if gateway_shutdown and boundary in {"awaiting_tools", "tools_completed"}:
             state = stored.metadata[RECOVERY_METADATA_KEY]
-            assert state["status"] == "awaiting_user"
-            await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": state["recovery_id"]})
+            if boundary == "awaiting_tools":
+                assert state["status"] == "awaiting_user"
+                await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": state["recovery_id"]})
+            else:
+                assert state["status"] == "resuming"
             await resumed._dispatch_one(resumed.bus.inbound.get_nowait(), asyncio.Queue())
             history = requests[-1]
             assert [row["tool_call_id"] for row in history if row["role"] == "tool"] == ["A", second_id]

@@ -194,15 +194,15 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     coordinator, bus, restarted = _coordinator(interrupted_dir)
     try:
         await coordinator.scan()
-        assert bus.inbound.empty()
+        assert [msg.chat_id for msg in _drain_inbound(bus)] == ["before-model"]
         outbound_by_chat: dict[str, list] = {}
         for msg in _drain_outbound(bus):
             outbound_by_chat.setdefault(msg.chat_id, []).append(msg.event)
 
         restored_before = restarted.get_or_create("websocket:before-model")
         assert restored_before.metadata[PENDING_USER_TURN_KEY] is True
-        assert restored_before.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
-        assert restored_before.metadata[RECOVERY_METADATA_KEY]["reason"] == "restart_requires_confirmation"
+        assert restored_before.metadata[RECOVERY_METADATA_KEY]["status"] == "resuming"
+        assert restored_before.metadata[RECOVERY_METADATA_KEY]["reason"] == "auto_resumed"
 
         stale_state = restarted.get_or_create("websocket:stale-incomplete").metadata[RECOVERY_METADATA_KEY]
         assert stale_state["status"] == "awaiting_user"
@@ -345,7 +345,9 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         ]
 
         await coordinator.scan()
-        queued_by_key = {msg.session_key: msg for msg in _drain_inbound(bus)}
+        queued_messages = _drain_inbound(bus)
+        assert all(msg.sender_id != "system:recovery" for msg in queued_messages)
+        queued_by_key = {msg.session_key: msg for msg in queued_messages}
 
         def completions(history):
             return [fact for fact in history.all_facts() if fact.kind is HistoryKind.COMPLETION]
@@ -464,10 +466,42 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
         }
         _persist(sessions, final_session)
 
+    for chat_id in ("input", "child"):
+        pending = sessions.get_or_create(f"websocket:{chat_id}")
+        pending.add_message("user", "continue writing")
+        pending.metadata[PENDING_USER_TURN_KEY] = True
+        if chat_id == "child":
+            pending.metadata["session_type"] = "subagent"
+        _persist(sessions, pending)
+
+    partial = sessions.get_or_create("websocket:partial")
+    partial.add_message("user", "inspect")
+    checkpoint = tools_session.metadata[RUNTIME_CHECKPOINT_KEY]
+    background = sessions.get_or_create("websocket:background")
+    background.add_message("user", "older request")
+    background.metadata[RUNTIME_CHECKPOINT_KEY] = checkpoint
+    _persist(sessions, background)
+    partial.metadata[PENDING_USER_TURN_KEY] = True
+    partial.metadata[RUNTIME_CHECKPOINT_KEY] = {
+        **checkpoint,
+        "completed_tool_results": [{**checkpoint["completed_tool_results"][0], "_recovery_interrupted": True}],
+    }
+    _persist(sessions, partial)
+
+    failed = sessions.get_or_create("websocket:failed")
+    failed.add_message("user", "failed request")
+    failed.metadata[PENDING_USER_TURN_KEY] = True
+    _persist(sessions, failed)
+
     coordinator, bus, restarted = _coordinator(phases_dir)
     try:
+        await coordinator.turn_completed(failed.key, failure_kind="internal")
         await coordinator.scan()
-        assert bus.inbound.empty()
+        queued = _drain_inbound(bus)
+        assert sorted(msg.chat_id for msg in queued) == ["input", "tools-completed"]
+        notice = coordinator.startup_notice()
+        assert notice and notice["count"] == 2 and notice["id"]
+        assert restarted.get_or_create(partial.key).metadata[RECOVERY_METADATA_KEY]["reason"] == "tool_state_unknown"
         events_by_chat: dict[str, list] = {}
         for msg in _drain_outbound(bus):
             events_by_chat.setdefault(msg.chat_id, []).append(msg.event)
@@ -475,7 +509,7 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
         restored_tools = restarted.get_or_create("websocket:tools-completed")
         assert restored_tools.messages[-1]["content"] == "saved result"
         assert RUNTIME_CHECKPOINT_KEY not in restored_tools.metadata
-        assert restored_tools.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
+        assert restored_tools.metadata[RECOVERY_METADATA_KEY]["status"] == "resuming"
 
         restored_uncertain = restarted.get_or_create("websocket:awaiting-tools")
         assert restored_uncertain.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
@@ -492,6 +526,12 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
             first, second = events_by_chat[chat_id][:2]
             assert isinstance(first, RecoveryStateEvent) and first.status == "recovered", pending
             assert isinstance(second, SessionUpdatedEvent), pending
+
+        await coordinator.scan()
+        assert coordinator.startup_notice() is None and bus.inbound.empty()
+        for msg in queued:
+            assert not await coordinator.admit(msg)
+            assert restarted.get_or_create(msg.session_key).metadata[RECOVERY_METADATA_KEY]["reason"] == "loop_guard"
     finally:
         await restarted.state.aclose()
 
@@ -649,6 +689,7 @@ async def test_recovery_actions_continue_dismiss_and_stale_rejection(tmp_path: P
     cont = seed_sessions.get_or_create("websocket:continue")
     cont.messages.append({"role": "user", "content": "continue"})
     cont.metadata[PENDING_USER_TURN_KEY] = True
+    cont.metadata[RECOVERY_METADATA_KEY] = {"status": "awaiting_user", "recovery_id": "interrupted"}
     _persist(seed_sessions, cont)
 
     stale = seed_sessions.get_or_create("websocket:stale")
@@ -990,11 +1031,11 @@ async def test_scan_failure_is_visible_instead_of_aborting_other_sessions(
         assert state["can_continue"] is False
         healthy = sessions.read_session_snapshot(healthy_key)
         healthy_state = healthy.metadata[RECOVERY_METADATA_KEY]
-        assert healthy_state["status"] == "awaiting_user"
-        assert healthy_state["reason"] == "restart_requires_confirmation"
+        assert healthy_state["status"] == "resuming"
+        assert healthy_state["reason"] == "auto_resumed"
         assert healthy.metadata[PENDING_USER_TURN_KEY] is True
         assert [message["content"] for message in healthy.messages] == [f"finish {healthy_key}"]
-        assert bus.inbound.empty()
+        assert [msg.session_key for msg in _drain_inbound(bus)] == [healthy_key]
         messages = []
         while not bus.outbound.empty():
             messages.append(bus.outbound.get_nowait())
@@ -1002,10 +1043,10 @@ async def test_scan_failure_is_visible_instead_of_aborting_other_sessions(
         assert [(message.channel, message.chat_id, message.event.status, message.event.recovery_id)
                 for message in recovery_messages] == [
             ("websocket", failed_chat, "failed", state["recovery_id"]),
-            ("websocket", healthy_chat, "awaiting_user", healthy_state["recovery_id"]),
+            ("websocket", healthy_chat, "resuming", healthy_state["recovery_id"]),
         ]
         assert recovery_messages[0].event.can_continue is False
-        assert recovery_messages[1].event.reason == "restart_requires_confirmation"
+        assert recovery_messages[1].event.reason == "auto_resumed"
 
         with pytest.raises(RecoveryActionError, match="context is unavailable"):
             await coordinator.handle_action(

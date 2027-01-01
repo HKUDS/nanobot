@@ -275,6 +275,7 @@ export class NanobotClient {
   private currentUrl: string;
   private readonly storageScope?: string;
   private readyChatId: string | null = null;
+  startupRecovery?: { id: string; count: number; expiresAt: number };
 
   constructor(options: NanobotClientOptions) {
     this.maxFrameBytes = this.normalizeMaxFrameBytes(options.maxFrameBytes);
@@ -813,11 +814,16 @@ export class NanobotClient {
     switch (parsed.event) {
       case "message_accepted":
         return this.dispatch(parsed.chat_id, parsed);
-      case "ready":
+      case "ready": {
         this.upload = uploadCapability(parsed.upload);
         this.readyChatId = parsed.chat_id;
+        const batch = parsed.startup_recovery;
+        this.startupRecovery = batch && typeof batch.id === "string" && batch.id
+          && Number.isSafeInteger(batch.count) && batch.count > 0 && Number.isSafeInteger(batch.ttl)
+          ? { id: batch.id, count: batch.count, expiresAt: Date.now() + batch.ttl * 1000 } : undefined;
         this.knownChats.add(parsed.chat_id);
         return this.ready.emitSafely();
+      }
       case "pairing_changed":
         return this.pairingChange.emitSafely();
       case "mobile_devices_changed":

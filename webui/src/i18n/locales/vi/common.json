@@ -2622,6 +2622,8 @@
   "recovery": {
     "details": "Chi tiết",
     "restart": "Cổng kết nối đã khởi động lại trước khi tác vụ hoàn tất",
+    "autoResumed_one": "Cổng kết nối đã khởi động lại và tự động tiếp tục {{count}} tác vụ",
+    "autoResumed_other": "Cổng kết nối đã khởi động lại và tự động tiếp tục {{count}} tác vụ",
     "uncertainTool": "Công cụ có thể đã chạy",
     "interruptedAgain": "Tác vụ lại bị gián đoạn",
     "actionFailed": "Hãy thử khôi phục lại",

@@ -2622,6 +2622,8 @@
   "recovery": {
     "details": "Detail",
     "restart": "Gateway dimulai ulang sebelum tugas selesai",
+    "autoResumed_one": "Gateway dimulai ulang. {{count}} tugas otomatis dilanjutkan",
+    "autoResumed_other": "Gateway dimulai ulang. {{count}} tugas otomatis dilanjutkan",
     "uncertainTool": "Alat mungkin sudah dijalankan",
     "interruptedAgain": "Tugas terhenti lagi",
     "actionFailed": "Coba lagi tindakan pemulihan",

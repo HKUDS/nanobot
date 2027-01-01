@@ -2622,6 +2622,8 @@
   "recovery": {
     "details": "详情",
     "restart": "任务完成前网关已重启",
+    "autoResumed_one": "网关已重启，已自动恢复 {{count}} 个任务",
+    "autoResumed_other": "网关已重启，已自动恢复 {{count}} 个任务",
     "uncertainTool": "工具可能已经运行",
     "interruptedAgain": "任务再次中断",
     "actionFailed": "请重试恢复操作",

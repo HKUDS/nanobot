@@ -649,7 +649,7 @@ def _run_claimed_gateway(
         webui_mcp_apply_proxy=mcp_provider.apply_proxy,
         webui_image_generation_reload=_webui_image_generation_reload,
         webui_skill_state_action=_webui_skill_state_action,
-        webui_recovery_action=recovery.handle_action,
+        webui_recovery=recovery,
         webui_request_gateway_stop=shutdown_event.set,
         webui_discard_session=agent.discard_session,
         webui_subagent_service=getattr(agent, "subagents", None),
@@ -914,8 +914,6 @@ def _run_claimed_gateway(
             )
             if runtime_tasks in done:
                 await runtime_tasks
-            else:
-                runtime_tasks.cancel()
         except KeyboardInterrupt:
             console.print("\nShutting down...")
         except WebUIDevError:
@@ -928,12 +926,14 @@ def _run_claimed_gateway(
             raise typer.Exit(1)
         finally:
             try:
+                agent.preserve_inflight_turns_on_shutdown()
+                if runtime_tasks and not runtime_tasks.done():
+                    runtime_tasks.cancel()
                 if shutdown_task and not shutdown_task.done():
                     shutdown_task.cancel()
                     with suppress(asyncio.CancelledError):
                         await shutdown_task
                 await cron.aclose()
-                agent.preserve_inflight_turns_on_shutdown()
                 agent.stop()
                 await _close_gateway_runtime(
                     agent,

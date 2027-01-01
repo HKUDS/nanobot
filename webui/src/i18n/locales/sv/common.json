@@ -2622,6 +2622,8 @@
   "recovery": {
     "details": "Detaljer",
     "restart": "Gateway startade om innan uppgiften slutfördes",
+    "autoResumed_one": "Gatewayen startade om och återupptog {{count}} uppgift",
+    "autoResumed_other": "Gatewayen startade om och återupptog {{count}} uppgifter",
     "uncertainTool": "Ett verktyg kan redan ha körts",
     "interruptedAgain": "Uppgiften avbröts igen",
     "actionFailed": "Försök utföra återställningsåtgärden igen",

@@ -26,6 +26,8 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
   const showToast = useToast()!;
   const { setSettingsSnapshot, settingsRefreshGenerationRef: generation } = settings;
   const attempt = useRef<Attempt | null>(null);
+  const completed = useRef<number | null>(null);
+  const lastBatch = useRef<string | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
   const chatId = useRef<string | null>(null);
   chatId.current = session?.kind === "channel" ? null : session?.chatId ?? null;
@@ -83,12 +85,36 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
       const elapsed = Date.now() - current.started;
       if (!current.disconnected && elapsed < 1500) return;
       finish();
-      showToast({ message: t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
+      completed.current = elapsed;
       void refresh(++generation.current);
     });
+    // A socket opens before the gateway sends its recovery summary. Announce both together.
+    function announce() {
+      const batch = client.startupRecovery;
+      const elapsed = completed.current;
+      if (document.hidden || client.status !== "open") return;
+      completed.current = null;
+      if (batch && batch.expiresAt > Date.now()) {
+        if (batch.id === lastBatch.current) return;
+        lastBatch.current = batch.id;
+        const key = `nanobot-webui.recovery.${client.preferenceScope}`;
+        try {
+          if (localStorage.getItem(key) === batch.id) return;
+          localStorage.setItem(key, batch.id);
+        } catch { /* In-memory deduplication still works without storage. */ }
+        showToast({ message: t("recovery.autoResumed", { count: batch.count }), tone: "success", dedupeKey: "restart-completed" });
+      } else if (elapsed !== null) {
+        showToast({ message: t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
+      }
+    }
+    const offReady = client.onReady(announce);
+    if (client.defaultChatId) announce();
+    document.addEventListener("visibilitychange", announce);
     return () => {
       cancelled = true;
       unsubscribe();
+      offReady();
+      document.removeEventListener("visibilitychange", announce);
       window.clearTimeout(timer);
     };
   }, [client, finish, generation, getToken, setSettingsSnapshot, showToast, t]);
