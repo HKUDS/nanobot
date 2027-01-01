@@ -519,6 +519,13 @@ class SessionState:
         )
         return await self._submit(key, get, operation_name=operation_name)
 
+    def _publish_created(self, session: Session) -> None:
+        # Persistent session headers do not include runtime policy.
+        if session.policy.persist and (not session.policy.log_content or session.policy.disabled_tools):
+            with self._cache_lock:
+                self._policies[session.key] = session.policy
+        self._publish(session)
+
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
         policy: SessionPolicy,
@@ -550,10 +557,7 @@ class SessionState:
                 return child
 
             child = self._store.run_write(write)
-            if child.policy.persist and (not child.policy.log_content or child.policy.disabled_tools):
-                with self._cache_lock:
-                    self._policies[key] = child.policy
-            self._publish(child)
+            self._publish_created(child)
             return self._draft(child)
 
         return await self._execute((parent_key, key), create, operation_name="create_child")
@@ -1222,7 +1226,11 @@ class SessionState:
                     return None
                 if title:
                     target.metadata["title"] = title
+                if self._load(target_key, history=False) is not None:
+                    raise SessionConflictError("fork target already exists")
                 self._commit(target)
+                if not target.policy.persist:
+                    return target
                 copied = self._store.copy_history_prefix(source_key, target, before_user_index)
                 if not copied and history_projection is not None:
                     facts = history_projection(target)
@@ -1233,7 +1241,7 @@ class SessionState:
             target = self._store.run_write(write)
             if target is None:
                 return None
-            self._publish(target)
+            self._publish_created(target)
             return self._draft(target)
         return await self._execute(
             (source_key, target_key),
