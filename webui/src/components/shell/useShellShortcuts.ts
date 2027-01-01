@@ -58,7 +58,7 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
           if (local[id] || id === "shortcuts") {
             if (hasAnyOverlayMounted() || (draft && topicShortcuts.includes(id))) return;
             if (editor && id !== "shortcuts" && id !== "find" && id !== "focus"
-              && (draft || !editor.matches("[data-active-composer] textarea"))) return;
+              && (!editor.matches("[data-active-composer] textarea") || (draft && id !== "stop"))) return;
           }
           run();
         }

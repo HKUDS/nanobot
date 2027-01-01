@@ -5,7 +5,7 @@ import { createSettingsModel, initialSettingsState } from "@/application/setting
 import { visitEdits, type SettingsSectionKey } from "@/application/settings/visit/navigation";
 import {
   imageGenerationFormFromPayload, imageGenerationNumbersValid, networkSafetyFormFromPayload,
-  transcriptionFormFromPayload, transcriptionNumbersValid, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
+  transcriptionFormFromPayload, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
 } from "@/application/settings/editors/capabilities";
 import { useCapabilitySettingsActions } from "./capabilities/useCapabilitySettingsActions";
 import { useCapabilitySettingsState } from "./capabilities/useCapabilitySettingsState";
@@ -73,20 +73,22 @@ export function useSettingsController({
   onSettingsChange, onSectionChange, onRestart, onNativeEngineRestart,
 }: SettingsControllerOptions) {
   const { t } = useTranslation();
-  const { client, getToken, token } = useClient();
+  const { client, getToken, token, webuiCapabilities } = useClient();
+  const devicesSupported = webuiCapabilities.includes("webui.mobile-devices.v1");
   const remoteBrowserAccess = typeof window !== "undefined" && !isLoopbackHost(window.location.hostname);
   const [snapshot, publish] = useState(() => initialSettingsState(initialSettings));
   const { settings } = snapshot;
   const [error, setError] = useState<string | null>(null);
   const clearError = useCallback(() => setError(null), []);
-  const [activeSection, setActiveSection] = useState(initialSection);
+  const [requestedSection, setActiveSection] = useState(initialSection);
+  const activeSection = requestedSection === "devices" && !devicesSupported ? "overview" : requestedSection;
   const modelState = useModelSettingsState(initialSettings);
   const { form, modelPresetEditingName, providerOAuthFlowRef, patchModel } = modelState;
   const capabilities = useCapabilitySettingsState(initialSettings);
   const {
-    imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm, webSearchKeyEditing,
+    imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm,
     setImageGenerationForm, setNetworkSafetyForm, setTranscriptionForm, setWebSearchForm,
-    setWebSearchKeyEditing, setWebSearchKeyVisible, capabilityErrors, setCapabilityErrors,
+    capabilityErrors, setCapabilityErrors,
   } = capabilities;
   const latest = useRef({ form, syncCapabilities, onSettingsChange });
   latest.current = { form, syncCapabilities, onSettingsChange };
@@ -152,35 +154,31 @@ export function useSettingsController({
     remoteBrowserAccess, closeProviderOAuthFlow, configuredModelProviderOptions,
   });
   const modelDirty = useMemo(() => modelDraftDirty(settings, form, modelPresetEditingName), [settings, form, modelPresetEditingName]);
+  const modelEdits = useEditCompletion(form, modelDirty, modelActions.saveModelSettings,
+    !modelState.modelPresetCreating && !!form.model.trim(), modelActions.modelEditIdentity);
 
   const actions = useCapabilitySettingsActions({ ...shared, state: capabilities, settings });
   const missingImageKey = imageGenerationForm.enabled && !settings?.image_generation.providers.find(
     provider => provider.name === imageGenerationForm.provider,
   )?.configured;
   const imageValid = imageGenerationNumbersValid(imageGenerationForm);
-  const voiceValid = transcriptionNumbersValid(transcriptionForm);
   const safety = useCapabilityDraft(settings, networkSafetyFormFromPayload, networkSafetyForm, setNetworkSafetyForm,
     actions.saveNetworkSafetySettings, capabilities.networkSafetySaving, capabilityErrors.safety);
   const image = useCapabilityDraft(settings, imageGenerationFormFromPayload, imageGenerationForm, setImageGenerationForm,
     actions.saveImageGenerationSettings, capabilities.imageGenerationSaving, capabilityErrors.image, !missingImageKey && imageValid);
   const voice = useCapabilityDraft(settings, transcriptionFormFromPayload, transcriptionForm, setTranscriptionForm,
-    actions.saveTranscriptionSettings, capabilities.transcriptionSaving, capabilityErrors.voice, voiceValid);
-  const webDraft = settings && webSearchDraftState(settings, webSearchForm, webSearchKeyEditing);
+    actions.saveTranscriptionSettings, capabilities.transcriptionSaving, capabilityErrors.voice);
+  const webDraft = settings && webSearchDraftState(settings, webSearchForm);
   const webValid = !settings || webSearchNumbersValid(settings, webSearchForm);
-  const webEdits = useEditCompletion([webSearchForm, webSearchKeyEditing], webDraft?.dirty ?? false, actions.saveWebSearch,
+  const webEdits = useEditCompletion(webSearchForm, webDraft?.dirty ?? false, actions.saveWebSearch,
     !webDraft?.missingCredential && webValid && (webSearchForm.provider !== "olostep" ||
       featureCatalog.some(feature => feature.name === "olostep" && feature.installed)));
   const web = {
     form: webSearchForm, onChangeForm: setWebSearchForm, editCompletion: webEdits,
     saving: capabilities.webSearchSaving, error: capabilityErrors.web || runtimeConfigState.errors.web,
     onChangeProvider: actions.handleWebSearchProviderChange, onReset: actions.resetWebSearchDraft, onSave: actions.saveWebSearch,
-    keyVisible: capabilities.webSearchKeyVisible, keyEditing: webSearchKeyEditing,
-    onToggleKey: () => setWebSearchKeyVisible(visible => !visible),
-    onToggleKeyEditing() {
-      setWebSearchKeyEditing(editing => !editing);
-      setWebSearchKeyVisible(false);
-      setWebSearchForm(prev => ({ ...prev, apiKey: "" }));
-    },
+    onSaveKey: actions.saveWebSearchKey,
+    onCancelKey: () => setCapabilityErrors(prev => prev.web ? { ...prev, web: undefined } : prev),
   };
   // Compare each editor against the previous snapshot. Keeping a clean sibling's
   // old value would turn a server change into a local autosave.
@@ -188,19 +186,13 @@ export function useSettingsController({
     if (!safety.dirty && !safety.saving) setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
     if (!image.dirty && !image.saving) setImageGenerationForm(imageGenerationFormFromPayload(payload));
     if (!voice.dirty && !voice.saving) setTranscriptionForm(transcriptionFormFromPayload(payload));
-    if (!webDraft?.dirty && !web.saving) {
-      capabilities.setWeb(prev => ({
-        form: webSearchFormFromPayload(payload, prev.form),
-        editing: prev.editing && prev.form.provider === payload.web_search.provider,
-        visible: prev.visible && prev.form.provider === payload.web_search.provider,
-      }));
-    }
+    if (!webDraft?.dirty && !web.saving) setWebSearchForm(webSearchFormFromPayload(payload));
   }
 
   const numberError = t("settings.runtimeConfig.numberError");
   const featureErrors = {
     image: missingImageKey ? t("settings.image.missingCredential") : imageValid ? image.error : numberError,
-    voice: voiceValid ? voice.error : numberError,
+    voice: voice.error,
     browser: webValid ? runtimeConfigState.errors.web || capabilityErrors.web : numberError,
   };
 
@@ -208,6 +200,16 @@ export function useSettingsController({
   const registerChannelCompletion = useCallback((handler: typeof channel.current) => { channel.current = handler; }, []);
   const { editOwner } = runtimeConfigState;
   const edits = visitEdits([
+    {
+      section: "models", editors: [modelEdits],
+      restore() {
+        const current = getSettings();
+        patchModel({ modelPresetNameError: null, ...(current && {
+          form: agentDraftFromPayload(current, modelPresetEditingName), modelPresetCreating: false,
+        }) });
+        clearError();
+      },
+    },
     { section: "runtime", editors: [editOwner("runtime")] },
     {
       section: "advanced", editors: [safety.editCompletion, editOwner("advanced")],
@@ -224,7 +226,7 @@ export function useSettingsController({
         if (current) {
           setImageGenerationForm(imageGenerationFormFromPayload(current));
           setTranscriptionForm(transcriptionFormFromPayload(current));
-          capabilities.setWeb({ form: webSearchFormFromPayload(current), editing: false, visible: false });
+          setWebSearchForm(webSearchFormFromPayload(current));
         }
         setCapabilityErrors(prev => ({ safety: prev.safety }));
       },
@@ -233,10 +235,10 @@ export function useSettingsController({
 
   return {
     ...snapshot, preferences, activeSection, selectSection, t, token, error, clearError,
-    modelState, modelActions, modelDirty, closeProviderOAuthFlow,
+    modelState, modelActions, modelDirty, modelEdits, closeProviderOAuthFlow,
     safety, image, voice, web, featureErrors, onSaveImageRequest: actions.saveImageRequestSettings,
     systemState, systemActions, featureCatalog, runtimeConfigState, edits, registerChannelCompletion,
-    remoteBrowserAccess, restartViaSettingsSurface, retryLoadSettings,
+    remoteBrowserAccess, devicesSupported, restartViaSettingsSurface, retryLoadSettings,
   };
 }
 

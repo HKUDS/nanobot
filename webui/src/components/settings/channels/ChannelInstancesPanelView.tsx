@@ -1,7 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { channelUiPresentation } from "@/channel-plugins/registry";
-import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import { Button } from "@/components/ui/button";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -41,7 +40,7 @@ export type ChannelInstancesPanelViewProps = {
 };
 
 export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps) {
-  const { feature, instances = feature.instances ?? [], customization = {}, onBeforeCloseChange } = props;
+  const { feature, instances = feature.instances ?? [], customization = {} } = props;
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const panelIdPrefix = useId();
@@ -60,26 +59,10 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
     const available = new Map(all.map(field => [field.key, field]));
     return feature.setup?.fields.flatMap(({ key }) => available.get(key) ?? []) ?? [...available.values()];
   }, [feature, setup]);
-  const draft = useChannelDraft(`${feature.name}:${selected?.id ?? ""}`, fields, selected?.config_values);
-  const unsavedGuard = useUnsavedDialogGuard({
-    dirty: draft.dirty,
-    busy: pending === "save",
-    onDiscard: draft.reset,
-  });
-  const beforeClose = useRef<(() => Promise<boolean>) | null>(null);
-  beforeClose.current = () => new Promise<boolean>((resolve) => {
-    unsavedGuard.requestDismiss(
-      () => {
-        draft.reset();
-        resolve(true);
-      },
-      () => resolve(false),
-    );
-  });
-  useEffect(() => {
-    onBeforeCloseChange?.(draft.dirty ? () => beforeClose.current!() : null);
-    return () => onBeforeCloseChange?.(null);
-  }, [draft.dirty, onBeforeCloseChange]);
+  const draft = useChannelDraft(
+    `${feature.name}:${selected?.id ?? ""}`, fields, selected?.config_values,
+    props.onBeforeCloseChange, saveSelected, Boolean(selected && !pendingToggle),
+  );
   useEffect(() => {
     if (editor?.expanded) setVisiblePanelId(editor.id);
     if (editor?.id && !selected) setEditor(null);
@@ -91,52 +74,64 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
   }
 
   async function apply(instance: Instance, checked?: boolean) {
-    if (pending) return;
+    if (pending) return false;
     const saving = checked === undefined;
     setPending(saving ? "save" : { id: instance.id, checked });
     setFallbackToast(null);
     try {
       const result = saving
-        ? await props.onSaveInstance(instance, channelValuesForSave(fields, draft.values))
+        ? await props.onSaveInstance(instance, channelValuesForSave(draft.ordinary, draft.values))
         : await props.onToggleInstance(instance, checked);
-      if (saving) draft.acknowledge({ clearSecrets: true });
+      if (saving) draft.acknowledge();
       if (result?.applyIssue) reportToast("error", result.applyIssue);
       else if (saving) reportToast("success", t("settings.channels.savedSettings"));
+      return true;
     } catch (err) {
       reportToast("error", (err as Error).message);
+      return false;
     } finally {
       setPending(null);
     }
   }
 
-  function toggleAdvanced(id: string) {
-    if (editor?.id !== id && draft.dirty) {
-      unsavedGuard.requestDismiss(() => {
-        draft.reset();
-        setEditor({ id, expanded: true });
-      });
-      return;
-    }
+  function saveSelected(): Promise<boolean> {
+    return selected ? apply(selected) : Promise.resolve(false);
+  }
+
+  async function toggleAdvanced(id: string) {
+    if (editor?.id !== id && (draft.dirty || draft.pendingSecrets || draft.savingSecret) && !await draft.beforeClose()) return;
     setEditor({ id, expanded: editor?.id !== id || !editor.expanded });
   }
 
+  async function saveSecret(key: string) {
+    if (!selected || pending) return;
+    try {
+      await draft.saveSecret(key, async patch => {
+        const result = await props.onSaveInstance(selected, patch);
+        if (result?.applyIssue) reportToast("error", result.applyIssue);
+        else reportToast("success", t("settings.channels.savedSettings"));
+      });
+    } catch (err) {
+      reportToast("error", (err as Error).message);
+    }
+  }
+
   const form = selected && (
-    <form noValidate onSubmit={event => event.preventDefault()}>
-      <CredentialForm compact fields={fields} values={draft.values} disabled={pending === "save"}
+    <form noValidate onSubmit={event => {
+      event.preventDefault();
+      if (draft.pendingSecrets || draft.savingSecret) return;
+      if (draft.dirty) void draft.edits.commit();
+      else void saveSelected();
+    }}>
+      <CredentialForm compact fields={fields} values={draft.fieldValues}
         configuredFields={new Set(selected.configured_fields)} visibleSecrets={draft.visibleSecrets}
-        onChange={(key, value) => draft.change({ [key]: value })} onToggleSecret={draft.toggleSecret} />
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {draft.dirty && (
-          <Button type="button" size="sm" variant="ghost" data-discard-edit="" disabled={!!pending}
-            onClick={draft.reset}
-            className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground">
-            {t("settings.actions.discard")}
-          </Button>
-        )}
-        <Button type="button" size="sm" variant="secondary" disabled={!!pending} onClick={() => void apply(selected)}
+        onChange={draft.changeField} onToggleSecret={draft.toggleSecret} disabled={!!pending || !!draft.savingSecret}
+        onSaveSecret={saveSecret} savingSecret={draft.savingSecret} />
+      <div className="mt-3 flex justify-end">
+        <Button type="submit" size="sm" variant="secondary" disabled={!!pending || draft.pendingSecrets || !!draft.savingSecret}
           className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
           {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
-          {t("settings.actions.save")}
+          {t("settings.channels.saveSettings")}
         </Button>
       </div>
     </form>
@@ -180,9 +175,9 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
                 </div>
                 <div className="ms-auto flex shrink-0 items-center gap-3">
                   {fields.length > 0 && <ChannelAdvancedButton open={expanded} panelId={panelId}
-                    onClick={() => toggleAdvanced(id)} />}
+                    onClick={() => void toggleAdvanced(id)} />}
                   {toggling && <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />}
-                  <ToggleButton checked={checked} disabled={!!pending || (!instance.enabled && !instance.configured)}
+                  <ToggleButton checked={checked} disabled={!!pending || !!draft.savingSecret || (!instance.enabled && (!instance.configured || (selected?.id === id && draft.pendingSecrets)))}
                     ariaLabel={customization.toggleAriaLabel?.(instance) ?? t("settings.channels.toggleInstance", { name })}
                     label={t(checked ? "settings.values.on" : "settings.values.off")}
                     onChange={next => void apply(instance, next)} />
@@ -202,7 +197,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
                     onExitComplete={() => setVisiblePanelId(current => current === id ? null : current)}
                     className="text-[12px] leading-5 text-muted-foreground">
                     {selected?.id === id && (
-                      <div hidden={!visible} className={cn(overview && "mt-3 border-t border-border/50 pt-3")}>
+                      <div hidden={!visible} className={cn(overview && "mt-3 border-t border-border/50 pt-3")} {...draft.capture}>
                         {form}
                       </div>
                     )}
@@ -214,7 +209,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
         })}
       </div>
       {customization.footer}
-      {unsavedGuard.confirmation}
+      {draft.confirmation}
     </aside>
   );
 }

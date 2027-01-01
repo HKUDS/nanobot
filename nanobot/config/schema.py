@@ -65,8 +65,6 @@ class TranscriptionConfig(Base):
     provider: str | None = None
     model: str | None = None
     language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")
-    max_duration_sec: int = Field(default=120, ge=1, le=600)
-    max_upload_mb: int = Field(default=25, ge=1, le=100)
 
 
 class DreamConfig(Base):

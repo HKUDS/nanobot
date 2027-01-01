@@ -17,11 +17,9 @@ export { webSearchDraftState, webSearchFormFromPayload } from "@/application/set
 
 interface WebProps extends Omit<ProviderCapability<WebSearchSettingsUpdate>, "dirty"> {
   enabled?: boolean;
-  keyVisible: boolean;
-  keyEditing: boolean;
+  onSaveKey: (key: string) => Promise<boolean>;
+  onCancelKey?: () => void;
   onChangeProvider: (provider: string) => void;
-  onToggleKey: () => void;
-  onToggleKeyEditing: () => void;
   onReset: () => void;
   olostepFeature?: NanobotFeatureInfo;
   olostepInstalling: boolean;
@@ -31,28 +29,27 @@ interface WebProps extends Omit<ProviderCapability<WebSearchSettingsUpdate>, "di
 
 export function WebSettings(props: WebProps) {
   const { t } = useTranslation();
-  const { form, settings, keyEditing, olostepFeature, embedded, enabled = true, error } = props;
+  const { form, settings, olostepFeature, embedded, enabled = true, error } = props;
   const { web_search: search, web } = settings;
-  const draft = webSearchDraftState(settings, form, keyEditing);
+  const draft = webSearchDraftState(settings, form);
   const { hasExistingSecret, dirty, jinaReaderDirty, missingCredential } = draft;
   const credential = (draft.provider ?? search.providers[0])?.credential;
   const credentialKind = credential === "optional_api_key" ? "api_key" : credential ?? "other";
   const valid = webSearchNumbersValid(settings, form);
   const autoSave = form.provider !== "olostep" || olostepFeature?.installed === true;
-  const { events, hold, complete, change, footer } = useCapabilityForm(
-    { ...props, dirty }, !missingCredential && valid, autoSave, [form, keyEditing],
-  );
+  const installWithKey = !autoSave && missingCredential;
+  const { events, complete, change, footer } = useCapabilityForm({ ...props, dirty }, !missingCredential && valid, autoSave);
   const hidden = !embedded && !enabled;
   const jinaLabel = t("settings.rows.jinaReader", "Jina reader");
   function message() {
-    if (missingCredential) return t("settings.byok.webSearch.missingCredential");
     if (error || !valid) return error || undefined;
+    if (missingCredential) return t("settings.byok.webSearch.missingCredential");
     if (footer.pendingRestart && !dirty) return t("settings.status.savedRestartApply", "Changes take effect after restart");
     if (jinaReaderDirty) return t("settings.status.restartAfterSaving", "Save changes, then restart nanobot to apply them.");
     if (dirty) return t("settings.byok.webSearch.saveHint");
   }
 
-  return <div className="settings-stack" {...events}>
+  return <div className="settings-stack">
     <section>
       {enabled && !embedded && <SettingsSectionTitle>{t("settings.sections.webSearch", "Web search")}</SettingsSectionTitle>}
       <div hidden={hidden}>
@@ -85,41 +82,42 @@ export function WebSettings(props: WebProps) {
               </SettingsRow>
             ) : credentialKind === "api_key" ? (
               <SettingsRow targetId="web:credentials" title={t("settings.byok.apiKey")} description={t("settings.byok.webSearch.apiKeyHelp")}>
-                <ApiKeyField aria-label={t("settings.byok.apiKey")} className="w-full" value={form.apiKey ?? ""} visible={props.keyVisible}
-                  hint={hasExistingSecret && (!keyEditing || credential !== "optional_api_key") ? search.api_key_hint : undefined}
-                  onChange={(apiKey) => change({ apiKey })}
-                  onToggle={props.onToggleKey}
-                  onEdit={hasExistingSecret && !keyEditing ? () => { hold(); props.onToggleKeyEditing(); } : undefined} />
+                <ApiKeyField key={form.provider} hint={hasExistingSecret ? search.api_key_hint : undefined}
+                  removable={credential === "optional_api_key"} disabled={!valid} saving={props.saving}
+                  saveLabel={installWithKey ? t("settings.nanobotFeatures.installConfirmAction") : undefined}
+                  onSave={props.onSaveKey} onCancel={installWithKey ? props.onReset : props.onCancelKey} />
               </SettingsRow>
             ) : credentialKind === "base_url" ? (
               <SettingsRow targetId="web:credentials" title={t("settings.byok.webSearch.baseUrl")} description={t("settings.byok.webSearch.baseUrlHelp")}>
-                <SettingsInput value={form.baseUrl ?? ""} onChange={(event) => change({ baseUrl: event.target.value })}
+                <SettingsInput {...events} value={form.baseUrl ?? ""} onChange={(event) => change({ baseUrl: event.target.value })}
                   placeholder={t("settings.byok.webSearch.baseUrlPlaceholder")} className="h-9 w-full rounded-full text-[13px]" />
               </SettingsRow>
             ) : null}
           </BlurMorph>
-          <SettingsAdvancedOptions openSignal={props.advancedOpenSignal}>
-            <SettingsRow targetId="web:max-results" title={t("settings.rows.maxResults", "Max results")}>
-              <div className="w-28 sm:w-64">
-                <NumberInput value={form.maxResults ?? search.max_results} min={1} max={limits.maxResults}
-                  onChange={(maxResults) => change({ maxResults })} />
-              </div>
-            </SettingsRow>
-            <SettingsRow targetId="web:timeout" title={t("settings.rows.timeout", "Timeout")}>
-              <div className="w-28 sm:w-64">
-                <NumberInput value={form.timeout ?? search.timeout} min={1} max={limits.timeout} suffix="s"
-                  onChange={(timeout) => change({ timeout })} />
-              </div>
-            </SettingsRow>
-            <SettingsRow targetId="web:jina-reader" title={jinaLabel}
-              description={t("settings.help.jinaReader", "Use Jina Reader to read web pages when available.")}>
-              <CapabilityToggle title={jinaLabel} checked={form.useJinaReader ?? web.fetch.use_jina_reader}
-                onChange={(useJinaReader) => change({ useJinaReader })} />
-            </SettingsRow>
-            {props.children && <div className="border-t border-border/60 pt-4">{props.children}</div>}
-          </SettingsAdvancedOptions>
+          <div {...events}>
+            <SettingsAdvancedOptions openSignal={props.advancedOpenSignal}>
+              <SettingsRow targetId="web:max-results" title={t("settings.rows.maxResults", "Max results")}>
+                <div className="w-28 sm:w-64">
+                  <NumberInput value={form.maxResults ?? search.max_results} min={1} max={limits.maxResults}
+                    onChange={(maxResults) => change({ maxResults })} />
+                </div>
+              </SettingsRow>
+              <SettingsRow targetId="web:timeout" title={t("settings.rows.timeout", "Timeout")}>
+                <div className="w-28 sm:w-64">
+                  <NumberInput value={form.timeout ?? search.timeout} min={1} max={limits.timeout} suffix="s"
+                    onChange={(timeout) => change({ timeout })} />
+                </div>
+              </SettingsRow>
+              <SettingsRow targetId="web:jina-reader" title={jinaLabel}
+                description={t("settings.help.jinaReader", "Use Jina Reader to read web pages when available.")}>
+                <CapabilityToggle title={jinaLabel} checked={form.useJinaReader ?? web.fetch.use_jina_reader}
+                  onChange={(useJinaReader) => change({ useJinaReader })} />
+              </SettingsRow>
+              {props.children && <div className="border-t border-border/60 pt-4">{props.children}</div>}
+            </SettingsAdvancedOptions>
+          </div>
         </div>
-        <RestartSettingsFooter {...footer} error={missingCredential || !!error} message={message()}
+        <RestartSettingsFooter {...footer} autoSave={autoSave || installWithKey} error={missingCredential || !!error} message={message()}
           saveLabel={t("settings.nanobotFeatures.installConfirmAction")} onReset={props.onReset} />
       </SettingsGroup>
     </section>

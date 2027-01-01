@@ -56,7 +56,7 @@ In a Mac desktop window with the red, yellow, and green buttons next to the tool
 | Conversation groups | Work in up to four topics side by side with resizable panes |
 | Activity & context | Inspect reasoning, tool calls, file diffs, token/cache usage, and the file graph |
 | Workspace & Access | Pick a project folder and choose **Workspace only** or **Full access** |
-| Composer | Send text, images, files, videos, voice input, `!` shell commands, `/` commands, and `@` mentions |
+| Composer | Send text, images, files, videos, `!` shell commands, `/` commands, and `@` mentions |
 | Channels | Connect Telegram, Discord, Slack, Feishu, WeChat, Linear, and more with guided setup |
 | Apps | Manage Agent Plugins, CLI Apps, and MCP servers |
 | Skills | Inspect installed skills or discover new ones from skills.sh and SkillHub |
@@ -117,7 +117,7 @@ Open the model preset menu beside the composer to adjust **Reasoning effort** (a
 
 ## Composer
 
-The composer supports text, images, documents, videos, voice input, slash commands, and `@` mentions.
+The composer supports text, images, documents, videos, slash commands, and `@` mentions. To dictate text, use your device’s keyboard or system dictation.
 
 - **Sending:** On desktop, `Enter` sends and `Shift+Enter` adds a newline. On touch devices, `Enter` adds a newline and the send button submits.
 - **Queuing while busy:** While nanobot is replying on desktop, pressing `Enter` adds to a waiting message that sends automatically when the reply finishes. Use **Send now** (or press `Enter` on an empty box) to send it immediately as guidance—a dashed border shows when a follow-up is waiting for the model, returning to normal once the model picks it up.
@@ -125,7 +125,6 @@ The composer supports text, images, documents, videos, voice input, slash comman
 - **Attach host files by path:** Paste a single path to a file in the topic’s permitted workspace. Its filename stays where you pasted it, even in the middle of a sentence. Select the filename to locate its attachment. Pasting a whole sentence leaves it as text; no file is copied.
 - **Direct shell commands:** Start a message with `!` (such as `!git status`) to run a command directly in the topic's workspace without calling the model.
 - **Mention other topics:** Type `@` to reference other topics in a message—for example, *"Summarize @luma"* or *"Send this update to @luma."*
-- **Voice input:** When voice transcription is enabled in Settings, the empty composer shows a microphone button.
 - **Image generation:** Enable image generation in Settings to create and edit images in chat (see [Image Generation](./image-generation.md)).
 
 ## Workspace and Access
@@ -242,6 +241,19 @@ Saving settings does not restart the gateway or disconnect your chat. Run limits
 - **Notifications:** Open **Settings → Notifications** to turn on **Browser notifications** (alerts you when a background task finishes or needs attention; click **Test notification** to verify) and **Completion sound**. Works on localhost or HTTPS (on iPhone/iPad, open from the Home Screen).
 - **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
 
+## Pair a phone
+
+Open the WebUI at an address your phone can reach. Pairing never changes the listener, restarts the gateway or provides a relay.
+
+- On a trusted LAN, you can connect directly to a private IPv4 or IPv6 unique-local address, for example `http://192.168.1.5:8765`. The gateway must already listen there. HTTP and WS send credentials and chats without encryption.
+- For public addresses, hostnames and proxies, use [gateway TLS](./websocket.md#tlsssl) or a local HTTPS reverse proxy such as Tailscale Serve. Preserve the public host and set `X-Forwarded-Proto: https` for HTTP and WebSocket requests. If needed, configure `channels.websocket.publicWsUrl` with the public `wss://` address.
+
+1. In **Settings → Devices**, choose **Connect phone** and scan the single-use code within five minutes.
+2. Choose **Allow** only if you just scanned the code yourself. The phone gets access to the WebUI, including chats and settings. Approval expires after 45 seconds or when the code expires, whichever comes first.
+3. To disconnect a phone, remove it from **Devices**. It must pair again to reconnect.
+
+You can also run `nanobot mobile pair --host https://your-host` and approve in the terminal. With `--no-wait` or piped output, approve in **Settings → Devices** instead.
+
 ## Sharing Access
 
 The WebUI is an admin workbench for one nanobot instance. Everyone signed in to the WebUI shares all topics and administrative controls—there are no per-user accounts or private topics.
@@ -268,7 +280,6 @@ To access the WebUI from another device on your local network, bind it to `0.0.0
 
 The gateway refuses to bind to `0.0.0.0` (or `::`) without `token`, `tokenIssueSecret`, or `trustedProxyAuth`. After restarting, open `http://<your-ip>:8765` on the other device and sign in with your secret.
 
-- **Voice input on LAN:** Browsers require HTTPS for microphone access on non-localhost addresses. Configure [TLS/SSL](./websocket.md#tlsssl) or put an HTTPS reverse proxy in front of the WebUI.
 - **Remote installs:** By default, remote browsers cannot install optional packages or marketplace skills. Only enable `tools.webuiAllowRemotePackageInstall: true` on private deployments where every WebUI user is trusted to install packages and scripts on the host.
 
 ## Troubleshooting

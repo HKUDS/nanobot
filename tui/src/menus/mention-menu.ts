@@ -1,6 +1,7 @@
 import { type BoxRenderable, type CliRenderer } from "@opentui/core"
 
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 import type { MentionCandidate, MessageOptions } from "../client"
 
 export interface MentionQuery {
@@ -58,11 +59,13 @@ export class MentionMenu {
     theme: PickerMenuTheme,
     onSelect?: (candidate: MentionCandidate) => void,
   ) {
+    const copy = menuCopy(terminalLocale())
     this.picker = new PickerMenu(renderer, theme, {
       id: "nanobot-tui-mention-menu",
       searchText: (item) => `${item.name} ${item.displayName} ${item.description}`,
       render: (item) => `${item.displayName}  @${item.name}  ${item.kind}`,
-      emptyText: "No matching sessions or tools",
+      emptyText: copy.noMatchingMentions,
+      pageText: copy.page,
       onSelect,
     })
     this.root = this.picker.root

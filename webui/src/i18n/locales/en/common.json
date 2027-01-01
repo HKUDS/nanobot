@@ -151,6 +151,7 @@
       "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
     },
     "activeForgetWarning": "All tabs using this connection will disconnect. Unsaved work may be lost.",
+    "saved": "Saved",
     "pair": {
       "waitingForLocal": "Connecting to local nanobot",
       "expiringDevice": "Authorization expires {{date}}.",
@@ -460,7 +461,6 @@
     "nextPane": "Next pane",
     "browse": "Browse topics on Home",
     "newline": "New line",
-    "voice": "Hold to speak",
     "notices": "Focus notification",
     "theme": "Toggle light or dark mode",
     "run": "Run"
@@ -748,6 +748,7 @@
           "title": "Web access"
         }
       },
+      "save": "Save changes",
       "discard": "Discard changes",
       "saved": "Saved.",
       "idleCompaction": {
@@ -781,6 +782,7 @@
       "usage": "Usage",
       "appearance": "Appearance",
       "notifications": "Notifications",
+      "devices": "Devices",
       "models": "Models",
       "providers": "Providers",
       "image": "Image",
@@ -984,8 +986,6 @@
       "transcriptionProviderStatus": "Setup status",
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Language",
-      "voiceDuration": "Maximum duration (seconds)",
-      "voiceUpload": "Maximum upload size (MB)",
       "streamingText": "Streaming text"
     },
     "help": {
@@ -999,7 +999,7 @@
       "webuiDefaultAccess": "Used when the project has no custom permission.\n\nUsed by web chats without a project-specific permission.",
       "localServiceAccessNative": "Full Access Shell commands can reach services on this Mac.\n\nAllow Full Access shell commands to reach services on this Mac.",
       "webuiDefaultAccessNative": "Default for desktop chats without project permissions.\n\nUsed by native chats without a project-specific permission.",
-      "transcription": "Transcribe audio first; chat platforms share these settings.\n\nTranscribe microphone input before sending it. Chat channel voice messages use the same settings.",
+      "transcription": "Transcribe only voice messages received through chat channels.",
       "transcriptionProviderStatus": "API keys are saved in Providers.\n\nAPI keys stay under providers, not in transcription settings.",
       "transcriptionModel": "Use the default, or enter the required model ID.\n\nKeep the default model unless your provider requires a specific model ID.",
       "transcriptionLanguage": "Language code, such as zh or en.\n\nOptional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean."
@@ -1110,6 +1110,7 @@
       "searchToolsPlaceholder": "Search tools",
       "selectedCount": "{{count}} enabled",
       "noMatchingTools": "No tools match this search",
+      "applyChanges": "Save changes",
       "requestTimeout": "Request timed out",
       "connectionDetails": "Connection details",
       "credentials": "Credentials",
@@ -1185,8 +1186,8 @@
     },
     "actions": {
       "save": "Save",
-      "apply": "Apply",
       "saving": "Saving",
+      "savePreset": "Save",
       "edit": "Edit",
       "delete": "Delete",
       "deleting": "Deleting",
@@ -1371,6 +1372,7 @@
       "enterConfiguration": "Enter a credential or configure a provider setting.",
       "customProviderName": "Name",
       "customProviderNamePlaceholder": "My model provider",
+      "saveProvider": "Save provider",
       "advancedOptions": "Advanced options",
       "saveAdvancedBeforeSignIn": "Save advanced changes before signing in.",
       "supportedAPIs": "Supported APIs",
@@ -1489,6 +1491,7 @@
       "requiredSetup": "Required setup",
       "savedSecretPlaceholder": "Saved secret",
       "savedSettings": "Settings saved.",
+      "saveSettings": "Save settings",
       "selectChannel": "View {{name}} settings",
       "showSecret": "Show secret",
       "toggleChannel": "{{name}} channel",
@@ -1836,6 +1839,8 @@
       "installedTab": "Installed",
       "discoverTab": "Marketplace",
       "customGroup": "Custom",
+      "projectGroup": "Project",
+      "sharedGroup": "Shared",
       "builtinGroup": "Built-in",
       "otherGroup": "Other",
       "searchInstalled": "Search installed skills",
@@ -1849,9 +1854,12 @@
       "statusDisabled": "Disabled",
       "statusEnabled": "Enabled",
       "statusNeedsSetup": "Needs setup",
+      "readOnly": "Read-only",
+      "copyName": "Copy name",
+      "viewSource": "View SKILL.md",
       "showLess": "Show less",
       "showMore": "Show more",
-      "enabledControl": "Use skill",
+      "enabledControl": "Enable skill",
       "enableSkill": "Enable {{name}}",
       "disableSkill": "Disable {{name}}",
       "updateFailed": "Could not update this skill.",
@@ -1859,10 +1867,8 @@
       "deleteDescription": "Remove this skill from the current workspace.",
       "deleteAction": "Delete",
       "deleteFailed": "Could not delete this skill.",
-      "deleteConfirmName": "Type {{name}} to confirm deletion.",
       "deleteConfirmTitle": "Delete {{name}}?",
       "deleteConfirmDescription": "Delete skill files from the workspace. This cannot be undone.",
-      "deleteConfirmAction": "Delete skill",
       "instructionsTitle": "Skill instructions",
       "setupRequired": "Setup required",
       "setupDescription": "Install dependencies on the gateway host, then check again.\n\nInstall the missing dependency on the machine running nanobot, then check again.",
@@ -1898,6 +1904,8 @@
       "featured": "Skills",
       "empty": "No skills are available",
       "sourceWorkspace": "Custom",
+      "sourceProject": "Project",
+      "sourceShared": "Shared",
       "sourceBuiltin": "Built-in",
       "openDetails": "Open details for {{name}}",
       "loadingDetail": "Loading skill details",
@@ -2113,6 +2121,7 @@
       "expandDraft": "Expand editor",
       "collapseDraft": "Collapse editor",
       "send": "Send message",
+      "queue": "Queue for next turn",
       "stop": "Stop response",
       "stopSharedTurn": "Stop the current reply, even if it started in the chat app.",
       "quotedContext": "Quoted context",
@@ -2194,25 +2203,6 @@
         "edit": "Edit message"
       },
       "attachImage": "Attach files",
-      "tools": {
-        "voice": "Voice input"
-      },
-      "voice": {
-        "hint": "Select to dictate, or hold to record.",
-        "stop": "Stop recording",
-        "transcribing": "Transcribing",
-        "recordingStatus": "Recording {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Chrome and other browsers block microphone access on remote HTTP pages for security. Open this WebUI over HTTPS to use voice input.",
-        "unsupported": "Voice input is not supported in this browser.",
-        "permission": "Allow microphone access in the address bar, then retry.",
-        "notConfigured": "Configure a transcription provider first.",
-        "tooLong": "Recording is too long.",
-        "tooShort": "Hold a little longer to record voice.",
-        "noDevice": "Connect a microphone to record.",
-        "failed": "Could not transcribe audio."
-      },
       "slash": {
         "ariaLabel": "Slash commands",
         "navigateHint": "↑↓ Navigate",
@@ -2617,6 +2607,8 @@
   "recovery": {
     "details": "Details",
     "restart": "The gateway restarted before the task finished",
+    "autoResumed_one": "Gateway restarted. Resumed {{count}} task",
+    "autoResumed_other": "Gateway restarted. Resumed {{count}} tasks",
     "uncertainTool": "A tool may already have run",
     "interruptedAgain": "The task was interrupted again",
     "actionFailed": "Try the recovery action again",
@@ -2743,7 +2735,6 @@
     "confirmDeleteAutomationsMany": "Delete {{count}} topics and linked automations?"
   },
   "common": {
-    "saved": "Saved",
     "copyCommand": "Copy command",
     "nameRequired": "Enter a name.",
     "noChanges": "No changes to save.",
@@ -2809,7 +2800,11 @@
       "switchView": "Switch view",
       "switchProject": "Switch project",
       "switchSession": "Switch session",
-      "archiveSession": "Archive session"
+      "archiveSession": "Archive session",
+      "windowControls": "Window controls",
+      "minimizeWindow": "Minimize",
+      "maximizeWindow": "Maximize",
+      "restoreWindow": "Restore"
     },
     "dialog": {
       "manual": "Paste path",
@@ -2849,5 +2844,36 @@
       "cancel": "Cancel",
       "switchDirectory": "Switch directory"
     }
+  },
+  "mobileDevices": {
+    "section": "Paired devices",
+    "emptyTitle": "Use nanobot on your phone",
+    "connect": "Connect phone",
+    "add": "Add device",
+    "scan": "Scan with nanobot on your phone",
+    "qrAlt": "Mobile pairing QR code",
+    "deviceMeta": "{{platform}}, last connected {{lastSeen}}",
+    "remove": "Remove",
+    "removeTitle": "Remove {{name}}?",
+    "removeDescription": "This device will disconnect immediately. Pair it again to reconnect.",
+    "removeFailed": "Could not remove device",
+    "paired": "{{name}} paired",
+    "loadFailed": "Could not load mobile devices",
+    "pairFailed": "Could not create a pairing code",
+    "expired": "This code has expired",
+    "regenerate": "New code",
+    "copyCode": "Copy pairing code",
+    "copied": "Copied",
+    "copyFailed": "Could not copy the pairing code",
+    "copiedHint": "Still valid after closing, until it expires",
+    "invalidate": "Invalidate code",
+    "cancelFailed": "Could not invalidate the code",
+    "httpsRequired": "Open the WebUI at a private LAN IP or an HTTPS address your phone can reach.",
+    "lanWarning": "HTTP sends credentials and chats without encryption. Only continue on a trusted LAN.",
+    "lanContinue": "Continue over HTTP",
+    "confirm": "Allow {{name}} to connect?",
+    "access": "Only approve a phone you just scanned with. It can access chats, settings and tools until you remove it.",
+    "allow": "Allow",
+    "decisionFailed": "Could not confirm pairing. Scan a new code."
   }
 }

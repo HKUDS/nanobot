@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from agent.session_helpers import make_agent_loop
@@ -337,6 +338,14 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
         assert first.session_key == f"websocket:{chat_id}"
         assert {row["key"] for row in await state.list_sessions()} == {retired.key}
         assert history.read(f"websocket:{chat_id}") == []
+
+        runtime.connection.sent.clear()
+        with patch.object(state, "fork", wraps=state.fork) as fork:
+            await runtime.frame("fork_chat", "", source_chat_id=chat_id, before_user_index=1, request_id="fork-temp")
+        assert runtime.connection.sent == [
+            {"event": "error", "detail": "invalid fork source or index", "request_id": "fork-temp"},
+        ]
+        fork.assert_not_called()
 
         queued = await runtime.message(chat_id, "discarded input")
         await runtime.channel.gateway.temporary_chats.discard(runtime.connection, chat_id)

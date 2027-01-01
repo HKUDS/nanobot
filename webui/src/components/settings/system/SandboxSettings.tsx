@@ -149,7 +149,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
               placeholder={tx("automatic")} disabled={launcherDisabled}
               onChange={(event) => state.change(launcherField, event.target.value)} />
             {launcherDirty ? (
-              <Button type="button" variant="ghost" size="sm" data-discard-edit="" data-settings-reset="" disabled={busy}
+              <Button type="button" variant="ghost" size="sm" disabled={busy}
                 onClick={() => state.discard(SANDBOX_LAUNCHER_GROUP)}>{t("settings.actions.cancel")}</Button>
             ) : null}
             <Button type="submit" variant="outline" size="sm" disabled={launcherDisabled || !launcherDirty}>{t("settings.actions.save")}</Button>

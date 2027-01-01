@@ -269,7 +269,9 @@ describe("merged waiting messages", () => {
     const uploadView = render(<ThreadComposer {...uploadProps} />);
     enter("1");
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onRejectSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     uploadView.unmount();
     await act(async () => { rejectUpload(new Error("Upload failed")); });
     render(<ThreadComposer {...uploadProps} />);
@@ -330,7 +332,7 @@ describe("merged waiting messages", () => {
     const onRetrySend = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const retryView = render(<ThreadComposer onSend={onRetrySend} isStreaming activeTurnId="turn-a" pendingQueueKey="chat-a" />);
     enter("1"); enter("2");
-    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onRetrySend).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("1 2");
     retryView.rerender(<ThreadComposer onSend={onRetrySend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />);

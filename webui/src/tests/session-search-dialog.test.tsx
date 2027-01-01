@@ -345,10 +345,13 @@ describe("session-search-dialog", () => {
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
       expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).chatIds).toEqual([channel.chatId, stale.chatId]);
       expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "true");
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.querySelector(".loading-ring-arc")).toBeVisible();
       expect(screen.getByRole("option", { name: /Chat 2/ })).toBeEnabled();
       await act(async () => finish(Response.json({ error: "Channel read failed" }, { status: 503 })));
       await waitForSearch();
       expect(screen.getByText("Channel read failed")).toBeVisible();
+      expect(dialog.querySelector(".loading-ring-arc")).toBeNull();
       expect(screen.getByRole("option", { name: /Chat 2/ })).toBeEnabled();
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       const row = await screen.findByRole("option", { name: /Chat 1/ });
@@ -560,13 +563,16 @@ describe("session-search-dialog", () => {
       expect(alert).toHaveTextContent("Search backend unavailable");
       expect(alert.closest('body > [data-toast-viewport="catalog"] [data-toast-tone="error"]')).not.toBeNull();
       cleanup();
-      vi.unstubAllGlobals();
+      let finish!: (response: Response) => void;
+      fetchSpy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValue(Response.json({ matches: [] }));
 
       await act(async () => { await setAppLanguage("zh-CN"); });
       try {
         render(
           <SessionSearchDialog
             open
+            getToken={() => "test"}
             sessions={[session(1), archivedSession]}
             archivedKeys={[archivedSession.key]}
             activeKey={null}
@@ -578,7 +584,12 @@ describe("session-search-dialog", () => {
         const zhInput = screen.getByRole("combobox", { name: "搜索" });
         expect(zhInput).toHaveAttribute("placeholder", expect.stringContaining("is:已归档"));
         fireEvent.change(zhInput, { target: { value: "quarterly" } });
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+        expect(screen.getByText("搜索中")).toBeVisible();
+        expect(screen.queryByText("包含已归档会话")).toBeNull();
+        await act(async () => finish(Response.json({ matches: [] })));
         await waitForSearch();
+        expect(screen.getByText("没有匹配的话题")).toBeVisible();
         expect(screen.queryByText("Archived quarterly report")).not.toBeInTheDocument();
         const includeButton = screen.getByRole("button", { name: "包含已归档会话" });
         fireEvent.click(includeButton);

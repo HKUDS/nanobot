@@ -483,7 +483,8 @@ class TestExecuteEndToEnd:
 
 class TestExtractAbsolutePaths:
 
-    def test_extracts_windows_unc_unix_home_and_empty_paths(self):
+    def test_extracts_windows_unc_unix_home_and_empty_paths(self, monkeypatch):
+        monkeypatch.setattr("nanobot.agent.tools.shell._IS_WINDOWS", True)
         assert r"C:\Users\Public" in ExecTool._extract_absolute_paths(r"dir C:\Users\Public")
         assert r"\\server\share" in ExecTool._extract_absolute_paths(r"dir \\server\share")
 
@@ -504,6 +505,8 @@ class TestExtractAbsolutePaths:
         assert any("C:\\" in p for p in mixed_paths)
         assert "/tmp" in mixed_paths
 
+        monkeypatch.setattr("nanobot.agent.tools.shell._IS_WINDOWS", False)
+        assert ExecTool._extract_absolute_paths("awk -F: '{print $1}' /tmp/data") == ["/tmp/data"]
         assert "~/config.txt" in ExecTool._extract_absolute_paths("cat ~/config.txt")
         assert ExecTool._extract_absolute_paths("echo hello") == []
 

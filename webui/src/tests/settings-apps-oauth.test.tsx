@@ -374,7 +374,7 @@ describe("SettingsView Apps catalog", () => {
       expect(screen.getByText("Save the server, then select Connect to sign in.")).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("switch", { name: "Use proxy" }));
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save MCP server" }));
 
       await waitFor(() => {
         const saveCall = requestMutationMock.mock.calls.find(([action]) => action === "settings.mcp.custom");
@@ -733,23 +733,16 @@ describe("SettingsView Apps catalog", () => {
       const dialog = await screen.findByRole("dialog", { name: "Xmind" });
       fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
       fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
-      expect(requestMutationMock).not.toHaveBeenCalled();
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save & reconnect" }));
       const notice = await screen.findByRole("alert");
       expect(notice).toHaveTextContent(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
       expect(notice.closest('body > [data-toast-viewport="catalog"] [data-toast-tone="error"]'), `status=${status}`).not.toBeNull();
       if (timeout) {
+        expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
         await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
-        fireEvent.click(await screen.findByRole("button", { name: "Manage Xmind" }));
-        const reopened = await screen.findByRole("dialog", { name: "Xmind" });
-        fireEvent.click(within(reopened).getByRole("tab", { name: "Connection" }));
-        expect(within(reopened).getByRole("switch", { name: "Use proxy" })).toBeChecked();
+        expect(within(dialog).getByRole("switch", { name: "Use proxy" })).toBeChecked();
       } else {
         expect(readsAfterSubmit).toBe(0);
-        fireEvent.click(await screen.findByRole("button", { name: "Manage Xmind" }));
-        const reopened = await screen.findByRole("dialog", { name: "Xmind" });
-        fireEvent.click(within(reopened).getByRole("tab", { name: "Connection" }));
-        expect(within(reopened).getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
+        expect(within(dialog).getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
       }
       expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual(["settings.mcp.proxy"]);
       resetSubScenario();

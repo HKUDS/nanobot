@@ -47,7 +47,7 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
-    await input.press("Enter");
+    await page.keyboard.press("Enter");
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -127,13 +127,23 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
 test.describe("touch queued guidance", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("touch Enter keeps a restored message waiting until Send now is clicked", async ({ page }) => {
+  test("taps merge follow-ups and touch Enter keeps a restored message waiting", async ({ page }) => {
     await page.goto(fixture);
+    const input = page.getByRole("textbox", { name: "Message input", exact: true });
+    for (const text of ["First", "Second"]) {
+      await input.fill(text);
+      await page.getByRole("button", { name: "Queue for next turn" }).tap();
+      await expect(input).toHaveValue("");
+      await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
+    }
+    await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("First Second");
+    await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
+    await page.getByRole("button", { name: "Complete original reply" }).click();
+    await expect(page.getByLabel("Submitted messages")).toHaveText(JSON.stringify([{ text: "First\nSecond" }]));
     await page.evaluate((key) => localStorage.setItem(key, JSON.stringify([
       { id: "touch-draft", text: "Confirm this instruction", autoPaused: true },
     ])), storageKey);
     await page.reload();
-    const input = page.getByRole("textbox", { name: "Message input", exact: true });
     await input.press("Enter");
     await expect(input).toHaveValue("\n");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");

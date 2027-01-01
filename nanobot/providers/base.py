@@ -645,19 +645,6 @@ class LLMProvider(ABC):
                 ordered_unique.append(idx)
         return ordered_unique
 
-    @staticmethod
-    def _sanitize_request_messages(
-        messages: list[dict[str, Any]],
-        allowed_keys: frozenset[str],
-    ) -> list[dict[str, Any]]:
-        sanitized: list[dict[str, Any]] = []
-        for msg in messages:
-            clean = {k: v for k, v in msg.items() if k in allowed_keys}
-            if clean.get("role") == "assistant" and "content" not in clean:
-                clean["content"] = None
-            sanitized.append(clean)
-        return sanitized
-
     @abstractmethod
     async def chat(
         self,

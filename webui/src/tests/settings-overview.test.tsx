@@ -686,8 +686,6 @@ describe("settings-search", () => {
           provider_configured: true,
           model: "whisper-1",
           language: "",
-          max_duration_sec: 120,
-          max_upload_mb: 25,
           providers: [{ name: "openai", label: "OpenAI", configured: true }],
         },
       };
@@ -1086,7 +1084,7 @@ describe("shared-proxy-setup", () => {
       fireEvent.click(within(setup).getByRole("button", { name: "Cancel" }));
       fireEvent.click(within(parent).getByRole("tab", { name: "Tools" }));
       expect(within(parent).getByRole("switch", { name: "write_note" })).not.toBeChecked();
-      expect(within(parent).getByRole("button", { name: "Save" })).toBeEnabled();
+      expect(within(parent).getByRole("button", { name: "Save changes" })).toBeEnabled();
       expect(requestMutationMock).not.toHaveBeenCalled();
     });
 

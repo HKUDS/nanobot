@@ -39,6 +39,28 @@ describe("settings-sidebar", () => {
       onBackToChat={() => {}} {...props} />;
   }
 
+  describe("Devices navigation", () => {
+    installSettingsViewTestHooks();
+
+    it.each([false, true])("offers Devices only for a capable gateway (mobile: %s)", async mobile => {
+      if (mobile) mockMobileMedia();
+      const options = { initialSection: "runtime" as const, initialSettings: settingsPayload() };
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const open = async () => {
+        if (mobile) await user.click(screen.getByRole("button", { name: "Settings: System" }));
+        await screen.findByRole(mobile ? "menuitem" : "button", { name: "System" });
+      };
+      const entry = () => screen.queryByRole(mobile ? "menuitem" : "button", { name: "Devices" });
+      renderSettingsView(options);
+      await open();
+      expect(entry()).toBeNull();
+      cleanup();
+      renderSettingsView({ ...options, webuiCapabilities: ["webui.mobile-devices.v1"] });
+      await open();
+      expect(entry()).toBeVisible();
+    });
+  });
+
   describe("Stop the current gateway from settings", () => {
     installSettingsViewTestHooks();
 
@@ -693,12 +715,9 @@ describe("settings-sandbox", () => {
       expect(sandbox.getAllByRole("alert")).toHaveLength(1);
       expect(sandbox.getByRole("alert")).toHaveTextContent("1 to 86,400");
 
-      requestMutationMock.mockClear();
       requestMutationMock.mockRejectedValueOnce(new Error("tools.exec.path_prepend: Invalid path"));
       const pathPrepend = sandbox.getByRole("textbox", { name: "PATH priority" });
       fireEvent.change(pathPrepend, { target: { value: "/bad/path" } });
-      expect(requestMutationMock).not.toHaveBeenCalled();
-      fireEvent.blur(pathPrepend);
       expect(await sandbox.findByText(/Invalid path/, {}, { timeout: 2000 })).toBeVisible();
       expect(sandbox.getAllByRole("alert")).toHaveLength(1);
       expect(sandbox.getByRole("alert")).toHaveTextContent("Invalid path");
@@ -738,7 +757,6 @@ describe("settings-edit-completion", () => {
     return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
       <input aria-label="Draft" value={value} onChange={(event) => setValue(event.target.value)} />
       <button onClick={() => setValue("selected")}>Select</button>
-      <button type="button" data-discard-edit="" onClick={() => { setValue(""); edits.reset(); }}>Discard</button>
       <button onClick={() => void edits.commit()}>Close</button>
     </div>;
   }
@@ -918,34 +936,13 @@ describe("settings-edit-completion", () => {
       expect(screen.getByRole("textbox")).toHaveValue("valid");
       expect(await edits.commit()).toBe(true);
       expect(save).toHaveBeenCalledTimes(2);
-      cleanup();
-
-      const discardSave = vi.fn().mockResolvedValue(true);
-      render(<Editor save={discardSave} />);
-      const draftInput = screen.getByRole("textbox");
-      const discardBtn = screen.getByRole("button", { name: "Discard" });
-      fireEvent.focus(draftInput);
-      fireEvent.change(draftInput, { target: { value: "broken" } });
-      fireEvent.blur(draftInput, { relatedTarget: discardBtn });
-      fireEvent.click(discardBtn);
-      await act(async () => {});
-      expect(discardSave).not.toHaveBeenCalled();
-      expect(draftInput).toHaveValue("");
-
-      fireEvent.focus(draftInput);
-      fireEvent.change(draftInput, { target: { value: "keep-on-leave" } });
-      fireEvent.blur(draftInput, { relatedTarget: discardBtn });
-      await act(async () => {});
-      expect(discardSave).not.toHaveBeenCalled();
-      fireEvent.blur(discardBtn, { relatedTarget: null });
-      await waitFor(() => expect(discardSave).toHaveBeenCalledWith("a", "keep-on-leave"));
     });
   });
 
   describe("model editor completion boundaries", () => {
     installSettingsViewTestHooks();
 
-    it("requires explicit Save for model edits, retains drafts on failed save, and avoids blur autosave", async () => {
+    it("retains drafts across pauses/failed closes, failed advanced saves, and unchanged reasoning selections", async () => {
       const payload = settingsPayload();
       const saved = {
         ...payload,
@@ -959,18 +956,16 @@ describe("settings-edit-completion", () => {
       fireEvent.focus(name);
       fireEvent.change(name, { target: { value: "Renamed" } });
       await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
-      fireEvent.blur(name);
       expect(requestMutationMock).not.toHaveBeenCalled();
-      const saveBtn = () => within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save", hidden: true });
-      fireEvent.click(saveBtn());
+      fireEvent.blur(name);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
-      expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Save failed");
+      await act(async () => {});
       expect(screen.getByRole("textbox", { name: "Preset name" })).toHaveValue("Renamed");
-      fireEvent.click(saveBtn());
-      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
-      expect(await within(screen.getByTestId("model-preset-editor")).findByRole("button", { name: "Saved" })).toBeDisabled();
+      expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Save failed");
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(requestMutationMock).toHaveBeenCalledTimes(2);
       await resetSettingsSubtest();
 
       requestMutationMock.mockRejectedValueOnce(new Error("Save failed"));
@@ -980,14 +975,10 @@ describe("settings-edit-completion", () => {
       const context = screen.getByRole("textbox", { name: "Context window" });
       fireEvent.focus(context);
       fireEvent.change(context, { target: { value: "500k" } });
-      fireEvent.click(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("button", { name: "Close" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Advanced options" })).not.toBeInTheDocument());
-      expect(requestMutationMock).not.toHaveBeenCalled();
-      fireEvent.click(within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
-      expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Save failed");
-      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("alert")).toHaveTextContent("Save failed");
+      expect(context).toHaveValue("500k");
       await resetSettingsSubtest();
 
       renderSettingsView({ initialSection: "models", initialSettings: settingsPayload() });
@@ -999,29 +990,67 @@ describe("settings-edit-completion", () => {
       fireEvent.change(effort, { target: { value: "m" } });
       await act(async () => {});
       expect(effort).toHaveValue("m");
-      fireEvent.blur(effort);
       expect(requestMutationMock).not.toHaveBeenCalled();
-      fireEvent.click(within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save" }));
+      fireEvent.blur(effort);
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.model_configuration.update", { include_usage: false, name: "primary", reasoning_effort: "m" }, 20_000,
       ));
     });
 
-    it("guards dirty model dialog dismissal and flushes/guards runtime config edits on exit", async () => {
-      const payload = settingsPayload();
-      renderSettingsView({ initialSection: "models", initialSettings: payload });
+    it("queues overlapping model renames and flushes/guards runtime config edits on exit", async () => {
+      const revertPayload = settingsPayload();
+      const revertFirst = deferred<ReturnType<typeof settingsPayload>>();
+      requestMutationMock.mockReturnValueOnce(revertFirst.promise).mockResolvedValueOnce(revertPayload);
+      renderSettingsView({ initialSection: "models", initialSettings: revertPayload });
       fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
-      const nameInput = screen.getByRole("textbox", { name: "Preset name" });
-      fireEvent.focus(nameInput);
-      fireEvent.change(nameInput, { target: { value: "DraftName" } });
-      fireEvent.blur(nameInput);
-      expect(requestMutationMock).not.toHaveBeenCalled();
+      const revertName = screen.getByRole("textbox", { name: "Preset name" });
+      fireEvent.focus(revertName);
+      fireEvent.change(revertName, { target: { value: "First" } });
+      fireEvent.blur(revertName);
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
+      fireEvent.focus(revertName);
+      fireEvent.change(revertName, { target: { value: "primary" } });
+      fireEvent.blur(revertName);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      const guardDialog = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
-      fireEvent.click(within(guardDialog).getByRole("button", { name: "Discard changes" }));
+      await act(async () => revertFirst.resolve({
+        ...revertPayload, model_presets: revertPayload.model_presets.map((preset) => ({ ...preset, name: "First" })),
+        model_call_order: ["First"],
+      }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+        "settings.model_configuration.update", { include_usage: false, name: "First", new_name: "primary" }, 20_000,
+      ));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(requestMutationMock).not.toHaveBeenCalled();
       expect(screen.getByTestId("model-call-order-row-primary")).toBeInTheDocument();
+      expect(requestMutationMock).toHaveBeenCalledTimes(2);
+      await resetSettingsSubtest();
+
+      const nextPayload = settingsPayload();
+      const nextFirst = deferred<ReturnType<typeof settingsPayload>>();
+      requestMutationMock.mockReturnValueOnce(nextFirst.promise).mockImplementationOnce(async (_action, args) => ({
+        ...nextPayload,
+        model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: args.new_name })),
+        model_call_order: [args.new_name],
+      }));
+      renderSettingsView({ initialSection: "models", initialSettings: nextPayload });
+      fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
+      const nextName = screen.getByRole("textbox", { name: "Preset name" });
+      fireEvent.focus(nextName);
+      fireEvent.change(nextName, { target: { value: "First" } });
+      fireEvent.blur(nextName);
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.focus(nextName);
+      fireEvent.change(nextName, { target: { value: "Latest" } });
+      await act(async () => nextFirst.resolve({
+        ...nextPayload,
+        model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: "First" })),
+        model_call_order: ["First"],
+      }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+        "settings.model_configuration.update", { include_usage: false, name: "First", new_name: "Latest" }, 20_000,
+      ));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByTestId("model-call-order-row-Latest")).toBeInTheDocument();
       await resetSettingsSubtest();
 
       const base = settingsPayload();
@@ -1055,7 +1084,7 @@ describe("settings-edit-completion", () => {
       const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
       expect(leave).not.toHaveBeenCalled();
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
         "settings.runtime_config.update", { values: { "gateway.port": 18799 } }, 20_000,
       ));

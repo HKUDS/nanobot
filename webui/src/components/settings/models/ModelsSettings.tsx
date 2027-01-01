@@ -6,6 +6,7 @@ import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { RemoveActionButton } from "@/components/settings/shared/RemoveActionButton";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
+import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import {
   ModelIdPicker, ProviderPicker, ProviderPickerIcon, formatContextWindow, formatContextWindowInput,
   parseContextWindowTokens, formatModelContextWindow, settingsProviderConfigured,
@@ -94,6 +95,7 @@ export function ModelPresetDeleteDialog({ preset, deleting, error, onOpenChange,
 interface ModelProps {
   modelState: ModelSettingsState;
   modelActions: ReturnType<typeof useModelSettingsActions>;
+  editCompletion: EditCompletion;
   token: string;
   imageInputPreset?: string;
   error?: string | null;
@@ -133,7 +135,7 @@ function presetList(settings: SettingsPayload, state: ModelSettingsState) {
 }
 
 export function ModelsSettings(props: ModelProps) {
-  const { modelState, modelActions, token, settings, dirty, error, imageInputPreset } = props;
+  const { modelState, modelActions, token, settings, editCompletion: edits, dirty, error, imageInputPreset } = props;
   const { form, patchModel, saving, modelCallOrder: callOrder, modelPresetCreating: creating,
     modelConfigurationSaving: creatingSaving, modelMigrationSaving: migrationSaving, modelPresetNameError } = modelState;
   const { changeModelCallOrder, providerEditor: { onProviderOAuthLogin } } = modelActions;
@@ -148,6 +150,7 @@ export function ModelsSettings(props: ModelProps) {
   const [attemptedSave, setAttemptedSave] = useState(false);
   const editorTrigger = useRef<HTMLElement | null>(null);
   const presetNameInput = useRef<HTMLInputElement>(null);
+  const modelPickerWrap = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLButtonElement>(null);
   const openedImagePreset = useRef<string>();
   const focusImageInput = useRef(false);
@@ -157,30 +160,19 @@ export function ModelsSettings(props: ModelProps) {
   if (creating && !createBaseline.current) createBaseline.current = form;
   else if (!creating && createBaseline.current) createBaseline.current = null;
   const createDirty = editorOpen && creating && !!createBaseline.current && draftDirty(form, createBaseline.current);
-  const editorDirty = editorOpen && (creating ? createDirty : dirty);
   const discardCreation = useCallback(() => {
     setAttemptedSave(false);
     setEditorOpen(false);
     modelActions.cancelModelPresetCreation();
   }, [modelActions]);
-  const discardEditor = useCallback(() => {
-    if (creating) {
-      discardCreation();
-      return;
-    }
-    setAttemptedSave(false);
-    patchModel({ modelPresetNameError: null, ...(selectedPreset && { form: presetDraft(selectedPreset) }) });
-    setAdvancedOpen(false);
-    setEditorOpen(false);
-  }, [creating, discardCreation, patchModel, selectedPreset]);
-  const editorGuard = useUnsavedDialogGuard({ dirty: editorDirty, busy: creating ? creatingSaving : busy, onDiscard: discardEditor });
+  const createGuard = useUnsavedDialogGuard({ dirty: createDirty, busy: creatingSaving, onDiscard: discardCreation });
   useEffect(() => {
     if (!creating) creation.current = {};
   }, [creating]);
   useEffect(() => {
     if (modelPresetNameError) presetNameInput.current?.focus();
   }, [modelPresetNameError]);
-  useEffect(() => setAdvancedOpen(false), [editorOpen, modelActions.modelEditIdentity]);
+  useEffect(() => setAdvancedOpen(false), [editorOpen, edits.identity]);
 
   const automatic = useAutomaticModelAPI({
     token, provider: form.provider, model: form.model, reasoningEffort: form.reasoningEffort,
@@ -225,8 +217,7 @@ export function ModelsSettings(props: ModelProps) {
   const invalidBudget = !validBudgets(form);
   const showDiscardAdvanced = !creating && (invalidBudget || (advanced && draftDirty(form, advanced)));
   const missingFields = missingModel || !form.provider.trim() || !!invalidName || invalidBudget;
-  const providerNeedsSetup = !configured && (creating || form.provider !== selectedPreset?.provider);
-  const saveReason = nameError || modelError || (providerNeedsSetup ? t("settings.models.providerSetupRequired")
+  const saveReason = nameError || modelError || (!configured ? t("settings.models.providerSetupRequired")
     : missingFields && t("settings.models.checkPresetFields"));
   const primarySelected = !!selectedPreset && callOrder[0] === selectedPreset.name;
   const deleteHint = t("settings.models.removeBeforeDelete");
@@ -236,10 +227,14 @@ export function ModelsSettings(props: ModelProps) {
   function change(values: Changes | ((current: AgentSettingsDraft) => Changes)) {
     patchModel(({ form }) => ({ form: { ...form, ...(typeof values === "function" ? values(form) : values) } }));
   }
+  function select(values: Parameters<typeof change>[0]) {
+    edits.complete();
+    change(values);
+  }
   function selectProvider(provider: string) {
     const clearName = creating && provider !== form.provider && form.modelPreset === creation.current.suggestion;
     if (clearName) creation.current.suggestion = undefined;
-    change(current => ({
+    select(current => ({
       ...(provider !== current.provider && providerDefaults),
       provider,
       ...(clearName && { modelPreset: "" }),
@@ -255,7 +250,7 @@ export function ModelsSettings(props: ModelProps) {
     const suggestion = suggest ? suggestedPresetName(model, named.map(row => row.name)) : "";
     if (suggest) draft.suggestion = suggestion;
     if (creating) draft.contextInitialized = true;
-    change(current => ({
+    select(current => ({
       model,
       ...(initialize && { contextWindowTokens: context }),
       ...(limit && current.maxTokens !== "auto" && { maxTokens: Math.min(current.maxTokens, output) }),
@@ -278,8 +273,9 @@ export function ModelsSettings(props: ModelProps) {
     setEditorRowKey(key);
     setEditorOpen(true);
   }
-  function selectPreset(preset: Preset, key: string) {
+  async function selectPreset(preset: Preset, key: string) {
     editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (edits.needsCompletion() && !await edits.commit()) return;
     if (editing && editing.name === preset.name && activeRow === key) setEditorOpen(open => !open);
     else openPreset(preset, key);
   }
@@ -297,31 +293,41 @@ export function ModelsSettings(props: ModelProps) {
     setEditorRowKey(null);
   }
   function changeDialog(open: boolean, nested = false) {
-    if (nested) {
-      if (!open && !creating && invalidBudget) return;
-      setAdvancedOpen(open);
+    const setOpen = nested ? setAdvancedOpen : setEditorOpen;
+    if (!nested && !open && creating) {
+      createGuard.requestDismiss();
       return;
     }
-    if (!open && editorDirty) {
-      editorGuard.requestDismiss();
+    if (open || creating || !edits.needsCompletion()) {
+      if (!nested) setAttemptedSave(false);
+      setOpen(open);
       return;
     }
-    if (!open) setAttemptedSave(false);
-    setEditorOpen(open);
+    void edits.commit().then(saved => {
+      if (!nested) setAttemptedSave(!saved);
+      if (saved) setOpen(false);
+      else if (!nested) {
+        const target = invalidName ? presetNameInput.current
+          : missingModel && modelPickerWrap.current?.querySelector<HTMLElement>('[role="combobox"]');
+        if (target) target.focus({ preventScroll: true });
+      }
+    });
   }
   function discard(nested: boolean) {
     if (!nested) {
-      discardEditor();
-      return;
+      setAttemptedSave(false);
+      patchModel({ modelPresetNameError: null });
     }
-    if (selectedPreset) change(advancedDraft(selectedPreset));
+    if (selectedPreset) change(nested ? advancedDraft(selectedPreset) : presetDraft(selectedPreset));
     setAdvancedOpen(false);
+    if (!nested) setEditorOpen(false);
   }
   const discardButton = (nested: boolean) => (
-    <Button type="button" size="sm" variant="ghost" data-discard-edit=""
-      className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
-      disabled={nested ? saving : busy} onClick={() => discard(nested)}>
-      {t("settings.actions.discard")}
+    <Button type="button" size="sm" variant={nested ? "secondary" : "ghost"}
+      className={cn("rounded-full", !nested && "text-muted-foreground")}
+      disabled={nested ? saving : busy} data-discard-preset
+      onMouseDown={event => event.preventDefault()} onClick={() => discard(nested)}>
+      {t("settings.actions.discardChanges")}
     </Button>
   );
   const newPreset = {
@@ -413,7 +419,7 @@ export function ModelsSettings(props: ModelProps) {
         </SettingsRow>
       </AnimatedPresencePanel>
       <SettingsRow title={t("settings.rows.model")}>
-        <div className="w-full">
+        <div ref={modelPickerWrap} className="w-full">
           <ModelIdPicker token={token} settings={settings} provider={form.provider} value={form.model}
             onProviderOAuthLogin={onProviderOAuthLogin}
             providerSigningIn={signingIn} onChange={selectModel} />
@@ -422,17 +428,17 @@ export function ModelsSettings(props: ModelProps) {
       </SettingsRow>
       <SettingsRow title={imageLabel} description={t("settings.models.imageInputHelp")}>
         <ToggleButton ref={imageInput} checked={form.supportsImages} label={imageLabel}
-          disabled={saving || creatingSaving} onChange={supportsImages => change({ supportsImages })} />
+          disabled={saving || creatingSaving} onChange={supportsImages => select({ supportsImages })} />
       </SettingsRow>
       <SettingsRow title={t("settings.models.reasoningEffort")}>
-        <ReasoningEffortPicker token={token} provider={selectedProvider ?? resolvedProvider}
+        <ReasoningEffortPicker onSelect={edits.complete} token={token} provider={selectedProvider ?? resolvedProvider}
           model={form.model} savedValues={savedModel?.reasoning_effort_values}
           value={form.reasoningEffort} onChange={reasoningEffort => change({ reasoningEffort })} />
       </SettingsRow>
       <AnimatedPresencePanel open={!!supportsCodexSpeed}>
         <SettingsRow title={t("thread.composer.modelOptions.codexFast")} description={t("settings.providers.capabilityFastModeHelp")}>
           <CodexSpeedControl value={shownSpeed} ultrafastSupported={supportsUltrafast(form.model)}
-            onChange={codexFastMode => change({ codexFastMode })} />
+            onChange={codexFastMode => select({ codexFastMode })} />
         </SettingsRow>
       </AnimatedPresencePanel>
       <Dialog open={advancedOpen} onOpenChange={open => changeDialog(open, true)}>
@@ -489,8 +495,11 @@ export function ModelsSettings(props: ModelProps) {
       </Dialog>
       <div className="settings-list-inset flex min-h-[58px] flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
         {creating ? (
-          <Button size="sm" variant="ghost" data-discard-edit="" className="self-start rounded-full text-muted-foreground"
-            disabled={creatingSaving} onClick={discardCreation}>
+          <Button size="sm" variant="ghost" className="self-start rounded-full text-muted-foreground"
+            disabled={creatingSaving} onClick={() => {
+              setEditorOpen(false);
+              modelActions.cancelModelPresetCreation();
+            }}>
             {t("settings.actions.cancel")}
           </Button>
         ) : selectedPreset && (
@@ -507,19 +516,19 @@ export function ModelsSettings(props: ModelProps) {
             {primarySelected && <span id="model-preset-delete-hint" className="sr-only">{deleteHint}</span>}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {!creating && dirty && discardButton(false)}
-          <SettingsSaveButton size="sm" variant="secondary" disabled={busy || presetSaved} reason={saveReason}
-            className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover"
+          <SettingsSaveButton {...outlineButton} disabled={busy || presetSaved} reason={saveReason}
             onSave={async () => {
               setAttemptedSave(true);
-              if (await modelActions.saveModelSettings()) {
+              if (!creating) await edits.commit();
+              else if (await modelActions.saveModelSettings()) {
                 setAttemptedSave(false);
-                if (creating) closeEditor();
+                closeEditor();
               }
             }}>
             {saving || creatingSaving ? t("settings.actions.saving")
-              : presetSaved ? t("common.saved") : t("settings.actions.save")}
+              : presetSaved ? t("settings.models.presetCreated") : t("settings.actions.savePreset")}
           </SettingsSaveButton>
         </div>
       </div>
@@ -709,8 +718,12 @@ export function ModelsSettings(props: ModelProps) {
       </section>
       <Dialog open={editorOpen && (creating || !!selectedPreset)} onOpenChange={open => changeDialog(open)}>
         <DialogContent aria-describedby={undefined}
-          onEscapeKeyDown={event => { editorGuard.guardEvent(event); }}
-          onPointerDownOutside={event => { editorGuard.guardEvent(event); }}
+          onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture}
+          onBlurCapture={event => {
+            if (!event.relatedTarget?.closest?.("[data-discard-preset]")) edits.onBlurCapture(event);
+          }}
+          onEscapeKeyDown={event => { if (creating) createGuard.guardEvent(event); }}
+          onPointerDownOutside={event => { if (creating) createGuard.guardEvent(event); }}
           className="relative max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none gap-0 overflow-y-auto p-0"
           onOpenAutoFocus={focusImageInput.current ? event => {
             focusImageInput.current = false;
@@ -733,7 +746,7 @@ export function ModelsSettings(props: ModelProps) {
           {presetError(advancedOpen ? null : error, "settings-list-inset pb-4 text-[13px]")}
         </DialogContent>
       </Dialog>
-      {editorGuard.confirmation}
+      {createGuard.confirmation}
     </div>
   );
 }

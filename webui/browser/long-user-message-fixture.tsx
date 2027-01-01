@@ -166,7 +166,6 @@ export function LongUserMessageFixture({ parameters }: { parameters: URLSearchPa
                 onSend={() => {}}
                 modelLabel="claude-sonnet-4"
                 modelProvider="anthropic"
-                onTranscribeAudio={async () => ""}
                 renderContextUsage={renderContextUsage}
                 workspaceScope={scope}
                 workspaceDefaultScope={initialScope}

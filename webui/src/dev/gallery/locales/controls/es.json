@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Ajustes de transcripción",
-    "description": "Activa la transcripción, edita modelo, idioma y límites de duración y tamaño de carga; prueba el guardado automático.",
+    "description": "Activa la transcripción de mensajes de voz de los canales de chat. Elige el proveedor, el modelo y el idioma y prueba el guardado automático.",
     "options": "settings proporciona información del proveedor; el padre gestiona form y las funciones de guardado."
   },
   "safety": {

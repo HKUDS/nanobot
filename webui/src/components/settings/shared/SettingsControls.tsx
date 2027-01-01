@@ -228,7 +228,7 @@ export function RestartSettingsFooter({
           </Button>
         )}
         {onReset && !autoSave && (
-          <Button {...footerButton} onClick={onReset} data-discard-edit="" data-settings-reset="" disabled={!dirty || saving}>
+          <Button {...footerButton} onClick={onReset} data-settings-reset="" disabled={!dirty || saving}>
             {t("settings.actions.cancel")}
           </Button>
         )}

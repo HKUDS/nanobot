@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from "react";
 import { createEditQueue, type SettingsDraft } from "@/application/settings/edit-queue";
 
-const DISCARD_CONTROL_SELECTOR = "[data-discard-edit], [data-settings-reset]";
-
-export function isDiscardControl(target: EventTarget | null) {
-  return target instanceof Element && target.closest(DISCARD_CONTROL_SELECTOR) !== null;
-}
-
-function isDraftInput(target: EventTarget | null) {
+function isDraftInput(target: EventTarget) {
   return target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(target.type));
 }
@@ -19,18 +13,12 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
   queue.update(draft);
   const focused = useRef(false);
   const completed = useRef(false);
-  const holdingDiscard = useRef(false);
   const previousIdentity = useRef(identity);
   useEffect(() => {
     if (previousIdentity.current !== identity) {
       previousIdentity.current = identity;
       focused.current = false;
-      holdingDiscard.current = false;
       return;
-    }
-    if (holdingDiscard.current && !dirty) {
-      holdingDiscard.current = false;
-      focused.current = false;
     }
     if ((!focused.current || completed.current) && queue.needsCompletion()) void queue.save();
     completed.current = false;
@@ -39,13 +27,11 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
   const hold = () => {
     focused.current = true;
     completed.current = false;
-    holdingDiscard.current = false;
   };
   return {
     identity,
     commit: () => {
       focused.current = false;
-      holdingDiscard.current = false;
       return queue.commit();
     },
     complete: () => { completed.current = true; },
@@ -53,7 +39,6 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
     reset: () => {
       focused.current = false;
       completed.current = false;
-      holdingDiscard.current = false;
       queue.reset();
     },
     onChangeCapture: (event: FormEvent<HTMLElement>) => {
@@ -62,28 +47,12 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
     },
     needsCompletion: queue.needsCompletion,
     onFocusCapture: (event: FocusEvent<HTMLElement>) => {
-      if (isDraftInput(event.target)) {
-        focused.current = true;
-        holdingDiscard.current = false;
-      }
+      if (isDraftInput(event.target)) focused.current = true;
     },
     onBlurCapture: (event: FocusEvent<HTMLElement>) => {
-      if (isDraftInput(event.target)) {
-        if (isDiscardControl(event.relatedTarget)) {
-          holdingDiscard.current = true;
-          return;
-        }
-        holdingDiscard.current = false;
-        focused.current = false;
-        void queue.save();
-        return;
-      }
-      if (holdingDiscard.current && isDiscardControl(event.target)
-        && !isDraftInput(event.relatedTarget) && !isDiscardControl(event.relatedTarget)) {
-        holdingDiscard.current = false;
-        focused.current = false;
-        void queue.save();
-      }
+      if (!isDraftInput(event.target)) return;
+      focused.current = false;
+      void queue.save();
     },
   };
 }

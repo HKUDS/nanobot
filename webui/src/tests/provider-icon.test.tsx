@@ -322,16 +322,6 @@ describe("provider-parameter-fields", () => {
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Use in preset" })); });
     expect(change).toHaveBeenCalledTimes(1);
     expect(change).toHaveBeenCalledWith({ extraHeaders: '{"X-Route":"demo"}' });
-    cleanup();
-
-    const parentChange = vi.fn();
-    render(<ProviderParameterFields fields={["extra_headers"]} form={form} onChange={parentChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Headers Not configured Edit" }));
-    const parentDialog = screen.getByRole("dialog", { name: "Headers" });
-    expect(within(parentDialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-    fireEvent.change(within(parentDialog).getByRole("textbox"), { target: { value: '{"X-Draft":"yes"}' } });
-    await act(async () => { fireEvent.click(within(parentDialog).getByRole("button", { name: "Apply" })); });
-    expect(parentChange).toHaveBeenCalledWith({ extraHeaders: '{"X-Draft":"yes"}' });
   });
 
   it("waits for persistence, keeps errors and drafts in place, and lets users cancel a failed save", async () => {

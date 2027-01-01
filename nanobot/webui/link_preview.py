@@ -17,7 +17,7 @@ from PIL import Image
 from nanobot.execution.http import open_redirected_get
 from nanobot.security.network import PinnedDNSAsyncTransport, PublicProxyTransport
 from nanobot.webui.gateway_tokens import GatewayTokenStore
-from nanobot.webui.http_utils import bearer_token, read_bounded_json_body, trusted_proxy_peer
+from nanobot.webui.http_utils import read_bounded_json_body, trusted_proxy_peer
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Collection
@@ -177,7 +177,7 @@ class LinkPreviewHTTP:
         try:
             if request.method != "POST":
                 raise web.HTTPMethodNotAllowed(request.method, ["POST"])
-            if not (self.tokens.valid_api_token(bearer_token(request.headers))
+            if not (self.tokens.check_body_token(request)
                     or trusted_proxy_peer(request.remote, request.headers, self.config)):
                 raise web.HTTPUnauthorized()
             if self.slots.locked():

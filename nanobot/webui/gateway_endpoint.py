@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 from collections.abc import Callable
 from http import HTTPStatus
@@ -12,6 +13,7 @@ from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.http_utils import (
     is_trusted_proxy_authenticated_request,
+    mobile_transport_allowed,
     normalize_config_path,
     parse_request_path,
     query_first,
@@ -20,6 +22,9 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 
 if TYPE_CHECKING:
     from nanobot.channels.websocket.runtime import WebSocketConfig
+
+
+_DEVICE_CLOSE_TIMEOUT_S = 2
 
 
 def is_websocket_upgrade(request: WsRequest) -> bool:
@@ -45,6 +50,7 @@ class WebUIGatewayEndpoint:
         self._http = http
         self._tokens = tokens
         self.webui_connections: set[ServerConnection] = set()
+        self._connection_device: dict[ServerConnection, str] = {}
 
     async def process_request(
         self,
@@ -89,27 +95,66 @@ class WebUIGatewayEndpoint:
         if static_token:
             if supplied and hmac.compare_digest(supplied, static_token):
                 return None
-            if supplied and self.consume_issued_token(connection, supplied):
+            if supplied and self.consume_issued_token(connection, supplied, headers):
                 return None
             return connection.respond(401, "Unauthorized")
 
         if self._config.websocket_requires_token:
-            if supplied and self.consume_issued_token(connection, supplied):
+            if supplied and self.consume_issued_token(connection, supplied, headers):
                 return None
             return connection.respond(401, "Unauthorized")
 
         if supplied:
-            self.consume_issued_token(connection, supplied)
+            self.consume_issued_token(connection, supplied, headers)
         return None
 
-    def consume_issued_token(self, connection: ServerConnection, token: str) -> bool:
-        audience = self._tokens.take_issued_token_audience(token)
-        if audience == "webui":
+    def is_device(self, connection: ServerConnection) -> bool:
+        return connection in self._connection_device
+
+    def consume_issued_token(self, connection: ServerConnection, token: str, headers: Any) -> bool:
+        grant = self._tokens.take_issued_token_grant(token)
+        if grant is None:
+            return False
+        if grant.device_id and not mobile_transport_allowed(
+            connection.remote_address, headers, tls=bool(self._config.ssl_certfile),
+        ):
+            return False
+        if grant.audience == "webui":
             self.webui_connections.add(connection)
-        return audience is not None
+        if grant.device_id:
+            self._connection_device[connection] = grant.device_id
+        return True
+
+    async def sign_out_devices(self, device_ids: set[str]) -> None:
+        self._tokens.revoke_device_tokens(device_ids)
+        connections = [conn for conn, did in self._connection_device.items() if did in device_ids]
+        for conn in connections:
+            self.discard_connection(conn)
+        await asyncio.gather(*(self._hang_up(conn) for conn in connections))
+
+    @staticmethod
+    async def _hang_up(connection: ServerConnection) -> None:
+        """A phone that has gone silent must neither keep its connection nor hold up the others."""
+        try:
+            async with asyncio.timeout(_DEVICE_CLOSE_TIMEOUT_S):
+                await connection.close(code=4001, reason="device_revoked")
+        except Exception:
+            connection.transport.abort()
+
+    async def end_removed_devices(self) -> None:
+        """Sign out devices that another process removed: `nanobot mobile revoke` only changes the store."""
+        device_ids = self._tokens.device_ids()
+        device_ids.update(self._connection_device.values())
+        if not device_ids:
+            return
+        removed = await asyncio.to_thread(self._http.mobile_devices.removed_devices, device_ids)
+        if removed:
+            await self.sign_out_devices(removed)
 
     def discard_connection(self, connection: ServerConnection) -> None:
         self.webui_connections.discard(connection)
+        self._connection_device.pop(connection, None)
 
     def clear(self) -> None:
         self.webui_connections.clear()
+        self._connection_device.clear()

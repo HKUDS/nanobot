@@ -60,7 +60,7 @@ If the WebUI does not expose the option you need, start from the task below. Mos
 | Keep secrets out of the config file | `${ENV_VAR}` placeholders inside any string value | Start nanobot from the same environment that sets the variable | [Environment Variables for Secrets](#environment-variables-for-secrets) |
 | Open the bundled WebUI | `channels.websocket.enabled`, optional `channels.websocket.port`, `channels.websocket.tokenIssueSecret` | `nanobot webui` | [Channel Settings](#channel-settings), [WebSocket docs](./websocket.md) |
 | Connect one chat app | `channels.<channel>.enabled`, channel credentials, optional pairing or `channels.<channel>.allowFrom` | `nanobot channels status`, then `nanobot gateway --verbose` | [Channel Settings](#channel-settings), [Chat Apps](./chat-apps.md) |
-| Enable voice transcription | `transcription.enabled`, `transcription.provider`, matching `providers.<name>.apiKey` | Send or upload a short voice message through a configured surface | [Transcription Settings](#transcription-settings) |
+| Enable voice transcription | `transcription.enabled`, `transcription.provider`, matching `providers.<name>.apiKey` | Send a short voice message through a supported chat channel | [Transcription Settings](#transcription-settings) |
 | Enable web search or fetch | `tools.web.search.*`, `tools.web.fetch.*`, optional `tools.ssrfWhitelist` | Ask a question that requires current web information, then inspect logs if needed | [Web Tools](#web-tools), [Security](#security) |
 | Enable image generation | `tools.imageGeneration.enabled`, `tools.imageGeneration.provider`, `tools.imageGeneration.model`, matching provider credentials | Enable Image Generation in the WebUI and send one image request | [Image Generation](#image-generation) |
 | Add external tools through MCP | `tools.mcpServers.<name>` | Start `nanobot gateway --verbose` and check startup/tool logs | [MCP](#mcp-model-context-protocol) |
@@ -295,7 +295,7 @@ For a company gateway, a custom service, or a local model server at a different 
 A Base URL is the service address nanobot sends model requests to. Change it only when your service supplies a different endpoint, such as a company proxy, a regional service, or a subscription-specific endpoint. Prefer a dedicated built-in provider when one matches your subscription. For an unlisted service, create a custom connection and enter its address and any required credential; choose the request API under **Advanced options** only when that service requires it. See [custom connection APIs](#custom-connection-apis) for protocol details.
 
 > [!TIP]
-> - **Voice transcription**: Choose Groq, OpenAI, OpenRouter, Xiaomi MiMo, StepFun, AssemblyAI, or SiliconFlow in **Settings → Capabilities → Transcription**. Voice messages and WebUI microphone input share these settings; Groq is the runtime default. Configure the matching provider credential in **Settings → Models**.
+> - **Voice transcription**: Choose Groq, OpenAI, OpenRouter, Xiaomi MiMo, StepFun, AssemblyAI, or SiliconFlow in **Settings → Capabilities → Transcription**. These settings apply to voice messages from chat channels. Groq is the default. Configure the matching provider credential in **Settings → Models**.
 > - **MiniMax Coding Plan**: Exclusive discount links for the nanobot community: [Overseas](https://platform.minimax.io/subscribe/coding-plan?code=9txpdXw04g&source=link) · [Mainland China](https://platform.minimaxi.com/subscribe/token-plan?code=GILTJpMTqZ&source=link)
 > - **MiniMax**: In **Settings → Models → Add provider**, choose **MiniMax** and select the region that issued your key. **Mainland China** uses `https://api.minimax.cn` and **Global** uses `https://api.minimax.io`. The form fills in the URL for the selected protocol. You can also enter a custom URL.
 > - **MiniMax protocols** use separate connections. Choose Anthropic Messages (`/anthropic`, `providers.minimaxAnthropic`) or OpenAI (`/v1`, `providers.minimax`). OpenAI supports Chat Completions and [Responses](https://platform.minimax.cn/docs/api-reference/responses-create). For `MiniMax-Internal-Model` on the mainland OpenAI endpoint, Auto selects Responses. Changing protocols while adding a connection keeps the selected region. Saved keys stay with their own connections.
@@ -1611,9 +1611,9 @@ Failover normally runs when the primary provider returns a fallbackable model/pr
 
 ## Transcription Settings
 
-Open **Settings → Capabilities → Transcription**, enable it, select a provider and model, and set the language or recording limits under **Advanced options** when needed. Add missing provider credentials through **Settings → Models**. Save and follow any restart prompt.
+Supported chat channels transcribe incoming voice messages before passing them to the agent.
 
-Audio transcription is a shared capability used by chat-channel voice messages and by WebUI microphone input. Chat-channel voice messages are transcribed automatically before they enter the agent. WebUI microphone input is transcribed into the composer first, so you can edit the text before sending.
+Open **Settings → Capabilities → Transcription**, enable it, select a provider and model, and set the language if needed. Add missing provider credentials through **Settings → Models**. Save and follow any restart prompt.
 
 <details>
 <summary>Manual configuration</summary>
@@ -1626,9 +1626,7 @@ Configure transcription under the top-level `transcription` section:
     "enabled": true,
     "provider": "groq",
     "model": null,
-    "language": null,
-    "maxDurationSec": 120,
-    "maxUploadMb": 25
+    "language": null
   }
 }
 ```
@@ -1637,12 +1635,10 @@ Configure transcription under the top-level `transcription` section:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `enabled` | `true` | Enables audio transcription for both chat-channel voice messages and WebUI microphone input. |
+| `enabled` | `true` | Transcribes voice messages from supported chat channels. |
 | `provider` | `"groq"` | Transcription backend: `"groq"`, `"openai"`, `"openrouter"`, `"xiaomi_mimo"`, `"stepfun"`, `"assemblyai"`, or `"siliconflow"`. |
 | `model` | provider default | Optional transcription model override. Defaults to `whisper-large-v3` for Groq, `gpt-transcribe` for OpenAI (set `model` explicitly if your custom endpoint requires a different model), `openai/whisper-1` for OpenRouter, `mimo-v2.5-asr` for Xiaomi MiMo ASR, `stepaudio-2.5-asr` for StepFun ASR, `universal-3-pro,universal-2` for AssemblyAI, and `FunAudioLLM/SenseVoiceSmall` for SiliconFlow. OpenRouter accepts only speech-to-text models on its transcription endpoint, such as `nvidia/parakeet-tdt-0.6b-v3`, `openai/whisper-1`, or `openai/gpt-4o-transcribe`; chat LLMs are rejected there. AssemblyAI accepts a comma-separated model fallback list. |
 | `language` | `null` | Optional ISO-639 language hint, e.g. `"en"`, `"zh"`, `"ko"`, or `"ja"`. |
-| `maxDurationSec` | `120` | Maximum WebUI recording duration. |
-| `maxUploadMb` | `25` | Maximum WebUI audio upload size. |
 
 Provider and language resolution is intentionally ordered for backwards compatibility:
 
@@ -1650,7 +1646,7 @@ Provider and language resolution is intentionally ordered for backwards compatib
 2. Legacy `channels.transcriptionProvider` / `channels.transcriptionLanguage`
 3. Built-in defaults (`provider: "groq"`, no language hint)
 
-The legacy `channels.*` transcription fields existed before transcription became a shared capability across chat channels and WebUI microphone input. They are still read so older `config.json` files keep working, but they are no longer the preferred configuration surface. If both old and new fields are present, the top-level `transcription` values are the source of truth.
+Older `config.json` files with `channels.*` transcription fields still work. Use top-level `transcription` settings for new configurations.
 
 Transcription credentials are intentionally not stored in `transcription`. Put the API key and optional endpoint in the matching provider config:
 
@@ -2594,7 +2590,7 @@ To share a skill with your team, put it in `<project>/.agents/skills/<name>/SKIL
 
 For example, use `/skill` in the project chat to see `.agents/skills/release-check/SKILL.md`, then type `$release-check` to use it. The chat’s autocomplete menu does not switch to the project catalog.
 
-Use the [Agent Skills format](https://agentskills.io/specification): the name matches the directory, and the description tells the agent when to use the skill. References, assets, and scripts can sit alongside `SKILL.md`; discovery does not execute scripts. The shared convention is `.agents/skills/`, not `.agent/skills/`. Shared skills appear in the chat’s `/skill` list, not in the installed skills catalog. Installing or deleting a workspace skill leaves any shared skill with the same name untouched.
+Use the [Agent Skills format](https://agentskills.io/specification): the name matches the directory, and the description tells the agent when to use the skill. References, assets, and scripts can sit alongside `SKILL.md`; discovery does not execute scripts. The shared convention is `.agents/skills/`, not `.agent/skills/`. In WebUI, open **Apps → Skills** to inspect **Project** and **Shared** skills. Project skills follow the selected project. Both groups are read-only. If a project skill overrides an installed skill, you can still manage the installed copy in its own group. Installing or deleting a workspace skill leaves any shared skill with the same name untouched.
 
 If names collide, the first match wins: selected project `.agents/skills/`, nanobot workspace `skills/`, user `~/.agents/skills/`, enabled plugins, then built-in skills.
 

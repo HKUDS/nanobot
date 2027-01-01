@@ -3,6 +3,7 @@ import { type TextareaRenderable } from "@opentui/core"
 import { MockTreeSitterClient, createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
 import { NanobotTui } from "./app"
+import { footerHintCopy, terminalLocale } from "../platform/locale"
 import type { UsagePanel } from "../views/usage-panel"
 import type { RecoveryState } from "../client"
 
@@ -96,7 +97,7 @@ describe("TUI /usage", () => {
       let frame = setup!.captureCharFrame()
       expect(frame).toContain("Context 9k / 262k")
       expect(frame).toContain("Round 2/2  In 9,000  Out 200")
-      expect(frame).toContain("←→ round")
+      expect(frame).toContain(`←→ ${footerHintCopy(terminalLocale()).round}`)
       expect(sent).toEqual([])
       setup!.mockInput.pressArrow("left")
       await setup!.renderOnce()

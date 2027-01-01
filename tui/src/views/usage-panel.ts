@@ -20,18 +20,19 @@ export interface UsagePanelTheme {
   cached: ColorInput
   warning: ColorInput
   error: ColorInput
+  selectedBackground?: ColorInput
 }
 
 function known(value: number | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
 }
 
-function chunk(text: string, color: ColorInput, bold = false): TextChunk {
+function chunk(text: string, color: ColorInput, attributes = 0): TextChunk {
   return {
     __isChunk: true,
     text,
     fg: parseColor(color),
-    attributes: bold ? TextAttributes.BOLD : 0,
+    attributes,
   }
 }
 
@@ -113,7 +114,7 @@ export class UsagePanel {
     const tiny = this.height < 14
     const chunks: TextChunk[] = []
     const line = (text: string, color = theme.text, bold = false) => {
-      chunks.push(chunk(`${text}\n`, color, bold))
+      chunks.push(chunk(`${text}\n`, color, bold ? TextAttributes.BOLD : 0))
     }
     const heading = (left: string, right: string) => {
       line(`${left}${" ".repeat(Math.max(1, width - left.length - right.length))}${right}`)
@@ -152,30 +153,40 @@ export class UsagePanel {
         const barWidth = Math.min(3, Math.max(1, slot - 1))
         const blocks = " ▁▂▃▄▅▆▇█"
         const splitColors = !parseColor(theme.cached).equals(parseColor(theme.accent))
+        const selectedBg = theme.selectedBackground ? parseColor(theme.selectedBackground) : null
         const bars = rounds.map((round, index) => {
           const input = inputs[index] ?? 0
           const units = Math.max(1, Math.round(input / max * chartHeight * 8))
           const cachedUnits = known(round.cached_tokens)
             ? Math.min(units, Math.round(Math.min(input, round.cached_tokens) / max * chartHeight * 8))
             : null
-          return { units, cachedUnits }
+          return { units, cachedUnits, selected: index === this.selected }
         })
+        if (!compact) {
+          const column = this.selected * slot + Math.floor((barWidth - 1) / 2)
+          line(`${" ".repeat(column)}▼`, theme.text, true)
+        }
         for (let row = chartHeight - 1; row >= 0; row -= 1) {
-          bars.forEach(({ units, cachedUnits }) => {
+          bars.forEach(({ units, cachedUnits, selected }) => {
             const fill = Math.max(0, Math.min(8, units - row * 8))
             const cachedFill = cachedUnits === null ? null
               : Math.max(0, Math.min(fill, cachedUnits - row * 8))
+            const attrs = selected
+              ? TextAttributes.BOLD | (row === 0 ? TextAttributes.UNDERLINE : 0)
+              : TextAttributes.DIM
             if (splitColors && fill === 8 && cachedFill !== null && cachedFill > 0 && cachedFill < 8) {
-              const cell = chunk((blocks[cachedFill] ?? " ").repeat(barWidth), theme.cached)
+              const cell = chunk((blocks[cachedFill] ?? " ").repeat(barWidth), theme.cached, attrs)
               cell.bg = parseColor(theme.accent)
               chunks.push(cell)
             } else {
               // A partial cell can contain cached, uncached and empty regions but has only two colors.
               const color = cachedFill === null ? theme.muted
                 : cachedFill > 0 && cachedFill * 2 >= fill ? theme.cached : theme.accent
-              chunks.push(chunk((blocks[fill] ?? " ").repeat(barWidth), color))
+              const cell = chunk((blocks[fill] ?? " ").repeat(barWidth), color, attrs)
+              if (selected && selectedBg && selectedBg.intent !== "default") cell.bg = selectedBg
+              chunks.push(cell)
             }
-            chunks.push(chunk(" ".repeat(slot - barWidth), theme.muted))
+            if (slot > barWidth) chunks.push(chunk(" ".repeat(slot - barWidth), theme.muted))
           })
           line("")
         }
@@ -185,7 +196,7 @@ export class UsagePanel {
           const count = (value: number | undefined) => known(value) ? value.toLocaleString("en-US") : "?"
           line(`${width < 48 ? "" : "Round "}${this.selected + 1}/${rounds.length}  In ${count(input)}  Out ${count(round.completion_tokens)}`)
           const cache = known(round.cached_tokens)
-            ? `${Math.round(Math.min(input, round.cached_tokens) / input * 100)}%` : "?"
+            ? `${input > 0 ? Math.round(Math.min(input, round.cached_tokens) / input * 100) : 0}%` : "?"
           const time = known(round.generation_ms) ? `  ${(round.generation_ms / 1000).toFixed(1)}s` : ""
           if (!compact) {
             const estimated = known(round.estimated_tokens) && round.estimated_tokens > 0

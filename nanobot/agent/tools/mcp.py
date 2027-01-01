@@ -11,7 +11,7 @@ import urllib.parse
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast, overload
 
 import httpx
 from loguru import logger
@@ -38,7 +38,7 @@ from nanobot.utils.cancellation import task_is_cancelling
 
 if TYPE_CHECKING:
     from mcp import ClientSession
-    from mcp.types import Prompt, Resource
+    from mcp.types import PaginatedRequestParams, PaginatedResult, Prompt, Resource
     from mcp.types import Tool as MCPToolDefinition
 
     from nanobot.agent.tools.mcp_oauth_contract import MCPOAuthHandlers
@@ -960,6 +960,39 @@ class MCPPromptWrapper(_MCPWrapperBase):
         return "\n".join(parts) or "(no output)"
 
 
+_PageT = TypeVar("_PageT", bound="PaginatedResult", covariant=True)
+_ItemT = TypeVar("_ItemT")
+
+
+class _ListPage(Protocol[_PageT]):
+    @overload
+    async def __call__(self) -> _PageT: ...
+
+    @overload
+    async def __call__(self, *, params: PaginatedRequestParams) -> _PageT: ...
+
+
+async def _collect_catalog(
+    catalog: Literal["tools", "resources", "prompts"],
+    list_page: _ListPage[_PageT],
+    page_items: Callable[[_PageT], list[_ItemT]],
+) -> list[_ItemT]:
+    from mcp import types
+
+    entries: list[_ItemT] = []
+    seen_cursors: set[str] = set()
+    page = await list_page()
+    while True:
+        entries.extend(page_items(page))
+        cursor = page.nextCursor
+        if cursor is None:
+            return entries
+        if cursor in seen_cursors:
+            raise ValueError(f"MCP {catalog}/list returned a repeated pagination cursor")
+        seen_cursors.add(cursor)
+        page = await list_page(params=types.PaginatedRequestParams(cursor=cursor))
+
+
 async def connect_mcp_servers(
     mcp_servers: dict[str, MCPServerConfig],
     registry: ToolRegistry,
@@ -967,7 +1000,7 @@ async def connect_mcp_servers(
     oauth_handlers: Mapping[str, MCPOAuthHandlers] | None = None,
     network: NetworkConfig | None = None,
 ) -> dict[str, MCPConnection]:
-    from mcp import ClientSession, StdioServerParameters, types
+    from mcp import ClientSession, StdioServerParameters
     from mcp.client.sse import sse_client
     from mcp.client.stdio import stdio_client
     from mcp.client.streamable_http import streamable_http_client
@@ -1122,16 +1155,9 @@ async def connect_mcp_servers(
 
             tool_defs: list[MCPToolDefinition] = []
             if initialization.capabilities.tools is not None:
-                page = await session.list_tools()
-                tool_defs.extend(page.tools)
-                seen_cursors: set[str] = set()
-                while page.nextCursor is not None:
-                    cursor = page.nextCursor
-                    if cursor in seen_cursors:
-                        raise ValueError("MCP tools/list returned a repeated pagination cursor")
-                    seen_cursors.add(cursor)
-                    page = await session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
-                    tool_defs.extend(page.tools)
+                tool_defs = await _collect_catalog(
+                    "tools", session.list_tools, lambda page: page.tools
+                )
 
             remote_url = None if transport_type == "stdio" else cfg.url
             icon_budget = _MAX_TOOL_ICON_BYTES_PER_SERVER
@@ -1188,18 +1214,9 @@ async def connect_mcp_servers(
             register_extras = allow_all_tools
             if register_extras:
                 try:
-                    resources_result = await session.list_resources()
-                    resources = list(resources_result.resources)
-                    resource_cursors: set[str] = set()
-                    while resources_result.nextCursor is not None:
-                        cursor = resources_result.nextCursor
-                        if cursor in resource_cursors:
-                            raise ValueError("MCP resources/list returned a repeated pagination cursor")
-                        resource_cursors.add(cursor)
-                        resources_result = await session.list_resources(
-                            params=types.PaginatedRequestParams(cursor=cursor)
-                        )
-                        resources.extend(resources_result.resources)
+                    resources = await _collect_catalog(
+                        "resources", session.list_resources, lambda page: page.resources
+                    )
                     for resource in resources:
                         wrapper = MCPResourceWrapper(
                             session, name, resource, resource_timeout=cfg.tool_timeout
@@ -1211,18 +1228,9 @@ async def connect_mcp_servers(
                     )
 
                 try:
-                    prompts_result = await session.list_prompts()
-                    prompts = list(prompts_result.prompts)
-                    prompt_cursors: set[str] = set()
-                    while prompts_result.nextCursor is not None:
-                        cursor = prompts_result.nextCursor
-                        if cursor in prompt_cursors:
-                            raise ValueError("MCP prompts/list returned a repeated pagination cursor")
-                        prompt_cursors.add(cursor)
-                        prompts_result = await session.list_prompts(
-                            params=types.PaginatedRequestParams(cursor=cursor)
-                        )
-                        prompts.extend(prompts_result.prompts)
+                    prompts = await _collect_catalog(
+                        "prompts", session.list_prompts, lambda page: page.prompts
+                    )
                     for prompt in prompts:
                         wrapper = MCPPromptWrapper(
                             session, name, prompt, prompt_timeout=cfg.tool_timeout

@@ -410,14 +410,14 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
             {test.testing ? t("settings.providers.testingConnection", "Testing...") : t("settings.providers.testConnection", "Test connection")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" data-discard-edit="" onClick={() => leave(origin)} disabled={saving} className="rounded-full">
+        <Button size="sm" variant="ghost" onClick={() => leave(origin)} disabled={saving} className="rounded-full">
           {t("settings.actions.cancel")}
         </Button>
         {advanced && <SettingsSaveButton size="sm" variant="outline" className="rounded-full"
           onSave={save} disabled={saving || (!oauth && needsKey)} reason={reason()}>
           {oauth && savingFields && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
           {savingFields ? t("settings.actions.saving") : oauth || provider?.configured
-            ? t("settings.actions.save") : t("settings.providers.addProvider", "Add provider")}
+            ? t("settings.providers.saveProvider", "Save provider") : t("settings.providers.addProvider", "Add provider")}
         </SettingsSaveButton>}
       </div>
     </>;

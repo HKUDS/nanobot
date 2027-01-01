@@ -9,14 +9,13 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
 }) {
   const channels = layout === "channels";
   const skills = layout === "skills";
-  const icon = bar(cn("shrink-0", skills ? "h-1.5 w-1.5 rounded-full"
-    : channels ? "h-8 w-8 rounded-[9px]" : "h-9 w-9 rounded-[10px]"));
+  const icon = !skills && bar(cn("shrink-0", channels ? "h-8 w-8 rounded-[9px]" : "h-9 w-9 rounded-[10px]"));
 
   return (
     <SkeletonStatus
       label={label}
       className={cn(
-        skills ? "space-y-1 px-3 pb-3 pt-2 sm:px-4" : "grid grid-cols-1 gap-y-1",
+        skills ? "space-y-1 px-3 pb-3 pt-2" : "grid grid-cols-1 gap-y-1",
         layout === "apps" && "gap-x-10 py-3 xl:grid-cols-2",
         channels && "gap-x-4 min-[640px]:grid-cols-2",
       )}
@@ -34,7 +33,7 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
         </div>;
         return <div key={index} className={cn(
           "flex min-w-0 items-center gap-3",
-          channels ? "settings-list-row py-2.5" : skills ? "px-2 py-3" : "px-3 py-3",
+          channels ? "settings-list-row py-2.5" : skills ? "px-2 py-2" : "px-3 py-3",
           appActionLabel && "flex-wrap gap-x-3 gap-y-2",
         )}>
           {appActionLabel ? (
@@ -43,12 +42,12 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
             </div>
           ) : <>{icon}{text}</>}
           <div className={cn("flex shrink-0 items-center justify-center",
-            channels && "min-w-11", skills && "hidden h-[16.5px] w-[92px] justify-end sm:flex",
+            channels && "min-w-11",
             appActionLabel && "ml-auto")}>
             {appActionLabel ? <div className={cn(block, "flex h-8 items-center gap-1.5 rounded-full ps-3 pe-3.5 text-[12px] font-semibold")}>
               <span className="h-4 w-4 shrink-0" />
               <span className="invisible">{appActionLabel}</span>
-            </div> : channels ? <ToggleButtonSkeleton /> : bar(skills ? "h-3 w-20" : "h-9 w-9 [@media(pointer:coarse)]:min-w-11 rounded-full")}
+            </div> : channels ? <ToggleButtonSkeleton /> : bar(skills ? "size-1.5 rounded-full" : "h-9 w-9 [@media(pointer:coarse)]:min-w-11 rounded-full")}
           </div>
         </div>;
       })}

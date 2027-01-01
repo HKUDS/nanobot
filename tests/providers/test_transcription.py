@@ -133,14 +133,10 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
     secret_cfg = Config()
     secret_cfg.providers.groq.api_key = "gsk-secret"
     secret_cfg.transcription.enabled = False
-    secret_cfg.transcription.max_duration_sec = 45
-    secret_cfg.transcription.max_upload_mb = 12
     res = resolve_transcription_config(secret_cfg)
     assert "gsk-secret" not in repr(res)
     assert "api_key" not in repr(res)
     assert res.enabled is False
-    assert res.max_duration_sec == 45
-    assert res.max_upload_mb == 12
 
 
 def test_resolver_env_interpolation_and_fallbacks() -> None:
@@ -275,8 +271,6 @@ async def test_transcribe_audio_file_routes_providers(audio_file: Path) -> None:
             language=language,
             api_key=api_key,
             api_base=api_base,
-            max_duration_sec=120,
-            max_upload_mb=25,
         )
         with patch(target, StubProvider):
             result = await transcribe_audio_file(audio_file, config)

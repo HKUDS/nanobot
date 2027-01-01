@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsRow } from "@/components/settings/shared/SettingsControls";
-import { isDiscardControl } from "@/components/settings/shared/useEditCompletion";
 import { Input } from "@/components/ui/input";
 import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
@@ -55,7 +54,8 @@ export function IdleCompactionControl({
               }
             }}
             onBlur={(event) => {
-              if (event.relatedTarget?.id === toggleId || isDiscardControl(event.relatedTarget)) return;
+              if (event.relatedTarget?.id === toggleId
+                || (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-settings-reset]"))) return;
               setEditing(false);
             }} />
           <span id={`${id}-unit`} className="text-[13px] text-muted-foreground">{tr("minutes")}</span>

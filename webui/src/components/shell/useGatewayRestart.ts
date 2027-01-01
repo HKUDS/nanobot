@@ -26,6 +26,7 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
   const showToast = useToast()!;
   const { setSettingsSnapshot, settingsRefreshGenerationRef: generation } = settings;
   const attempt = useRef<Attempt | null>(null);
+  const lastBatch = useRef<string | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
   const chatId = useRef<string | null>(null);
   chatId.current = session?.kind === "channel" ? null : session?.chatId ?? null;
@@ -73,22 +74,46 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
       }
     }
     const unsubscribe = client.onStatus(status => {
+      if (status === "open") return;
       const current = attempt.current ?? restoredAttempt();
-      if (!current) return;
-      if (status !== "open") {
-        current.disconnected = true;
-        attempt.current = current;
-        return;
-      }
+      if (current) attempt.current = { ...current, disconnected: true };
+    });
+    function announce(elapsed?: number) {
+      const batch = client.startupRecovery;
+      let message: string;
+      if (batch && batch.expiresAt > Date.now()) {
+        if (document.hidden || batch.id === lastBatch.current) return;
+        lastBatch.current = batch.id;
+        const key = `nanobot-webui.recovery.${client.preferenceScope}`;
+        try {
+          if (localStorage.getItem(key) === batch.id) return;
+          localStorage.setItem(key, batch.id);
+        } catch { /* Storage is optional. */ }
+        message = t("recovery.autoResumed", { count: batch.count });
+      } else if (elapsed !== undefined) {
+        message = t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) });
+      } else return;
+      showToast({ message, tone: "success", dedupeKey: "restart-completed" });
+    }
+    // The ready frame, not the socket opening, tells us which confirmation to show.
+    function ready() {
+      const current = attempt.current ?? restoredAttempt();
+      if (!current) return announce();
       const elapsed = Date.now() - current.started;
       if (!current.disconnected && elapsed < 1500) return;
       finish();
-      showToast({ message: t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
+      announce(elapsed);
       void refresh(++generation.current);
-    });
+    }
+    const offReady = client.onReady(ready);
+    if (client.defaultChatId && client.status === "open") ready();
+    const onVisibility = () => { if (client.status === "open") announce(); };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       unsubscribe();
+      offReady();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(timer);
     };
   }, [client, finish, generation, getToken, setSettingsSnapshot, showToast, t]);

@@ -18,6 +18,31 @@ export const Moon = /*#__PURE__*/ createIcon("moon", <path d="M13.85 9.25A4.75 4
 export const Sun = /*#__PURE__*/ createIcon("sun", <><circle cx="8" cy="8" r="2.55"/><path d="M8 1.85V3.15M8 12.85V14.15M1.85 8H3.15M12.85 8H14.15M3.65 3.65L4.57 4.57M11.43 11.43L12.35 12.35M12.35 3.65L11.43 4.57M4.57 11.43L3.65 12.35" fill="none"/></>);
 export const Plus = /*#__PURE__*/ createIcon("plus", <path d="M8 3.25V12.75M3.25 8H12.75" fill="none"/>);
 export const Minus = /*#__PURE__*/ createIcon("minus", <path d="M3.25 8H12.75" fill="none"/>);
+export const WindowMinimize = /*#__PURE__*/ createIcon(
+  "window-minimize",
+  <>
+    <path d="M3.25 7.5V5.5C3.25 3.9 4.05 3.25 5.65 3.25H10.35C11.95 3.25 12.75 3.9 12.75 5.5V7.5" fill="none" />
+    <path d="M3.75 12.25H12.25" fill="none" />
+  </>,
+);
+export const WindowMaximize = /*#__PURE__*/ createIcon(
+  "window-maximize",
+  <>
+    <path d="M9.25 12.75H5.65C4.05 12.75 3.25 11.95 3.25 10.35V6.75" fill="none" />
+    <path d="M6.75 3.25H10.35C11.95 3.25 12.75 4.05 12.75 5.65V9.25" fill="none" />
+  </>,
+);
+export const WindowRestore = /*#__PURE__*/ createIcon(
+  "window-restore",
+  <>
+    <path d="M5.1 5.75H8.4C9.55 5.75 10.25 6.45 10.25 7.6V10.9C10.25 12.05 9.55 12.75 8.4 12.75H5.1C3.95 12.75 3.25 12.05 3.25 10.9V7.6C3.25 6.45 3.95 5.75 5.1 5.75Z" fill="none" />
+    <path d="M5.85 3.25H10.4C11.9 3.25 12.75 4.1 12.75 5.6V10.15" fill="none" />
+  </>,
+);
+export const WindowClose = /*#__PURE__*/ createIcon(
+  "window-close",
+  <path d="M4.75 4.75L11.25 11.25M11.25 4.75L4.75 11.25" fill="none" />,
+);
 export const X = /*#__PURE__*/ createIcon("x", <path d="M4 4L12 12M12 4L4 12" fill="none"/>);
 export const Check = /*#__PURE__*/ createIcon("check", <path d="M3.25 8.1L6.5 11.35L13 4.1" fill="none"/>);
 export const Menu = /*#__PURE__*/ createIcon("menu", <path d="M2.5 4.5H13.5M2.5 8H13.5M2.5 11.5H13.5" fill="none"/>);
@@ -159,13 +184,14 @@ export const Waves = /*#__PURE__*/ createIcon("waves", <path d="M2 5C3.4 3.85 4.
 export const BotLargeIcon = /*#__PURE__*/ createIcon("bot", <><path d="M14.38 6c2.36 0 3.54 0 4.4 0.53a3.6 3.6 0 0 1 1.19 1.19c0.53 0.87 0.53 2.04 0.53 4.4L20.5 12.88c0 2.36 0 3.54-0.53 4.4a3.6 3.6 0 0 1-1.19 1.19c-0.87 0.53-2.04 0.53-4.4 0.53L9.62 19c-2.36 0-3.54 0-4.4-0.53a3.6 3.6 0 0 1-1.19-1.19c-0.53-0.87-0.53-2.04-0.53-4.4L3.5 12.12c0-2.36 0-3.54 0.53-4.4a3.6 3.6 0 0 1 1.19-1.19c0.87-0.53 2.04-0.53 4.4-0.53Z"/><path d="M12 2.75V6M2 11.5V14M22 11.5V14" fill="none"/><circle cx="9" cy="12.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15" cy="12.5" r="1.25" fill="currentColor" stroke="none"/></>, { viewBox: "0 0 24 24" });
 export const ComposerSendIcon = /*#__PURE__*/ createIcon("composer-send", <path d="M7.5 10.8L12 6.3L16.5 10.8M12 6.8V18.8" fill="none"/>, { viewBox: "0 0 24 24" });
 export const ComposerStopIcon = /*#__PURE__*/ createIcon("composer-stop", <path d="M12.76 7.5c1.44 0 2.16 0 2.69 0.32a2.2 2.2 0 0 1 0.73 0.73c0.32 0.53 0.32 1.25 0.32 2.69L16.5 12.76c0 1.44 0 2.16-0.32 2.69a2.2 2.2 0 0 1-0.73 0.73c-0.53 0.32-1.25 0.32-2.69 0.32L11.24 16.5c-1.44 0-2.16 0-2.69-0.32a2.2 2.2 0 0 1-0.73-0.73c-0.32-0.53-0.32-1.25-0.32-2.69L7.5 11.24c0-1.44 0-2.16 0.32-2.69a2.2 2.2 0 0 1 0.73-0.73c0.53-0.32 1.25-0.32 2.69-0.32Z" fill="currentColor" stroke="none"/>, { viewBox: "0 0 24 24" });
-export const ComposerVoiceIcon = /*#__PURE__*/ createIcon("composer-voice", <><path d="M12 4.25c0 0 0 0 0 0a2.75 2.75 0 0 1 2.75 2.75c0 0 0 0 0 0L14.75 11.5c0 0 0 0 0 0a2.75 2.75 0 0 1-2.75 2.75c0 0 0 0 0 0L12 14.25c0 0 0 0 0 0a2.75 2.75 0 0 1-2.75-2.75c0 0 0 0 0 0L9.25 7c0 0 0 0 0 0a2.75 2.75 0 0 1 2.75-2.75c0 0 0 0 0 0Z" fill="currentColor" stroke="none"/><path d="M6.75 11.25V11.75C6.75 14.65 9.1 17 12 17C14.9 17 17.25 14.65 17.25 11.75V11.25M12 17V19.75" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const ConversationLargeIcon = /*#__PURE__*/ createIcon("conversation", <><path d="M6.75 4.35H17.25C19.4 4.35 20.5 5.45 20.5 7.6V15.1C20.5 17.25 19.4 18.35 17.25 18.35H9.25L4.5 21.25V18C3.85 17.4 3.5 16.45 3.5 15.1V7.6C3.5 5.45 4.6 4.35 6.75 4.35Z"/><path d="M8 9.85H16M8 13.6H13" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const FileTextLargeIcon = /*#__PURE__*/ createIcon("file-text", <><path d="M13.5 3H7.75C6.05 3 5 4.05 5 5.75V18.25C5 19.95 6.05 21 7.75 21H16.25C17.95 21 19 19.95 19 18.25V8.5L13.5 3Z"/><path d="M13.5 3V6.75C13.5 7.7 14.15 8.5 15.25 8.5H19M8.75 12.75H15.25M8.75 16.5H13" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const ImageLargeIcon = /*#__PURE__*/ createIcon("image", <><path d="M13.36 3.5c2.75 0 4.12 0 5.13 0.62a4.2 4.2 0 0 1 1.39 1.39c0.62 1.01 0.62 2.38 0.62 5.13L20.5 13.36c0 2.75 0 4.12-0.62 5.13a4.2 4.2 0 0 1-1.39 1.39c-1.01 0.62-2.38 0.62-5.13 0.62L10.64 20.5c-2.75 0-4.12 0-5.13-0.62a4.2 4.2 0 0 1-1.39-1.39c-0.62-1.01-0.62-2.38-0.62-5.13L3.5 10.64c0-2.75 0-4.12 0.62-5.13a4.2 4.2 0 0 1 1.39-1.39c1.01-0.62 2.38-0.62 5.13-0.62Z"/><circle cx="8.75" cy="8.75" r="1.65" fill="none"/><path d="M4.6 18.75L9.75 13.75L13 16.75L16.25 13.25L19.75 17.5" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const ImagePlusLargeIcon = /*#__PURE__*/ createIcon("image-plus", <><path d="M11.5 20.5H7.2C4.7 20.5 3.5 19.3 3.5 16.8V7.2C3.5 4.7 4.7 3.5 7.2 3.5H16.8C19.3 3.5 20.5 4.7 20.5 7.2V11.5" fill="none"/><circle cx="9.25" cy="8.75" r="1.5" fill="none"/><path d="M5 18.5L9.9 13.5L12.75 16.25" fill="none"/><path d="M17.25 14V20.5M14 17.25H20.5" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const MailLargeIcon = /*#__PURE__*/ createIcon("mail", <><path d="M15.9 5.25c1.96 0 2.95 0 3.67 0.44a3 3 0 0 1 0.99 0.99c0.44 0.72 0.44 1.7 0.44 3.67L21 14.15c0 1.96 0 2.95-0.44 3.67a3 3 0 0 1-0.99 0.99c-0.72 0.44-1.7 0.44-3.67 0.44L8.1 19.25c-1.96 0-2.95 0-3.67-0.44a3 3 0 0 1-0.99-0.99c-0.44-0.72-0.44-1.7-0.44-3.67L3 10.35c0-1.96 0-2.95 0.44-3.67a3 3 0 0 1 0.99-0.99c0.72-0.44 1.7-0.44 3.67-0.44Z"/><path d="M4.2 7.4L12 13.25L19.8 7.4" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const PlugZapLargeIcon = /*#__PURE__*/ createIcon("plug-zap", <><path d="M8.5 3.65V8.65M15.5 3.65V8.65M12 17.65V21.25" fill="none"/><path d="M6 8.65H18V11.9C18 15.1 15.3 17.65 12 17.65C8.7 17.65 6 15.1 6 11.9V8.65Z"/><path d="M12.6 10.4L10.5 13.4H13.5L11.4 16.15" fill="none"/></>, { viewBox: "0 0 24 24" });
+export const PhoneIcon = /*#__PURE__*/ createIcon("phone", <><path d="M7 2H9C10.4 2 11.1 2 11.65 2.55S12.25 3.8 12.25 5.2V10.8C12.25 12.2 12.2 12.9 11.65 13.45S10.4 14 9 14H7C5.6 14 4.9 14 4.35 13.45S3.75 12.2 3.75 10.8V5.2C3.75 3.8 3.8 3.1 4.35 2.55S5.6 2 7 2Z"/><path d="M6.95 11.4H9.05" fill="none"/></>, { productName: "phone" });
+export const PhoneLargeIcon = /*#__PURE__*/ createIcon("phone", <><path d="M10.5 3H13.5C15.5 3 16.55 3 17.3 3.8S18.1 5.6 18.1 7.6V16.4C18.1 18.4 18.1 19.4 17.3 20.2S15.5 21 13.5 21H10.5C8.5 21 7.45 21 6.7 20.2S5.9 18.4 5.9 16.4V7.6C5.9 5.6 5.9 4.6 6.7 3.8S8.5 3 10.5 3Z"/><path d="M10.5 17.5H13.5" fill="none"/></>, { viewBox: "0 0 24 24" });
 export const PlusLargeIcon = /*#__PURE__*/ createIcon("plus", <path d="M12 5V19M5 12H19" fill="none"/>, { viewBox: "0 0 24 24" });
 export const VideoLargeIcon = /*#__PURE__*/ createIcon("video", <><path d="M9.74 6c1.83 0 2.75 0 3.42 0.41a2.8 2.8 0 0 1 0.93 0.93c0.41 0.67 0.41 1.59 0.41 3.42L14.5 13.24c0 1.83 0 2.75-0.41 3.42a2.8 2.8 0 0 1-0.93 0.93c-0.67 0.41-1.59 0.41-3.42 0.41L7.41 18c-1.83 0-2.75 0-3.42-0.41a2.8 2.8 0 0 1-0.93-0.93c-0.41-0.67-0.41-1.59-0.41-3.42L2.65 10.76c0-1.83 0-2.75 0.41-3.42a2.8 2.8 0 0 1 0.93-0.93c0.67-0.41 1.59-0.41 3.42-0.41Z"/><path d="M14.5 10.25L19.6 7.25C20.3 6.85 21 7.25 21 8.05V15.95C21 16.75 20.3 17.15 19.6 16.75L14.5 13.75V10.25Z"/></>, { viewBox: "0 0 24 24" });
 

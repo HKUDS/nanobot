@@ -15,14 +15,17 @@ from nanobot.bus.outbound_events import CommandResultEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.command.results import message_text
+from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.cron.service import CronService
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import GenerationSettings, LLMResponse, LLMUsage, ToolCallRequest
+from nanobot.providers.factory import build_provider_snapshot
 from nanobot.runtime_context import public_history_messages
 from nanobot.security.workspace_access import current_workspace_scope
 from nanobot.session.goal_state import GOAL_STATE_KEY
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import SessionManager
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.recovery import (
     PENDING_FOLLOWUPS_KEY,
     RECOVERY_INBOUND_METADATA_KEY,
@@ -34,7 +37,7 @@ from nanobot.webui.recovery import RecoveryCoordinator
 
 
 @asynccontextmanager
-async def _open_loop(workspace):
+async def _open_loop(workspace, **kwargs):
     workspace.mkdir(parents=True, exist_ok=True)
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
@@ -43,7 +46,7 @@ async def _open_loop(workspace):
     provider.estimate_prompt_tokens.return_value = (100, "test")
     agent = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=workspace, model="test-model",
-        builtin_assembly=install_goal,
+        builtin_assembly=install_goal, **kwargs,
     )
     agent.tools.get_definitions = MagicMock(return_value=[])
     try:
@@ -73,7 +76,7 @@ def _message(content: str, *, chat_id: str = "test") -> InboundMessage:
 async def _next_reply(loop):
     while True:
         reply = await loop.bus.consume_outbound()
-        if reply.event is None or isinstance(reply.event, CommandResultEvent):
+        if reply.event is None or isinstance(reply.event, (CommandResultEvent, TurnFailureNotice)):
             return reply
 
 
@@ -323,6 +326,84 @@ async def test_followup_workspace_authority_and_rejected_input_isolation(tmp_pat
                     loop.stop()
                     run_task.cancel()
                     await asyncio.gather(run_task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("status_chat", ["idle", "busy"])
+async def test_status_failure_preserves_other_work(tmp_path, status_chat):
+    config = Config()
+    config.model_presets["broken"] = ModelPresetConfig(provider="openai", model="gpt-4.1")
+    async with _open_loop(
+        tmp_path, model_presets=config.model_presets,
+        preset_snapshot_loader=lambda name: build_provider_snapshot(config, preset_name=name),
+    ) as loop:
+        started, release = asyncio.Event(), asyncio.Event()
+        completions = []
+        loop.bus.subscribe(completions.append, TurnCompleted)
+
+        async def chat(**kwargs):
+            if not started.is_set():
+                started.set()
+                await release.wait()
+            return LLMResponse(content="still responsive")
+
+        provider = loop.runtime_resolver.runtime.provider
+        provider.chat_stream_with_retry = chat
+        worker = asyncio.create_task(loop.run())
+        try:
+            async with asyncio.timeout(3):
+                await loop.bus.publish_inbound(InboundMessage("telegram", "u", "busy", "first"))
+                await started.wait()
+                # A previously selected preset can lose its credentials during a turn.
+                await loop.sessions.state.update_metadata(
+                    f"telegram:{status_chat}", SessionModelPreset("broken").metadata_update(),
+                    create_if_missing=True,
+                )
+                await loop.bus.publish_inbound(InboundMessage(
+                    "telegram", "u", status_chat, "/status",
+                    metadata={"message_id": "status-request", "thread_id": "status-thread"},
+                ))
+                failed = await _next_reply(loop)
+                assert failed.chat_id == status_chat
+                assert (failed.event, failed.content) == (TurnFailureNotice("internal"), "")
+                assert failed.metadata["message_id"] == "status-request"
+                assert failed.metadata["thread_id"] == "status-thread"
+
+                # The error reply is queued before its completion event. Wait for the next dispatch.
+                await loop.bus.publish_inbound(InboundMessage("telegram", "u", "other", "hello"))
+                other = await _next_reply(loop)
+                assert (other.chat_id, other.content) == ("other", "still responsive")
+                outcomes = [event.outcome for event in completions if event.context.chat_id == status_chat]
+                assert outcomes == (["failed"] if status_chat == "idle" else [])
+                provider.aclose.assert_not_awaited()
+                release.set()
+                busy = await _next_reply(loop)
+                assert (busy.chat_id, busy.content) == ("busy", "still responsive")
+        finally:
+            release.set()
+            await stop_loop(loop, worker, timeout=3)
+
+
+async def test_shutdown_cancellation_propagates_during_status(tmp_path, monkeypatch):
+    async with _open_loop(tmp_path) as loop:
+        resolving = asyncio.Event()
+
+        async def blocked_runtime(session):
+            resolving.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(loop, "runtime_for_session", blocked_runtime)
+        worker = asyncio.create_task(loop.run())
+        try:
+            await loop.bus.publish_inbound(InboundMessage("telegram", "u", "status", "/status"))
+            await asyncio.wait_for(resolving.wait(), timeout=3)
+            worker.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(worker, timeout=3)
+            loop.runtime_resolver.runtime.provider.aclose.assert_awaited_once()
+            assert loop.bus.outbound_size == 0
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
 
 
 async def test_session_worker_continues_after_failure_notice_rejected(tmp_path):

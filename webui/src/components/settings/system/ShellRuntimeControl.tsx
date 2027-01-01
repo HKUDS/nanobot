@@ -17,16 +17,13 @@ function formatDuration(seconds: number, locale: string): string {
 }
 
 export function ShellRuntimeControl({
-  value, maximum, controlProps, error, onChange, onCommit, onBlur, onEnter, onReject,
+  value, maximum, controlProps, error, onChange, onReject,
 }: {
   value: string;
   maximum?: number;
   controlProps: ControlProps;
   error?: { id: string; message: string };
   onChange: (value: string) => void;
-  onCommit?: (value: string) => void;
-  onBlur?: (relatedTarget: EventTarget | null) => void;
-  onEnter?: () => void;
   onReject: (message: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -54,7 +51,7 @@ export function ShellRuntimeControl({
         ]}
         onChange={(next) => {
           setCustomSelected(next === "custom");
-          if (next !== "custom") (onCommit ?? onChange)(next);
+          if (next !== "custom") onChange(next);
         }}
       />
       <AnimatedPresencePanel open={custom}>
@@ -74,14 +71,7 @@ export function ShellRuntimeControl({
               }
               setCustomSelected(true);
               onChange(next);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                onEnter?.();
-              }
-            }}
-            onBlur={(event) => onBlur?.(event.relatedTarget)} />
+            }} />
           <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted-foreground">{unit}</span>
         </div>
       </AnimatedPresencePanel>

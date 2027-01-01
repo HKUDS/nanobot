@@ -87,7 +87,7 @@ export function useModelSettingsActions(options: ModelSettingsActionsOptions) {
     setError(null);
   }
   async function saveModelSettings() {
-    if (!settings || busy || !validBudgets(form)) return false;
+    if (!settings || state.modelCallOrderSaving || state.modelConfigurationSaving || !validBudgets(form)) return false;
     const current = getSettings();
     const selected = !creating && current ? namedPreset(current, edit.name) : undefined;
     if (!creating && !selected) return false;

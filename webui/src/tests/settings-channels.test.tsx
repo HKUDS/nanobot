@@ -1313,7 +1313,7 @@ describe("Settings channels", () => {
       expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(productAdvanced);
       expect(product.getByLabelText("App ID")).toHaveValue("cli_updated");
-      fireEvent.click(product.getByRole("button", { name: "Save" }));
+      fireEvent.click(product.getByRole("button", { name: "Save settings" }));
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.channel.configure",
         expect.objectContaining({
@@ -2134,6 +2134,7 @@ describe("Settings channels", () => {
         ["weixin", "WeChat", "Open WeChat setup"],
         ["qq", "QQ", "Open QQ setup"],
         ["signal", "Signal", "Open Signal setup"],
+        ["simplex", "SimpleX Chat", "Open SimpleX setup"],
         ["msteams", "Microsoft Teams", "Open Teams setup"],
         ["napcat", "NapCat", "Open NapCat setup"],
       ] as const;
@@ -2653,73 +2654,37 @@ describe("Settings channels", () => {
       const firstAdvanced = firstCard.getByRole("button", { name: "Advanced" });
       expect(firstAdvanced).toHaveAttribute("aria-controls");
       fireEvent.click(firstAdvanced);
-      const labelInput = firstCard.getByLabelText("Label");
-      const tokenInput = firstCard.getByLabelText("Token");
-      fireEvent.change(tokenInput, { target: { value: "discard-me" } });
-      fireEvent.click(firstCard.getByRole("button", { name: "Show secret" }));
-      fireEvent.focus(labelInput);
-      fireEvent.change(labelInput, { target: { value: "one-discarded" } });
-      const discardButton = firstCard.getByRole("button", { name: "Discard" });
-      expect(discardButton).toHaveAttribute("data-discard-edit");
-      fireEvent.blur(labelInput, { relatedTarget: discardButton });
-      fireEvent.click(discardButton);
-      expect(labelInput).toHaveValue("one");
-      expect(tokenInput).toHaveValue("");
-      expect.soft(tokenInput).toHaveAttribute("type", "password");
+      const token = firstCard.getByLabelText("Token");
+      fireEvent.change(token, { target: { value: "draft" } });
+      fireEvent.blur(token);
       expect(requestMutationMock).not.toHaveBeenCalled();
-
-      fireEvent.change(labelInput, { target: { value: "one-edited" } });
-      fireEvent.blur(labelInput);
-      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.change(firstCard.getByLabelText("Label"), { target: { value: "one-edited" } });
       fireEvent.click(secondCard.getByRole("button", { name: "Advanced" }));
-      const switchGuard = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
-      fireEvent.click(within(switchGuard).getByRole("button", { name: "Cancel" }));
-      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-      expect(labelInput).toHaveValue("one-edited");
-      fireEvent.change(tokenInput, { target: { value: "new-draft" } });
-      fireEvent.submit(tokenInput.closest("form")!);
-      fireEvent.blur(tokenInput);
-      fireEvent.click(firstCard.getByRole("button", { name: "Show secret" }));
-      expect(requestMutationMock).not.toHaveBeenCalled();
-      let finishSave!: () => void;
-      requestMutationMock.mockImplementationOnce(() => new Promise(resolve => {
-        finishSave = () => resolve({ name: "multiplugin", saved: true });
-      }));
-      const saveButton = firstCard.getByRole("button", { name: "Save" });
-      fireEvent.click(saveButton);
-      expect(saveButton).toBeDisabled();
-      expect(firstCard.getByRole("button", { name: "Discard" })).toBeDisabled();
-      expect(tokenInput).toBeDisabled();
-      fireEvent.click(saveButton);
-      expect(requestMutationMock).toHaveBeenCalledTimes(1);
 
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.channel.configure",
         expect.objectContaining({
           name: "multiplugin",
           instance_id: "first",
-          values: { "channels.multiplugin.label": "one-edited", "channels.multiplugin.token": "new-draft" },
+          values: { "channels.multiplugin.label": "one-edited" },
         }),
         150_000,
       ));
-      await act(async () => finishSave());
       const savedToast = await screen.findByText("Settings saved.");
       expect(savedToast.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "success");
       expect(savedToast.closest(".text-destructive")).toBeNull();
-      expect(tokenInput).toHaveValue("");
-      expect(tokenInput).toHaveAttribute("type", "password");
-      fireEvent.change(labelInput, { target: { value: "another-label" } });
-      fireEvent.click(firstCard.getByRole("button", { name: "Save" }));
-      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
-      expect(requestMutationMock.mock.calls[1][1].values).toEqual({ "channels.multiplugin.label": "another-label" });
-      await waitFor(() => expect(saveButton).toBeEnabled());
-      fireEvent.change(tokenInput, { target: { value: "unsaved" } });
-      const dialog = screen.getByRole("dialog");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-      const exitGuard = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
-      fireEvent.click(within(exitGuard).getByRole("button", { name: "Discard changes" }));
-      await waitFor(() => expect(dialog).not.toBeInTheDocument());
-      expect(requestMutationMock).toHaveBeenCalledTimes(2);
+      const leave = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+      fireEvent.click(within(leave).getByRole("button", { name: "Cancel" }));
+      expect(token).toHaveValue("draft");
+      fireEvent.click(firstCard.getByRole("button", { name: "Discard" }));
+      expect(token).toHaveValue("");
+      expect(requestMutationMock).toHaveBeenCalledTimes(1);
+      fireEvent.change(token, { target: { value: "new-token" } });
+      fireEvent.click(firstCard.getByRole("button", { name: "Save", exact: true }));
+      await waitFor(() => expect(token).toHaveValue(""));
+      expect(requestMutationMock).toHaveBeenLastCalledWith("settings.channel.configure", expect.objectContaining({
+        instance_id: "first", values: { "channels.multiplugin.token": "new-token" },
+      }), 150_000);
       resetSubScenario();
     }
 

@@ -4,7 +4,7 @@ import asyncio
 import sqlite3
 import threading
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from copy import deepcopy
@@ -25,7 +25,7 @@ from nanobot.session.manager import (
 )
 from nanobot.session.snapshot_capacity import snapshot_capacity
 from nanobot.session.sqlite_store import SessionConflictError, SqliteSessionStore
-from nanobot.session.summary import session_summary_from_metadata
+from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
 from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
 
@@ -519,6 +519,13 @@ class SessionState:
         )
         return await self._submit(key, get, operation_name=operation_name)
 
+    def _publish_created(self, session: Session) -> None:
+        # Persistent session headers do not include runtime policy.
+        if session.policy.persist and (not session.policy.log_content or session.policy.disabled_tools):
+            with self._cache_lock:
+                self._policies[session.key] = session.policy
+        self._publish(session)
+
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
         policy: SessionPolicy,
@@ -550,10 +557,7 @@ class SessionState:
                 return child
 
             child = self._store.run_write(write)
-            if child.policy.persist and (not child.policy.log_content or child.policy.disabled_tools):
-                with self._cache_lock:
-                    self._policies[key] = child.policy
-            self._publish(child)
+            self._publish_created(child)
             return self._draft(child)
 
         return await self._execute((parent_key, key), create, operation_name="create_child")
@@ -650,6 +654,25 @@ class SessionState:
         fresh = await self._execute(draft.key, commit)
         self._refresh(draft, fresh)
 
+    def _commit_metadata(
+        self, key: str, prepare: Callable[[Session | None], tuple[Session, _T]],
+        *, persist_updated_at: bool = False,
+    ) -> tuple[Session, _T]:
+        def write() -> tuple[Session, _T, bool]:
+            session, result = prepare(self._load(key, history=False))
+            header_only = session.policy.persist and session.persisted
+            if header_only:
+                updated_at = session.updated_at if persist_updated_at else None
+                self._store.replace_metadata(key, session.metadata, updated_at=updated_at)
+                session.revision += 1
+            else:
+                self._commit(session)
+            return session, result, header_only
+
+        session, result, header_only = self._store.run_write(write)
+        self._publish(session, history=not header_only)
+        return session, result
+
     async def mutate_metadata(
         self,
         key: str,
@@ -659,8 +682,7 @@ class SessionState:
         create_if_missing: bool = False,
     ) -> tuple[_T, dict[str, Any]]:
         def commit() -> tuple[_T, dict[str, Any]]:
-            def write() -> tuple[Session, _T, bool]:
-                session = self._load(key, history=False)
+            def prepare(session: Session | None) -> tuple[Session, _T]:
                 if session is None:
                     with self._cache_lock:
                         retired = key in self._retired
@@ -669,17 +691,9 @@ class SessionState:
                     session = Session(key=key)
                 if expected_generation is not None and session.generation != expected_generation:
                     raise SessionConflictError("metadata command belongs to a replaced session")
-                result = change(session.metadata)
-                header_only = session.policy.persist and session.persisted
-                if header_only:
-                    self._store.replace_metadata(key, session.metadata)
-                    session.revision += 1
-                else:
-                    self._commit(session)
-                return session, result, header_only
+                return session, change(session.metadata)
 
-            session, result, header_only = self._store.run_write(write)
-            self._publish(session, history=not header_only)
+            session, result = self._commit_metadata(key, prepare)
             return deepcopy(result), deepcopy(session.metadata)
         return await self._execute(key, commit)
 
@@ -699,8 +713,7 @@ class SessionState:
             raise ValueError("turn state must be changed through turn operations")
 
         def open_session() -> tuple[str, bool]:
-            def write() -> tuple[Session, bool, bool]:
-                session = self._load(key, history=False)
+            def prepare(session: Session | None) -> tuple[Session, bool]:
                 created = session is None
                 if created:
                     if expected_generation is not None:
@@ -718,16 +731,9 @@ class SessionState:
                 for name in remove:
                     session.metadata.pop(name, None)
                 session.metadata.update(values)
-                header_only = session.policy.persist and session.persisted
-                if header_only:
-                    self._store.replace_metadata(key, session.metadata)
-                    session.revision += 1
-                else:
-                    self._commit(session)
-                return session, created, header_only
+                return session, created
 
-            session, created, header_only = self._store.run_write(write)
-            self._publish(session, history=not header_only)
+            session, created = self._commit_metadata(key, prepare)
             return session.generation, created
 
         return await self._execute(key, open_session, operation_name="open_with_metadata")
@@ -862,8 +868,7 @@ class SessionState:
         payload = deepcopy(message)
 
         def commit() -> str | None:
-            def write() -> tuple[Session, str | None, bool]:
-                session = self._load(key, history=False)
+            def prepare(session: Session | None) -> tuple[Session, str | None]:
                 if session is None:
                     with self._cache_lock:
                         retired = key in self._retired
@@ -872,17 +877,9 @@ class SessionState:
                     session = Session(key=key)
                 if payload.session_generation is not None and session.generation != payload.session_generation:
                     raise SessionConflictError("follow-up belongs to a replaced session")
-                identifier = record_pending_followup(session, payload)
-                header_only = session.policy.persist and session.persisted
-                if header_only:
-                    self._store.replace_metadata(key, session.metadata, updated_at=session.updated_at)
-                    session.revision += 1
-                else:
-                    self._commit(session)
-                return session, identifier, header_only
+                return session, record_pending_followup(session, payload)
 
-            session, identifier, header_only = self._store.run_write(write)
-            self._publish(session, history=not header_only)
+            _, identifier = self._commit_metadata(key, prepare, persist_updated_at=True)
             return identifier
 
         return await self._execute(key, commit, operation_name="queue_followup")
@@ -1174,6 +1171,14 @@ class SessionState:
 
         return await self._submit(None, ensure, operation_name="ensure_session_handles")
 
+    def _retire(self, keys: Iterable[str]) -> None:
+        with self._cache_lock:
+            for key in keys:
+                self._transients.pop(key, None)
+                self._snapshots.pop(key, None)
+                self._policies.pop(key, None)
+                self._retired.add(key)
+
     async def prune_dream_sessions(self, *, keep: int = 10) -> int:
         def prune() -> list[str]:
             def write() -> list[str]:
@@ -1184,12 +1189,7 @@ class SessionState:
                 return removed
 
             removed = self._store.run_write(write)
-            with self._cache_lock:
-                for key in removed:
-                    self._transients.pop(key, None)
-                    self._snapshots.pop(key, None)
-                    self._policies.pop(key, None)
-                    self._retired.add(key)
+            self._retire(removed)
             return removed
 
         removed = await self._execute(None, prune, operation_name="prune_dream_sessions")
@@ -1204,13 +1204,7 @@ class SessionState:
             self._snapshots.pop(key, None)
 
     async def discard(self, key: str) -> None:
-        def discard() -> None:
-            with self._cache_lock:
-                self._transients.pop(key, None)
-                self._snapshots.pop(key, None)
-                self._policies.pop(key, None)
-                self._retired.add(key)
-        await self._execute(key, discard, operation_name="discard")
+        await self._execute(key, lambda: self._retire((key,)), operation_name="discard")
 
     async def fork(
         self, source_key: str, target_key: str, before_user_index: int,
@@ -1232,7 +1226,11 @@ class SessionState:
                     return None
                 if title:
                     target.metadata["title"] = title
+                if self._load(target_key, history=False) is not None:
+                    raise SessionConflictError("fork target already exists")
                 self._commit(target)
+                if not target.policy.persist:
+                    return target
                 copied = self._store.copy_history_prefix(source_key, target, before_user_index)
                 if not copied and history_projection is not None:
                     facts = history_projection(target)
@@ -1243,7 +1241,7 @@ class SessionState:
             target = self._store.run_write(write)
             if target is None:
                 return None
-            self._publish(target)
+            self._publish_created(target)
             return self._draft(target)
         return await self._execute(
             (source_key, target_key),
@@ -1341,12 +1339,7 @@ class SessionState:
                 return deleted, removed
 
             deleted, removed = self._store.run_write(write)
-            with self._cache_lock:
-                for current in removed:
-                    self._transients.pop(current, None)
-                    self._snapshots.pop(current, None)
-                    self._policies.pop(current, None)
-                    self._retired.add(current)
+            self._retire(removed)
             return deleted, removed
 
         deleted, removed = await self._execute(None, delete, operation_name="delete")
@@ -1387,23 +1380,28 @@ class SessionState:
         messages: Sequence[Mapping[str, Any]],
         *,
         metadata: Mapping[str, Any] | None = None,
-        require_empty: bool = False,
+        restore: bool = False,
     ) -> Session:
         records = deepcopy([dict(message) for message in messages])
         values = deepcopy(dict(metadata or {}))
         if _RESERVED_KEYS.intersection(values):
             raise ValueError("cannot import active turn state as metadata")
-        for record in records:
+        last_archived = 0
+        for index, record in enumerate(records):
             if record.get("role") not in {"user", "assistant", "tool", "system"}:
                 raise ValueError("unsupported message role")
             if "content" not in record:
                 raise ValueError("messages must include content")
+            if restore and "_last_summary" in values and is_summary_checkpoint(record):
+                last_archived = index
 
         def change(session: Session) -> Session:
             if session.metadata.get(_PENDING_KEY):
                 raise SessionConflictError("cannot import into an active or interrupted session")
-            if require_empty and session.messages:
-                raise SessionConflictError("restore target is not empty")
+            if restore:
+                if session.messages:
+                    raise SessionConflictError("restore target is not empty")
+                session.last_archived = last_archived
             if records:
                 session.messages.extend(records)
                 session.invalidate_model_context()
