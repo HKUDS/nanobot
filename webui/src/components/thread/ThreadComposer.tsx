@@ -303,7 +303,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
   const ready = hasComposerContent && !sendDisabled && !requiresModelSetup && !attachmentsBlocked;
   const canSend = ready && !offlineBlocked;
-  const canQueueGuidance = ready && isStreaming && !isUserShell
+  const canQueueGuidance = canSend && isStreaming && !isUserShell
     && (slashCommands.length > 0
       ? !isRegisteredSlashCommand(value, slashCommands)
       : !value.trimStart().startsWith("/"));
@@ -455,11 +455,17 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     }).finally(() => setPending(false));
   }
 
-  const submit = () => {
+  const lastQueueClick = useRef<{ scope: typeof queueScope; time: number } | null>(null);
+  const submit = (pointerClick = false) => {
     if (!hasComposerContent) return;
     if (blockedAction) return blockedAction();
     if (!canSend) return;
     cancelPathInspection();
+    if (canQueueGuidance) {
+      if (!queue.enqueue(queue.collect(prompt))) return;
+      lastQueueClick.current = pointerClick ? { scope: queueScope, time: performance.now() } : null;
+      return resetEditor(true);
+    }
     const plan = planSubmission(prompt, { isUserShell, isStreaming, canStop: !!onStop, slashCommands, maxTextBytes });
     if (plan.kind === "shellContext") return reportError(t("thread.composer.shell.removeContext"));
     if (plan.kind === "tooLarge") return reportError(textTooLargeMessage());
@@ -487,28 +493,23 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
     if (plain && hasCoarsePointer) return;
     e.preventDefault();
-    if (canQueueGuidance) {
-      if (e.repeat) return;
-      cancelPathInspection();
-      if (queue.enqueue(queue.collect(prompt))) resetEditor(true);
-    } else if (plain && queuedPrompt && !value && !images.length) {
-      if (!e.repeat) queue.send(queuedPrompt);
-    } else if (!requiresModelSetup || !e.repeat) submit();
+    if (e.repeat && (canQueueGuidance || requiresModelSetup)) return;
+    submit();
   };
 
   const showStopButton = !!onCancelSend || (isStreaming && !!onStop && !canSend);
   const actionSize = isHero ? "h-8 w-8" : "h-9 w-9";
-  const canStop = showStopButton && !onCancelSend && !interactionDisabled && !stopPending;
+  const canStop = isStreaming && !!onStop && !onCancelSend && !interactionDisabled && !stopPending;
   useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || queuedPrompt));
   useWorkspaceCommand("stop", canStop ? handleStop : undefined);
   useWorkspaceCommand("focus", !interactionDisabled ? () => textareaRef.current?.focus() : undefined);
   const blocked = !showStopButton && !!blockedAction;
   const actionState: ComposerActionState = showStopButton
     ? stopPending ? "busy" : "stop"
-    : canSend || !isStreaming ? "send" : "busy";
+    : canQueueGuidance ? "queue" : canSend || !isStreaming ? "send" : "busy";
   const actionLabel = showStopButton
     ? t(onCancelSend ? "common.cancel" : "thread.composer.stop")
-    : t(isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
+    : t(canQueueGuidance ? "thread.composer.queue" : isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
   const primary = (
     <Button
       type={showStopButton ? "button" : "submit"}
@@ -516,17 +517,23 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       aria-busy={(!blocked && stopPending) || undefined}
       disabled={showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
       aria-label={actionLabel}
-      aria-keyshortcuts={canStop ? shortcutAria("stop") : undefined}
-      onClick={onCancelSend ? event => {
+      aria-keyshortcuts={showStopButton && canStop ? shortcutAria("stop") : undefined}
+      onClick={event => {
+        if (!showStopButton && !canQueueGuidance) return;
         event.preventDefault();
-        onCancelSend();
-      } : showStopButton ? handleStop : undefined}
+        if (onCancelSend) return onCancelSend();
+        if (canQueueGuidance) return submit(event.detail > 0);
+        // The same target becomes Stop immediately after queuing. Ignore a second tap.
+        const last = lastQueueClick.current;
+        if (event.detail > 0 && last && last.scope === queueScope && performance.now() - last.time < 300) return;
+        handleStop();
+      }}
       data-accent={!blocked && actionState === "send" && !connectionOffline || undefined}
       data-offline-degraded={!blocked && connectionOffline && actionState === "send" ? "true" : undefined}
       className={cn(
         "composer-primary-action rounded-full bg-clip-padding border", actionClass, actionSize,
         blocked && "pointer-events-none",
-        actionState === "stop"
+        actionState === "stop" || actionState === "queue"
           ? "border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
           : connectionOffline && !blocked
             ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
@@ -539,6 +546,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   );
 
   function primaryHint() {
+    if (actionState === "queue") return actionLabel;
     if (showStopButton && stopHint) return stopHint;
     if (isUserShell) return t("thread.composer.shell.run");
     if (showStopButton) return null;

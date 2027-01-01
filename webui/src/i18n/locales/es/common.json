@@ -2120,6 +2120,7 @@
       "expandDraft": "Ampliar el área de escritura",
       "collapseDraft": "Reducir el área de escritura",
       "send": "Enviar mensaje",
+      "queue": "Encolar para el siguiente turno",
       "stop": "Detener respuesta",
       "stopSharedTurn": "Detiene la respuesta actual, incluso si empezó en la app de chat.",
       "quotedContext": "Contexto citado",

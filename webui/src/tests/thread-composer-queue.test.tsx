@@ -36,7 +36,7 @@ describe("ThreadComposer", () => {
     expect(send).toBeDisabled();
   });
 
-  it("manages streaming stop/send switching, coarse interjection, waiting guidance merging, and encoding stop", () => {
+  it("reuses the streaming action for stop and queue, including touch, commands and encoding", () => {
     const onStopOnly = vi.fn();
     render(<ThreadComposer onSend={vi.fn()} onStop={onStopOnly} isStreaming placeholder="Type your message..." />);
     fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
@@ -47,13 +47,20 @@ describe("ThreadComposer", () => {
     const onSwitchSend = vi.fn();
     const onSwitchStop = vi.fn();
     render(<ThreadComposer onSend={onSwitchSend} onStop={onSwitchStop} isStreaming placeholder="Type your message..." />);
-    expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
+    const action = screen.getByRole("button", { name: "Stop response" });
     const switchInput = screen.getByLabelText("Message input");
     fireEvent.change(switchInput, { target: { value: "one more thing: " } });
     expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(action).toHaveAccessibleName("Queue for next turn");
+    expect(action).not.toHaveAttribute("aria-keyshortcuts");
+    fireEvent.click(action, { detail: 1 });
+    expect(action).toHaveAccessibleName("Stop response");
+    fireEvent.click(action, { detail: 2 });
     expect(onSwitchStop).not.toHaveBeenCalled();
-    expect(onSwitchSend).toHaveBeenCalledWith("one more thing:", undefined, { continueActiveTurn: true });
+    expect(onSwitchSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("one more thing:");
+    fireEvent.click(action, { detail: 0 });
+    expect(onSwitchStop).toHaveBeenCalledOnce();
 
     resetComposerTest();
     stubCoarsePointer();
@@ -65,8 +72,9 @@ describe("ThreadComposer", () => {
     fireEvent(coarseInput, keyEvent);
     expect(keyEvent.defaultPrevented).toBe(false);
     expect(onCoarseSend).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(onCoarseSend).toHaveBeenCalledWith("hold on, actually…", undefined, { continueActiveTurn: true });
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onCoarseSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("hold on, actually…");
 
     resetComposerTest();
     const onMergeSend = vi.fn();
@@ -75,7 +83,11 @@ describe("ThreadComposer", () => {
     fireEvent.change(mergeInput, { target: { value: "waiting guidance" } });
     fireEvent.keyDown(mergeInput, { key: "Enter" });
     fireEvent.change(mergeInput, { target: { value: "send this now" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onMergeSend).not.toHaveBeenCalled();
+    fireEvent.change(mergeInput, { target: { value: "keep drafting" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(mergeInput).toHaveValue("keep drafting");
     expect(onMergeSend).toHaveBeenCalledWith("waiting guidance\nsend this now", undefined, { continueActiveTurn: true });
     expect(onMergeSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
@@ -144,7 +156,7 @@ describe("ThreadComposer", () => {
     }
   });
 
-  it("handles queued guidance Enter interjection, stop pause, modifiers, IME, and consecutive merges", async () => {
+  it("keeps empty Enter inert across stop, focus and IME, and flushes consecutive drafts once", async () => {
     const onRepeatSend = vi.fn();
     render(<ThreadComposer onSend={onRepeatSend} onStop={vi.fn()} isStreaming placeholder="Type your message..." />);
     const repeatInput = screen.getByLabelText("Message input");
@@ -156,6 +168,8 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(repeatInput, { key: "Enter", repeat: true });
     expect(onRepeatSend).not.toHaveBeenCalled();
     fireEvent.keyDown(repeatInput, { key: "Enter" });
+    expect(onRepeatSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onRepeatSend).toHaveBeenCalledWith("send this guidance now", undefined, { continueActiveTurn: true });
     expect(onRepeatSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("send this guidance now")).not.toBeInTheDocument();
@@ -175,6 +189,8 @@ describe("ThreadComposer", () => {
     pausedView.rerender(<ThreadComposer onSend={onPausedSend} onStop={onPausedStop} isStreaming placeholder="Type your message..." />);
     expect(onPausedSend).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onPausedSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onPausedSend).toHaveBeenCalledTimes(1);
     expect(onPausedSend).toHaveBeenCalledWith("keep this queued", undefined, { continueActiveTurn: true });
 
@@ -189,6 +205,8 @@ describe("ThreadComposer", () => {
       else { fireEvent.change(input, { target: { value: "x" } }); fireEvent.change(input, { target: { value: "" } }); }
       expect(onSend, interaction).not.toHaveBeenCalled();
       fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSend, interaction).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
       expect(onSend, interaction).toHaveBeenCalledTimes(1);
       expect(onSend, interaction).toHaveBeenCalledWith("leave this queued", undefined, { continueActiveTurn: true });
       expect(screen.queryByRole("group", { name: "Waiting to send" }), interaction).not.toBeInTheDocument();
@@ -205,6 +223,8 @@ describe("ThreadComposer", () => {
       expect(onSend, modifier).not.toHaveBeenCalled();
       expect(screen.getByRole("group", { name: "Waiting to send" }), modifier).toHaveTextContent("waiting guidance");
       fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSend, modifier).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
       expect(onSend, modifier).toHaveBeenCalledTimes(1);
       expect(onSend, modifier).toHaveBeenCalledWith("waiting guidance", undefined, { continueActiveTurn: true });
     }
@@ -221,6 +241,8 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("waiting guidance");
     fireEvent.compositionEnd(imeInput, { data: "" });
     fireEvent.keyDown(imeInput, { key: "Enter" });
+    expect(onImeSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onImeSend).toHaveBeenCalledTimes(1);
     expect(onImeSend).toHaveBeenCalledWith("waiting guidance", undefined, { continueActiveTurn: true });
 
@@ -233,6 +255,8 @@ describe("ThreadComposer", () => {
     fireEvent.change(doubleInput, { target: { value: "guide this one now" } });
     fireEvent.keyDown(doubleInput, { key: "Enter" });
     fireEvent.keyDown(doubleInput, { key: "Enter" });
+    expect(onDoubleSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onDoubleSend).toHaveBeenCalledWith("older guidance\nguide this one now", undefined, { continueActiveTurn: true });
     expect(onDoubleSend).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
@@ -244,7 +268,8 @@ describe("ThreadComposer", () => {
     fireEvent.change(flushInput, { target: { value: "first follow-up" } });
     fireEvent.keyDown(flushInput, { key: "Enter" });
     fireEvent.change(flushInput, { target: { value: "second follow-up" } });
-    fireEvent.keyDown(flushInput, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Queue for next turn" }));
+    expect(onFlushSend).not.toHaveBeenCalled();
     const queue = screen.getByRole("group", { name: "Waiting to send" });
     expect(queue).toHaveClass("composer-status-strip", "mx-3");
     expect(queue.parentElement?.className).toContain("group/composer");
@@ -378,6 +403,8 @@ describe("ThreadComposer", () => {
     expect(await screen.findByText("remember this edited follow-up")).toBeInTheDocument();
     expect(onPersistSend).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onPersistSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onPersistSend).toHaveBeenCalledTimes(1);
     expect(onPersistSend).toHaveBeenCalledWith("remember this edited follow-up", undefined, { continueActiveTurn: true });
     remount.unmount();

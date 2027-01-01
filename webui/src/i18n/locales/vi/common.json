@@ -2120,6 +2120,7 @@
       "expandDraft": "Mở rộng ô soạn thảo",
       "collapseDraft": "Thu gọn ô soạn thảo",
       "send": "Gửi tin nhắn",
+      "queue": "Xếp hàng cho lượt tiếp theo",
       "stop": "Dừng phản hồi",
       "stopSharedTurn": "Dừng phản hồi hiện tại, kể cả khi bắt đầu từ ứng dụng trò chuyện.",
       "quotedContext": "Ngữ cảnh được trích dẫn",

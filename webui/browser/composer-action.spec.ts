@@ -312,10 +312,21 @@ test("task dock, IME Enter, model setup feedback, edge presses, crossfades, cont
         expect(opacity).toBeGreaterThan(0);
         expect(opacity).toBeLessThan(1);
         await expect(send).toHaveCSS("opacity", "0");
-        const ring = stop.locator(".loading-ring-arc");
+        const ring = action.locator('[data-action-icon="ring"] .loading-ring-arc');
         await expect.poll(() => ring.evaluate((node) => node.getAnimations().length)).toBe(1);
         const phase = await ring.evaluate((node) => Number(node.getAnimations()[0].currentTime));
         await expect.poll(() => ring.evaluate((node) => Number(node.getAnimations()[0].currentTime))).toBeGreaterThan(phase);
+        const spin = await ring.evaluateHandle((node) => node.getAnimations()[0]);
+        await input.fill("One more thing");
+        await expect(action).toHaveAccessibleName("Queue for next turn");
+        await expect(send).toHaveCSS("opacity", "1");
+        await expect(stop).toHaveCSS("opacity", "0");
+        expect(await action.boundingBox()).toEqual(bounds);
+        expect(await ring.evaluate((node, animation) => node.getAnimations()[0] === animation, spin)).toBe(true);
+        await input.fill("");
+        await expect(action).toHaveAccessibleName("Stop response");
+        expect(await ring.evaluate((node, animation) => node.getAnimations()[0] === animation, spin)).toBe(true);
+        await spin.dispose();
         await action.click();
         await expect(page.getByLabel("Execution status")).toHaveText("Stop requested");
         await expect(action).toHaveAccessibleName("Stop response");
@@ -351,7 +362,7 @@ test("task dock, IME Enter, model setup feedback, edge presses, crossfades, cont
         await input.fill("Run a task");
         await page.getByRole("button", { name: "Send message", exact: true }).click();
         const stopAction = page.getByRole("button", { name: "Stop response", exact: true });
-        const ring = stopAction.locator('[data-action-icon="stop"] svg:has(.loading-ring-arc)');
+        const ring = stopAction.locator('[data-action-icon="ring"] svg:has(.loading-ring-arc)');
         const colors: string[] = [];
         for (const dark of [false, true]) {
           await page.evaluate((enabled) => document.documentElement.classList.toggle("dark", enabled), dark);
