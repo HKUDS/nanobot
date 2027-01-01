@@ -251,7 +251,6 @@ async def test_responses_image_rejection_preserves_input_and_original_error(
         ))
         assert result.finish_reason == "error"
         assert result.error_status_code == 400
-        assert LLMProvider.public_error_kind(result) == "image_request_rejected"
         assert len(requests) == 2
         assert "input_image" in json.dumps(requests[1][1]["input"])
         assert json.dumps(messages) == original
@@ -469,7 +468,7 @@ async def test_declared_vision_does_not_hide_actual_upstream_rejection(stream):
     call = chain.chat_stream_with_retry if stream else chain.chat_with_retry
     response = await call(messages=messages)
     assert response is upstream
-    assert LLMProvider.public_error_kind(response) == "image_request_rejected"
+    assert LLMProvider.public_error_kind(response) == "unknown"
     assert len(primary.calls) == 1
     assert created == []
     assert messages == before

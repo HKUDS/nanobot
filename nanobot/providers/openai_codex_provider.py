@@ -741,8 +741,6 @@ def _codex_error_response(exc: Exception) -> LLMResponse:
         error_kind = "connection"
         default_detail = "network connection failed"
         should_retry = True if should_retry is None else should_retry
-    elif isinstance(exc, ResponsesWebSocketError) and exc.image_request_rejected:
-        error_kind = "image_request_rejected"
     elif isinstance(exc, (_CodexHTTPError, ResponsesWebSocketError)):
         error_kind = "http"
         default_detail = "HTTP request failed"

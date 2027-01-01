@@ -1405,12 +1405,6 @@ class LLMProvider(ABC):
             detail = (response.content or "").lower()
             if any(marker in detail for marker in (*overflow_codes, "maximum context length", "prompt is too long")):
                 return "context_window_exceeded"
-            if response.error_status_code == 400:
-                image_codes = ("unsupported_image", "invalid_image", "invalid_image_format", "unsupported_image_format")
-                if any(cls._normalize_error_token(token) in image_codes for token in tokens):
-                    return "image_request_rejected"
-                if "unsupported image format" in detail or "does not support images" in detail:
-                    return "image_request_rejected"
         if response.error_status_code is None and kind in {"overloaded", "server_error"}:
             return "server"
         return "unknown"
