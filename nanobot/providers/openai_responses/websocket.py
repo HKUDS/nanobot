@@ -76,6 +76,8 @@ class ResponsesWebSocketError(RuntimeError):
             error_type=self.error_type,
             error_code=self.error_code,
         )
+        # Codex may report unsupported formats only in the message, which we cannot expose.
+        self.image_request_rejected = LLMProvider.public_error_kind(error_response) == "image_request_rejected"
         if self.status_code is None:
             self.should_retry = LLMProvider.is_transient_response(error_response)
         else:

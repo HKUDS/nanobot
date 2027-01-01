@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import random
-from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -632,29 +631,22 @@ async def test_image_requests_error_handling_and_input_preservation(monkeypatch)
         assert context.conversation_state is state
         assert LLMProvider.public_error_kind(response) in {"authentication", "billing"}
 
-    rejection_errors = [
-        LLMResponse(content="API调用参数有误,请检查文档", finish_reason="error", error_status_code=400),
-        LLMResponse(
-            content="model does not support images",
-            finish_reason="error",
-            error_status_code=400,
-            error_code="unsupported_image",
-            error_should_retry=False,
-        ),
-    ]
     for streaming in (False, True):
-        for error in rejection_errors:
+        for code, expected in ((None, "unknown"), ("unsupported_image", "image_request_rejected")):
+            error = LLMResponse(
+                content="API调用参数有误,请检查文档", finish_reason="error", error_status_code=400,
+                error_code=code, error_should_retry=False,
+            )
             provider = ScriptedProvider([error, LLMResponse(content="unexpected text-only answer")])
             messages = copy.deepcopy(_IMAGE_MSG)
             original = copy.deepcopy(messages)
             call = provider.chat_stream_with_retry if streaming else provider.chat_with_retry
 
             response = await call(messages=messages)
-            assert response == replace(error, error_kind="image_request_rejected"), (streaming, error)
+            assert LLMProvider.public_error_kind(response) == expected, (streaming, error)
+            assert response is error, (streaming, error)
             assert provider.calls == 1, (streaming, error)
             assert messages == original, (streaming, error)
-            assert LLMProvider.public_error_kind(response) == "image_request_rejected", (streaming, error)
-            assert LLMProvider.public_error_kind(error) == "unknown", (streaming, error)
 
     for streaming in (False, True):
         with monkeypatch.context() as mp:
@@ -678,7 +670,7 @@ async def test_image_requests_error_handling_and_input_preservation(monkeypatch)
             call = provider.chat_stream_with_retry if streaming else provider.chat_with_retry
             response = await call(messages=messages, on_retry_status=_status)
 
-            assert response == replace(error, error_kind="image_request_rejected"), streaming
+            assert response is error, streaming
             assert provider.calls == 2, streaming
             assert messages == original, streaming
             assert [event.state for event in statuses] == ["waiting", "cleared"], streaming
@@ -745,10 +737,7 @@ async def test_image_requests_preserve_native_context_and_compaction_budget(monk
                         ),
                     )
 
-                    if transient:
-                        assert response is success, case
-                    else:
-                        assert response == replace(error, error_kind="image_request_rejected"), case
+                    assert response is (success if transient else error), case
                     assert provider.calls == (2 if transient else 1), case
                     assert messages == original, case
                     assert state.to_private_record() == original_state, case

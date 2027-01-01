@@ -698,6 +698,25 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
         assert "PRIVATE INPUT" not in result.content
         assert not server.http_requests
 
+    for message, expected in (
+        ("Invalid value for text.verbosity", "unknown"),
+        ("input_image image_url unsupported image format: unknown", "image_request_rejected"),
+    ):
+        async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
+            async def respond_400(peer, _body, _message=message):
+                await peer.socket.send_json({
+                    "type": "error", "status": 400,
+                    "error": {"type": "invalid_request_error", "message": f"{_message} PRIVATE INPUT"},
+                })
+
+            server.respond = respond_400
+            messages = _messages([{"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}])
+            result = await provider.chat_stream_with_retry(messages, provider_context=_context())
+            assert provider.public_error_kind(result) == expected
+            assert result.error_status_code == 400
+            assert "PRIVATE INPUT" not in result.content
+            assert len(server.requests) == 1
+
     for code, retry in (("insufficient_quota", False), ("rate_limit_exceeded", True)):
         async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
             async def respond_429(peer, _body, _code=code):
