@@ -264,18 +264,24 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     ("weixin", "input:1234", None),
     ("webui", "user:web-turn", "web-turn"),
 ])
-async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_channel, input_id, turn_id):
+async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_channel, input_id, turn_id, monkeypatch):
     sessions, _, get = gateway
     key = "weixin:with-tools"
     session = sessions.get_or_create(key)
     session.add_message("user", "Check the workspace", entry_channel=entry_channel, input_id=input_id, webui_turn_id=turn_id)
     session.add_message("assistant", "private intermediate text", response_input_ids=[input_id], tool_calls=[
-        {"id": call_id, "type": "function", "function": {"name": name, "arguments": '{"secret":"private arguments"}'}}
-        for call_id, name in [("call-1", "exec"), ("call-2", "read_file"), ("call-3", "edit_file")]
+        {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
+        for call_id, name, arguments in [
+            ("call_1|fc_1", "exec", {"command": "git status --short"}),
+            ("call_2|fc_2", "read_file", {"path": "README.md"}),
+            ("call_1|fc_3", "edit_file", {"path": "private interrupted edit"}),
+            ("call-4", "exec", {"command": "git diff --stat"}),
+        ]
     ])
-    session.add_message("tool", "private output", tool_call_id="call-1", name="exec")
-    session.add_message("tool", "private file contents", tool_call_id="call-2", name="read_file")
-    session.add_message("tool", "Outcome unknown", tool_call_id="call-3", name="edit_file", _recovery_interrupted=True)
+    session.add_message("tool", "private output", tool_call_id="call_1|fc_1", name="exec")
+    session.add_message("tool", "private file contents", tool_call_id="call_2|fc_2", name="read_file")
+    session.add_message("tool", "Outcome unknown", tool_call_id="call_1|fc_3", name="edit_file", _recovery_interrupted=True)
+    session.add_message("tool", "private diff", tool_call_id="call-4", name="exec")
     session.add_message("assistant", "Checked the workspace", response_input_ids=[input_id])
     sessions.save(session)
 
@@ -288,8 +294,9 @@ async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_chan
     assert activity["event"] == "message" and activity["kind"] == "tool_hint"
     assert activity["text"] == ""
     assert activity["tool_events"] == [
-        {"name": "exec", "call_id": "call-1", "phase": "end"},
-        {"name": "read_file", "call_id": "call-2", "phase": "end"},
+        {"name": "exec", "call_id": "call_1|fc_1", "phase": "end", "arguments": {"command": "git status --short"}},
+        {"name": "read_file", "call_id": "call_2|fc_2", "phase": "end", "arguments": {"path": "README.md"}},
+        {"name": "exec", "call_id": "call-4", "phase": "end", "arguments": {"command": "git diff --stat"}},
     ]
     assert activity.get("turn_id") == turn_id
     if turn_id:
@@ -297,10 +304,15 @@ async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_chan
     assert reply["text"] == "Checked the workspace"
     assert body["completed_turn_ids"] == ([turn_id] if turn_id else [])
 
-    latest = json.loads((await get(_session_path(key, limit=1))).body)
-    older = json.loads((await get(_session_path(key, limit=1, before=latest["page"]["before_cursor"]))).body)
+    monkeypatch.setattr("nanobot.webui.channel_history._MAX_PAGE_TEXT_CHARS", len(json.dumps(activity["tool_events"])))
+    latest = json.loads((await get(_session_path(key))).body)
+    assert latest["events"] == [reply]
+    older = json.loads((await get(_session_path(key, before=latest["page"]["before_cursor"]))).body)
     assert older["events"] == [activity]
     assert older["completed_turn_ids"] == []
+    forward = json.loads((await get(_session_path(key, after=older["page"]["before_cursor"]))).body)
+    assert forward["events"] == [activity]
+    assert forward["page"]["has_more_after"]
     prompts = json.loads((await get(_session_path(key, "/webui-thread/prompts"))).body)["prompts"]
     assert [prompt["answerPreview"] for prompt in prompts] == [reply["text"]]
 

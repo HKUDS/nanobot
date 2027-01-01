@@ -48,17 +48,6 @@ import sqlite3, ssl, sys
 assert sys.dont_write_bytecode and sys.flags.isolated
 '
 codesign --verify --deep --strict "$APP"
-MICROPHONE_USAGE="$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' \
-  "$APP/Contents/Info.plist")"
-[[ -n "$MICROPHONE_USAGE" ]] || {
-  echo "Nanobot.app is missing its microphone usage description" >&2; exit 1;
-}
-codesign --display --entitlements :- "$APP" 2>/dev/null | python3 -c '
-import plistlib, sys
-entitlements = plistlib.loads(sys.stdin.buffer.read())
-if entitlements.get("com.apple.security.device.audio-input") is not True:
-    raise SystemExit("Nanobot.app is missing the audio-input entitlement")
-'
 EXPECTED="$(shasum -a 256 "$DMG" | awk '{print $1}')"
 printf '%s  %s\n' "$EXPECTED" "$(basename "$DMG")" | cmp -s - "$DMG.sha256" || { echo "DMG SHA256 sidecar mismatch" >&2; exit 1; }
 

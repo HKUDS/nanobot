@@ -1,12 +1,12 @@
 import { isLocalAttachment, type LocalAttachment } from "../../../../packages/client-events/attachments";
-import { restorePrompt, pausePrompt, type WaitingPromptQueue, type WaitingPromptQueueItem, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
+import { restorePrompt, pausePrompt, type WaitingPromptStore, type WaitingPrompt, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
 import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { SendAttachment, SendMessage, SendOptions } from "./message";
-import { isDraftQuotes, quoteText, type DraftQuotes } from "@/lib/composer-draft";
+import { isDraftQuotes, mergeDraftQuotes, quoteText, type DraftQuotes } from "@/lib/composer-draft";
 import { isSessionKey } from "@/lib/session-identity";
 import type { SessionMention } from "@/lib/types";
 
-export const QUEUED_PROMPTS_LIMIT = 20;
+const QUEUED_PROMPTS_LIMIT = 20;
 
 interface QueuedPromptImage {
   id?: string;
@@ -23,7 +23,40 @@ export interface QueuedPromptContent extends Pick<SendOptions, "sessionMentions"
   quotedContext?: DraftQuotes;
 }
 
-export type QueuedPrompt = QueuedPromptContent & WaitingPromptQueueItem;
+export interface QueuedPrompt extends QueuedPromptContent, WaitingPrompt {
+  id: string;
+}
+
+function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPrompt {
+  const prompts = [first, next];
+  function combine<T>(items: (prompt: QueuedPrompt) => T[] | undefined, key: (item: T) => string | undefined) {
+    const seen = new Set<string>();
+    return prompts.flatMap(prompt => items(prompt) ?? []).filter(item => {
+      const id = key(item);
+      if (id === undefined) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }
+  const shift = first.text ? first.text.length + 1 : 0;
+  const anchors = [...(first.anchors ?? []), ...(next.anchors ?? []).map(r => ({ ...r, start: r.start + shift, end: r.end + shift }))];
+  const cliApps = combine(prompt => prompt.cliApps, item => item.name);
+  const mcpPresets = combine(prompt => prompt.mcpPresets, item => item.name);
+  return {
+    id: first.id,
+    text: prompts.map((prompt) => prompt.text).filter(Boolean).join("\n"),
+    ...(anchors.length ? { anchors } : {}),
+    images: combine(prompt => prompt.images, image => image.local?.path),
+    quotedContext: mergeDraftQuotes(first.quotedContext ?? null, next.quotedContext ?? null),
+    sessionMentions: combine(prompt => prompt.sessionMentions, item => item.session_key),
+    ...(cliApps.length ? { cliApps } : {}),
+    ...(mcpPresets.length ? { mcpPresets } : {}),
+    autoAfterTurnId: first.autoAfterTurnId,
+    autoPaused: prompts.some((prompt) => prompt.autoPaused),
+    autoSendPageId: first.autoSendPageId,
+  };
+}
 
 function records(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter(item => item && typeof item === "object") : [];
@@ -106,18 +139,16 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   };
 }
 
-export function restoreQueuedPrompts(parsed: unknown, pageId: string): QueuedPrompt[] {
-  if (!Array.isArray(parsed)) return [];
-  const items: QueuedPrompt[] = [];
-  const seenIds = new Set<string>();
+export function restoreQueuedPrompt(parsed: unknown, pageId: string): QueuedPrompt | null {
+  if (!Array.isArray(parsed)) return null;
+  let pending: QueuedPrompt | null = null;
   for (const [index, item] of parsed.slice(0, QUEUED_PROMPTS_LIMIT).entries()) {
     const normalized = normalizeQueuedPrompt(item, index);
     if (!normalized) continue;
-    const id = seenIds.has(normalized.id) ? `${normalized.id}-${index}` : normalized.id;
-    seenIds.add(id);
-    items.push(restorePrompt(id === normalized.id ? normalized : { ...normalized, id }, pageId));
+    const prompt = restorePrompt(normalized, pageId);
+    pending = pending ? mergeQueuedPrompt(pending, prompt) : prompt;
   }
-  return items;
+  return pending;
 }
 
 export function queuedUploadBytes(image: QueuedPromptImage): number {
@@ -170,7 +201,7 @@ export interface QueuedPromptDelivery {
   onSendAttempt: () => void;
 }
 
-type Store = WaitingPromptQueue<QueuedPrompt>;
+type Store = WaitingPromptStore<QueuedPrompt>;
 
 // Commands belong to the snapshot the user saw. In particular, a delayed direct
 // send or stale validation failure must not clear or replace newer guidance.
@@ -181,82 +212,43 @@ export function queueActions(
   { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
   identity: () => { id: string; autoSendPageId: string },
 ) {
-  const sending = snapshot.sendingId !== null;
-  const current = () => store.getSnapshot() === snapshot && !sending;
-  const collect = (content: QueuedPromptContent): QueuedPrompt => ({
-    ...content,
-    ...identity(),
-    text: content.anchors?.length ? content.text : content.text.trim(),
-    ...(run.activeTurnId ? { autoAfterTurnId: run.activeTurnId } : {}),
-  });
-  const enqueue = (prompt: QueuedPrompt): boolean => {
-    if (!current() || snapshot.items.length >= QUEUED_PROMPTS_LIMIT || !validate(prompt)) return false;
-    store.set([...snapshot.items, prompt]);
+  const current = () => store.getSnapshot() === snapshot && !snapshot.sending;
+  const collect = (content: QueuedPromptContent) => {
+    const next: QueuedPrompt = {
+      ...content, ...identity(),
+      text: content.anchors?.length ? content.text : content.text.trim(),
+      ...(run.activeTurnId ? { autoAfterTurnId: run.activeTurnId } : {}),
+    };
+    return snapshot.prompt ? mergeQueuedPrompt(snapshot.prompt, next) : next;
+  };
+  const replace = (prompt: QueuedPrompt | null) => {
+    if (!current() || (prompt && !validate(prompt))) return false;
+    store.set(prompt);
     return true;
   };
-  const update = (id: string, nextText: string): boolean => {
-    if (!current()) return false;
-    const index = snapshot.items.findIndex(item => item.id === id);
-    if (index < 0) return false;
-    const existing = snapshot.items[index];
-    const trimmed = nextText.trim();
-    if (!trimmed && !existing.images?.length) return false;
-    const unchanged = existing.anchors?.length ? nextText === existing.text : trimmed === existing.text;
-    const updated: QueuedPrompt = unchanged ? existing : { ...existing, text: trimmed };
-    if (!unchanged) delete updated.anchors;
-    if (!validate(updated)) return false;
-    if (unchanged) return true;
-    store.set(snapshot.items.map((item, i) => (i === index ? updated : item)));
-    return true;
-  };
-  const remove = (id: string): boolean => {
-    if (!current()) return false;
-    const next = snapshot.items.filter(item => item.id !== id);
-    if (next.length === snapshot.items.length) return false;
-    store.set(next);
-    return true;
-  };
-  const clear = (): boolean => {
-    if (!current()) return false;
-    if (snapshot.items.length > 0) store.set([]);
-    return true;
-  };
-  const send = (targetOrId: QueuedPrompt | string, extra?: SendOptions): boolean => {
+  const send = (prompt: QueuedPrompt, extra?: SendOptions) => {
     if (disabled || !current()) return false;
-    const id = typeof targetOrId === "string" ? targetOrId : targetOrId.id;
-    const target = snapshot.items.find(item => item.id === id);
-    if (!target) return false;
-    if (!validate(target)) {
-      if (current() && !target.autoPaused) {
-        store.set(snapshot.items.map(item => (item.id === target.id ? pausePrompt(item) : item)));
-      }
+    if (!validate(prompt)) {
+      // A rejected merge leaves both the editor and the existing queue intact.
+      if (prompt === snapshot.prompt && current()) store.set(pausePrompt(prompt));
       return false;
     }
-    const text = promptCaption(target);
-    const images = queuedImagesToSendImages(target.images);
-    const options = promptOptions(target, run.isStreaming ? { ...extra, continueActiveTurn: true } : extra);
-    const attempted = store.send(
-      snapshot.items,
-      target.id,
-      () => (options ? onSend(text, images, options) : images?.length ? onSend(text, images) : onSend(text)),
-      { clearRemainingTurnBinding: !run.isStreaming },
-    );
+    const text = promptCaption(prompt);
+    const images = queuedImagesToSendImages(prompt.images);
+    const options = promptOptions(prompt, run.isStreaming ? { ...extra, continueActiveTurn: true } : extra);
+    const attempted = store.send(snapshot.prompt, prompt, () => (
+      options ? onSend(text, images, options) : images?.length ? onSend(text, images) : onSend(text)
+    ));
     if (attempted) onSendAttempt();
     return attempted;
   };
   const observe = (switched: boolean) => {
-    const ready = store.observe(run, disabled || sending || switched);
-    if (ready && ready === snapshot.items[0]) send(ready);
+    const ready = store.observe(run, disabled || snapshot.sending || switched);
+    if (ready && ready === snapshot.prompt) send(ready);
   };
   return {
-    snapshot,
-    collect,
-    pause: store.pause,
-    send,
-    observe,
-    enqueue,
-    update,
-    remove,
-    clear,
+    snapshot, collect, pause: store.pause, send, observe,
+    enqueue: (prompt: QueuedPrompt) => replace(prompt),
+    clear: () => replace(null),
   };
 }

@@ -6,6 +6,8 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import pytest
 
 import nanobot.webui.forking as forking
+from nanobot.session.display_history import HistoryFact, HistoryKind
+from nanobot.session.manager import SessionPolicy
 
 
 @pytest.mark.parametrize(
@@ -94,22 +96,28 @@ async def test_fork_handler_maps_invalid_source_and_internal_failure_to_stable_e
 @pytest.mark.parametrize("with_display", [False, True])
 async def test_fork_copies_prefix_and_boundary_in_the_session_transaction(history, monkeypatch, with_display):
     sessions = history.sessions
-    source = sessions.get_or_create("websocket:source")
-    source.metadata.update(title="source title", session_handle="original", webui=True)
+    policy = SessionPolicy(log_content=False, disabled_tools=frozenset({"exec"}))
+    source = await sessions.state.create_child(
+        "websocket:parent", "websocket:source", policy=policy,
+        metadata={"title": "source title", "session_handle": "original", "webui": True},
+    )
     source.metadata["_compaction_route"] = {"channel": "websocket", "chat_id": "source", "generation": source.generation}
     for number in range(3):
         source.add_message("user", f"question {number}")
         source.add_message("assistant", f"answer {number}")
-    sessions.save(source)
+    await sessions.state.finish_turn(source)
     if with_display:
         for number in range(3):
-            history.append(source.key, {"event": "user", "text": f"question {number}"})
-            history.append(source.key, {"event": "message", "text": f"answer {number}"})
-            history.append(source.key, {"event": "turn_end"})
+            await sessions.state.append_history(source.key, [
+                HistoryFact(HistoryKind.INPUT, {"text": f"question {number}"}),
+                HistoryFact(HistoryKind.ANSWER, {"text": f"answer {number}"}),
+                HistoryFact(HistoryKind.COMPLETION),
+            ], expected_generation=source.generation)
     monkeypatch.setattr(forking.uuid, "uuid4", lambda: "fork-id")
     result = await forking.create_webui_chat_fork(sessions, source_chat_id="source", before_user_index=2, title="  Useful fork  ")
     assert result == ("fork-id", "websocket:fork-id")
     forked = await sessions.state.get(result[1])
+    assert forked.policy == policy
     assert [message["content"] for message in forked.messages] == ["question 0", "answer 0", "question 1", "answer 1"]
     assert forked.metadata["title"] == "Useful fork"
     assert forked.metadata.get("session_handle") != "original"

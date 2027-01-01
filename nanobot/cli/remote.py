@@ -149,7 +149,7 @@ def pair(
     request: str = typer.Argument(help="Public pairing request copied from your local WebUI"),
     host: str = typer.Option("", help="Public IP or hostname of this server, reachable from your computer"),
     ssh_user: str = typer.Option("", help="Existing non-root SSH login account"),
-    port: int = typer.Option(22, min=1, max=65535, help="Existing SSH port; not changed"),
+    port: int = typer.Option(22, ge=1, le=65535, help="Existing SSH port; not changed"),
     config: Path | None = typer.Option(None, help="Existing nanobot config; discovered if omitted"),
 ) -> None:
     """Run in your server terminal, then open the returned link on your computer."""

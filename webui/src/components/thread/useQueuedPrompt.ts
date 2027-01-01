@@ -1,10 +1,10 @@
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { WaitingPromptQueue, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
-import { queueActions, restoreQueuedPrompts, type QueuedPrompt, type QueuedPromptDelivery } from "@/application/composer/queue";
+import { WaitingPromptStore, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
+import { queueActions, restoreQueuedPrompt, type QueuedPrompt, type QueuedPromptDelivery } from "@/application/composer/queue";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import { QueuedGuidanceContext, type QueuedGuidance } from "@/lib/queued-guidance-presence";
 
-export type { QueuedPrompt, QueuedPromptContent } from "@/application/composer/queue";
+export type { QueuedPromptContent } from "@/application/composer/queue";
 
 let pageIds = new WeakMap<QueuedGuidance, string>();
 
@@ -16,31 +16,31 @@ function pageId(owner: QueuedGuidance): string {
   return id;
 }
 
-function readQueuedPrompts(storageKey: string, owner: QueuedGuidance): QueuedPrompt[] {
+function readQueuedPrompt(storageKey: string, owner: QueuedGuidance) {
   try {
     const raw = window.localStorage.getItem(storageKey);
-    return raw ? restoreQueuedPrompts(JSON.parse(raw), pageId(owner)) : [];
+    return raw ? restoreQueuedPrompt(JSON.parse(raw), pageId(owner)) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-function storeQueuedPrompts(storageKey: string, items: readonly QueuedPrompt[]) {
+function storeQueuedPrompt(storageKey: string, prompt: QueuedPrompt | null) {
   try {
-    if (items.length > 0) window.localStorage.setItem(storageKey, JSON.stringify(items));
+    if (prompt) window.localStorage.setItem(storageKey, JSON.stringify([prompt]));
     else window.localStorage.removeItem(storageKey);
   } catch {
     // Storage is optional. The in-memory queue remains usable.
   }
 }
 
-const queuedPromptStores = new Map<string, { owner: QueuedGuidance; store: WaitingPromptQueue<QueuedPrompt> }>();
+const queuedPromptStores = new Map<string, { owner: QueuedGuidance; store: WaitingPromptStore<QueuedPrompt> }>();
 
 function queuedPromptStoreFor(
   storageKey: string | null,
   temporaryChatId: string | undefined,
   owner: QueuedGuidance,
-): WaitingPromptQueue<QueuedPrompt> {
+): WaitingPromptStore<QueuedPrompt> {
   const cleanTempId = !storageKey ? temporaryChatId?.trim() || undefined : undefined;
   const memoryKey = storageKey ?? (cleanTempId ? `temporary:${cleanTempId}` : null);
   const current = memoryKey ? queuedPromptStores.get(memoryKey) : undefined;
@@ -48,19 +48,17 @@ function queuedPromptStoreFor(
   function retain() {
     if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store });
   }
-  const store = new WaitingPromptQueue<QueuedPrompt>(storageKey ? readQueuedPrompts(storageKey, owner) : [], {
+  const store = new WaitingPromptStore<QueuedPrompt>(storageKey ? readQueuedPrompt(storageKey, owner) : null, {
     persistent: !!storageKey,
     retainInMemory: !!cleanTempId,
     pageId: () => pageId(owner),
     retired: () => owner.retired,
-    persist: (items, previous) => {
-      const hasItems = items.length > 0;
-      const hadItems = previous.length > 0;
+    persist: (prompt, previous) => {
       if (storageKey) {
-        storeQueuedPrompts(storageKey, items);
-        if (hadItems !== hasItems) owner.publishStored(storageKey, hasItems);
-      } else if (cleanTempId && hadItems !== hasItems) {
-        owner.publishTemporary(cleanTempId, hasItems);
+        storeQueuedPrompt(storageKey, prompt);
+        if (!!previous !== !!prompt) owner.publishStored(storageKey, !!prompt);
+      } else if (cleanTempId && !!previous !== !!prompt) {
+        owner.publishTemporary(cleanTempId, !!prompt);
       }
     },
     retain,
@@ -105,7 +103,7 @@ export function useQueuedPrompt(
   const previous = useRef(store);
   // Child effects run before the pane attaches. Let it replay the previous turn’s buffered
   // reply before an idle queue can append a new prompt, without waiting for history to load.
-  const [ready, setReady] = useState(snapshot.items.length === 0 || isStreaming);
+  const [ready, setReady] = useState(!snapshot.prompt || isStreaming);
   useEffect(() => {
     if (!ready) {
       setReady(true);

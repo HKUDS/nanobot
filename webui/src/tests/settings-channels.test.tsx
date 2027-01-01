@@ -2119,6 +2119,7 @@ describe("Settings channels", () => {
         ["weixin", "WeChat", "Open WeChat setup"],
         ["qq", "QQ", "Open QQ setup"],
         ["signal", "Signal", "Open Signal setup"],
+        ["simplex", "SimpleX Chat", "Open SimpleX setup"],
         ["msteams", "Microsoft Teams", "Open Teams setup"],
         ["napcat", "NapCat", "Open NapCat setup"],
       ] as const;

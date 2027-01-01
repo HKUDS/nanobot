@@ -166,10 +166,6 @@
   max-width: 58%;
 }
 
-.thread-composer-form[data-multi-action="true"] .thread-composer-footer-actions {
-  max-width: 72%;
-}
-
 @media (max-width: 639px) {
   .thread-overview-layout .thread-composer-footer-primary {
     gap: 0;
@@ -262,10 +258,6 @@
 [data-mobile-inline-thread="true"] .thread-composer-input {
   margin-block: 0.25rem;
 }
-[data-mobile-inline-thread="true"] .thread-composer-input[data-recording="true"] {
-  opacity: 0;
-  pointer-events: none;
-}
 [data-mobile-inline-thread="true"] .thread-composer-input:is([data-overflowing], [data-expanded]) {
   margin-block: 0.25rem;
 }
@@ -287,16 +279,6 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 0.25rem;
-}
-[data-mobile-inline-thread="true"][data-multi-action="true"] .thread-composer-footer {
-  margin-top: 0;
-  align-items: center;
-  pointer-events: auto;
-}
-[data-mobile-inline-thread="true"][data-multi-action="true"] .thread-composer-footer-actions {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.75rem;
 }
 
 .thread-composer-meta:has(> [data-selection-follow-up]) {

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { WaitingPromptQueue } from "../../../packages/client-core/waiting-prompt";
+import { WaitingPromptStore } from "../../../packages/client-core/waiting-prompt";
 import { FirstMessageDelivery, trackSubmission } from "@/application/composer/delivery";
 import { draftScope, watchUpload } from "@/application/composer/draft";
-import { queueActions, restoreQueuedPrompts, type QueuedPrompt } from "@/application/composer/queue";
+import { queueActions, restoreQueuedPrompt, type QueuedPrompt } from "@/application/composer/queue";
 import { planSubmission, sendDraft } from "@/application/composer/submission";
 import { ComposerDraftStore } from "@/lib/composer-draft";
 
@@ -118,48 +118,34 @@ describe("draft handoff", () => {
 });
 
 describe("guidance handoff to client-core", () => {
-  it("preserves discrete order, per-item anchors, and per-page pause across mixed-page history", () => {
-    const restored = restoreQueuedPrompts([
+  it("preserves order, first owner, anchor offsets and pause across mixed-page history", () => {
+    const restored = restoreQueuedPrompt([
       { id: "a", text: "one", autoSendPageId: "here", cliApps: [{ name: "cli", display_name: "first" }] },
       { id: "b", text: "two", autoSendPageId: "away", anchors: [{ start: 0, end: 3, path: "/file" }], cliApps: [{ name: "cli" }] },
     ], "here");
-    expect(restored).toHaveLength(2);
-    expect(restored[0]).toMatchObject({
-      id: "a", text: "one", autoSendPageId: "here", cliApps: [{ name: "cli", display_name: "first" }],
-    });
-    expect(restored[0].autoPaused).toBeUndefined();
-    expect(restored[1]).toMatchObject({
-      id: "b", text: "two", autoPaused: true,
-      anchors: [{ start: 0, end: 3, path: "/file" }], cliApps: [{ name: "cli" }],
-    });
+    expect(restored).toMatchObject({ id: "a", text: "one\ntwo", autoPaused: true,
+      anchors: [{ start: 4, end: 7, path: "/file" }], cliApps: [{ name: "cli", display_name: "first" }] });
   });
 
-  it("rejects stale edits, dispatches head on matching completion only, supports per-item edits, and retains failed guidance in order", () => {
-    const store = new WaitingPromptQueue<QueuedPrompt>([], {
+  it("rejects stale edits, dispatches on matching completion only and retains failed guidance in order", () => {
+    const store = new WaitingPromptStore<QueuedPrompt>(null, {
       persistent: true, pageId: () => "page", retired: () => false, persist: vi.fn(), retain: vi.fn(), release: vi.fn(),
     });
-    let seq = 0;
     const onSend = vi.fn(() => false);
     const actions = (completedTurnIds?: string[]) => queueActions(store, store.getSnapshot(), {
       isStreaming: !completedTurnIds, activeTurnId: completedTurnIds ? null : "active", completedTurnIds,
-    }, { disabled: false, validate: () => true, onSend, onSendAttempt: vi.fn() }, () => ({ id: `item-${++seq}`, autoSendPageId: "page" }));
+    }, { disabled: false, validate: () => true, onSend, onSendAttempt: vi.fn() }, () => ({ id: "first", autoSendPageId: "page" }));
     const stale = actions();
     stale.enqueue(stale.collect({ text: "first" }));
     actions().enqueue(actions().collect({ text: "second" }));
     expect(stale.clear()).toBe(false);
     expect(stale.enqueue(stale.collect({ text: "late" }))).toBe(false);
-    expect(actions().update("item-2", "second edited")).toBe(true);
     actions(["other"]).observe(false);
     expect(onSend).not.toHaveBeenCalled();
     actions(["active"]).observe(false);
     actions(["active"]).observe(false);
     expect(onSend).toHaveBeenCalledOnce();
-    expect(onSend).toHaveBeenCalledWith("first");
-    expect(store.getSnapshot().items).toMatchObject([
-      { id: "item-1", autoPaused: true, text: "first" },
-      { id: "item-2", text: "second edited" },
-    ]);
-    expect(actions().remove("item-1")).toBe(true);
-    expect(store.getSnapshot().items).toMatchObject([{ id: "item-2", text: "second edited" }]);
+    expect(onSend).toHaveBeenCalledWith("first\nsecond");
+    expect(store.getSnapshot().prompt).toMatchObject({ autoPaused: true, text: "first\nsecond" });
   });
 });

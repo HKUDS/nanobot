@@ -21,14 +21,15 @@ class SkillManagementError(Exception):
 def webui_skills_payload(
     workspace_path: Path,
     *,
+    shared_project: Path | None = None,
     disabled_skills: set[str] | None = None,
 ) -> dict[str, Any]:
-    loader = SkillsLoader(workspace_path, installed_only=True)
-    with loader.snapshot():
-        entries = sorted(
-            loader.list_skills(filter_unavailable=False),
-            key=lambda entry: (entry.get("source") != "workspace", entry["name"]),
-        )
+    loader = SkillsLoader(workspace_path, installed_only=shared_project is None)
+    with loader.snapshot(shared_project):
+        entries = loader.list_skills(filter_unavailable=False)
+        if shared_project is not None:
+            entries = [entry for entry in entries if entry["source"] in {"project", "shared"}]
+        entries.sort(key=lambda entry: (entry.get("source") != "workspace", entry["name"]))
         return {
             "skills": [
                 _skill_payload(loader, entry, disabled_skills=disabled_skills)
@@ -42,12 +43,14 @@ def webui_skill_detail_payload(
     name: str,
     *,
     disabled_skills: set[str] | None = None,
+    shared_project: Path | None = None,
+    source: str | None = None,
 ) -> dict[str, Any] | None:
-    loader = SkillsLoader(workspace_path, installed_only=True)
-    with loader.snapshot():
+    loader = SkillsLoader(workspace_path, installed_only=shared_project is None)
+    with loader.snapshot(shared_project):
         entries = loader.list_skills(filter_unavailable=False)
         entry = next((item for item in entries if item["name"] == name), None)
-        if entry is None:
+        if entry is None or (source is not None and entry["source"] != source):
             return None
         metadata = loader.get_skill_metadata(name)
         return {
@@ -58,7 +61,7 @@ def webui_skill_detail_payload(
                 disabled_skills=disabled_skills,
             ),
             "requirements": loader.get_skill_requirements(name),
-            "install_options": _install_options(metadata),
+            "install_options": _install_options(metadata) if shared_project is None else [],
             "raw_markdown": loader.load_skill(name) or "",
         }
 

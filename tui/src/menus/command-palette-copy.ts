@@ -21,6 +21,11 @@ const copy: Record<string, PaletteCopy> = {
   "pt-BR": { empty: "Nenhum comando encontrado", page: (r, n) => `${r} de ${n}`, choose: "escolher", complete: "completar", close: "fechar" },
   vi: { empty: "Không có lệnh phù hợp", page: (r, n) => `${r} trong ${n}`, choose: "chọn", complete: "điền lệnh", close: "đóng" },
   id: { empty: "Tidak ada perintah yang cocok", page: (r, n) => `${r} dari ${n}`, choose: "pilih", complete: "lengkapi", close: "tutup" },
+  he: { empty: "אין פקודות תואמות", page: (r, n) => `${r} מתוך ${n}`, choose: "בחר", complete: "השלם", close: "סגור" },
+  ru: { empty: "Подходящих команд нет", page: (r, n) => `${r} из ${n}`, choose: "выбрать", complete: "дополнить", close: "закрыть" },
+  sv: { empty: "Inga matchande kommandon", page: (r, n) => `${r} av ${n}`, choose: "välj", complete: "komplettera", close: "stäng" },
+  lv: { empty: "Nav atbilstošu komandu", page: (r, n) => `${r} no ${n}`, choose: "izvēlēties", complete: "pabeigt", close: "aizvērt" },
+  pl: { empty: "Brak pasujących poleceń", page: (r, n) => `${r} z ${n}`, choose: "wybierz", complete: "uzupełnij", close: "zamknij" },
 }
 
 export function commandPaletteCopy(locale: string): PaletteCopy {

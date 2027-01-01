@@ -47,6 +47,7 @@ interface MarkdownTextRendererProps {
   streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
+  passive?: boolean;
 }
 
 type MarkdownAstNode = {
@@ -209,12 +210,15 @@ function remarkInlineLinkPreviews() {
   };
 }
 
-const remarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> = [
+const basicRemarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> = [
   remarkCjkFriendly,
   remarkClosedMermaidFences,
   remarkBreaks,
   [remarkGfm, { singleTilde: false }],
   remarkCjkAutolinks,
+];
+const remarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> = [
+  ...basicRemarkPlugins,
   [remarkMath, { singleDollarTextMath: false }],
   remarkTexMath,
   remarkSafeHtmlSubset,
@@ -408,6 +412,14 @@ const staticComponents: Components = {
   },
 };
 
+// Untrusted documents must not activate link previews, attachments, file actions or diagrams.
+const passiveComponents: Components = {
+  a: ({ children }) => <>{children}</>,
+  img: ({ alt }) => <>{alt}</>,
+  code: "code",
+  pre: ({ children }) => <pre className="not-prose whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-[0.93em]">{children}</pre>,
+};
+
 const tableClass = cn(
   "w-full table-auto border-collapse text-reading-small",
   "[&_thead]:bg-muted/45 [&_thead]:text-muted-foreground",
@@ -507,11 +519,11 @@ function useMarkdownComponents(documentPath: string | undefined, onOpen: Markdow
 
 export default function MarkdownTextRenderer({
   children, className, highlightCode = true, streaming = false, preserveStreamingLayout = false,
-  streamingBlur = false, onOpenFilePreview, documentPath,
+  streamingBlur = false, onOpenFilePreview, documentPath, passive = false,
 }: MarkdownTextRendererProps) {
   const blurConfigured = streamingBlur && !MotionGlobalConfig.skipAnimations;
   const blur = useStreamingBlur(children, streaming, blurConfigured);
-  const rehypePlugins = useMathPlugins(children);
+  const rehypePlugins = useMathPlugins(passive ? "" : children);
   const components = useMarkdownComponents(documentPath, onOpenFilePreview);
   const code = useMemo(
     () => ({ streaming, highlight: highlightCode, blurStreaming: streaming && blurConfigured }),
@@ -533,9 +545,9 @@ export default function MarkdownTextRenderer({
           animated={false}
           linkSafety={DIRECT_LINKS}
           urlTransform={safeMarkdownUrl}
-          remarkPlugins={remarkPlugins}
+          remarkPlugins={passive ? basicRemarkPlugins : remarkPlugins}
           rehypePlugins={rehypePlugins}
-          components={components}
+          components={passive ? { ...components, ...passiveComponents } : components}
           className={cn(
             "markdown-content prose max-w-none dark:prose-invert",
             (streaming || blur.active) && "markdown-streaming",

@@ -84,7 +84,6 @@ from nanobot.webui.session_identity import (
     webui_session_key,
 )
 from nanobot.webui.temporary_chats import TemporaryChatError
-from nanobot.webui.transcription_ws import webui_transcription_event
 
 if TYPE_CHECKING:
     from nanobot.webui.outbound_delivery import WebUIOutboundDelivery
@@ -598,13 +597,6 @@ class WebUICommandRouter:
                 scope="metadata",
                 workspace_scope=scope.payload(),
             )
-            return
-        if command_type == "transcribe_audio":
-            event, payload = await webui_transcription_event(
-                envelope,
-                config_path=self.gateway.settings.config.path,
-            )
-            await self._transport.webui_send_event(connection, event, **payload)
             return
         if command_type == "message":
             await self._dispatch_message(connection, client_id, envelope)

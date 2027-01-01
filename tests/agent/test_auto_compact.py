@@ -2,6 +2,7 @@ import asyncio
 import threading
 import time
 from contextlib import aclosing
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -727,6 +728,78 @@ class TestProactiveAutoCompact:
             active_session_keys=active_session_keys,
         )
         await _drain_background_tasks(loop)
+
+    async def test_idle_retry_backoff_caps_and_resets_after_success(self, tmp_path, monkeypatch):
+        now = 0
+        monkeypatch.setattr("nanobot.agent.autocompact.monotonic", lambda: now)
+        async with aclosing(_make_loop(tmp_path)) as loop:
+            session = loop.sessions.get_or_create("cli:retry")
+            _add_turns(session, 1)
+            session.updated_at = datetime.now() - timedelta(minutes=20)
+            loop.sessions.save(session)
+
+            async def slow_failure(*args, **kwargs):
+                nonlocal now
+                now += 360
+                raise TimeoutError("provider timed out")
+
+            compact = AsyncMock(side_effect=slow_failure, return_value=None)
+            loop.consolidator.compact_idle_session = compact
+
+            await self._run_check_expired(loop)
+            compact.side_effect = None
+            for attempts, delay in enumerate((300, 600, 1200, 2400, 3600, 3600), start=1):
+                now += delay - 1
+                await self._run_check_expired(loop)
+                assert compact.await_count == attempts
+                now += 1
+                await self._run_check_expired(loop)
+                assert compact.await_count == attempts + 1
+
+            now += 3600
+            compact.return_value = "Recovered."
+            await self._run_check_expired(loop)
+            compact.return_value = None
+            await self._run_check_expired(loop)
+            assert compact.await_count == 9
+            now += 300
+            await self._run_check_expired(loop)
+            assert compact.await_count == 10
+
+            assert await loop.sessions.state.delete(session.key)
+            await self._run_check_expired(loop)
+            assert session.key not in loop.auto_compact._retries
+
+    async def test_idle_retry_allows_changed_runtime(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("nanobot.agent.autocompact.monotonic", lambda: 0)
+        async with aclosing(_make_loop(tmp_path)) as loop:
+            session = loop.sessions.get_or_create("cli:broken")
+            _add_turns(session, 1)
+            session.updated_at = datetime.now() - timedelta(minutes=20)
+            loop.sessions.save(session)
+            chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
+            chat.return_value = LLMResponse(content="connection error", finish_reason="error")
+            preset = "broken"
+
+            async def resolve(session):
+                return replace(await loop.runtime_for_session(session), model_preset=preset)
+
+            async def scan():
+                scheduled = []
+                await loop.auto_compact.check_expired(scheduled.append, resolve)
+                for task in scheduled:
+                    await task
+                return len(scheduled)
+
+            assert await scan() == 1
+            assert await scan() == 0
+            assert (await loop.sessions.state.get(session.key)).last_archived == 0
+            chat.assert_awaited_once()
+
+            preset = "working"
+            chat.return_value = LLMResponse(content="Summary.")
+            assert await scan() == 1
+            assert (await loop.sessions.state.get(session.key)).last_archived == 2
 
     async def _archive_idle_prefix(self, loop):
         session = loop.sessions.get_or_create("cli:partial")

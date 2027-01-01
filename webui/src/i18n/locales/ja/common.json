@@ -461,7 +461,6 @@
     "nextPane": "次のペイン",
     "browse": "ホームでトピックを移動",
     "newline": "改行",
-    "voice": "長押しで話す",
     "notices": "通知にフォーカス",
     "theme": "ライトモードとダークモードを切り替え",
     "run": "実行"
@@ -783,6 +782,7 @@
       "usage": "使用量",
       "appearance": "外観",
       "notifications": "通知",
+      "devices": "端末",
       "models": "モデル",
       "providers": "プロバイダー",
       "image": "画像",
@@ -917,8 +917,6 @@
       "transcriptionProviderStatus": "設定状況",
       "transcriptionModel": "モデル",
       "transcriptionLanguage": "言語",
-      "voiceDuration": "最大時間（秒）",
-      "voiceUpload": "最大アップロードサイズ（MB）",
       "streamingText": "ストリーミング表示"
     },
     "help": {
@@ -932,7 +930,7 @@
       "notificationSound": "返信の終了時に、バックグラウンドでも通知音を鳴らします。",
       "localServiceAccessNative": "フルアクセスの Shell コマンドでこの Mac のサービスに接続できます。\n\nフルアクセスの shell コマンドがこの Mac 上のサービスにアクセスできるようにします。",
       "webuiDefaultAccessNative": "プロジェクト権限がないデスクトップチャットの既定値です。\n\nプロジェクト固有の権限がないネイティブチャットで使用します。",
-      "transcription": "先に音声を文字起こしします。チャットプラットフォームも同じ設定を使います。\n\nマイク入力を送信前に文字起こしします。チャンネルの音声メッセージにも同じ設定を使います。",
+      "transcription": "チャットチャンネルで受信した音声メッセージのみを文字起こしします。",
       "transcriptionProviderStatus": "API キーは「プロバイダー」に保存されます。\n\nAPIキーは文字起こし設定ではなくプロバイダー側に保存されます。",
       "transcriptionModel": "通常は既定値を使い、必要ならモデル ID を入力します。\n\n通常は既定のモデルを使用します。プロバイダーから別のモデル ID を指定されている場合は変更してください。",
       "transcriptionLanguage": "zh や en などの言語コードです。\n\nen、zh、ja、ko などの ISO-639 言語コードを指定できます。空欄の場合は自動判定します。"
@@ -1840,6 +1838,8 @@
       "installedTab": "インストール済み",
       "discoverTab": "スキルマーケット",
       "customGroup": "カスタム",
+      "projectGroup": "プロジェクト",
+      "sharedGroup": "共有",
       "builtinGroup": "組み込み",
       "otherGroup": "その他",
       "searchInstalled": "インストール済みスキルを検索",
@@ -1853,9 +1853,12 @@
       "statusDisabled": "無効",
       "statusEnabled": "有効",
       "statusNeedsSetup": "セットアップが必要",
+      "readOnly": "読み取り専用",
+      "copyName": "名前をコピー",
+      "viewSource": "SKILL.md を表示",
       "showLess": "折りたたむ",
       "showMore": "さらに表示",
-      "enabledControl": "スキルを使う",
+      "enabledControl": "スキルを有効にする",
       "enableSkill": "{{name}} を有効にする",
       "disableSkill": "{{name}} を無効にする",
       "updateFailed": "このスキルを更新できませんでした。",
@@ -1863,10 +1866,8 @@
       "deleteDescription": "現在のワークスペースからこのスキルを削除します。",
       "deleteAction": "削除",
       "deleteFailed": "このスキルを削除できませんでした。",
-      "deleteConfirmName": "削除するには {{name}} と入力してください。",
       "deleteConfirmTitle": "{{name}} を削除しますか？",
       "deleteConfirmDescription": "ワークスペースからスキルファイルを削除します。元に戻せません。",
-      "deleteConfirmAction": "スキルを削除",
       "instructionsTitle": "スキルの説明",
       "setupRequired": "セットアップが必要",
       "setupDescription": "ゲートウェイ端末に依存パッケージを入れ、再確認します。\n\nnanobot を実行しているマシンに不足している依存関係をインストールしてから、再確認してください。",
@@ -1902,6 +1903,8 @@
       "featured": "スキル",
       "empty": "利用可能なスキルはありません",
       "sourceWorkspace": "カスタム",
+      "sourceProject": "プロジェクト",
+      "sourceShared": "共有",
       "sourceBuiltin": "組み込み",
       "openDetails": "{{name}} の詳細を開く",
       "loadingDetail": "スキル詳細を読み込み中",
@@ -2118,7 +2121,6 @@
       "collapseDraft": "入力欄を折りたたむ",
       "send": "メッセージを送信",
       "queue": "次のターンに予約",
-      "sendNow": "現在のターンに送信",
       "stop": "応答を停止",
       "stopSharedTurn": "チャットアプリ側から始まった場合も、現在の返信を停止します。",
       "quotedContext": "引用したコンテキスト",
@@ -2200,25 +2202,6 @@
         "edit": "メッセージを編集"
       },
       "attachImage": "ファイルを添付",
-      "tools": {
-        "voice": "音声入力"
-      },
-      "voice": {
-        "hint": "選択して音声入力、長押しで録音します。",
-        "stop": "録音を停止",
-        "transcribing": "文字起こし中",
-        "recordingStatus": "録音中 {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "セキュリティ上、Chrome などのブラウザーはリモートの HTTP ページからのマイクアクセスをブロックします。音声入力を使用するには、この WebUI を HTTPS で開いてください。",
-        "unsupported": "このブラウザーは音声入力に対応していません。",
-        "permission": "アドレスバーでマイクを許可してから再試行してください。",
-        "notConfigured": "先に文字起こしプロバイダーを設定してください。",
-        "tooLong": "録音が長すぎます。",
-        "tooShort": "もう少し長く録音してください。",
-        "noDevice": "録音するにはマイクを接続してください。",
-        "failed": "音声を文字起こしできませんでした。"
-      },
       "slash": {
         "ariaLabel": "スラッシュコマンド",
         "navigateHint": "↑↓ 選択",
@@ -2623,6 +2606,8 @@
   "recovery": {
     "details": "詳細",
     "restart": "タスクが完了する前にゲートウェイが再起動しました",
+    "autoResumed_one": "ゲートウェイの再起動後、{{count}} 件のタスクを自動で再開しました",
+    "autoResumed_other": "ゲートウェイの再起動後、{{count}} 件のタスクを自動で再開しました",
     "uncertainTool": "ツールはすでに実行された可能性があります",
     "interruptedAgain": "タスクが再び中断されました",
     "actionFailed": "復元操作をもう一度お試しください",
@@ -2814,7 +2799,11 @@
       "switchView": "表示を切り替える",
       "switchProject": "プロジェクトを切り替える",
       "switchSession": "セッションを切り替える",
-      "archiveSession": "セッションをアーカイブ"
+      "archiveSession": "セッションをアーカイブ",
+      "windowControls": "ウィンドウ操作",
+      "minimizeWindow": "最小化",
+      "maximizeWindow": "最大化",
+      "restoreWindow": "元に戻す"
     },
     "dialog": {
       "manual": "パスを貼り付け",
@@ -2854,5 +2843,36 @@
       "cancel": "キャンセル",
       "switchDirectory": "ディレクトリ切り替え"
     }
+  },
+  "mobileDevices": {
+    "section": "ペアリング済みの端末",
+    "emptyTitle": "スマホで nanobot を使う",
+    "connect": "スマホを接続",
+    "add": "端末を追加",
+    "scan": "スマホの nanobot でスキャン",
+    "qrAlt": "モバイルペアリング QR コード",
+    "deviceMeta": "{{platform}}、最終接続：{{lastSeen}}",
+    "remove": "削除",
+    "removeTitle": "{{name}} を削除しますか？",
+    "removeDescription": "この端末の接続がすぐに切れます。再接続には再度ペアリングが必要です。",
+    "removeFailed": "端末を削除できませんでした",
+    "paired": "{{name}} をペアリングしました",
+    "loadFailed": "モバイル端末を読み込めませんでした",
+    "pairFailed": "ペアリングコードを作成できませんでした",
+    "expired": "このコードの有効期限が切れました",
+    "regenerate": "再生成",
+    "copyCode": "ペアリングコードをコピー",
+    "copied": "コピーしました",
+    "copyFailed": "ペアリングコードをコピーできませんでした",
+    "copiedHint": "閉じた後も有効期限まで使えます",
+    "invalidate": "コードを無効にする",
+    "cancelFailed": "コードを無効にできませんでした",
+    "httpsRequired": "スマートフォンからアクセスできる LAN 内のプライベート IP アドレスまたは HTTPS アドレスで WebUI を開いてください。",
+    "lanWarning": "HTTP では認証情報とチャットの内容が暗号化されずに送信されます。信頼できる LAN でのみ続行してください。",
+    "lanContinue": "HTTP で続行",
+    "confirm": "「{{name}}」の接続を許可しますか？",
+    "access": "今スキャンした端末だけを許可してください。削除するまで、チャット、設定、ツールにアクセスできます。",
+    "allow": "許可",
+    "decisionFailed": "ペアリングできませんでした。新しいコードをスキャンしてください。"
   }
 }

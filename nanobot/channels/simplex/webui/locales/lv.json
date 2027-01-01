@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt SimpleX iestatīšanu",
+    "officialLabel": "Atvērt SimpleX CLI pamācību",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket URL",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "Atļaut nešifrētu attālo savienojumu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "linkType": {
+        "label": "Saites veids",
+        "choices": {
+          "one-time": "Vienreizēja saite",
+          "address": "Atkārtoti lietojama adrese"
+        }
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "* vai SimpleX sūtītāju ID"
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi"
+        }
+      },
+      "streaming": {
+        "label": "Straumēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "replyToMessage": {
+        "label": "Atbildēt uz ziņojumu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "reactEmoji": {
+        "label": "Reakcijas emocijzīme"
+      }
+    }
+  }
+}

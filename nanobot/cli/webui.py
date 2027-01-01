@@ -77,11 +77,11 @@ def _wait_with_existing_foreground_gateway(
 
 def webui(
     ctx: typer.Context,
-    port: int | None = typer.Option(None, "--port", "-p", min=1, max=65535, help="Require this WebUI port"),
+    port: int | None = typer.Option(None, "--port", "-p", ge=1, le=65535, help="Require this WebUI port"),
     gateway_port: int | None = typer.Option(
         None,
         "--gateway-port",
-        min=1, max=65535, help="Require this gateway health port",
+        ge=1, le=65535, help="Require this gateway health port",
     ),
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
@@ -95,7 +95,7 @@ def webui(
         "--dev",
         help="Run the Vite development server with live frontend updates",
     ),
-    dev_port: int = typer.Option(5173, "--dev-port", min=1, max=65535, help="Vite development port (with --dev)"),
+    dev_port: int = typer.Option(5173, "--dev-port", ge=1, le=65535, help="Vite development port (with --dev)"),
     no_open: bool = typer.Option(False, "--no-open", help="Do not open a browser"),
     no_dock: bool = typer.Option(False, "--no-dock", help="Do not show the macOS Dock icon"),
     detach: bool = typer.Option(False, "--detach", help="Keep the gateway running and return to the terminal"),

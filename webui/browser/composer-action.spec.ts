@@ -108,7 +108,7 @@ async function verifyAttachmentChips(page: Page, { width, dark, variant, touch }
   await expect(page.getByRole("textbox")).toHaveValue("Compare these images with the report.");
 }
 
-test("task dock, IME Enter, model setup feedback, voice error, edge presses, crossfades, contrast, and responsive placeholders", async ({ context }) => {
+test("task dock, IME Enter, model setup feedback, edge presses, crossfades, contrast, and responsive placeholders", async ({ context }) => {
   test.setTimeout(120_000);
 
   // Task dock descenders + hover/focus stay on title or stop control (combined on one load)
@@ -253,36 +253,6 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
     }
   }
 
-  // Missing microphone toast on narrow viewport
-  {
-    const page = await context.newPage();
-    try {
-      await page.setViewportSize({ width: 320, height: 720 });
-      await page.goto("/browser/fixture.html?case=composer-action&voiceError=noDevice");
-      const voice = page.getByRole("button", { name: "Voice input" });
-      const composer = page.locator(".thread-composer-form");
-      await expect(voice).toBeVisible();
-      await page.evaluate(async () => { await document.fonts.ready; });
-      await voice.hover();
-      await expect(composer).toHaveAttribute("data-compact-controls", "true");
-      const footer = composer.locator(".thread-composer-footer");
-      await expect.poll(() => footer.evaluate((element) => element.getAnimations().some((animation) =>
-        animation instanceof CSSTransition && animation.transitionProperty === "padding-bottom",
-      ))).toBe(false);
-      const bounds = await composer.boundingBox();
-      await voice.click();
-      const alert = page.locator('[data-toast-tone="error"]').getByRole("alert");
-      await expect(alert).toHaveText("Connect a microphone to record.");
-      expect(await alert.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-      expect(await composer.boundingBox()).toEqual(bounds);
-      await page.getByRole("button", { name: "Dismiss", exact: true }).click();
-      await expect(alert).toBeHidden();
-      await expect(voice).toBeEnabled();
-    } finally {
-      await page.close();
-    }
-  }
-
   // Edge presses, action crossfades, theme ring/reduced motion, and contrast across variants & widths
   const measurements = [];
   for (const variant of ["hero", "thread"] as const) {
@@ -296,7 +266,8 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await input.fill("");
-        await expect(action).toHaveAccessibleName("Voice input");
+        await expect(action).toHaveAccessibleName("Send message");
+        await expect(action).toBeDisabled();
         const bounds = await action.boundingBox();
         const pillBounds = await page.locator(".composer-model-pill").boundingBox();
         if (width < 640 && variant === "thread") {
@@ -310,8 +281,15 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
         const model = page.getByText("Preview", { exact: true });
         const modelBounds = await model.boundingBox();
         const send = action.locator('[data-action-icon="send"]');
-        await expect(send).toHaveCSS("opacity", "0");
-        const capture = await send.evaluateHandle((icon) => {
+        await expect(send).toHaveCSS("opacity", "1");
+        await input.fill("Please work");
+        await expect(action).toBeEnabled();
+        expect(await action.boundingBox()).toEqual(bounds);
+        expect(await model.boundingBox()).toEqual(modelBounds);
+
+        const stop = action.locator('[data-action-icon="stop"]');
+        await expect(stop).toHaveCSS("opacity", "0");
+        const capture = await stop.evaluateHandle((icon) => {
           const sample = { opacity: 0 };
           const observer = new MutationObserver(() => {
             if (!icon.hasAttribute("data-active")) return;
@@ -327,32 +305,36 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
           observer.observe(icon, { attributes: true, attributeFilter: ["data-active"] });
           return sample;
         });
-        await input.fill("Please work");
-        await expect(action).toHaveAccessibleName("Send message");
+        await action.click();
+        await expect(action).toHaveAccessibleName("Stop response");
         const { opacity } = await capture.jsonValue();
         await capture.dispose();
         expect(opacity).toBeGreaterThan(0);
         expect(opacity).toBeLessThan(1);
-        await expect(send).toHaveCSS("opacity", "1");
-        expect(await action.boundingBox()).toEqual(bounds);
-        expect(await model.boundingBox()).toEqual(modelBounds);
-
-        await input.fill("");
-        await input.fill("A newer draft");
-        await action.click();
-        await expect(action).toHaveAccessibleName("Stop response");
-        const stop = action.locator('[data-action-icon="stop"]');
-        const ring = stop.locator(".loading-ring-arc");
+        await expect(send).toHaveCSS("opacity", "0");
+        const ring = action.locator('[data-action-icon="ring"] .loading-ring-arc');
         await expect.poll(() => ring.evaluate((node) => node.getAnimations().length)).toBe(1);
         const phase = await ring.evaluate((node) => Number(node.getAnimations()[0].currentTime));
         await expect.poll(() => ring.evaluate((node) => Number(node.getAnimations()[0].currentTime))).toBeGreaterThan(phase);
+        const spin = await ring.evaluateHandle((node) => node.getAnimations()[0]);
+        await input.fill("One more thing");
+        await expect(action).toHaveAccessibleName("Queue for next turn");
+        await expect(send).toHaveCSS("opacity", "1");
+        await expect(stop).toHaveCSS("opacity", "0");
+        expect(await action.boundingBox()).toEqual(bounds);
+        expect(await ring.evaluate((node, animation) => node.getAnimations()[0] === animation, spin)).toBe(true);
+        await input.fill("");
+        await expect(action).toHaveAccessibleName("Stop response");
+        expect(await ring.evaluate((node, animation) => node.getAnimations()[0] === animation, spin)).toBe(true);
+        await spin.dispose();
         await action.click();
         await expect(page.getByLabel("Execution status")).toHaveText("Stop requested");
         await expect(action).toHaveAccessibleName("Stop response");
         await expect.poll(() => stop.evaluate((node) => getComputedStyle(node).opacity)).toBe("1");
         expect(await action.boundingBox()).toEqual(bounds);
         await page.getByRole("button", { name: "Finish response" }).click();
-        await expect(action).toHaveAccessibleName("Voice input");
+        await expect(action).toHaveAccessibleName("Send message");
+        await expect(action).toBeDisabled();
         await expect.poll(() => stop.evaluate((node) => getComputedStyle(node).opacity)).toBe("0");
         expect(await ring.evaluate((node) => node.getAnimations().length)).toBe(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -370,7 +352,8 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
           expect(await action.boundingBox()).toEqual(edgeBounds);
         }
         await page.getByRole("button", { name: "Finish response" }).click();
-        await expect(action).toHaveAccessibleName("Voice input");
+        await expect(action).toHaveAccessibleName("Send message");
+        await expect(action).toBeDisabled();
       }
 
       // Theme & reduced motion checks (once on thread variant)
@@ -379,11 +362,10 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
         await input.fill("Run a task");
         await page.getByRole("button", { name: "Send message", exact: true }).click();
         const stopAction = page.getByRole("button", { name: "Stop response", exact: true });
-        const ring = stopAction.locator('[data-action-icon="stop"] svg:has(.loading-ring-arc)');
+        const ring = stopAction.locator('[data-action-icon="ring"] svg:has(.loading-ring-arc)');
         const colors: string[] = [];
         for (const dark of [false, true]) {
           await page.evaluate((enabled) => document.documentElement.classList.toggle("dark", enabled), dark);
-          await stopAction.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished.catch(() => {}))));
           colors.push(await ring.evaluate((node) => getComputedStyle(node).color));
         }
         expect(colors[0]).not.toBe(colors[1]);
@@ -392,27 +374,12 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
           await expect.poll(() => ring.evaluate((node) => node.getAnimations({ subtree: true }).length))
             .toBe(reducedMotion === "reduce" ? 0 : 1);
         }
-        // Typing must not move the spinning Stop glyph into the new Queue button, even for a frame.
-        const spin = await ring.evaluateHandle(node => node.getAnimations({ subtree: true })[0]);
-        await input.fill("Follow up");
-        expect(await spin.evaluate(animation => animation.playState)).toBe("running");
-        await input.fill("");
-        expect(await spin.evaluate(animation => animation.playState)).toBe("running");
-        await spin.dispose();
         await page.emulateMedia({ reducedMotion: "reduce" });
         await stopAction.hover();
         await page.mouse.down();
         expect(await stopAction.evaluate((node) => getComputedStyle(node).transform)).toBe("none");
         expect(await stopAction.locator(".composer-action-icons").evaluate((node) => getComputedStyle(node).transform)).toBe("none");
         await page.mouse.up();
-        // Persistent Stop stays visible and clickable alongside Queue and Send-now while typing during an active turn
-        await input.fill("Draft while running");
-        await expect(page.getByRole("button", { name: "Stop response", exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "Queue for next turn", exact: true })).toBeEnabled();
-        await expect(page.getByRole("button", { name: "Send into current turn", exact: true })).toBeEnabled();
-        await page.getByRole("button", { name: "Stop response", exact: true }).click();
-        await expect(page.getByLabel("Execution status")).toHaveText("Stop requested");
-        await expect(input).toHaveValue("Draft while running");
         await page.getByRole("button", { name: "Finish response" }).click();
         await input.fill("Another draft");
         await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
@@ -424,46 +391,44 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
       await page.setViewportSize({ width: 1280, height: 844 });
       for (const theme of ["light", "dark"]) {
         await page.locator("html").evaluate((element, dark) => element.classList.toggle("dark", dark), theme === "dark");
-        for (const [state, value] of [["voice", ""], ["send", "A ready message"]]) {
-          await input.fill(value);
-          await expect(action).toBeEnabled();
-          await expect(action).toHaveAccessibleName(state === "voice" ? "Voice input" : "Send message");
-          await action.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished.catch(() => {}))));
-          const readContrast = () => action.evaluate((button) => {
-            const parse = (color: string) => color.match(/[\d.]+/g)!.map(Number);
-            const composite = (foreground: number[], background: number[]) => {
-              const alpha = foreground[3] ?? 1;
-              return background.map((channel, index) => foreground[index] * alpha + channel * (1 - alpha));
-            };
-            const luminance = (color: number[]) => {
-              const channels = color.map((value) => {
-                const channel = value / 255;
-                return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-              });
-              return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-            };
-            const ratio = (first: number[], second: number[]) => {
-              const a = luminance(first), b = luminance(second);
-              return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-            };
-            const ancestors: Element[] = [];
-            for (let node = button.parentElement; node; node = node.parentElement) ancestors.unshift(node);
-            let background = [255, 255, 255];
-            for (const node of ancestors) background = composite(parse(getComputedStyle(node).backgroundColor), background);
-            const style = getComputedStyle(button);
-            const surface = composite(parse(style.backgroundColor), background);
-            const glyph = composite(parse(style.color), surface);
-            return { surface: ratio(surface, background), glyph: ratio(glyph, surface) };
-          });
-          let contrast = await readContrast();
-          await expect.poll(async () => {
-            contrast = await readContrast();
-            return contrast.surface >= 3 && contrast.glyph >= 4.5;
-          }, { message: `${variant}/${theme}/${state} contrast` }).toBe(true);
-          expect(contrast.surface, `${variant}/${theme}/${state} button boundary`).toBeGreaterThanOrEqual(3);
-          expect(contrast.glyph, `${variant}/${theme}/${state} icon`).toBeGreaterThanOrEqual(4.5);
-          measurements.push({ variant, theme, state, ...contrast });
-        }
+        await input.fill("A ready message");
+        await expect(action).toBeEnabled();
+        await expect(action).toHaveAccessibleName("Send message");
+        await action.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished.catch(() => {}))));
+        const readContrast = () => action.evaluate((button) => {
+          const parse = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+          const composite = (foreground: number[], background: number[]) => {
+            const alpha = foreground[3] ?? 1;
+            return background.map((channel, index) => foreground[index] * alpha + channel * (1 - alpha));
+          };
+          const luminance = (color: number[]) => {
+            const channels = color.map((value) => {
+              const channel = value / 255;
+              return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+          };
+          const ratio = (first: number[], second: number[]) => {
+            const a = luminance(first), b = luminance(second);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          };
+          const ancestors: Element[] = [];
+          for (let node = button.parentElement; node; node = node.parentElement) ancestors.unshift(node);
+          let background = [255, 255, 255];
+          for (const node of ancestors) background = composite(parse(getComputedStyle(node).backgroundColor), background);
+          const style = getComputedStyle(button);
+          const surface = composite(parse(style.backgroundColor), background);
+          const glyph = composite(parse(style.color), surface);
+          return { surface: ratio(surface, background), glyph: ratio(glyph, surface) };
+        });
+        let contrast = await readContrast();
+        await expect.poll(async () => {
+          contrast = await readContrast();
+          return contrast.surface >= 3 && contrast.glyph >= 4.5;
+        }, { message: `${variant}/${theme}/send contrast` }).toBe(true);
+        expect(contrast.surface, `${variant}/${theme}/send button boundary`).toBeGreaterThanOrEqual(3);
+        expect(contrast.glyph, `${variant}/${theme}/send icon`).toBeGreaterThanOrEqual(4.5);
+        measurements.push({ variant, theme, state: "send", ...contrast });
       }
       await page.locator("html").evaluate((element) => element.classList.remove("dark"));
     } finally {
@@ -647,7 +612,7 @@ test("desktop attachments handle pasted duplicate names, thumbnails, extreme asp
       await expect(input).toHaveValue(draft);
       await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
       await input.fill("");
-      await expect(page.getByRole("button", { name: "Voice input", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
     } finally {
       await page.close();
     }

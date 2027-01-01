@@ -51,7 +51,7 @@ export function planSubmission(prompt: QueuedPromptContent, mode: ComposerMode) 
   return {
     kind: "send", content, images, options, preserveContext,
     guidance: !isUserShell && !lifecycle && !trigger,
-    clearQueue: finalize,
+    clearQueue: (!isStreaming && !isUserShell) || finalize,
   } as const;
 }
 

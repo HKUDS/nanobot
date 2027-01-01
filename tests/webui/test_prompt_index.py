@@ -1,5 +1,4 @@
 import json
-import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -39,8 +38,7 @@ def _build_gateway(session_manager, workspace_path):
         default_restrict_to_workspace=False, runtime_model_name=None,
         runtime_surface="browser", runtime_capabilities_overrides=None,
     )
-    gateway.tokens.api_tokens["test-token"] = time.monotonic() + 60
-    return gateway
+    return gateway, [("Authorization", f"Bearer {gateway.tokens.issue_api_token(60)}")]
 
 
 def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp_path, monkeypatch):
@@ -268,12 +266,10 @@ def test_prompt_recovery_identity_cross_session_and_backfill(history, tmp_path, 
 
 @pytest.mark.asyncio
 async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(tmp_path, monkeypatch):
-    auth = [("Authorization", "Bearer test-token")]
-    headers = Headers(auth)
-
     case_dir = tmp_path / "public_routes"
     async with _isolated_sessions(case_dir, monkeypatch) as (manager, _mp):
-        gateway = _build_gateway(manager, case_dir)
+        gateway, auth = _build_gateway(manager, case_dir)
+        headers = Headers(auth)
         path = "/api/sessions/websocket%3Atest/webui-thread"
         denied = await gateway.http._dispatch_session_routes(Request(path + "/prompts", Headers()), path + "/prompts")
         assert denied.status_code == 401
@@ -311,7 +307,8 @@ async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(t
         manager.save(session)
         for event in ({"event": "message", "text": "answer"}, {"event": "turn_end"}):
             append_transcript_object(key, event, sessions=manager)
-        gateway = _build_gateway(manager, case_dir)
+        gateway, auth = _build_gateway(manager, case_dir)
+        headers = Headers(auth)
         base = "/api/sessions/websocket%3Acanonical-revision/webui-thread"
         initial = {}
         for route in (base, base + "/prompts"):
@@ -346,9 +343,6 @@ async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(t
 
 @pytest.mark.asyncio
 async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_path, monkeypatch):
-    auth = [("Authorization", "Bearer test-token")]
-    headers = Headers(auth)
-
     for missing_user in (False, True):
         transcript._PROMPT_SNAPSHOTS.clear()
         case_dir = tmp_path / f"cached_{missing_user}"
@@ -368,7 +362,8 @@ async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_p
                 append_transcript_object(key, {"event": "message", "text": f"answer {i}"}, sessions=manager)
                 append_transcript_object(key, {"event": "turn_end"}, sessions=manager)
             manager.save(session)
-            gateway = _build_gateway(manager, case_dir)
+            gateway, auth = _build_gateway(manager, case_dir)
+            headers = Headers(auth)
             base = "/api/sessions/websocket%3Acached-history/webui-thread"
             initial = {}
             for route in (base + "?direction=latest&limit=2", base + "/prompts"):
@@ -421,7 +416,8 @@ async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_p
             manager.save(session)
             for event in ({"event": "message", "text": "answer"}, {"event": "turn_end"}):
                 append_transcript_object(key, event, sessions=manager)
-            gateway = _build_gateway(manager, case_dir)
+            gateway, auth = _build_gateway(manager, case_dir)
+            headers = Headers(auth)
             original_read = manager.read_session_file
             external = SessionManager(case_dir)
             changed = False

@@ -432,7 +432,7 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
 
     adapter_names = (
         "whatsapp", "telegram", "discord", "slack", "matrix", "mattermost", "feishu",
-        "qq", "wecom", "weixin", "napcat", "msteams", "linear", "signal", "dingtalk",
+        "qq", "wecom", "weixin", "napcat", "msteams", "linear", "signal", "simplex", "dingtalk",
         "email",
     )
     for name in adapter_names:

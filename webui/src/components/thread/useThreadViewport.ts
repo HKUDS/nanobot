@@ -131,8 +131,8 @@ export function useThreadViewport({
     const scroll = new ViewportScroll({
       current: () => current.current, destinations, endTop: dom.endTop, firstKey: dom.firstKey, setAtTop: setAtHistoryTop,
       resetHeader, holdHeader: dom.holdHeader, clearAnchor, expand: setCount, updateVisibility,
-      capture: (id) => anchor.capture(dom.visibleRow(id === undefined ? null : dom.findPrompt(id))),
-      observeAnchor: (top) => anchor.observe(top),
+      capture: (id) => anchor.capture(dom.visibleRow(id)),
+      observeAnchor: (port) => anchor.observe(port),
       beforePrepend: () => { if (scrollRef.current) anchor.beforePrepend(scrollRef.current); },
       returnToLive: jumpToBottom,
     }, motion, dom.spring);

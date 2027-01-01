@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för SimpleX",
+    "officialLabel": "Öppna guide för SimpleX CLI",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket-URL",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "Tillåt okrypterad fjärranslutning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "linkType": {
+        "label": "Länktyp",
+        "choices": {
+          "one-time": "Engångslänk",
+          "address": "Återanvändbar adress"
+        }
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "* eller avsändar-ID:n i SimpleX"
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden"
+        }
+      },
+      "streaming": {
+        "label": "Strömning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "replyToMessage": {
+        "label": "Svara på meddelande",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "reactEmoji": {
+        "label": "Reaktionsemoji"
+      }
+    }
+  }
+}

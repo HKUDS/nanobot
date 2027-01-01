@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "Open SimpleX setup",
+    "officialLabel": "Open SimpleX CLI guide",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket URL",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "Allow unencrypted remote connection",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "linkType": {
+        "label": "Link type",
+        "choices": {
+          "one-time": "One-time link",
+          "address": "Reusable address"
+        }
+      },
+      "allowFrom": {
+        "label": "Allowed users",
+        "placeholder": "* or SimpleX sender IDs"
+      },
+      "groupPolicy": {
+        "label": "Group rules",
+        "choices": {
+          "mention": "Mentions only",
+          "open": "All messages"
+        }
+      },
+      "streaming": {
+        "label": "Streaming",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "replyToMessage": {
+        "label": "Reply to message",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "reactEmoji": {
+        "label": "Reaction emoji"
+      }
+    }
+  }
+}

@@ -18,12 +18,14 @@ from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import ModelPresetConfig
+from nanobot.cron.service import CronService
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionPolicy
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
+from nanobot.triggers.local_store import LocalTriggerStore
 
 
 class _ScriptedProvider(LLMProvider):
@@ -405,7 +407,14 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
             return LLMResponse(content="Unexpected wakeup")
         return LLMResponse(content="ok")
 
-    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop = make_agent_loop(
+        workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle),
+        cron_service=CronService(tmp_path / "jobs.json"), local_trigger_store=LocalTriggerStore(tmp_path),
+    )
+    schedules = {
+        "cron": {"action": "add", "message": "Rotate keys", "after_seconds": 3600},
+        "local_trigger": {"action": "create", "name": "deploy"},
+    }
     parent_key = "websocket:parent-promo"
     await loop.sessions.state.get_header(parent_key)
     await loop.sessions.state.update_metadata(parent_key, {"webui": True})
@@ -427,6 +436,8 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
             RequestContext(channel="websocket", chat_id=task_id, session_key=child_key),
         ):
             nested_denied = await subagent_tool.execute(action="create", task="Nested child")
+            for name, args in schedules.items():
+                assert "parent session" in await loop.tools.get(name).execute(**args)
         assert nested_denied == "Error: you cannot create subagents"
 
         promoted_key, record = await loop.subagents.promote(task_id, parent_key)
@@ -451,6 +462,8 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
             ),
         ):
             nested_allowed = await subagent_tool.execute(action="create", task="Grandchild task")
+            for name, args in schedules.items():
+                assert "Created" in await loop.tools.get(name).execute(**args)
         assert "Subagent started" in nested_allowed
 
         with pytest.raises(SubagentControlError, match="foreground chat"):

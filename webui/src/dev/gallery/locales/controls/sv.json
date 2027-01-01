@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Inställningar för transkribering",
-    "description": "Växla transkribering; redigera modell, språk, varaktighet och gränser för uppladdningsstorlek; testa autosparning.",
+    "description": "Slå på eller av transkribering av röstmeddelanden från chattkanaler. Välj leverantör, modell och språk och testa autosparning.",
     "options": "settings anger leverantörsinformation; överordnad komponent hanterar form och sparningsåteranrop."
   },
   "safety": {

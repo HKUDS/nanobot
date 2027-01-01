@@ -219,7 +219,27 @@ Section "${TITLE}"
   ${EndIf}
 
   SetOutPath "$INSTDIR"
-  File "${BUILD_ROOT}\publish\win-x64\NanobotTray.exe"
+  ; Stage on the same volume. Silent File can skip a locked launcher without aborting.
+  ClearErrors
+  GetTempFileName $3 "$INSTDIR"
+  IfErrors tray_failed
+  File /oname=$3 "${BUILD_ROOT}\publish\win-x64\NanobotTray.exe"
+  IfErrors discard_tray
+  StrCpy $4 25
+  ${Do}
+    System::Call 'kernel32::MoveFileExW(w r3, w "$INSTDIR\NanobotTray.exe", i 1) i .r5' ; MOVEFILE_REPLACE_EXISTING
+    StrCmp $5 0 0 tray_ready
+    IntOp $4 $4 - 1
+    IntCmp $4 0 discard_tray
+    Sleep 200
+  ${Loop}
+  discard_tray:
+    Delete "$3"
+  tray_failed:
+    MessageBox MB_ICONSTOP|MB_OK "Could not install $INSTDIR\NanobotTray.exe. Close ${TITLE} and try again." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  tray_ready:
 
   SetOutPath "$INSTDIR\resources\ThirdPartyNotices"
   File /oname=nanobot-desktop-LICENSE.txt "..\LICENSE"

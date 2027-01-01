@@ -59,6 +59,8 @@ internal static class Program
         var endpoints = DesktopEndpoints.Load();
         using var window = new DesktopWindow();
         var view = window.Controls.OfType<WebView2>().Single();
+        var language = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.LocaleChanged += (_, code) => language.TrySetResult(code);
         var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         view.NavigationCompleted += (_, e) => { if (e.IsSuccess) loaded.TrySetResult(); };
 
@@ -72,7 +74,7 @@ internal static class Program
                 using var reader = new StreamReader(stream);
                 var page = (await reader.ReadLineAsync(timeout.Token))?.StartsWith("GET / ") == true;
                 while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 }) { }
-                await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<link rel=icon href=data:,><script>history.replaceState(null,'','#/chat')</script>"u8.ToArray());
+                await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<html lang=fr><link rel=icon href=data:,><script>history.replaceState(null,'','#/chat')</script>"u8.ToArray());
                 if (page) break;
             }
             await loaded.Task.WaitAsync(timeout.Token);
@@ -81,6 +83,10 @@ internal static class Program
 
         await window.OpenAsync(endpoints);
         await ServePage();
+        if (await language.Task.WaitAsync(TimeSpan.FromSeconds(5)) != "fr") throw new Exception("Initial language missed.");
+        language = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await view.ExecuteScriptAsync("document.documentElement.lang = 'he'");
+        if (await language.Task.WaitAsync(TimeSpan.FromSeconds(5)) != "he") throw new Exception("Language change missed.");
         window.ReloadAfterUpdate();
         await ServePage();
         window.Hide();

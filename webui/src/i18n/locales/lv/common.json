@@ -461,7 +461,6 @@
     "nextPane": "Nākamā rūts",
     "browse": "Pārlūkot tēmas sākumlapā",
     "newline": "Jauna rinda",
-    "voice": "Turēt nospiestu, lai runātu",
     "notices": "Pāriet uz paziņojumu",
     "theme": "Pārslēgt gaišo vai tumšo režīmu",
     "run": "Izpildīt"
@@ -783,6 +782,7 @@
       "usage": "Lietojums",
       "appearance": "Izskats",
       "notifications": "Paziņojumi",
+      "devices": "Ierīces",
       "models": "Modeļi",
       "providers": "Sniedzēji",
       "image": "Attēli",
@@ -986,8 +986,6 @@
       "transcriptionProviderStatus": "Iestatīšanas statuss",
       "transcriptionModel": "Modelis",
       "transcriptionLanguage": "Valoda",
-      "voiceDuration": "Maksimālais ilgums (sekundes)",
-      "voiceUpload": "Maksimālais augšupielādes izmērs (MB)",
       "streamingText": "Teksta straumēšana"
     },
     "help": {
@@ -1001,7 +999,7 @@
       "webuiDefaultAccess": "Tiek izmantots, ja projektam nav pielāgotas atļaujas.\n\nIzmanto tīmekļa tērzēšanās bez projektam specifiskas atļaujas.",
       "localServiceAccessNative": "Pilnas piekļuves čaulas komandas var sasniegt pakalpojumus šajā Mac ierīcē.\n\nAtļaut pilnas piekļuves čaulas komandām sasniegt pakalpojumus šajā Mac ierīcē.",
       "webuiDefaultAccessNative": "Noklusējums darbvirsmas tērzēšanām bez projekta atļaujām.\n\nIzmanto lokālajās tērzēšanās bez projektam specifiskas atļaujas.",
-      "transcription": "Vispirms transkribēt audio; tērzēšanas platformas koplieto šos iestatījumus.\n\nTranskribēt mikrofona ievadi pirms tās nosūtīšanas. Tērzēšanas kanālu balss ziņojumi izmanto tos pašus iestatījumus.",
+      "transcription": "Transkribēt tikai tērzēšanas kanālos saņemtos balss ziņojumus.",
       "transcriptionProviderStatus": "API atslēgas tiek glabātas sadaļā Sniedzēji.\n\nAPI atslēgas paliek pie sniedzējiem, nevis transkripcijas iestatījumos.",
       "transcriptionModel": "Izmantojiet noklusējumu vai ievadiet nepieciešamo modeļa ID.\n\nSaglabājiet noklusējuma modeli, ja vien jūsu sniedzējs nepieprasa konkrētu modeļa ID.",
       "transcriptionLanguage": "Valodas kods, piemēram, zh vai en.\n\nNeobligāts valodas kods, piemēram, en angļu valodai, zh ķīniešu valodai, ja japāņu valodai vai ko korejiešu valodai."
@@ -1840,6 +1838,8 @@
       "installedTab": "Instalētās",
       "discoverTab": "Tirgus",
       "customGroup": "Pielāgotās",
+      "projectGroup": "Projekta",
+      "sharedGroup": "Koplietotās",
       "builtinGroup": "Iebūvētās",
       "otherGroup": "Citas",
       "searchInstalled": "Meklēt instalētās prasmes",
@@ -1853,9 +1853,12 @@
       "statusDisabled": "Atspējota",
       "statusEnabled": "Iespējota",
       "statusNeedsSetup": "Nepieciešama iestatīšana",
+      "readOnly": "Tikai lasāms",
+      "copyName": "Kopēt nosaukumu",
+      "viewSource": "Skatīt SKILL.md",
       "showLess": "Rādīt mazāk",
       "showMore": "Rādīt vairāk",
-      "enabledControl": "Izmantot prasmi",
+      "enabledControl": "Iespējot prasmi",
       "enableSkill": "Iespējot {{name}}",
       "disableSkill": "Atspējot {{name}}",
       "updateFailed": "Neizdevās atjaunināt šo prasmi.",
@@ -1863,10 +1866,8 @@
       "deleteDescription": "Noņemt šo prasmi no pašreizējās darbvietas.",
       "deleteAction": "Dzēst",
       "deleteFailed": "Neizdevās dzēst šo prasmi.",
-      "deleteConfirmName": "Ievadiet {{name}}, lai apstiprinātu dzēšanu.",
       "deleteConfirmTitle": "Dzēst {{name}}?",
       "deleteConfirmDescription": "Dzēst prasmes failus no darbvietas. Šo darbību nevar atsaukt.",
-      "deleteConfirmAction": "Dzēst prasmi",
       "instructionsTitle": "Prasmes norādījumi",
       "setupRequired": "Nepieciešama iestatīšana",
       "setupDescription": "Instalējiet atkarības vārtejas resursdatorā, pēc tam pārbaudiet vēlreiz.\n\nInstalējiet trūkstošo atkarību ierīcē, kurā darbojas nanobot, pēc tam pārbaudiet vēlreiz.",
@@ -1902,6 +1903,8 @@
       "featured": "Prasmes",
       "empty": "Nav pieejamu prasmju",
       "sourceWorkspace": "Pielāgota",
+      "sourceProject": "Projekta",
+      "sourceShared": "Koplietota",
       "sourceBuiltin": "Iebūvēta",
       "openDetails": "Atvērt {{name}} detaļas",
       "loadingDetail": "Ielādē prasmes detaļas",
@@ -2119,7 +2122,6 @@
       "collapseDraft": "Sakļaut redaktoru",
       "send": "Sūtīt ziņojumu",
       "queue": "Ielikt rindā nākamajam gājienam",
-      "sendNow": "Sūtīt pašreizējā gājienā",
       "stop": "Apturēt atbildi",
       "stopSharedTurn": "Apturēt pašreizējo atbildi, pat ja tā sākta tērzēšanas lietotnē.",
       "quotedContext": "Citētais konteksts",
@@ -2201,25 +2203,6 @@
         "edit": "Rediģēt ziņojumu"
       },
       "attachImage": "Pievienot failus",
-      "tools": {
-        "voice": "Balss ievade"
-      },
-      "voice": {
-        "hint": "Atlasiet, lai diktētu, vai turiet nospiestu, lai ierakstītu.",
-        "stop": "Apturēt ierakstu",
-        "transcribing": "Transkribē",
-        "recordingStatus": "Ieraksta {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Drošības dēļ Chrome un citi pārlūki bloķē piekļuvi mikrofonam attālās HTTP lapās. Lai izmantotu balss ievadi, atveriet šo WebUI caur HTTPS.",
-        "unsupported": "Balss ievade šajā pārlūkā netiek atbalstīta.",
-        "permission": "Atļaujiet piekļuvi mikrofonam adreses joslā un pēc tam mēģiniet vēlreiz.",
-        "notConfigured": "Vispirms konfigurējiet transkripcijas pakalpojumu sniedzēju.",
-        "tooLong": "Ieraksts ir pārāk garš.",
-        "tooShort": "Turiet nospiestu nedaudz ilgāk, lai ierakstītu balsi.",
-        "noDevice": "Lai ierakstītu, pievienojiet mikrofonu.",
-        "failed": "Neizdevās transkribēt audio."
-      },
       "slash": {
         "ariaLabel": "Slīpsvītras komandas",
         "navigateHint": "↑↓ Pārvietoties",
@@ -2632,6 +2615,9 @@
   "recovery": {
     "details": "Detaļas",
     "restart": "Vārteja restartējās pirms uzdevuma pabeigšanas",
+    "autoResumed_zero": "Vārteja restartējās un atsāka {{count}} uzdevumu",
+    "autoResumed_one": "Vārteja restartējās un atsāka {{count}} uzdevumu",
+    "autoResumed_other": "Vārteja restartējās un atsāka {{count}} uzdevumus",
     "uncertainTool": "Iespējams, rīks jau tika palaists",
     "interruptedAgain": "Uzdevums atkal tika pārtraukts",
     "actionFailed": "Mēģiniet atkopšanas darbību vēlreiz",
@@ -2824,7 +2810,11 @@
       "switchView": "Mainīt skatu",
       "switchProject": "Mainīt projektu",
       "switchSession": "Mainīt sesiju",
-      "archiveSession": "Arhivēt sesiju"
+      "archiveSession": "Arhivēt sesiju",
+      "windowControls": "Loga vadīklas",
+      "minimizeWindow": "Minimizēt",
+      "maximizeWindow": "Maksimizēt",
+      "restoreWindow": "Atjaunot"
     },
     "dialog": {
       "manual": "Ielīmēt ceļu",
@@ -2864,5 +2854,36 @@
       "cancel": "Atcelt",
       "switchDirectory": "Mainīt mapi"
     }
+  },
+  "mobileDevices": {
+    "section": "Pārī savienotās ierīces",
+    "emptyTitle": "Lietojiet nanobot tālrunī",
+    "connect": "Pievienot tālruni",
+    "add": "Pievienot ierīci",
+    "scan": "Skenējiet kodu ar nanobot tālrunī",
+    "qrAlt": "QR kods mobilās ierīces savienošanai pārī",
+    "deviceMeta": "{{platform}}, pēdējais savienojums: {{lastSeen}}",
+    "remove": "Noņemt",
+    "removeTitle": "Noņemt ierīci {{name}}?",
+    "removeDescription": "Ierīce tiks uzreiz atvienota. Lai to pievienotu no jauna, vēlreiz savienojiet to pārī.",
+    "removeFailed": "Neizdevās noņemt ierīci",
+    "paired": "Ierīce {{name}} savienota pārī",
+    "loadFailed": "Neizdevās ielādēt mobilās ierīces",
+    "pairFailed": "Neizdevās izveidot savienošanas pārī kodu",
+    "expired": "Šī koda derīguma termiņš ir beidzies",
+    "regenerate": "Jauns kods",
+    "copyCode": "Kopēt savienošanas pārī kodu",
+    "copied": "Nokopēts",
+    "copyFailed": "Neizdevās nokopēt savienošanas pārī kodu",
+    "copiedHint": "Arī pēc loga aizvēršanas kods der līdz termiņa beigām",
+    "invalidate": "Anulēt kodu",
+    "cancelFailed": "Neizdevās anulēt kodu",
+    "httpsRequired": "Atveriet tīmekļa saskarni, izmantojot privātu IP adresi lokālajā tīklā vai no tālruņa pieejamu HTTPS adresi.",
+    "lanWarning": "HTTP pārraida pieteikšanās datus un sarunas bez šifrēšanas. Turpiniet tikai uzticamā lokālajā tīklā.",
+    "lanContinue": "Turpināt ar HTTP",
+    "confirm": "Vai atļaut ierīcei {{name}} izveidot savienojumu?",
+    "access": "Atļaujiet piekļuvi tikai tālrunim, ar kuru tikko skenējāt kodu. Līdz noņemšanai tas varēs piekļūt sarunām, iestatījumiem un rīkiem.",
+    "allow": "Atļaut",
+    "decisionFailed": "Neizdevās savienot pārī. Skenējiet jaunu kodu."
   }
 }
