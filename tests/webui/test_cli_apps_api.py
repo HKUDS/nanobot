@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from nanobot.apps.cli import discovery
 from nanobot.apps.cli import service as cli_service
 from nanobot.config import home, loader
 from nanobot.webui import cli_apps_api
@@ -222,6 +223,44 @@ def _local_cli_apps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(cli_service.httpx, "get", no_network)
     monkeypatch.setattr(cli_service.httpx, "AsyncClient", no_network)
     return config_path
+
+
+@pytest.mark.asyncio
+async def test_catalog_polls_reuse_found_and_missing_commands(
+    _local_cli_apps: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    real_which = cli_service.shutil.which
+
+    def which(command: str) -> str | None:
+        calls.append(command)
+        return real_which(command)
+
+    monkeypatch.setattr(cli_service.shutil, "which", which)
+    monkeypatch.setattr(cli_apps_api, "_start_catalog_refresh", lambda manager: True)
+
+    now = 100.0
+    monkeypatch.setattr(discovery, "monotonic", lambda: now)
+    first = await cli_apps_api.cli_apps_payload(config_path=_local_cli_apps)
+    assert {app["name"]: app["available"] for app in first["apps"]} == {"gimp": True, "other": False}
+    assert sorted(calls) == ["fixture-other-cli", "fixture-slow-cli"]
+    calls.clear()
+    assert await cli_apps_api.cli_apps_payload(config_path=_local_cli_apps) == first
+    installed = await cli_apps_api.cli_apps_payload(installed_only=True, config_path=_local_cli_apps)
+    assert installed["installed_count"] == 1
+    assert calls == []
+
+    executable = real_which("fixture-slow-cli")
+    assert executable is not None
+    Path(executable).unlink()
+    now += discovery._TTL_SECONDS
+    expired = await cli_apps_api.cli_apps_payload(installed_only=True, config_path=_local_cli_apps)
+    assert expired["apps"][0]["status"] == "missing"
+    assert calls == ["fixture-slow-cli"]
+
+    monkeypatch.setenv("PATH", str(_local_cli_apps.parent))
+    await cli_apps_api.cli_apps_payload(installed_only=True, config_path=_local_cli_apps)
+    assert calls == ["fixture-slow-cli", "fixture-slow-cli"]
 
 
 class _HeldProbe:

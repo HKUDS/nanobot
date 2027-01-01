@@ -1,5 +1,3 @@
-"""Bounded storage for scheduled results; never reruns an agent turn."""
-
 from __future__ import annotations
 
 import json
@@ -9,7 +7,7 @@ import time
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Literal
 
@@ -27,8 +25,6 @@ RETENTION_SECONDS = 7 * 86400
 
 
 class DeliveryOutbox:
-    """One gateway lease owns this instance store. Terminal rows contain no message text."""
-
     def __init__(self, path: Path) -> None:
         self.path = path
         self._initialized = False
@@ -50,7 +46,6 @@ class DeliveryOutbox:
                         payload TEXT, status TEXT NOT NULL, created REAL NOT NULL,
                         updated REAL NOT NULL, next_attempt REAL NOT NULL, error TEXT
                     )""")
-                    # A crash during send cannot tell us whether the service accepted it.
                     interrupted = db.execute("SELECT id, run_id, channel FROM deliveries WHERE status='sending'").fetchall()
                     db.execute("""UPDATE deliveries SET status='unknown', payload=NULL,
                         error='interrupted_send', updated=? WHERE status='sending'""", (time.time(),))
@@ -63,15 +58,14 @@ class DeliveryOutbox:
             db.close()
 
     def record(self, msg: OutboundMessage) -> None:
-        """Commit before queue acceptance. Do not store runtime events or empty replies."""
         if msg.delivery is None or msg.event is not None or not (msg.content.strip() or msg.media):
             return
         if msg.delivery_id is not None:
             return
         delivery_id = uuid.uuid4().hex
-        data = asdict(msg)
+        data = asdict(replace(msg, sent=None))
+        data.pop("sent")
         data["delivery_id"] = delivery_id
-        # Cron prompt audit data is already in the run record, not routing context.
         data["metadata"] = {key: value for key, value in msg.metadata.items()
                             if not key.startswith("_cron_")}
         payload = json.dumps(data, ensure_ascii=False)
@@ -119,7 +113,6 @@ class DeliveryOutbox:
         return messages
 
     def claim(self, msg: OutboundMessage) -> bool:
-        """Only one queued copy may start an attempt; expired messages never start."""
         now = time.time()
         with self._connect() as db:
             self._prune(db, now)

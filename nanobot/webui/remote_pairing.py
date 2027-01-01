@@ -1,10 +1,3 @@
-"""Copy/paste pairing protocol. Private material never enters the WebUI response.
-
-The request is public. A receipt is encrypted for the requesting local instance;
-its provenance is the user's trusted server terminal, not a public relay. SSH's
-host key is pinned from that receipt before any credential-bearing connection.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -33,7 +26,6 @@ _CONTEXT = b"nanobot-remote-pair-v1"
 
 
 def local_return_origin(value: str) -> str:
-    """Only the local top-level WebUI can receive a pairing link. No redirects."""
     if value == "":
         return value
     match = re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?", value)
@@ -43,8 +35,6 @@ def local_return_origin(value: str) -> str:
 
 
 def return_link(request: PairRequest, code: str) -> str:
-    # Fragment data is never sent in the HTTP request or Referer. The frontend
-    # scrubs it before authentication and still requires a confirmation.
     if not request.return_origin:
         return ""
     if not re.fullmatch(r"nbpc1\.[A-Za-z0-9_-]{1,32762}", code):
@@ -80,7 +70,6 @@ def unpack(prefix: str, value: str) -> dict[str, Any]:
 
 
 def public_key(value: str) -> str:
-    """Accept exactly one Ed25519 key, without options, comments or newlines."""
     try:
         key = serialization.load_ssh_public_key(value.encode())
     except UnsupportedAlgorithm:
@@ -170,13 +159,6 @@ class PairReceipt(BaseModel):
                 "revoke_command": f"nanobot remote revoke {self.id} --ssh-user {self.user}"}
 
     def destination(self) -> tuple[str, str, int, str, str, int, str, str]:
-        """Conservative same-instance evidence, confined to the local manager.
-
-        A name/IP or the restart-scoped gateway ID is not enough. Require the
-        same pinned SSH server, account, resolved config and WebUI capability.
-        Keep changed credentials/addresses separate rather than guessing. Never
-        send this tuple (or a credential-derived hash) to the browser.
-        """
         return (self.host, self.user, self.ssh_port, self.host_key, self.config_path,
                 self.port, self.secret, self.token_issue_path)
 
@@ -197,7 +179,6 @@ def seal(request: PairRequest, receipt: PairReceipt) -> str:
 
 
 def private_write(path: Path, content: bytes) -> None:
-    # Callers own the private parent directory. Never overwrite or follow links.
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as handle:
         handle.write(content)
@@ -226,7 +207,6 @@ class PairStore:
         if self.root.is_symlink():
             raise RemoteError("local_io_error")
         self.root.chmod(0o700)
-        # Bound abandoned requests without deleting completed device identities.
         pending = 0
         for path in self.root.iterdir():
             if path.is_dir() and not (path / "receipt").exists():
@@ -282,7 +262,6 @@ class PairStore:
         return self._decrypt(key, code, pending=True)
 
     def saved_receipt(self, key: str) -> PairReceipt | None:
-        """Read grouping evidence, even for expired grants, without granting access."""
         try:
             code = (self.path(key) / "receipt").read_text()
             return self._decrypt(key, code, pending=False, require_active=False)
@@ -307,11 +286,6 @@ class PairStore:
         return self._decrypt(key, code, pending=False).model_dump()
 
     def authorization_until(self, key: str) -> int | None:
-        """Expose only the expiry for display, including already-expired grants.
-
-        Connecting still goes through connection(), which rejects expired grants.
-        A missing/unreadable receipt must not hide every other saved server.
-        """
         try:
             code = (self.path(key) / "receipt").read_text()
             return self._decrypt(key, code, pending=False, require_active=False).authorized_until
@@ -328,7 +302,6 @@ class PairStore:
             path.rmdir()
 
     def forget(self, key: str) -> None:
-        """Destroy only this managed local identity; server revocation is separate."""
         path = self.path(key)
         if path.is_symlink():
             raise RemoteError("local_io_error")

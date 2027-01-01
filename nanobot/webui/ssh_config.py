@@ -1,9 +1,3 @@
-"""Discover named SSH targets without running SSH, shell hooks, or contacting hosts.
-
-This is a bounded name index, not an SSH configuration evaluator. OpenSSH still
-resolves User, Port, IdentityFile, ProxyJump and Match at connection time.
-"""
-
 from __future__ import annotations
 
 import glob
@@ -30,12 +24,6 @@ class SSHDiscovery(TypedDict):
 
 
 def discover_hosts(config_file: str = "") -> SSHDiscovery:
-    """Read literal Host names, including Include files, with no side effects.
-
-    Wildcard/negated Host patterns are not destinations. Conditional includes
-    may contribute suggestions; those are not claims that a host is reachable.
-    Only names and source paths are returned, never arbitrary config contents.
-    """
     if len(config_file) > 2048 or any(ord(char) < 32 for char in config_file):
         raise RemoteError("invalid_profile")
     home = Path.home()
@@ -63,7 +51,6 @@ def discover_hosts(config_file: str = "") -> SSHDiscovery:
             info = path.stat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > 262_144:
                 raise ValueError
-            # Bound reads too, even if the file grows after stat().
             with path.open("rb") as stream:
                 content = stream.read(min(262_145, 1_048_577 - bytes_read))
             bytes_read += len(content)
@@ -102,9 +89,6 @@ def discover_hosts(config_file: str = "") -> SSHDiscovery:
                                             "ssh_config": str(roots[0][0].expanduser()) if config_file else ""})
             else:
                 for pattern in values:
-                    # Tokens/environment-dependent paths cannot be resolved without
-                    # a target. Leave them to SSH; never invoke `ssh -G` on page load
-                    # because Match exec can execute arbitrary local commands.
                     if "$" in pattern or "%" in pattern:
                         result["incomplete"] = True
                         continue

@@ -1,21 +1,3 @@
-"""WhatsApp Agent Platform channel.
-
-Connects a personal agent to its creator's WhatsApp account through the
-official Agent Platform REST API (``https://api.whatsapp.com/agent/v1``).
-
-This is a different product from the ``whatsapp`` channel, which links a
-WhatsApp device with Neonize:
-
-* Authentication is an opaque per-agent API token, not a device session.
-* Updates arrive by long-polling ``GET /updates``, not by a client connection.
-* The agent can only ever talk to its creator, and cannot join groups.
-* Conversations are not end-to-end encrypted.
-
-Because the API exposes a single long-poll stream and a small per-method rate
-budget, delivery is deliberately serial: one poll at a time, one reply at a
-time, and progress/typing traffic is kept off by default.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,31 +42,23 @@ from nanobot.channels.whatsapp_agent.protocol import (
 from nanobot.channels.whatsapp_agent.state import (
     WhatsAppAgentState,
     default_state_dir,
-    token_fingerprint,
 )
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
 from nanobot.utils.helpers import safe_filename, split_message
 
-# The API allows at most one in-flight poll per agent and counts every request
-# over a rolling 60-second window, so the channel paces itself below each cap.
 _RATE_LIMIT_MARGIN = 1
 _RATE_WINDOW_SECONDS = 60.0
-# 15 polls/minute is one per 4s even when traffic is continuous.
 _MIN_POLL_GAP_SECONDS = 4.1
 
-_MAX_POLL_LIMIT = 100
 _DEFAULT_POLL_LIMIT = 50
-# The typing indicator expires after 25s, so refresh inside that window.
+# WhatsApp clears the indicator after 25 seconds even if the agent is still working.
 _TYPING_REFRESH_SECONDS = 20.0
 
 _BACKOFF_MAX_SECONDS = 60.0
 _POLL_REPLACED_SLEEP_SECONDS = 10.0
-# After a non-retryable 4xx the request will never succeed unchanged.
 _BAD_REQUEST_SLEEP_SECONDS = 60.0
 
-# Local conversation key. The platform allows exactly one counterparty — the
-# agent's creator — so a stable key survives the identifier changing.
 CREATOR_CHAT_ID = "creator"
 
 AUTH_FAILURE_MESSAGE = (
@@ -93,7 +67,6 @@ AUTH_FAILURE_MESSAGE = (
     "channels.whatsapp_agent.token."
 )
 
-# Placeholders for media-only messages, matching other nanobot channels.
 _MEDIA_PLACEHOLDERS = {
     "image": "[image]",
     "video": "[video]",
@@ -117,20 +90,11 @@ class WhatsAppAgentConfig(Base):
     delete_media_after_download: bool = False
     max_media_mb: int = Field(default=16, ge=1, le=16)
     retry_ambiguous_sends: bool = False
-    # Progress/tool-hint chatter spends the 12 sends/minute budget, so it stays
-    # off unless an operator opts in.
     send_progress: bool = False
     send_tool_hints: bool = False
 
 
 class _RollingWindowLimiter:
-    """Pace requests per method over a rolling 60-second window.
-
-    The API counts each method separately, so a burst of sends cannot borrow
-    budget from the poll counter. Waiting here keeps the channel under the cap
-    without depending on the server to reject it.
-    """
-
     def __init__(self, limits: dict[str, int], margin: int) -> None:
         self._limits = {
             method: max(limit - margin, 1) for method, limit in limits.items()
@@ -152,15 +116,11 @@ class _RollingWindowLimiter:
 
 @dataclass
 class _PendingSend:
-    """Resume the manager's same-envelope retry without replaying accepted parts."""
-
     message: ReferenceType[OutboundMessage]
     next_part: int = 0
 
 
 class WhatsAppAgentChannel(BaseChannel):
-    """WhatsApp Agent Platform channel using the official agent API."""
-
     name = "whatsapp_agent"
     display_name = "WhatsApp Agent Platform"
 
@@ -178,22 +138,11 @@ class WhatsAppAgentChannel(BaseChannel):
         self._typing_task: asyncio.Task[None] | None = None
         self._pending_sends: dict[int, _PendingSend] = {}
 
-    # ------------------------------------------------------------------
-    # Transport helpers
-    # ------------------------------------------------------------------
 
     def progress_transport_defaults(self) -> tuple[bool, bool]:
-        """Keep progress traffic opt-in; each hint spends the send budget."""
         return self.config.send_progress, self.config.send_tool_hints
 
     def should_retry_send_error(self, error: Exception) -> bool:
-        """Return whether the channel manager may retry a failed delivery.
-
-        A retry is only safe when the first attempt provably did not deliver:
-        rate limits and ``503``/``131016`` are confirmed non-delivery. A ``500``
-        or a read timeout leaves the outcome unknown, so it is not retried
-        unless the operator explicitly accepts possible duplicates.
-        """
         if isinstance(error, WhatsAppAgentAuthError):
             return False
         if isinstance(error, WhatsAppAgentAPIError):
@@ -202,13 +151,10 @@ class WhatsAppAgentChannel(BaseChannel):
                 return True
             if api_error.ambiguous:
                 return bool(self.config.retry_ambiguous_sends)
-            # Any other 4xx fails identically until the request or token changes.
             return False
         if isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout)):
-            # The request never reached the API, so resending cannot duplicate.
             return True
         if isinstance(error, httpx.HTTPError):
-            # Read timeout or protocol failure after the request was written.
             return bool(self.config.retry_ambiguous_sends)
         return True
 
@@ -218,11 +164,6 @@ class WhatsAppAgentChannel(BaseChannel):
         return None
 
     def _new_http_client(self) -> httpx.AsyncClient:
-        """Create the client shared by polling, statuses, and media calls.
-
-        The read timeout is deliberately well above the long-poll window so an
-        ordinary send delay never turns into an unresolved delivery state.
-        """
         read_timeout = max(self.config.poll_timeout + 15.0, 40.0)
         return httpx.AsyncClient(
             timeout=httpx.Timeout(read_timeout, connect=15.0),
@@ -245,7 +186,6 @@ class WhatsAppAgentChannel(BaseChannel):
         files: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
     ) -> tuple[int, Any]:
-        """Perform one paced API request and decode a JSON body when present."""
         client = self._client
         if client is None:
             raise ChannelNotReadyError("WhatsApp Agent Platform channel is not connected")
@@ -274,17 +214,14 @@ class WhatsAppAgentChannel(BaseChannel):
         path: str,
         *,
         method_key: str,
-        params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
     ) -> Any:
-        """Perform a request that must succeed, raising a classified error."""
         status_code, payload = await self._request(
             method,
             path,
             method_key=method_key,
-            params=params,
             json_body=json_body,
             files=files,
             data=data,
@@ -298,9 +235,6 @@ class WhatsAppAgentChannel(BaseChannel):
             raise WhatsAppAgentAuthError(str(error))
         raise WhatsAppAgentAPIError(error)
 
-    # ------------------------------------------------------------------
-    # Durable state
-    # ------------------------------------------------------------------
 
     def _state_path(self) -> Path:
         configured = self.config.state_dir.strip()
@@ -308,26 +242,14 @@ class WhatsAppAgentChannel(BaseChannel):
         return base / "state.json"
 
     def _load_state(self) -> None:
-        """Load the cursor, resetting it when the token identifies a new agent."""
         path = self._state_path()
         self._state = WhatsAppAgentState.load(path)
         if self._state.reset_for_token(self.config.token):
             self.logger.info("WhatsApp Agent token changed; restarting the poll cursor")
 
     def _persist(self) -> None:
-        """Persist the cursor before it is trusted.
-
-        A lost cursor replays a batch (deduplicated by wamid); a cursor written
-        before the batch is handled would drop messages. The write is therefore
-        ordered after each message is recorded and fsynced by ``state.save``.
-        """
-        # Stop on failure: continuing would acknowledge traffic against state
-        # that cannot survive a restart (including the first-start boundary).
         self._state.save(self._state_path())
 
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
 
     async def start(self) -> None:
         if not self.config.token.strip():
@@ -361,7 +283,6 @@ class WhatsAppAgentChannel(BaseChannel):
                 except asyncio.CancelledError:
                     raise
                 except WhatsAppAgentAuthError:
-                    # An invalid token cannot recover by retrying; surface it.
                     self._running = False
                     raise
                 except WhatsAppAgentAPIError as exc:
@@ -372,8 +293,6 @@ class WhatsAppAgentChannel(BaseChannel):
                     self.logger.warning("WhatsApp Agent poll transport error: {}", exc)
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2, _BACKOFF_MAX_SECONDS)
-        except asyncio.CancelledError:
-            raise
         finally:
             self._running = False
             await self._stop_typing()
@@ -385,7 +304,6 @@ class WhatsAppAgentChannel(BaseChannel):
         backoff: float,
         last_poll: float,
     ) -> tuple[float, float]:
-        """Apply the documented recovery for a failed poll."""
         if error.poll_replaced:
             self.logger.error(
                 "Another poller replaced this WhatsApp Agent poll (409). "
@@ -414,23 +332,16 @@ class WhatsAppAgentChannel(BaseChannel):
         if client is not None:
             await client.aclose()
 
-    # ------------------------------------------------------------------
-    # Polling
-    # ------------------------------------------------------------------
 
     async def _poll_once(self) -> PollBatch | None:
-        """Run one long poll. Returns None when the timeout elapsed empty."""
         if self._state.offset is None:
-            # An offset-less 204 has no cursor. Repeating that request skips
-            # traffic between polls. Start at the documented retained cursor
-            # instead and filter history by a durable first-start timestamp.
+            # Repeating a poll without an offset after a 204 skips intervening messages.
             self._state.offset = 0
             self._state.ignore_before = int(time.time())
             self._persist()
         params: dict[str, Any] = {
             "limit": _DEFAULT_POLL_LIMIT,
             "timeout": self.config.poll_timeout,
-            # Server-issued next_offset is replayed unchanged after bootstrap.
             "offset": self._state.offset,
         }
 
@@ -438,7 +349,6 @@ class WhatsAppAgentChannel(BaseChannel):
             "GET", "/updates", method_key="updates", params=params
         )
         if status_code == 204:
-            # No body and no next_offset: the next poll reuses the same cursor.
             return None
         if status_code != 200:
             error = classify_error(status_code, payload)
@@ -448,7 +358,6 @@ class WhatsAppAgentChannel(BaseChannel):
         return parse_poll_batch(payload)
 
     async def _process_batch(self, batch: PollBatch) -> None:
-        """Handle one batch in order, persisting progress as it goes."""
         for receipt in batch.statuses:
             self._state.note_status(receipt.wamid, receipt.status)
 
@@ -456,12 +365,10 @@ class WhatsAppAgentChannel(BaseChannel):
             if self._state.ignore_before is not None and (
                 message.timestamp is None or message.timestamp < self._state.ignore_before
             ):
-                # Never auto-reply to retained history or undated entries.
                 continue
             if self._state.has_message(message.wamid):
                 continue
-            # Record before handling: a crash after this point re-reads the
-            # batch but never answers the same message twice.
+            # Polling doesn't consume updates, but a read receipt can delete one on the server.
             self._state.note_message(message.wamid)
             self._persist()
             try:
@@ -477,27 +384,20 @@ class WhatsAppAgentChannel(BaseChannel):
             self._state.accept_offset(batch.next_offset)
         self._persist()
 
-    # ------------------------------------------------------------------
-    # Inbound handling
-    # ------------------------------------------------------------------
 
     async def _dispatch(self, message: PlatformMessage) -> None:
-        """Route one inbound message into the agent pipeline."""
         if message.kind == "reaction":
-            # Reactions are receive-only on this platform and carry no reply.
             self.logger.debug(
                 "Ignoring reaction from {} to {}", message.sender, message.reaction_to
             )
             return
         if not message.is_user_authored:
-            # A quoted agent message or an echo of our own send.
             return
         if message.kind == "unknown":
             self.logger.warning("Ignoring unsupported WhatsApp Agent message type")
             return
 
-        # Prefer the freshest inbound identifier: it is the only value the API
-        # accepts in ``to``, and it may change if the creator re-registers.
+        # Re-registration can change the creator ID. Only the latest ID is valid in `to`.
         self._state.note_creator(message.sender)
 
         if self.config.mark_read or self.config.typing_indicator:
@@ -519,14 +419,12 @@ class WhatsAppAgentChannel(BaseChannel):
         )
 
     async def _acknowledge(self, wamid: str) -> None:
-        """Mark read and start the typing indicator, best effort."""
         body: dict[str, Any] = {
             "messaging_product": "whatsapp",
             "status": "read",
             "message_id": wamid,
         }
         if self.config.typing_indicator:
-            # ``type`` is required inside the object and only accepts "text".
             body["typing_indicator"] = {"type": "text"}
         try:
             await self._request_ok(
@@ -535,14 +433,12 @@ class WhatsAppAgentChannel(BaseChannel):
         except WhatsAppAgentAuthError:
             raise
         except Exception as exc:
-            # A read receipt is an affordance, never a processing gate.
             self.logger.debug("Read/typing receipt failed for {}: {}", wamid, exc)
             return
         if self.config.typing_indicator:
             self._start_typing(wamid)
 
     def _start_typing(self, wamid: str) -> None:
-        """Refresh the typing indicator while the turn is running."""
         self._cancel_typing_task()
 
         async def _refresh() -> None:
@@ -583,7 +479,6 @@ class WhatsAppAgentChannel(BaseChannel):
             await task
 
     async def _materialize(self, message: PlatformMessage) -> tuple[list[str], str]:
-        """Download attached media and build the agent-visible content."""
         caption = message.text or (message.media.caption if message.media else "")
         if message.media is None or not self.config.download_media:
             return [], caption
@@ -594,8 +489,6 @@ class WhatsAppAgentChannel(BaseChannel):
             return [], caption or placeholder
 
         if message.kind == "audio" and message.media.voice:
-            # Voice notes are transcribed when a provider is configured; the
-            # file stays attached so the agent can still inspect it.
             transcription = (await self.transcribe_audio(path)).strip()
             if transcription:
                 return [str(path)], transcription
@@ -610,18 +503,14 @@ class WhatsAppAgentChannel(BaseChannel):
                 content = label
         return [str(path)], content
 
-    # ------------------------------------------------------------------
-    # Media download
-    # ------------------------------------------------------------------
 
     async def _download_media(self, message: PlatformMessage) -> Path | None:
-        """Fetch inbound media bytes and store them under the media directory."""
         media = message.media
         if media is None:
             return None
 
         limit = min(
-            media_limit_for(media.mime_type, message.kind),
+            media_limit_for(message.kind),
             self.config.max_media_mb * 1024 * 1024,
         )
         try:
@@ -670,7 +559,6 @@ class WhatsAppAgentChannel(BaseChannel):
         return path
 
     async def _fetch_media_bytes(self, url: str, limit: int) -> bytes:
-        """Download media bytes with the bearer token and a hard size cap."""
         client = self._client
         if client is None:
             raise RuntimeError("WhatsApp Agent Platform channel is not connected")
@@ -693,14 +581,11 @@ class WhatsAppAgentChannel(BaseChannel):
 
     @staticmethod
     def _digest_matches(media: InboundMedia, content: bytes) -> bool:
-        """Verify the platform digest, which is Base64 inbound and hex in metadata."""
         if not media.sha256_base64:
             return True
         import base64
 
         try:
-            # Inbound payloads carry the digest Base64-encoded; the media
-            # metadata endpoint returns the same digest as hex.
             expected = base64.b64decode(media.sha256_base64, validate=True)
         except Exception:
             try:
@@ -721,23 +606,17 @@ class WhatsAppAgentChannel(BaseChannel):
         digest = hashlib.sha256(message.wamid.encode("utf-8")).hexdigest()[:12]
         return get_media_dir(self.name) / f"{name}-{digest}{suffix}"
 
-    # ------------------------------------------------------------------
-    # Outbound
-    # ------------------------------------------------------------------
 
     def _recipient(self) -> str:
-        """Return the creator identifier the API accepts in ``to``."""
         if self._state.creator_id:
             return self._state.creator_id
         return ""
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Deliver one outbound message, chunked to the API text limit."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
             return
-        # ChannelManager already applies the progress/tool-hint opt-in policy.
 
         to = self._recipient()
         if not to:
@@ -745,7 +624,6 @@ class WhatsAppAgentChannel(BaseChannel):
                 "No creator identifier is known yet; wait for an inbound message."
             )
 
-        # The reply implicitly clears the typing indicator.
         await self._stop_typing()
 
         quote = msg.metadata.get("message_id") or msg.metadata.get("origin_message_id")
@@ -755,8 +633,6 @@ class WhatsAppAgentChannel(BaseChannel):
         key = id(msg)
         pending = self._pending_sends.get(key)
         if pending is None:
-            # The manager keeps this exact envelope alive while retrying. A
-            # weak reference also releases progress when retries are exhausted.
             pending = _PendingSend(ref(msg, lambda _: self._pending_sends.pop(key, None)))
             self._pending_sends[key] = pending
         try:
@@ -776,8 +652,6 @@ class WhatsAppAgentChannel(BaseChannel):
             raise
         except Exception as exc:
             if isinstance(exc, ChannelNotReadyError) and pending.next_part:
-                # The scheduled outbox can only replay a wholly unsent result.
-                # A reconnect after partial delivery must not resend earlier parts.
                 raise RuntimeError("WhatsApp Agent connection closed after partial delivery") from exc
             if not self.should_retry_send_error(exc):
                 self._pending_sends.pop(key, None)
@@ -793,7 +667,7 @@ class WhatsAppAgentChannel(BaseChannel):
             "text": {"body": body},
         }
         if reply_to:
-            # Inbound quotes use ``id``; outbound quoting uses ``message_id``.
+            # Inbound quote context uses id, but the send endpoint requires message_id.
             payload["context"] = {"message_id": reply_to}
         response = await self._request_ok(
             "POST", "/messages", method_key="messages", json_body=payload
@@ -801,7 +675,6 @@ class WhatsAppAgentChannel(BaseChannel):
         self._remember_sent(response)
 
     def _remember_sent(self, response: Any) -> None:
-        """Record the outbound wamid that later receipts refer to."""
         if not isinstance(response, dict):
             return
         body = cast(dict[str, Any], response)
@@ -816,7 +689,6 @@ class WhatsAppAgentChannel(BaseChannel):
             self._state.note_status(wamid, "sent")
 
     async def _send_media(self, to: str, media_path: str) -> None:
-        """Upload a local file and send it as the matching message type."""
         path = Path(media_path).expanduser()
         if not path.is_file():
             self.logger.warning("Skipping missing WhatsApp Agent media: {}", media_path)
@@ -824,11 +696,9 @@ class WhatsAppAgentChannel(BaseChannel):
         size = path.stat().st_size
         mime_type = self._detect_mime(path)
         if mime_type not in ACCEPTED_UPLOAD_MIME:
-            # Keep the upload MIME and the message kind consistent: formats
-            # outside the platform's list can only be generic documents.
             mime_type = "application/octet-stream"
         kind = outbound_kind_for_mime(mime_type)
-        limit = min(media_limit_for(mime_type, kind), self.config.max_media_mb * 1024 * 1024)
+        limit = min(media_limit_for(kind), self.config.max_media_mb * 1024 * 1024)
         if size > limit:
             self.logger.error(
                 "Skipping {} ({} bytes) for {}: exceeds the {}-byte limit",
@@ -839,21 +709,14 @@ class WhatsAppAgentChannel(BaseChannel):
             )
             return
         media_id = await self._upload_media(path, mime_type)
-        if kind == "sticker":
-            # Stickers reject captions and extra payload objects.
-            media_object: dict[str, Any] = {"id": media_id}
-        elif kind == "document":
-            media_object = {"id": media_id, "filename": path.name}
-        elif kind == "audio":
-            media_object = {"id": media_id}
-        else:
-            media_object = {"id": media_id}
+        media_object = {"id": media_id}
+        if kind == "document":
+            media_object["filename"] = path.name
         payload = {
             "messaging_product": "whatsapp",
             "to": to,
             "type": kind,
-            # Only the object matching ``type`` is sent, but the others are
-            # still validated, so no extra payload objects are included.
+            # WhatsApp validates even unused media objects, not just the one selected by type.
             kind: media_object,
         }
         response = await self._request_ok(
@@ -891,9 +754,7 @@ class WhatsAppAgentChannel(BaseChannel):
 
 
 __all__ = [
-    "AUTH_FAILURE_MESSAGE",
     "CREATOR_CHAT_ID",
     "WhatsAppAgentChannel",
     "WhatsAppAgentConfig",
-    "token_fingerprint",
 ]

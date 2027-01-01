@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
 import { Input } from "@/components/ui/input";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 
 const PRESETS = [900, 1800, 3600, 21600, 43200, 86400];
 
@@ -53,29 +54,33 @@ export function ShellRuntimeControl({
           if (next !== "custom") onChange(next);
         }}
       />
-      {custom ? <div className="relative">
-        <Input {...controlProps} aria-label={t("settings.runtimeConfig.commandRuntime.customLabel")}
-          aria-describedby={describedBy} type="number" inputMode="numeric"
-          min={1} max={maximum} step={1} autoComplete="off" value={value === "0" ? "" : value}
-          className="h-9 rounded-full pr-12 text-[13px] aria-[invalid=true]:border-destructive [&::-webkit-inner-spin-button]:appearance-none"
-          onChange={(event) => {
-            const next = event.target.value;
-            const seconds = Number(next);
-            if (next !== "" && (!Number.isSafeInteger(seconds) || seconds < 1
-              || (maximum !== undefined && seconds > maximum))) {
-              onReject(maximum === undefined ? t("settings.runtimeConfig.numberError")
-                : t("settings.runtimeConfig.commandRuntime.rangeError", { max: maximum.toLocaleString(i18n.language) }));
-              return;
-            }
-            setCustomSelected(true);
-            onChange(next);
-          }} />
-        <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted-foreground">{unit}</span>
-      </div> : null}
+      <AnimatedPresencePanel open={custom}>
+        <div className="relative">
+          <Input {...controlProps} aria-label={t("settings.runtimeConfig.commandRuntime.customLabel")}
+            aria-describedby={describedBy} type="number" inputMode="numeric"
+            min={1} max={maximum} step={1} autoComplete="off" value={value === "0" ? "" : value}
+            className="h-9 rounded-full pr-12 text-[13px] aria-[invalid=true]:border-destructive [&::-webkit-inner-spin-button]:appearance-none"
+            onChange={(event) => {
+              const next = event.target.value;
+              const seconds = Number(next);
+              if (next !== "" && (!Number.isSafeInteger(seconds) || seconds < 1
+                || (maximum !== undefined && seconds > maximum))) {
+                onReject(maximum === undefined ? t("settings.runtimeConfig.numberError")
+                  : t("settings.runtimeConfig.commandRuntime.rangeError", { max: maximum.toLocaleString(i18n.language) }));
+                return;
+              }
+              setCustomSelected(true);
+              onChange(next);
+            }} />
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-muted-foreground">{unit}</span>
+        </div>
+      </AnimatedPresencePanel>
       {maximum !== undefined ? <p id={limitId} className="text-[12px] leading-4 text-muted-foreground">
         {t("settings.runtimeConfig.commandRuntime.limit", { duration: formatDuration(maximum, i18n.language) })}
       </p> : null}
-      {error ? <p id={error.id} role="alert" className="text-[12px] leading-4 text-destructive">{error.message}</p> : null}
+      <AnimatedPresencePanel open={Boolean(error)}>
+        {error ? <p id={error.id} role="alert" className="text-[12px] leading-4 text-destructive">{error.message}</p> : null}
+      </AnimatedPresencePanel>
     </div>
   );
 }

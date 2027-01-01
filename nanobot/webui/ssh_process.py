@@ -1,12 +1,10 @@
-"""Shared SSH errors and owned subprocess shutdown."""
-
 from __future__ import annotations
 
 import asyncio
 
 
 class RemoteError(Exception):
-    """A stable, non-secret error code for the connection UI."""
+    pass
 
 
 def ssh_error(stderr: bytes) -> str:

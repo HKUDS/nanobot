@@ -1,9 +1,11 @@
 import "@testing-library/jest-dom/vitest";
+import { MotionGlobalConfig } from "motion/react";
 import { beforeAll, beforeEach } from "vitest";
 
-import i18n, { initializeI18n, loadAllLocaleResources } from "@/i18n";
+import i18n, { initializeI18n, loadLocaleResources } from "@/i18n";
+import { normalizeLocale } from "@/i18n/config";
 
-// The DOM test environment does not implement pointer capture used by Radix Select.
+// Radix Select uses pointer capture, which happy-dom lacks.
 if (!HTMLElement.prototype.hasPointerCapture) {
   HTMLElement.prototype.hasPointerCapture = () => false;
   HTMLElement.prototype.setPointerCapture = () => {};
@@ -12,8 +14,11 @@ if (!HTMLElement.prototype.hasPointerCapture) {
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};
 }
+MotionGlobalConfig.skipAnimations = true;
+if (!Element.prototype.getAnimations) {
+  Element.prototype.getAnimations = () => [];
+}
 
-// happy-dom does not load fonts; text measurements can run immediately.
 Object.defineProperty(document, "fonts", {
   value: { ready: Promise.resolve() },
   configurable: true,
@@ -56,7 +61,6 @@ if (typeof window !== "undefined" && typeof localStorage.setItem !== "function")
   });
 }
 
-// happy-dom doesn't ship with ``crypto.randomUUID``; shim a tiny v4-ish helper.
 if (!("randomUUID" in globalThis.crypto)) {
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     value: () =>
@@ -69,9 +73,19 @@ if (!("randomUUID" in globalThis.crypto)) {
   });
 }
 
+const originalChangeLanguage = i18n.changeLanguage.bind(i18n);
+i18n.changeLanguage = (async (
+  lng?: string,
+  callback?: Parameters<typeof i18n.changeLanguage>[1],
+) => {
+  if (lng) {
+    await loadLocaleResources(normalizeLocale(lng));
+  }
+  return originalChangeLanguage(lng, callback);
+}) as typeof i18n.changeLanguage;
+
 beforeAll(async () => {
   await initializeI18n();
-  await loadAllLocaleResources();
 });
 
 beforeEach(async () => {

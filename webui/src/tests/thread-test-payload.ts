@@ -4,9 +4,6 @@ import type {
   WebuiThreadPersistedPayload,
 } from "@/lib/types";
 
-// UI-focused tests can describe their expected rows compactly here, but this
-// builder always feeds the application the canonical event protocol. The HTTP
-// boundary separately verifies that message-projected payloads are rejected.
 type MessageFixturePayload = Omit<
   Partial<WebuiThreadPersistedPayload>,
   "events" | "projection"
@@ -65,6 +62,7 @@ function messageEvents(message: UIMessage): ThreadProjectionEvent[] {
   if (message.kind === "compaction" && message.compaction) {
     return [{
       event: "context_compaction",
+      reason: message.compaction.reason,
       ...base,
       compaction_id: message.compaction.id,
       phase: message.compaction.phase,
@@ -115,11 +113,17 @@ function messageEvents(message: UIMessage): ThreadProjectionEvent[] {
       ...eventBase(message, ":reasoning-end"),
     });
   }
+  const media = message.media?.map((attachment) => {
+    if (attachment.url === undefined) {
+      throw new Error("Assistant history media fixtures require a resolved URL");
+    }
+    return { ...attachment, url: attachment.url };
+  });
   events.push({
     event: "message",
     ...base,
     text: message.content,
-    ...(message.media?.length ? { media_urls: message.media } : {}),
+    ...(media?.length ? { media_urls: media } : {}),
     ...(message.latencyMs !== undefined ? { latency_ms: message.latencyMs } : {}),
   });
   const completion = completionEvent(message);
@@ -128,27 +132,36 @@ function messageEvents(message: UIMessage): ThreadProjectionEvent[] {
 }
 
 export function canonicalThreadPayload(
+  payload: WebuiThreadPersistedPayload | MessageFixturePayload,
+): WebuiThreadPersistedPayload;
+export function canonicalThreadPayload(
+  payload: WebuiThreadPersistedPayload | MessageFixturePayload | null,
+): WebuiThreadPersistedPayload | null;
+export function canonicalThreadPayload(
   payload: WebuiThreadPersistedPayload | MessageFixturePayload | null,
 ): WebuiThreadPersistedPayload | null {
   if (payload === null || "events" in payload) return payload;
-  const events = payload.messages.flatMap(messageEvents);
-  const boundary = payload.fork_boundary_message_count;
+  const { messages, fork_boundary_message_count: boundary, ...rest } = payload;
+  const events = messages.flatMap(messageEvents);
   const forkBoundaryEventIndex = typeof boundary === "number"
-    ? payload.messages.slice(0, boundary).flatMap(messageEvents).length
+    ? messages.slice(0, boundary).flatMap(messageEvents).length
     : undefined;
-  const rest = { ...payload } as Record<string, unknown>;
-  delete rest.messages;
-  delete rest.fork_boundary_message_count;
-  const canonical = payload as unknown as Record<string, unknown>;
-  delete canonical.messages;
-  delete canonical.fork_boundary_message_count;
-  Object.assign(canonical, {
+  const completedTurnIds = rest.completed_turn_ids ?? (
+    rest.has_pending_tool_calls === true
+      ? []
+      : Array.from(new Set(messages.flatMap((message) => (
+          message.role === "assistant" && message.turnId && message.turnId !== rest.active_turn_id
+            ? [message.turnId]
+            : []
+        ))))
+  );
+  return {
     ...rest,
+    completed_turn_ids: completedTurnIds,
     projection: "events",
     events,
     ...(forkBoundaryEventIndex !== undefined
       ? { fork_boundary_event_index: forkBoundaryEventIndex }
       : {}),
-  });
-  return payload as unknown as WebuiThreadPersistedPayload;
+  };
 }

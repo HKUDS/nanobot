@@ -1,5 +1,3 @@
-"""Directory metadata for the authenticated WebUI project selector."""
-
 from __future__ import annotations
 
 import heapq
@@ -12,12 +10,50 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
+from platformdirs import user_desktop_path
+
 from nanobot.security.workspace_access import WorkspaceScopeError
 
 
 class ProjectDirectory(TypedDict):
     name: str
     path: str
+
+
+class WindowsDrive(ProjectDirectory):
+    fixed: bool
+
+
+class WorkspaceLocations(TypedDict):
+    home: str
+    desktop: str | None
+    drives: list[WindowsDrive]
+
+
+def workspace_locations() -> WorkspaceLocations:
+    home = Path.home()
+    desktop = None
+    try:
+        candidate = user_desktop_path()
+        if candidate != home and candidate.is_dir():
+            desktop = str(candidate)
+    except (OSError, RuntimeError):
+        pass
+    drives: list[WindowsDrive] = []
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        mask = kernel.GetLogicalDrives()
+        for i in range(26):
+            if not mask & (1 << i):
+                continue
+            root = f"{chr(65 + i)}:\\"
+            fixed = kernel.GetDriveTypeW(root) == 3
+            label = ctypes.create_unicode_buffer(261)
+            named = fixed and kernel.GetVolumeInformationW(root, label, len(label), None, None, None, None, 0)
+            drives.append({"path": root, "name": label.value if named else "", "fixed": fixed})
+    return {"home": str(home), "desktop": desktop, "drives": drives}
 
 
 class WorkspaceDirectories(TypedDict):
@@ -34,12 +70,6 @@ def browse_workspace_directories(
     raw_path: str, *, default_workspace: Path, query: str = "", show_hidden: bool = False,
     allow_partial: bool = False,
 ) -> WorkspaceDirectories:
-    """List directories for project selection, independently of agent tool access.
-
-    The caller must authorize project selection. This capability discloses
-    directory names under a user-selected root; it never reads file contents or
-    changes the selected project or its read/write permissions.
-    """
     if "\0" in raw_path:
         raise WorkspaceScopeError("path contains invalid characters")
     path = Path(raw_path).expanduser() if raw_path else default_workspace

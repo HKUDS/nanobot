@@ -1,5 +1,3 @@
-"""Helpers for runtime model preset selection."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -12,6 +10,12 @@ from nanobot.providers.factory import ProviderSnapshot, build_provider_snapshot
 
 PresetSnapshotLoader = Callable[[str], ProviderSnapshot]
 PresetCatalogLoader = Callable[[], Mapping[str, ModelPresetConfig]]
+
+
+class UnknownModelPresetError(KeyError):
+    def __init__(self, name: str, available: Mapping[str, ModelPresetConfig]) -> None:
+        self.name = name
+        super().__init__(f"model_preset {name!r} not found. Available: {', '.join(available) or '(none)'}")
 
 
 def default_selection_signature(
@@ -28,7 +32,6 @@ def configured_model_presets(config: Config) -> dict[str, ModelPresetConfig]:
 def load_model_preset_catalog(
     config_path: Path | None = None,
 ) -> dict[str, ModelPresetConfig]:
-    """Load the current preset catalog from the configured file."""
     from nanobot.config.loader import load_config, resolve_config_env_vars
 
     return configured_model_presets(
@@ -58,7 +61,7 @@ def build_static_preset_snapshot(
         model=preset.model,
         context_window_tokens=preset.context_window_tokens,
         signature=("model_preset", name, preset.model_dump_json()),
-        generation=preset.to_generation_settings(),
+        generation=preset.to_generation_settings(provider.provider_name if preset.provider == "auto" else preset.provider),
         model_preset=name,
     )
 
@@ -84,4 +87,4 @@ def normalize_preset_name(name: str | None, presets: dict[str, ModelPresetConfig
     matches = [candidate for candidate in presets if candidate.casefold() == name.casefold()]
     if len(matches) == 1:
         return matches[0]
-    raise KeyError(f"model_preset {name!r} not found. Available: {', '.join(presets) or '(none)'}")
+    raise UnknownModelPresetError(name, presets)

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
-import { fetchSubagentThread } from "@/lib/api";
+import { fetchSubagentThread, fetchSubagentThreadTraceDetail } from "@/lib/api";
+import { isActiveSubagentTask } from "@/lib/subagent-tasks";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
-import type { SubagentTaskSnapshot, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
+import type { SubagentTaskSnapshot, ThreadProjectionEvent, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
+
+const LIVE_POLL_INTERVAL_MS = 1500;
 
 export function useSubagentThread({ token, sessionKey, task, historyEnabled }: {
   token: string;
@@ -12,49 +15,84 @@ export function useSubagentThread({ token, sessionKey, task, historyEnabled }: {
   task: SubagentTaskSnapshot;
   historyEnabled: boolean;
 }) {
-  const pageVisible = usePageVisibility();
+  const visible = usePageVisibility() && historyEnabled;
   const [thread, setThread] = useState<WebuiThreadPersistedPayload | null>(null);
-  const [failed, setFailed] = useState(false);
-  const refreshRef = useRef<(() => void) | null>(null);
-  const taskId = task.task_id;
+  const [expandedDetails, setExpandedDetails] = useState<Record<string, ThreadProjectionEvent[]>>({});
+  const [error, setError] = useState<string | null>(null);
+  const refreshRef = useRef<() => void>();
+  const retry = useCallback(() => { void refreshRef.current?.(); }, []);
+  const detailRequests = useRef(new Map<string, Promise<void>>());
+  const { task_id: taskId, task_description, created_at, result, completed_at } = task;
+  const polling = visible && isActiveSubagentTask(task);
 
   useEffect(() => {
-    if (!historyEnabled || !pageVisible) return;
-    let cancelled = false;
+    if (!visible) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     let refreshing = false;
     let pending = false;
-    const controller = new AbortController();
-    const refresh = async () => {
+    refreshRef.current = async () => {
       if (refreshing) { pending = true; return; }
       refreshing = true;
-      try {
-        const payload = await fetchSubagentThread(token, sessionKey, taskId, controller.signal);
-        if (!cancelled) { setThread(payload); setFailed(false); }
-      } catch {
-        if (!cancelled) setFailed(true);
-      } finally {
-        refreshing = false;
-        if (pending && !cancelled) { pending = false; void refresh(); }
-      }
+      do {
+        pending = false;
+        setError(null);
+        try {
+          const payload = await fetchSubagentThread(token, sessionKey, taskId, signal);
+          if (!signal.aborted) setThread(payload);
+        } catch (reason) {
+          if (!signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+        }
+      } while (!signal.aborted && pending);
+      refreshing = false;
     };
-    refreshRef.current = () => { void refresh(); };
-    return () => { cancelled = true; refreshRef.current = null; controller.abort(); };
-  }, [historyEnabled, pageVisible, sessionKey, taskId, token]);
+    return () => { refreshRef.current = undefined; controller.abort(); };
+  }, [visible, sessionKey, taskId, token]);
 
-  // Task revisions already arrive through the owning chat's event stream.
+  useEffect(() => { retry(); }, [retry, visible, sessionKey, taskId, task.revision, token]);
   useEffect(() => {
-    refreshRef.current?.();
-  }, [historyEnabled, pageVisible, sessionKey, taskId, task.revision, token]);
+    if (!polling) return;
+    const timer = window.setInterval(retry, LIVE_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [polling, retry, sessionKey, taskId]);
+
+  useEffect(() => {
+    detailRequests.current = new Map();
+    setExpandedDetails({});
+  }, [sessionKey, taskId]);
+
+  const loadTraceDetails = useCallback(async (refs: string[]) => {
+    if (!historyEnabled || !refs.length) return;
+    const requests = detailRequests.current;
+    await Promise.all(refs.map(ref => {
+      const existing = requests.get(ref);
+      if (existing) return existing;
+      const request = fetchSubagentThreadTraceDetail(token, sessionKey, taskId, ref).then(({ events }) => {
+        if (requests === detailRequests.current) setExpandedDetails(prev => prev[ref] === events ? prev : { ...prev, [ref]: events });
+      }).finally(() => requests.delete(ref));
+      requests.set(ref, request);
+      return request;
+    }));
+  }, [historyEnabled, sessionKey, taskId, token]);
 
   const messages = useMemo(() => {
-    if (historyEnabled) return thread ? projectWebuiThreadMessages(projectThreadEvents(thread.events)) : [];
-    // Protocol 1 hosts without history still expose a task description and result.
-    const summary: UIMessage[] = [{ id: `${taskId}-description`, role: "user", content: task.task_description, createdAt: task.created_at * 1000 }];
-    if (task.result) summary.push({ id: `${taskId}-result`, role: "assistant", content: task.result,
-      createdAt: (task.completed_at ?? task.created_at) * 1000 });
-    return summary;
-  }, [historyEnabled, taskId, task.task_description, task.created_at, task.completed_at, task.result, thread]);
+    if (!historyEnabled) {
+      const summary: UIMessage[] = [{ id: `${taskId}-description`, role: "user", content: task_description, createdAt: created_at * 1000 }];
+      if (result) summary.push({ id: `${taskId}-result`, role: "assistant", content: result, createdAt: (completed_at ?? created_at) * 1000 });
+      return summary;
+    }
+    if (!thread) return [];
+    const rows = projectThreadEvents(thread.events);
+    if (!Object.keys(expandedDetails).length) return projectWebuiThreadMessages(rows);
+    return projectWebuiThreadMessages(rows.flatMap(row => {
+      const ref = row.traceDetail?.ref;
+      const events = ref && expandedDetails[ref];
+      return events ? projectThreadEvents(events).map((replacement, idx) => ({
+        ...replacement, id: `detail:${ref}:${idx}`, activitySegmentId: row.activitySegmentId,
+      })) : [row];
+    }));
+  }, [expandedDetails, historyEnabled, taskId, task_description, created_at, completed_at, result, thread]);
 
-  const retry = useCallback(() => refreshRef.current?.(), []);
-  return { messages, failed, loading: historyEnabled && thread === null, activeTurnId: thread?.active_turn_id, retry };
+  const loading = historyEnabled && thread === null && error === null;
+  return { messages, loading, error, activeTurnId: thread?.active_turn_id, retry, thread, loadTraceDetails };
 }

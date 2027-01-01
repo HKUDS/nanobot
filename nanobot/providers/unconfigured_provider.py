@@ -1,5 +1,3 @@
-"""Provider used while an application is waiting for model setup."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -8,8 +6,6 @@ from nanobot.providers.base import LLMProvider, LLMResponse
 
 
 class UnconfiguredProvider(LLMProvider):
-    """Keep the runtime available before a model is configured."""
-
     def __init__(self, default_model: str) -> None:
         super().__init__(provider_name="unconfigured")
         self._default_model = default_model

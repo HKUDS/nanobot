@@ -1,0 +1,92 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Slack iestatīšanu",
+    "officialLabel": "Atvērt Slack lietotnes",
+    "actions": {
+      "slack-manifest": "Kopēt lietotnes manifestu"
+    },
+    "fields": {
+      "appToken": {
+        "label": "Lietotnes marķieris",
+        "placeholder": "xapp-..."
+      },
+      "botToken": {
+        "label": "Bota marķieris",
+        "placeholder": "xoxb-..."
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "mode": {
+        "label": "Savienojuma režīms",
+        "choices": {
+          "socket": "Socket Mode"
+        }
+      },
+      "webhookPath": {
+        "label": "Webhook ceļš"
+      },
+      "replyInThread": {
+        "label": "Atbildes pavedienos",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "reactEmoji": {
+        "label": "Izlasīšanas emocijzīme"
+      },
+      "doneEmoji": {
+        "label": "Pabeigšanas emocijzīme"
+      },
+      "includeThreadContext": {
+        "label": "Pavediena konteksts",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "threadContextLimit": {
+        "label": "Konteksta limits"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji"
+      },
+      "groupAllowFrom": {
+        "label": "Atļautie kanāli"
+      },
+      "groupRequireMention": {
+        "label": "Pieprasīt pieminēšanu kanālā",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "dm_enabled": {
+        "label": "Iespējot tiešos ziņojumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "dm_policy": {
+        "label": "Piekļuve tiešajiem ziņojumiem",
+        "choices": {
+          "allowlist": "Atļauto saraksts",
+          "open": "Atvērta"
+        }
+      },
+      "dm_allowFrom": {
+        "label": "Atļautie tiešo ziņojumu lietotāji"
+      },
+      "useProxy": {
+        "label": "Izmantot starpniekserveri"
+      }
+    }
+  }
+}

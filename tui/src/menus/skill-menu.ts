@@ -1,6 +1,7 @@
 import { type BoxRenderable, type CliRenderer } from "@opentui/core"
 
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 import type { SkillCandidate } from "../client"
 
 export interface SkillQuery {
@@ -44,13 +45,20 @@ export class SkillMenu {
   private readonly picker: PickerMenu<SkillCandidate>
   private items: SkillCandidate[] = []
 
-  constructor(renderer: CliRenderer, theme: PickerMenuTheme) {
+  constructor(
+    renderer: CliRenderer,
+    theme: PickerMenuTheme,
+    onSelect?: (candidate: SkillCandidate) => void,
+  ) {
+    const copy = menuCopy(terminalLocale())
     this.picker = new PickerMenu(renderer, theme, {
       id: "nanobot-tui-skill-menu",
       key: (item) => item.name,
       searchText: (item) => `${item.name} ${item.description}`,
       render: (item) => `$${item.name}  ${item.description.replace(/\s+/gu, " ")}`,
-      emptyText: "No matching skills",
+      emptyText: copy.noMatchingSkills,
+      pageText: copy.page,
+      onSelect,
     })
     this.root = this.picker.root
   }

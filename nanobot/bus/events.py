@@ -1,7 +1,6 @@
-"""Event types for the message bus."""
-
+import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from nanobot.bus.delivery import DeliveryRequest
@@ -9,45 +8,46 @@ from nanobot.bus.delivery import DeliveryRequest
 if TYPE_CHECKING:
     from nanobot.events import AgentEvent
 
-# Optional ``OutboundMessage.metadata`` key for structured, channel-agnostic UI
-# payloads. Value is JSON-serializable with at least ``kind``; rich clients may
-# render it and other channels may ignore unknown keys.
-OUTBOUND_META_AGENT_UI = "_agent_ui"
-
-# Internal-only inbound metadata minted by trusted transports and runtime
-# services. Never accept these keys verbatim from an untrusted client.
 INBOUND_META_RUNTIME_CONTROL = "_runtime_control"
 INBOUND_META_USER_SHELL = "_user_shell"
+INBOUND_META_MODEL_OPTIONS = "_model_options"
+INBOUND_META_MODEL_CONTROL = "_model_control"
+INBOUND_META_TRIGGER_CONTROL = "_trigger_control"
+INBOUND_META_INPUT_ID = "_input_id"
 RUNTIME_CONTROL_SESSION_DISCARD = "session_discard"
 
-# Transport-provided turn correlation; the persisted spelling is retained for clients.
 INBOUND_META_TURN_ID = "webui_turn_id"
+INBOUND_META_LOCAL_MEDIA = "local_media_paths"
+INBOUND_META_MESSAGE_SOURCE = "_webui_message_source"
+INBOUND_META_RESTART_CONTROL = "_webui_restart_control"
 
 
 @dataclass
 class InboundMessage:
-    """Message received from a chat channel."""
-
-    channel: str  # telegram, discord, slack, whatsapp
-    sender_id: str  # User identifier
-    chat_id: str  # Chat/channel identifier
-    content: str  # Message text
-    timestamp: datetime = field(default_factory=datetime.now)
-    media: list[str] = field(default_factory=list)  # Media paths or URLs
-    metadata: dict[str, Any] = field(default_factory=dict)  # Channel-specific data
-    session_key_override: str | None = None  # Optional override for thread-scoped sessions
+    channel: str
+    sender_id: str
+    chat_id: str
+    content: str
+    timestamp: datetime = field(default_factory=lambda: datetime.now(UTC).astimezone())
+    media: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+    session_key_override: str | None = None
     require_existing_session: bool = False
     input_role: Literal["user", "system"] | None = None
-    session_generation: str | None = None  # Trusted identity assigned at session admission
+    session_generation: str | None = None
+
+    def __post_init__(self) -> None:
+        raw = self.metadata.get("message_id")
+        if raw is not None and not isinstance(raw, str):
+            message_id = str(raw) if isinstance(raw, int) and not isinstance(raw, bool) else None
+            self.metadata = {**self.metadata, "message_id": message_id}
 
     @property
     def session_key(self) -> str:
-        """Unique key for session identification."""
         return self.session_key_override or f"{self.channel}:{self.chat_id}"
 
     @property
     def is_user_input(self) -> bool:
-        """Whether this message should enter the conversation as user input."""
         if self.input_role is not None:
             return self.input_role == "user"
         return self.channel != "system"
@@ -55,13 +55,6 @@ class InboundMessage:
 
 @dataclass
 class OutboundMessage:
-    """Message to send to a chat channel.
-
-    ``event`` carries internal runtime/UI semantics. ``metadata`` is reserved
-    for channel routing context (``message_id``, thread ids, etc.) and optional
-    ``OUTBOUND_META_AGENT_UI`` blobs for rich clients.
-    """
-
     channel: str
     chat_id: str
     content: str
@@ -72,3 +65,8 @@ class OutboundMessage:
     event: "AgentEvent | None" = None
     delivery: DeliveryRequest | None = None
     delivery_id: str | None = None
+    sent: asyncio.Future[None] | None = field(default=None, repr=False, compare=False)
+
+    def confirm_sent(self) -> None:
+        if self.sent is not None and not self.sent.done():
+            self.sent.set_result(None)

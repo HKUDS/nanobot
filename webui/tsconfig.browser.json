@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.build.json",
-  "include": ["browser", "playwright.config.ts"],
+  "include": ["browser", "playwright.config.ts", "src/virtual-modules.d.ts"],
   "exclude": []
 }

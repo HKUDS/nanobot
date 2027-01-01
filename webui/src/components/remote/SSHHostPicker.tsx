@@ -9,7 +9,6 @@ type SSHHostPickerProps = Pick<SSHHostPickerViewProps,
   configFile: string;
 };
 
-/** One address field for both manual entry and existing SSH aliases. */
 export function SSHHostPicker({ configFile, suggestions = true, ...props }: SSHHostPickerProps) {
   const { t } = useTranslation();
   const { client } = useClient();
@@ -47,14 +46,12 @@ export function SSHHostPicker({ configFile, suggestions = true, ...props }: SSHH
     const unsubscribe = client.onStatus((status) => {
       if (status === "open" && !started) {
         started = true;
-        // Custom paths update quietly after typing; no separate "read config" flow.
         timer = setTimeout(() => { void load(file); }, file ? 300 : 0);
       }
     });
     return () => { mounted.current = false; requestId.current += 1; clearTimeout(timer); unsubscribe(); };
   }, [client, file, load, suggestions]);
 
-  // Never select cached suggestions belonging to a different config file.
   const data = suggestions && result?.file === file ? result.data : null;
   return <SSHHostPickerView {...props} suggestions={suggestions} customConfig={!!file}
     discovery={data} busy={busy} error={error} onRefresh={() => { void load(file); }} />;

@@ -1,8 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useEffect, type ReactNode } from "react";
+import { describe, expect, it } from "vitest";
 
-import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { NanobotClient } from "@/lib/nanobot-client";
 import type { InboundEvent, UIMessage } from "@/lib/types";
@@ -25,7 +24,7 @@ class TestSocket {
 const CHAT_ID = "replay-ownership";
 const TURN_ID = "running-turn";
 const INITIAL_MESSAGES: UIMessage[] = [
-  { id: "prompt", role: "user", content: "Read the fixtures", turnId: TURN_ID },
+  { id: "prompt", role: "user", content: "Read the fixtures", turnId: TURN_ID, createdAt: 1_700_000_000_000 },
 ];
 
 function toolMessage(callId: string): InboundEvent {
@@ -46,14 +45,27 @@ function Thread({ children }: { children?: ReactNode }) {
 
 function displayedCalls(): string[] {
   const messages: UIMessage[] = JSON.parse(screen.getByTestId("messages").textContent!);
-  return messages.flatMap((message) => message.toolEvents?.map((event) => event.call_id) ?? []);
+  return messages.flatMap((message) => message.toolEvents?.map((event) => {
+    if (event.call_id === undefined) throw new Error("Expected a transcript tool call id");
+    return event.call_id;
+  }) ?? []);
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+function ChatObserver({
+  client,
+  chatId,
+  children,
+}: {
+  client: NanobotClient;
+  chatId: string;
+  children?: ReactNode;
+}) {
+  useEffect(() => client.onChat(chatId, () => {}), [client, chatId]);
+  return <>{children}</>;
+}
 
-describe("transcript replay with real task and stream subscriptions", () => {
-  it("retains transcript events while only the task observer is mounted", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ tasks: [] }))));
+describe("transcript replay with chat observer and stream subscriptions", () => {
+  it("retains transcript events while only the chat observer is mounted", async () => {
     const socket = new TestSocket();
     const client = new NanobotClient({
       url: "ws://test", reconnect: false,
@@ -63,8 +75,7 @@ describe("transcript replay with real task and stream subscriptions", () => {
     socket.open();
     const tree = (showThread: boolean) => (
       <ClientProvider client={client} token="test">
-        <SubagentTasksProvider client={client} sessionKey={`websocket:${CHAT_ID}`}
-          token="test" enabled liveEvents>{showThread && <Thread />}</SubagentTasksProvider>
+        <ChatObserver client={client} chatId={CHAT_ID}>{showThread && <Thread />}</ChatObserver>
       </ClientProvider>
     );
     const view = render(tree(false));
@@ -81,10 +92,9 @@ describe("transcript replay with real task and stream subscriptions", () => {
     }
   });
 
-  it.each(["tasks first", "transcript first"])(
+  it.each(["observer first", "transcript first"])(
     "retains queued tools when %s subscribes on topic return",
     async (order) => {
-      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ tasks: [] }))));
       const socket = new TestSocket();
       const client = new NanobotClient({
         url: "ws://test", reconnect: false,
@@ -98,13 +108,12 @@ describe("transcript replay with real task and stream subscriptions", () => {
       });
       socket.receive(toolMessage("while-away-b"));
       socket.receive(toolMessage("while-away-c"));
-      const tasks = (children?: ReactNode) => (
-        <SubagentTasksProvider client={client} sessionKey={`websocket:${CHAT_ID}`}
-          token="test" enabled liveEvents>{children}</SubagentTasksProvider>
+      const observer = (children?: ReactNode) => (
+        <ChatObserver client={client} chatId={CHAT_ID}>{children}</ChatObserver>
       );
       const view = render(
         <ClientProvider client={client} token="test">
-          {order === "tasks first" ? <Thread>{tasks()}</Thread> : tasks(<Thread />)}
+          {order === "observer first" ? <Thread>{observer()}</Thread> : observer(<Thread />)}
         </ClientProvider>,
       );
       try {

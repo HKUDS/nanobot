@@ -1,61 +1,89 @@
-import { useEffect, useState } from "react";
-import { Loader2, RotateCcw } from "lucide-react";
+import { forwardRef, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { HoverHint } from "@/components/ui/hover-hint";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { cn } from "@/lib/utils";
 
 interface ThreadHistoryStatusProps {
   loading: boolean;
   error: string | null;
-  pullDistance?: number;
+  exhausted?: boolean;
+  preview?: boolean;
+  placement?: "top" | "bottom";
+  operation?: "older" | "newer" | "jump" | "search" | null;
+  floating?: boolean;
   onRetry: () => void;
+  className?: string;
+  style?: CSSProperties;
 }
 
-export function ThreadHistoryStatus({ loading, error, onRetry, pullDistance = 0 }: ThreadHistoryStatusProps) {
+export const ThreadHistoryStatus = forwardRef<HTMLDivElement, ThreadHistoryStatusProps>(function ThreadHistoryStatus({
+  loading,
+  error,
+  exhausted = false,
+  preview = false,
+  placement = "top",
+  operation = null,
+  floating = false,
+  onRetry,
+  className,
+  style,
+}, ref) {
   const { t } = useTranslation();
-  const [showLoading, setShowLoading] = useState(false);
-
-  useEffect(() => {
-    if (!loading) {
-      setShowLoading(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setShowLoading(true), 180);
-    return () => window.clearTimeout(timer);
-  }, [loading]);
+  const state = loading ? "loading" : error ? "error" : exhausted ? "exhausted" : "ready";
+  const hidden = state === "ready" && !preview;
+  const loadingKey = operation === "newer"
+    ? "thread.history.loadingNewer"
+    : operation === "jump" || operation === "search"
+      ? "thread.history.jumping"
+      : "thread.history.loading";
+  const label = state === "ready"
+    ? undefined
+    : t(state === "error" ? "thread.history.retryLabel" : state === "loading" ? loadingKey : "thread.history.exhausted");
+  // Blocks adapted from loading.dev (MIT); see THIRD_PARTY_NOTICES.md.
+  const blocks = <span aria-hidden="true" className="thread-history-blocks">
+    {Array.from({ length: 9 }, (_, index) => <span key={index}
+      style={{ animationDelay: `${(index % 3 + Math.floor(index / 3) - 5) * 260}ms` }} />)}
+  </span>;
+  const hintSide = placement === "bottom" ? "top" : "bottom";
 
   return (
     <div
-      className="thread-message-row pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center"
-      style={{ height: 48 + pullDistance }}
+      ref={ref}
+      style={style}
+      className={cn(
+        "thread-history-status thread-message-row pointer-events-none absolute inset-x-0 flex items-center justify-center",
+        placement === "bottom" ? "bottom-0" : "top-0",
+        floating ? "z-20" : "z-10",
+        hidden && "invisible",
+        className,
+      )}
+      aria-hidden={hidden || undefined}
+      data-state={state}
+      data-placement={placement}
+      data-floating={floating ? "true" : undefined}
     >
       <div role="status" aria-live="polite" aria-atomic="true">
-        {(loading && showLoading) || pullDistance > 0 ? (
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-background/95 text-muted-foreground">
-            <Loader2
-              aria-hidden="true"
-              className={`h-4 w-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`}
-              style={!loading ? { transform: `rotate(${pullDistance * 6}deg)`, opacity: Math.min(1, pullDistance / 24) } : undefined}
-            />
-            {loading ? <span className="sr-only">{t("thread.history.loading")}</span> : null}
-          </div>
-        ) : !loading && error ? (
-          <div className="pointer-events-auto flex items-center gap-1 rounded-control bg-background/95 pl-3 text-xs text-muted-foreground">
-            <span>{t("thread.history.error")}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-11 w-11 shrink-0 p-0 sm:h-8 sm:w-8"
-              aria-label={t("thread.history.retry")}
-              title={t("thread.history.retry")}
-              onClick={onRetry}
-            >
-              <RotateCcw aria-hidden="true" className="h-4 w-4" />
-            </Button>
-          </div>
-        ) : null}
+        <BlurMorph contentKey={state}>
+          {state === "exhausted" ? (
+            <span className="text-xs">{label}</span>
+          ) : state === "ready" ? blocks : (
+            <HoverHint content={state === "error" ? error : label} side={hintSide}>
+              {loading ? (
+                <div tabIndex={0} aria-label={label} className="thread-history-control pointer-events-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {blocks}<span className="sr-only">{label}</span>
+                </div>
+              ) : (
+                <button type="button" aria-label={label} onClick={onRetry}
+                  className="thread-history-control pointer-events-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {blocks}<span className="sr-only">{label}</span>
+                </button>
+              )}
+            </HoverHint>
+          )}
+        </BlurMorph>
       </div>
     </div>
   );
-}
+});

@@ -1,5 +1,3 @@
-"""Matrix (Element) channel — inbound sync + outbound message/media delivery."""
-
 # pyright: reportMissingTypeStubs=false
 
 import asyncio
@@ -9,6 +7,7 @@ import mimetypes
 import re
 import sys
 import time
+from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +16,7 @@ from urllib.parse import quote, unquote, urlparse
 
 from pydantic import Field
 
+from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, RuntimeContextBlock
 from nanobot.security.workspace_policy import is_path_within
 
 try:
@@ -63,6 +63,9 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
+from nanobot.command.application import BUILTIN_COMMAND_SPECS
+from nanobot.command.router import normalize_command_text
+from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_data_dir, get_media_dir
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
@@ -70,7 +73,6 @@ from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
 TYPING_NOTICE_TIMEOUT_MS = 30_000
-# Must stay below TYPING_NOTICE_TIMEOUT_MS so the indicator doesn't expire mid-processing.
 TYPING_KEEPALIVE_INTERVAL_MS = 20_000
 MATRIX_HTML_FORMAT = "org.matrix.custom.html"
 _ATTACH_MARKER = "[attachment: {}]"
@@ -89,8 +91,6 @@ MatrixMediaEvent: TypeAlias = RoomMessageMedia | RoomEncryptedMedia
 
 
 class _MatrixCallbackRegistrar(Protocol):
-    """Runtime callback surface whose upstream stubs reject valid filtered handlers."""
-
     def add_event_callback(self, callback: Callable[..., Any], event_filter: Any) -> None: ...
     def add_to_device_callback(
         self,
@@ -101,7 +101,7 @@ class _MatrixCallbackRegistrar(Protocol):
 
 
 class _MediaTooLargeError(Exception):
-    """Raised when an inbound Matrix media download exceeds the configured cap."""
+    pass
 
 MATRIX_MARKDOWN = create_markdown(
     renderer=HTMLRenderer(escape=True, allow_harmful_protocols=("mxc://",)),
@@ -135,7 +135,6 @@ _MXC_PLACEHOLDER_SRC_RE = re.compile(
 
 
 def _filter_matrix_html_attribute(tag: str, attr: str, value: str) -> str | None:
-    """Filter attribute values to a safe Matrix-compatible subset."""
     if tag == "a" and attr == "href":
         return value if value.lower().startswith(("https://", "http://", "matrix:", "mailto:")) else None
     if tag == "img" and attr == "src":
@@ -193,17 +192,6 @@ def _unmask_mxc_image_sources(cleaned_html: str) -> str:
 
 @dataclass
 class _StreamBuf:
-    """
-    Represents a buffer for managing LLM response stream data.
-
-    :ivar text: Stores the text content of the buffer.
-    :type text: str
-    :ivar event_id: Identifier for the associated event. None indicates no
-        specific event association.
-    :type event_id: str | None
-    :ivar last_edit: Timestamp of the most recent edit to the buffer.
-    :type last_edit: float
-    """
     text: str = ""
     event_id: str | None = None
     last_edit: float = 0.0
@@ -211,14 +199,17 @@ class _StreamBuf:
 
 @dataclass(frozen=True)
 class _SasVerificationRequest:
-    """An allowed Element verification request awaiting SAS completion."""
-
     sender: str
     device_id: str
     timestamp_ms: int
 
+
+_LISTEN_BUFFER_MAX_MESSAGES = 30
+_LISTEN_BUFFER_MAX_CHARS = 6000
+_LISTEN_LINE_MAX_CHARS = 500
+
+
 def _render_markdown_html(text: str) -> str | None:
-    """Render markdown to sanitized HTML; returns None for plain text."""
     try:
         masked_text = _mask_mxc_markdown_image_sources(text)
         rendered = _mask_mxc_image_sources(cast(str, MATRIX_MARKDOWN(masked_text)))
@@ -227,7 +218,6 @@ def _render_markdown_html(text: str) -> str | None:
         return None
     if not formatted:
         return None
-    # Skip formatted_body for plain <p>text</p> to keep payload minimal.
     if formatted.startswith("<p>") and formatted.endswith("</p>"):
         inner = formatted[3:-4]
         if "<" not in inner and ">" not in inner:
@@ -240,24 +230,6 @@ def _build_matrix_text_content(
     event_id: str | None = None,
     thread_relates_to: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """
-    Constructs and returns a dictionary representing the matrix text content with optional
-    HTML formatting and reference to an existing event for replacement. This function is
-    primarily used to create content payloads compatible with the Matrix messaging protocol.
-
-    :param text: The plain text content to include in the message.
-    :type text: str
-    :param event_id: Optional ID of the event to replace. If provided, the function will
-        include information indicating that the message is a replacement of the specified
-        event.
-    :type event_id: str | None
-    :param thread_relates_to: Optional Matrix thread relation metadata. For edits this is
-        stored in ``m.new_content`` so the replacement remains in the same thread.
-    :type thread_relates_to: dict[str, object] | None
-    :return: A dictionary containing the matrix text content, potentially enriched with
-        HTML formatting and replacement metadata if applicable.
-    :rtype: dict[str, object]
-    """
     content: dict[str, object] = {"msgtype": "m.text", "body": text, "m.mentions": {}}
     if html := _render_markdown_html(text):
         content["format"] = MATRIX_HTML_FORMAT
@@ -273,6 +245,7 @@ def _build_matrix_text_content(
             "event_id": event_id,
         }
         if thread_relates_to:
+            # The outer relation targets the original event, not the thread root.
             new_content["m.relates_to"] = thread_relates_to
     elif thread_relates_to:
         content["m.relates_to"] = thread_relates_to
@@ -282,6 +255,9 @@ def _build_matrix_text_content(
 
 def _matrix_stream_key(chat_id: str, stream_id: str | None) -> str:
     return chat_id if stream_id is None else f"{chat_id}\0{stream_id}"
+
+
+MatrixGroupPolicy = Literal["open", "mention", "allowlist", "listen"]
 
 
 class MatrixConfig(Base):
@@ -299,19 +275,20 @@ class MatrixConfig(Base):
     max_media_bytes: int = 20 * 1024 * 1024
     max_concurrent_media_downloads: int = 2
     allow_from: list[str] = Field(default_factory=list)
-    group_policy: Literal["open", "mention", "allowlist"] = "open"
+    group_policy: MatrixGroupPolicy = "open"
     group_allow_from: list[str] = Field(default_factory=list)
     allow_room_mentions: bool = False
+    reply_to_message: bool = True
+    group_policy_overrides: dict[str, MatrixGroupPolicy] = Field(default_factory=dict)
     streaming: bool = False
-    proxy: str | None = None
+    use_proxy: bool = False
 
 
 class MatrixChannel(BaseChannel):
-    """Matrix (Element) channel using long-polling sync."""
-
     name = "matrix"
     display_name = "Matrix"
-    _STREAM_EDIT_INTERVAL = 2 # min seconds between edit_message_text calls
+    uses_shared_proxy = True
+    _STREAM_EDIT_INTERVAL = 2
     monotonic_time: Callable[[], float] = staticmethod(time.monotonic)
 
     @classmethod
@@ -323,12 +300,15 @@ class MatrixChannel(BaseChannel):
         config: Any,
         bus: MessageBus,
         *,
+        network: NetworkConfig | None = None,
         restrict_to_workspace: bool = False,
         workspace: str | Path | None = None,
     ):
         if isinstance(config, dict):
             config = MatrixConfig.model_validate(config)
-        super().__init__(config, bus)
+        super().__init__(config, bus, network=network)
+        self.config: MatrixConfig = config
+        self._proxy = self.network.resolve_proxy(self.config.use_proxy)
         self.client: AsyncClient | None = None
         self._sync_task: asyncio.Task[None] | None = None
         self._typing_tasks: dict[str, asyncio.Task[None]] = {}
@@ -341,13 +321,14 @@ class MatrixChannel(BaseChannel):
         self._stream_bufs: dict[str, _StreamBuf] = {}
         self._sas_verification_requests: dict[str, _SasVerificationRequest] = {}
         self._started_at_ms: int = 0
+        self._listen_buffers: dict[str, deque[str]] = {}
+        self._listen_dropped: dict[str, int] = {}
         self._media_download_semaphore = asyncio.Semaphore(
             max(1, int(self.config.max_concurrent_media_downloads))
         )
 
 
     async def start(self) -> None:
-        """Start Matrix client and begin sync loop."""
         self._running = True
         self._started_at_ms = int(time.time() * 1000)
         redirect_lib_logging("nio", level="WARNING")
@@ -356,17 +337,13 @@ class MatrixChannel(BaseChannel):
         self.store_path.mkdir(parents=True, exist_ok=True)
         self.session_path = self.store_path / "session.json"
 
-        # Replace ':' with '_' to produce a Windows-safe filename
         safe_store_name = self.config.user_id.replace(":", "_") + f"_{self.config.device_id}.db"
 
-        proxy = self.config.proxy.strip() if self.config.proxy else ""
-        if proxy and "://" not in proxy:
-            proxy = f"http://{proxy}"
         self.client = AsyncClient(
             homeserver=self.config.homeserver,
             user=self.config.user_id,
             store_path=str(self.store_path),
-            proxy=proxy or None,
+            proxy=self._proxy,
             config=AsyncClientConfig(
                 store_sync_tokens=True,
                 encryption_enabled=self.config.e2ee_enabled,
@@ -433,12 +410,10 @@ class MatrixChannel(BaseChannel):
         return self.client
 
     def _callback_registrar(self) -> _MatrixCallbackRegistrar:
-        # matrix-nio's callback annotations do not model filtered subtype or
-        # async handlers, although the runtime API supports both.
+        # matrix-nio accepts filtered subtype and async callbacks that its annotations reject.
         return cast(_MatrixCallbackRegistrar, self._require_client())
 
     async def stop(self) -> None:
-        """Stop the Matrix channel with graceful sync shutdown."""
         self._running = False
         for room_id in list(self._typing_tasks):
             await self._stop_typing_keepalive(room_id, clear_typing=False)
@@ -456,7 +431,6 @@ class MatrixChannel(BaseChannel):
             await self.client.close()
 
     def _write_session_to_disk(self, resp: LoginResponse) -> None:
-        """Save login session to disk for persistence across restarts."""
         session = {
             "access_token": resp.access_token,
             "device_id": resp.device_id,
@@ -469,13 +443,11 @@ class MatrixChannel(BaseChannel):
             self.logger.warning("Failed to save session: {}", e)
 
     def _is_workspace_path_allowed(self, path: Path) -> bool:
-        """Check path is inside workspace (when restriction enabled)."""
         if not self._restrict_to_workspace or not self._workspace:
             return True
         return is_path_within(path, self._workspace)
 
     def _collect_outbound_media_candidates(self, media: list[str]) -> list[Path]:
-        """Deduplicate and resolve outbound attachment paths."""
         seen: set[str] = set()
         candidates: list[Path] = []
         for raw in media:
@@ -497,7 +469,6 @@ class MatrixChannel(BaseChannel):
         *, filename: str, mime: str, size_bytes: int,
         mxc_url: str, encryption_info: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Build Matrix content payload for an uploaded file/image/audio/video."""
         prefix = mime.split("/")[0]
         msgtype = {"image": "m.image", "audio": "m.audio", "video": "m.video"}.get(prefix, "m.file")
         content: dict[str, Any] = {
@@ -518,7 +489,6 @@ class MatrixChannel(BaseChannel):
 
     async def _send_room_content(self, room_id: str,
                                  content: dict[str, Any]) -> None | RoomSendResponse | RoomSendError:
-        """Send m.room.message with E2EE options."""
         if not self.client:
             return None
         kwargs: dict[str, Any] = {"room_id": room_id, "message_type": "m.room.message", "content": content}
@@ -529,7 +499,6 @@ class MatrixChannel(BaseChannel):
         return response
 
     async def _resolve_server_upload_limit_bytes(self) -> int | None:
-        """Query homeserver upload limit once per channel lifecycle."""
         if self._server_upload_limit_checked:
             return self._server_upload_limit_bytes
         self._server_upload_limit_checked = True
@@ -547,7 +516,6 @@ class MatrixChannel(BaseChannel):
         return None
 
     async def _effective_media_limit_bytes(self) -> int:
-        """min(local config, server advertised) — 0 blocks all uploads."""
         local_limit = max(int(self.config.max_media_bytes), 0)
         server_limit = await self._resolve_server_upload_limit_bytes()
         if server_limit is None:
@@ -558,7 +526,6 @@ class MatrixChannel(BaseChannel):
         self, room_id: str, path: Path, limit_bytes: int,
         relates_to: dict[str, Any] | None = None,
     ) -> str | None:
-        """Upload one local file to Matrix and send it as a media message. Returns failure marker or None."""
         if not self.client:
             return _ATTACH_UPLOAD_FAILED.format(path.name or _DEFAULT_ATTACH_NAME)
 
@@ -616,7 +583,6 @@ class MatrixChannel(BaseChannel):
         return None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send outbound content; clear typing for non-progress messages."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -714,7 +680,6 @@ class MatrixChannel(BaseChannel):
                     raise RuntimeError(f"Matrix stream was not delivered: {response}")
                 buf.last_edit = now
                 if not buf.event_id:
-                    # we are editing the same message all the time, so only the first time the event id needs to be set
                     buf.event_id = cast(RoomSendResponse, response).event_id
             except Exception:
                 buf.text = previous_text
@@ -895,8 +860,6 @@ class MatrixChannel(BaseChannel):
                 self._sas_verification_requests.pop(transaction_id, None)
                 self.logger.info("Matrix SAS verification finished with {}", sender)
 
-        # Ready is deliberately ignored: this channel does not initiate verification.
-
     async def _handle_key_verification_event(
         self,
         event: KeyVerificationEvent | UnknownToDeviceEvent,
@@ -989,29 +952,22 @@ class MatrixChannel(BaseChannel):
         return is_auth or bool(getattr(response, "soft_logout", False))
 
     def _log_response_error(self, label: str, response: Any) -> None:
-        """Log Matrix response errors — auth errors at ERROR level, rest at WARNING."""
         is_fatal = self._is_fatal_auth_response(response)
         (self.logger.error if is_fatal else self.logger.warning)("{} failed: {}", label, response)
 
     async def _on_sync_error(self, response: SyncError) -> None:
         self._log_response_error("sync", response)
+        # nio can retry sync with invalid credentials every two seconds indefinitely (#1851).
         if self._is_fatal_auth_response(response):
-            # Auth errors won't recover by retry; stop the sync loop instead of
-            # spamming the homeserver every 2s (#1851).
             self.logger.error("Authentication failed irrecoverably; stopping sync loop")
             self._running = False
             if self.client:
                 with suppress(Exception):
                     self.client.stop_sync_forever()
 
-    async def _join_room_safe(self, room_id: str) -> bool:
-        """Join a room, sending a non-empty POST body.
-
-        nio's ``Api.join()`` produces a POST with no body. Some homeservers
-        (notably Continuwuity) reject empty bodies with ``M_BAD_JSON``.
-        Sending ``"{}"`` satisfies both strict and lenient servers.
-        """
+    async def _join_room_safe(self, room_id: str) -> None:
         client = self._require_client()
+        # Continuwuity rejects nio's empty join body with M_BAD_JSON but accepts {}.
         method, path = Api.join(client.access_token, room_id)
         try:
             resp = cast(
@@ -1024,22 +980,14 @@ class MatrixChannel(BaseChannel):
             self.logger.opt(exception=True).error(
                 "Matrix join request exception for room={}", room_id
             )
-            return False
+            return
         if isinstance(resp, JoinError):
             self.logger.error("Matrix auto-join failed for room={}: {}", room_id, resp)
-            return False
+            return
         self.logger.info("Matrix auto-join succeeded: {}", room_id)
-        return True
 
     async def _on_sync_invite_fallback(self, response: SyncResponse) -> None:
-        """Safety net: join pending invites that the event callback may have missed.
-
-        Some homeservers (e.g. Continuwuity) deliver each invite only once.
-        If ``_on_room_invite`` fires but the join fails, the sync token
-        advances and the invite is never re-delivered. This callback inspects
-        the same ``SyncResponse`` for pending invites and joins them, acting
-        as a fallback alongside the event-based callback.
-        """
+        # Continuwuity can stop delivering an invite after sync advances, even if joining failed.
         if not response.rooms or not response.rooms.invite:
             return
         for room_id, invite_info in response.rooms.invite.items():
@@ -1056,7 +1004,6 @@ class MatrixChannel(BaseChannel):
         self._log_response_error("send", response)
 
     async def _set_typing(self, room_id: str, typing: bool) -> None:
-        """Best-effort typing indicator update."""
         if not self.client:
             return
         with suppress(Exception):
@@ -1066,7 +1013,6 @@ class MatrixChannel(BaseChannel):
                 self.logger.debug("typing failed for {}: {}", room_id, response)
 
     async def _start_typing_keepalive(self, room_id: str) -> None:
-        """Start periodic typing refresh (spec-recommended keepalive)."""
         await self._stop_typing_keepalive(room_id, clear_typing=False)
         await self._set_typing(room_id, True)
         if not self._running:
@@ -1112,7 +1058,6 @@ class MatrixChannel(BaseChannel):
         return isinstance(count, int) and count <= 2
 
     def _is_bot_mentioned(self, event: RoomMessage) -> bool:
-        """Check m.mentions payload for bot mention."""
         source = getattr(event, "source", None)
         if not isinstance(source, dict):
             return False
@@ -1131,27 +1076,78 @@ class MatrixChannel(BaseChannel):
         )
 
     def _is_pre_startup_event(self, event: RoomMessage) -> bool:
-        """Skip events that landed in the timeline before this process started.
-
-        Matrix sync replays the room timeline on each startup/restart; without
-        this filter old messages would be re-handled as if they were fresh
-        (#3553).
-        """
+        # Initial sync replays room history after restart and can trigger duplicate replies (#3553).
         ts = getattr(event, "server_timestamp", None)
         return isinstance(ts, int) and ts < self._started_at_ms
 
+    def _buffer_listen_message(self, room_id: str, sender: str, content: str) -> None:
+        text = " ".join(str(content).split())[:_LISTEN_LINE_MAX_CHARS]
+        line = f"{sender}: {text}" if text else f"{sender}: [attachment]"
+        buffer = self._listen_buffers.setdefault(room_id, deque())
+        buffer.append(line)
+        total = sum(len(entry) for entry in buffer)
+        dropped = self._listen_dropped.get(room_id, 0)
+        while buffer and (
+            len(buffer) > _LISTEN_BUFFER_MAX_MESSAGES or total > _LISTEN_BUFFER_MAX_CHARS
+        ):
+            expired = buffer.popleft()
+            total -= len(expired)
+            dropped += 1
+        if dropped:
+            self._listen_dropped[room_id] = dropped
+
+    def _listen_context(self, room_id: str, content: str) -> list[RuntimeContextBlock] | None:
+        buffer = self._listen_buffers.get(room_id)
+        if not buffer:
+            return None
+        normalized = normalize_command_text(content)
+        parts = normalized.split(maxsplit=1)
+        command = next(
+            (spec for spec in BUILTIN_COMMAND_SPECS if parts and spec.command == parts[0].lower()),
+            None,
+        )
+        if command is not None and not (
+            command.lifecycle == "agent_turn"
+            or (
+                command.lifecycle == "agent_turn_with_args"
+                and normalized.lower().startswith(f"{command.command} ")
+                and bool(normalized[len(command.command):].strip())
+            )
+        ):
+            return None
+        dropped = self._listen_dropped.get(room_id, 0)
+        notice = f"[{dropped} earlier messages not shown]\n" if dropped else ""
+        return [
+            RuntimeContextBlock(
+                source="matrix_room_transcript",
+                content=(
+                    "Recent messages in this room not addressed to the bot "
+                    "(context; do not respond to these):\n" + notice + "\n".join(buffer)
+                ),
+            ),
+        ]
+
+    def _consume_listen_context(
+        self, room_id: str, content: str, context: list[RuntimeContextBlock] | None,
+    ) -> None:
+        if context or normalize_command_text(content).lower() == "/new":
+            self._listen_buffers.pop(room_id, None)
+            self._listen_dropped.pop(room_id, None)
+
+    def _effective_group_policy(self, room_id: str) -> MatrixGroupPolicy:
+        return self.config.group_policy_overrides.get(room_id, self.config.group_policy)
+
     def _should_process_message(self, room: MatrixRoom, event: RoomMessage) -> bool:
-        """Apply sender and room policy checks."""
         if not self.is_allowed(event.sender):
             return False
         if self._is_direct_room(room):
             return True
-        policy = self.config.group_policy
+        policy = self._effective_group_policy(room.room_id)
         if policy == "open":
             return True
         if policy == "allowlist":
             return room.room_id in (self.config.group_allow_from or [])
-        if policy == "mention":
+        if policy == "mention" or policy == "listen":
             return self._is_bot_mentioned(event)
         return False
 
@@ -1206,19 +1202,12 @@ class MatrixChannel(BaseChannel):
         return {"rel_type": "m.thread", "event_id": root_id,
                 "m.in_reply_to": {"event_id": reply_to}, "is_falling_back": True}
 
-    @classmethod
     def _build_outbound_relates_to(
-        cls, metadata: dict[str, Any] | None
+        self, metadata: dict[str, Any] | None
     ) -> dict[str, Any] | None:
-        """Build Matrix relation metadata for outbound messages.
-
-        Threaded turns keep the existing ``m.thread`` relation. Non-thread
-        turns attach a plain ``m.in_reply_to`` so room-level responses link
-        back to the user event that started the agent turn (issue #5274).
-        """
-        if thread := cls._build_thread_relates_to(metadata):
+        if thread := self._build_thread_relates_to(metadata):
             return thread
-        if not metadata:
+        if not self.config.reply_to_message or not metadata:
             return None
         reply_to = metadata.get("message_id") or metadata.get("event_id")
         if not isinstance(reply_to, str) or not reply_to:
@@ -1346,9 +1335,8 @@ class MatrixChannel(BaseChannel):
             return None
 
     async def _fetch_media_attachment(
-        self, room: MatrixRoom, event: MatrixMediaEvent,
+        self, event: MatrixMediaEvent,
     ) -> tuple[dict[str, Any] | None, str]:
-        """Download, decrypt if needed, and persist a Matrix attachment."""
         atype = self._event_attachment_type(event)
         mime = self._event_mime(event)
         filename = self._event_filename(event, atype)
@@ -1395,12 +1383,6 @@ class MatrixChannel(BaseChannel):
         return attachment, _ATTACH_MARKER.format(path)
 
     def _base_metadata(self, room: MatrixRoom, event: RoomMessage) -> dict[str, Any]:
-        """Build common metadata for text and media handlers.
-
-        ``message_id`` mirrors the Matrix event id so the agent loop and
-        message tool can round-trip a reply target the same way Telegram and
-        Discord do. ``event_id`` is kept for Matrix-specific callers.
-        """
         meta: dict[str, Any] = {"room": getattr(room, "display_name", room.room_id)}
         if isinstance(eid := getattr(event, "event_id", None), str) and eid:
             meta["event_id"] = eid
@@ -1410,32 +1392,58 @@ class MatrixChannel(BaseChannel):
         return meta
 
     async def _on_message(self, room: MatrixRoom, event: RoomMessageText) -> None:
-        if (
-            event.sender == self.config.user_id
-            or self._is_pre_startup_event(event)
-            or not self._should_process_message(room, event)
-        ):
+        if event.sender == self.config.user_id or self._is_pre_startup_event(event):
+            return
+        listen_mode = (
+            not self._is_direct_room(room)
+            and self._effective_group_policy(room.room_id) == "listen"
+        )
+        if listen_mode and not self._is_bot_mentioned(event):
+            if self.is_allowed(event.sender):
+                self._buffer_listen_message(room.room_id, event.sender, event.body)
+            return
+        if not self._should_process_message(room, event):
             return
         await self._start_typing_keepalive(room.room_id)
         try:
+            metadata = self._base_metadata(room, event)
+            listen_context = self._listen_context(room.room_id, event.body) if listen_mode else None
+            if listen_context:
+                metadata[RUNTIME_CONTEXT_INPUT_META] = listen_context
             await self._handle_message(
                 sender_id=event.sender, chat_id=room.room_id,
-                content=event.body, metadata=self._base_metadata(room, event),
+                content=event.body, metadata=metadata,
                 session_key=self._thread_session_key(room.room_id, event),
                 is_dm=self._is_direct_room(room),
             )
+            if listen_mode:
+                self._consume_listen_context(room.room_id, event.body, listen_context)
         except Exception:
             await self._stop_typing_keepalive(room.room_id, clear_typing=True)
             raise
 
     async def _on_media_message(self, room: MatrixRoom, event: MatrixMediaEvent) -> None:
-        if (
-            event.sender == self.config.user_id
-            or self._is_pre_startup_event(event)
-            or not self._should_process_message(room, event)
-        ):
+        if event.sender == self.config.user_id or self._is_pre_startup_event(event):
             return
-        attachment, marker = await self._fetch_media_attachment(room, event)
+        listen_mode = (
+            not self._is_direct_room(room)
+            and self._effective_group_policy(room.room_id) == "listen"
+        )
+        if listen_mode and not self._is_bot_mentioned(event):
+            if self.is_allowed(event.sender):
+                media_body = getattr(event, "body", None)
+                media_note = (
+                    " ".join(media_body.split())
+                    if isinstance(media_body, str) and media_body.strip()
+                    else ""
+                )
+                self._buffer_listen_message(
+                    room.room_id, event.sender, media_note or "[attachment]"
+                )
+            return
+        if not self._should_process_message(room, event):
+            return
+        attachment, marker = await self._fetch_media_attachment(event)
         parts: list[str] = []
         if isinstance(body := getattr(event, "body", None), str) and body.strip():
             parts.append(body.strip())
@@ -1449,20 +1457,26 @@ class MatrixChannel(BaseChannel):
         elif marker:
             parts.append(marker)
 
+        content = "\n".join(parts)
         await self._start_typing_keepalive(room.room_id)
         try:
             meta = self._base_metadata(room, event)
             meta["attachments"] = []
             if attachment:
                 meta["attachments"] = [attachment]
+            listen_context = self._listen_context(room.room_id, content) if listen_mode else None
+            if listen_context:
+                meta[RUNTIME_CONTEXT_INPUT_META] = listen_context
             await self._handle_message(
                 sender_id=event.sender, chat_id=room.room_id,
-                content="\n".join(parts),
+                content=content,
                 media=[attachment["path"]] if attachment else [],
                 metadata=meta,
                 session_key=self._thread_session_key(room.room_id, event),
                 is_dm=self._is_direct_room(room),
             )
+            if listen_mode:
+                self._consume_listen_context(room.room_id, content, listen_context)
         except Exception:
             await self._stop_typing_keepalive(room.room_id, clear_typing=True)
             raise

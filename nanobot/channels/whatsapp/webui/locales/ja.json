@@ -12,13 +12,11 @@
         "label": "グループのルール",
         "choices": {
           "mention": "メンションのみ",
-          "open": "全メッセージ",
-          "allowlist": "許可リスト"
+          "open": "全メッセージ"
         }
       },
-      "proxy": {
-        "label": "ネットワークプロキシ",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "プロキシを使う"
       }
     }
   },
@@ -29,6 +27,8 @@
     "waiting": "WhatsApp を待機中…",
     "connected": "WhatsApp に接続しました。",
     "stopped": "接続が停止しました。新しいコードを取得するには再開してください。",
+    "expired": "この WhatsApp ログインは期限切れです。もう一度開始してください。",
+    "failed": "WhatsApp に接続できません。もう一度お試しください。",
     "connecting": "接続中…",
     "scanAgain": "別のアカウントをリンク",
     "connect": "WhatsApp をリンク"

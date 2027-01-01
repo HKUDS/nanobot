@@ -1,77 +1,73 @@
-import { useState } from "react";
-import { ArrowRightLeft, Hexagon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { PresetProviderIcon } from "@/components/thread/ModelPresetBadge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
-import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { providerBrand } from "@/lib/provider-brand";
+import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import type { ResponseSource } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function FallbackResponseSources({
-  sources,
-  className,
-  badgeClassName,
-}: {
-  sources?: ResponseSource[];
-  className?: string;
-  badgeClassName?: string;
+export function MessageDetailsButton({ children, label, title = label, details, className, hintClassName, panelClassName, align }: {
+  children: ReactNode;
+  label: string;
+  title?: string;
+  details: ReactNode;
+  className: string;
+  hintClassName: string;
+  panelClassName: string;
+  align: "center" | "end";
 }) {
-  const fallbacks = sources?.filter((source) => source.fallback === true) ?? [];
-  if (fallbacks.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const escapeFocus = useOverlayEscapeFocus();
   return (
-      <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1", className)}>
-        {fallbacks.map((source) => (
-          <ResponseSourceBadge key={JSON.stringify(source)} source={source} className={badgeClassName} />
-        ))}
-      </div>
+    <Popover open={open} onOpenChange={setOpen}>
+      <HoverHint content={details} enabled={!open} side="top" align={align} contentClassName={hintClassName}>
+        <PopoverTrigger asChild>
+          <button type="button" {...escapeFocus.triggerProps} aria-label={label} className={cn(
+            "touch-target inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            className,
+          )}>
+            {children}
+          </button>
+        </PopoverTrigger>
+      </HoverHint>
+      <PopoverContent side="top" align="end" aria-label={title} {...escapeFocus.contentProps}
+        onOpenAutoFocus={event => event.preventDefault()}
+        className={cn("rounded-control px-3 text-xs", panelClassName)}>
+        {details}
+      </PopoverContent>
+    </Popover>
   );
 }
 
-/** A persisted invocation identity; deliberately independent of live settings. */
-function ResponseSourceBadge({
-  source,
-  className,
-}: {
-  source: ResponseSource;
+const SOURCE_WIDTH = "max-w-[min(18rem,calc(100vw-2rem))]";
+
+export function FallbackResponseSources({ sources, showLabel = false, className, badgeClassName }: {
+  sources?: ResponseSource[];
+  showLabel?: boolean;
   className?: string;
+  badgeClassName?: string;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const description = t("message.fallbackResponse", { preset: source.preset });
-  const brand = providerBrand(source.provider);
-  const { logoUrl, logoLoaded, onLogoLoad, onLogoError } = useLogoFallback(brand?.logoUrls);
-  const tile = brand?.logoLayout === "tile" && logoUrl === brand.logoUrl;
+  const fallbacks = sources?.filter(source => source.fallback === true);
+  if (!fallbacks?.length) return null;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <HoverHint content={description} enabled={!open} side="top" align="end"
-        contentClassName="max-w-[min(18rem,calc(100vw-2rem))]">
-          <PopoverTrigger asChild>
-            <button type="button" aria-label={description} className={cn(
-              "touch-target inline-flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-control px-1.5 text-xs",
-              "transition-colors hover:bg-muted/55 hover:text-foreground",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              className,
+    <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-1", className)}>
+      {fallbacks.map(source => {
+        const description = t("message.fallbackResponse", { preset: source.preset });
+        return (
+          <MessageDetailsButton key={JSON.stringify(source)} label={description} details={description}
+            align="center" hintClassName={SOURCE_WIDTH} panelClassName={cn(SOURCE_WIDTH, "py-2 leading-relaxed break-words")}
+            className={cn(
+              "group min-h-7 min-w-0 max-w-full justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground",
+              showLabel ? "justify-start gap-[7px] ps-[7px] pe-2 text-sm hover:bg-muted/70" : "h-7 w-7 shrink-0",
+              badgeClassName,
             )}>
-              <ArrowRightLeft aria-hidden className="size-3 shrink-0 opacity-70" />
-              <span aria-hidden className={cn(
-                "relative grid size-4 shrink-0 place-items-center overflow-hidden rounded-mark",
-                logoLoaded && !tile ? "bg-white" : "bg-transparent",
-              )}>
-                {logoUrl ? <img src={logoUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-                  onLoad={onLogoLoad} onError={onLogoError}
-                  className={cn("object-contain", tile ? "size-4" : "size-3", !logoLoaded && "opacity-0")} /> : null}
-                {!logoLoaded ? <Hexagon className="absolute size-3.5" /> : null}
-              </span>
-              <span className="min-w-0 max-w-48 truncate">{source.preset}</span>
-            </button>
-          </PopoverTrigger>
-      </HoverHint>
-      <PopoverContent side="top" align="end" aria-label={description}
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        className="max-w-[min(18rem,calc(100vw-2rem))] rounded-control px-3 py-2 text-xs leading-relaxed break-words">
-        {description}
-      </PopoverContent>
-    </Popover>
+            <PresetProviderIcon label={source.preset} modelDetail={source.model} provider={source.provider} isHero />
+            {showLabel && <span className="min-w-0 max-w-48 truncate">{source.preset}</span>}
+          </MessageDetailsButton>
+        );
+      })}
+    </div>
   );
 }

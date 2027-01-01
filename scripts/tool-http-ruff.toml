@@ -1,0 +1,17 @@
+[lint]
+select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"httpx.get".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.post".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.put".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.patch".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.delete".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.head".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.options".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.request".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.stream".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"httpx.Client".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"requests".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"urllib.request".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."
+"aiohttp".msg = "Use the guarded fetch/ProxyRoutes path in nanobot.execution.http for tool-supplied URLs."

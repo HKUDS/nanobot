@@ -5,7 +5,6 @@ import { remoteAction } from "@/lib/remote-instances";
 import { useRemoteConnections } from "./remote-context";
 import { PairRouteSettingsView } from "./PairRouteSettingsView";
 
-/** An explicit escape hatch for a VPN/bound-interface route, not a new SSH form. */
 export function PairRouteSettings({ id, onSaved, showHint = true }: { id: string; onSaved?: () => void; showHint?: boolean }) {
   const { t } = useTranslation();
   const { client } = useClient();
@@ -23,8 +22,6 @@ export function PairRouteSettings({ id, onSaved, showHint = true }: { id: string
     try {
       await remoteAction(client, "pair_route", { id, route_id: route === "direct" ? "" : route });
       if (!alive.current) return;
-      // Saving and refreshing are different outcomes. Never invite a second save
-      // merely because the directory refresh failed after the write succeeded.
       setOriginal(route); setSaved(true);
       try { await connections?.refresh(); }
       catch {

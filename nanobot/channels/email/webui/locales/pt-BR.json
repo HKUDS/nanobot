@@ -120,6 +120,7 @@
       "postAction": {
         "label": "Após o processamento",
         "choices": {
+          "": "Manter na caixa",
           "delete": "Excluir",
           "move": "Mover"
         }
@@ -159,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Serviços de autenticação confiáveis",
         "placeholder": "mx.google.com, separados por vírgulas",
-        "help": "Informe valores authserv-id confiáveis.\n\nValores authserv-id exatos adicionados pelo serviço receptor. Obrigatório ao verificar SPF ou DKIM."
+        "description": "Obrigatório se DKIM ou SPF estiver ativo\n\nDesative Verificar DKIM e Verificar SPF em Avançado se o provedor não adicionar Authentication-Results."
       }
     }
   }

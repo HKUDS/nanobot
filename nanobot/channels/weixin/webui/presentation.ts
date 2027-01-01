@@ -1,6 +1,6 @@
 import { channelFieldMessageKey } from "@/channel-plugins/i18n";
 import { channelLocaleMessages } from "@/channel-plugins/locale-registry";
-import type { ChannelConfigField } from "@/channel-plugins/catalog";
+import { channelFieldInputType, type ChannelConfigField } from "@/channel-plugins/catalog";
 import { normalizeLocale } from "@/i18n/config";
 import type { ChannelConnectPayload, ChannelSetupContractField, NanobotFeatureInfo } from "@/lib/types";
 
@@ -25,15 +25,14 @@ export function isVerificationChallenge(
   );
 }
 
-export const WEIXIN_PRIMARY_FIELD_KEYS = [
+export const WEIXIN_PRIMARY_FIELD_KEYS = [] as const;
+
+const WEIXIN_QR_TOKEN_FIELD_KEY = "channels.weixin.token";
+
+export const WEIXIN_ADVANCED_FIELD_KEYS = [
   "channels.weixin.sendProgress",
   "channels.weixin.sendToolHints",
   "channels.weixin.streaming",
-] as const;
-
-export const WEIXIN_QR_TOKEN_FIELD_KEY = "channels.weixin.token";
-
-export const WEIXIN_ADVANCED_FIELD_KEYS = [
   "channels.weixin.allowFrom",
   "channels.weixin.replyProgressMessages",
   "channels.weixin.replyProgressMaxMessages",
@@ -79,7 +78,7 @@ export function weixinSetupFields(
 
 function weixinConfigField(
   field: ChannelSetupContractField,
-  copy: { label: string; placeholder?: string; choices?: Record<string, string> }
+  copy: { label: string; placeholder?: string; description?: string; choices?: Record<string, string> }
     | undefined,
 ): ChannelConfigField {
   const choices = field.kind === "bool" ? ["true", "false"] : field.choices;
@@ -87,9 +86,12 @@ function weixinConfigField(
     key: field.key,
     label: copy?.label ?? fieldLabel(field.field),
     placeholder: copy?.placeholder,
+    description: copy?.description,
+    kind: field.kind,
+    control: field.kind === "bool" && !field.inheritable ? "switch" : undefined,
     secret: field.kind === "secret",
     optional: !field.required,
-    inputType: field.kind === "int" ? "number" : undefined,
+    inputType: channelFieldInputType(field.field, field.kind),
     defaultValue: field.default_value,
     options:
       field.kind === "enum" || field.kind === "bool"

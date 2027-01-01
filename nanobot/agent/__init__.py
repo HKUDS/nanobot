@@ -1,5 +1,3 @@
-"""Agent core module."""
-
 from __future__ import annotations
 
 from importlib import import_module
@@ -18,7 +16,6 @@ if TYPE_CHECKING:
     from nanobot.agent.loop import AgentLoop
     from nanobot.agent.memory import MemoryStore
     from nanobot.agent.skills import SkillsLoader
-    from nanobot.agent.subagent import SubagentManager
 
 
 _EXPORTS = {
@@ -32,7 +29,6 @@ _EXPORTS = {
     "ContextBuilder": "nanobot.agent.context",
     "MemoryStore": "nanobot.agent.memory",
     "SkillsLoader": "nanobot.agent.skills",
-    "SubagentManager": "nanobot.agent.subagent",
 }
 
 
@@ -60,5 +56,4 @@ __all__ = [
     "ContextBuilder",
     "MemoryStore",
     "SkillsLoader",
-    "SubagentManager",
 ]

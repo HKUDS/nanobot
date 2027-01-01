@@ -1,0 +1,72 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt QQ iestatīšanu",
+    "officialLabel": "Atvērt QQ bota konsoli",
+    "sections": {
+      "credentials": "Manuālie akreditācijas dati",
+      "advanced": "Papildu"
+    },
+    "fields": {
+      "appId": {
+        "label": "Lietotnes ID",
+        "placeholder": "QQ bota lietotnes ID"
+      },
+      "secret": {
+        "label": "Noslēpums",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Open ID, atdalīti ar komatu"
+      },
+      "msgFormat": {
+        "label": "Ziņojuma formāts",
+        "choices": {
+          "plain": "Vienkāršs teksts",
+          "markdown": "Markdown"
+        }
+      },
+      "streaming": {
+        "label": "Privātās sarunās straumēt teksta atbildes Markdown formātā"
+      },
+      "ackMessage": {
+        "label": "Apstiprinājuma ziņojums"
+      },
+      "mediaDir": {
+        "label": "Multivides direktorija"
+      },
+      "downloadChunkSize": {
+        "label": "Daļas izmērs (baiti)"
+      },
+      "downloadMaxBytes": {
+        "label": "Lejupielādes limits (baiti)"
+      },
+      "showCompactionNotices": {
+        "label": "Saspiešanas paziņojumi",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "QQ piesaistes QR kods",
+    "scanTitle": "Noskenēt ar mobilo QQ",
+    "waiting": "Gaida noskenēšanu…",
+    "connected": "Piesaiste pabeigta",
+    "stopped": "Atcelts",
+    "connecting": "Sagatavo QR kodu…",
+    "scanAgainWarning": "Atkārtota piesaiste var pārtraukt citas lietotnes, kas izmanto šo QQ botu. Ja lietotnes noslēpums tiek atiestatīts, vecais noslēpums kļūst nederīgs un šīm lietotnēm būs nepieciešams jaunais noslēpums.",
+    "configured": "Konfigurēts",
+    "bind": "Piesaistīt QQ botu",
+    "rebind": "Piesaistīt botu vēlreiz",
+    "refresh": "Atsvaidzināt QR kodu",
+    "retry": "Mēģināt vēlreiz",
+    "expired": "QR koda derīgums beidzies",
+    "failed": "Piesaiste neizdevās",
+    "cancelFailed": "Neizdevās atcelt",
+    "retrying": "Mēģina vēlreiz…",
+    "manualSetup": "Ievadīt akreditācijas datus manuāli"
+  }
+}

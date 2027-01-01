@@ -23,8 +23,7 @@
         "label": "Group rules",
         "choices": {
           "mention": "Mentions only",
-          "open": "All messages",
-          "allowlist": "Allowlist"
+          "open": "All messages"
         }
       },
       "allowFrom": {
@@ -83,6 +82,15 @@
     "waiting": "Waiting for authorization...",
     "connected": "Feishu is connected.",
     "stopped": "Connection stopped.",
-    "connecting": "Connecting..."
+    "expired": "This Feishu connection has expired. Start again.",
+    "failed": "Unable to connect Feishu. Try again.",
+    "connecting": "Connecting...",
+    "reauthorize": "Reauthorize",
+    "removeAssistant": "Remove",
+    "removeAssistantLabel": "Remove {{name}}",
+    "removeAssistantTitle": "Remove {{name}}?",
+    "removeAssistantDescription": "This will stop and remove this assistant along with its paired users. Other Feishu assistants will not be affected.",
+    "removeLastAssistantDescription": "This will stop the assistant and clear its Feishu credentials and paired users. You can authorize again later.",
+    "removeAssistantConfirm": "Remove assistant"
   }
 }

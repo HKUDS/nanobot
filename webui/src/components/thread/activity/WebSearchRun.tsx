@@ -1,41 +1,18 @@
-import {
-  WebSearchIcon,
-} from "@/components/icons/product-icons";
-import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ActivityStep } from "@/components/thread/activity/ActivityStep";
-import { WebActivityRow } from "@/components/thread/activity/WebActivityRow";
-import {
-  presentWebSearchAction,
-  type WebSearchRunModel,
-} from "@/components/thread/activity/web-search-model";
+import { toolLabel, ToolLine } from "./ActivityStep";
+import { presentWebSearchAction, type WebSearchRunModel } from "./web-search-model";
 
-export function WebSearchRun({ run, turnActive }: { run: WebSearchRunModel; turnActive: boolean }) {
+interface WebSearchActionProps {
+  run: WebSearchRunModel;
+  turnActive: boolean;
+  anchorIndex?: number;
+}
+
+export function WebSearchActionRow({ run, turnActive, anchorIndex }: WebSearchActionProps) {
   const { t } = useTranslation();
-  const active = run.status === "running" && turnActive;
   const status = run.status === "running" && !turnActive ? "done" : run.status;
-  const presentation = presentWebSearchAction(run.query, status, run.target, t);
-
-  return (
-    <>
-      <ActivityStep
-        icon={status === "error" ? AlertCircle : WebSearchIcon}
-        active={active}
-        tone={status === "error" ? "error" : status === "done" ? "success" : "active"}
-        label={presentation.label}
-        detail={presentation.detail}
-        labelClassName={presentation.detail ? "max-w-[50%]" : undefined}
-      />
-      {run.sources.map((source) => (
-        <WebActivityRow
-          key={source.href}
-          title={source.title}
-          href={source.href}
-          host={source.host}
-          displayUrl={source.displayUrl}
-        />
-      ))}
-    </>
-  );
+  const text = toolLabel(presentWebSearchAction(run.query, status, run.target, t));
+  const labelClassName = text.target && status !== "error" ? "max-w-[50%]" : undefined;
+  return <ToolLine {...text} {...{ anchorIndex, labelClassName }} active={status === "running"} error={status === "error"} />;
 }

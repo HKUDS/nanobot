@@ -1,5 +1,3 @@
-"""Workspace-scoped source preview payloads for the WebUI."""
-
 from __future__ import annotations
 
 import base64
@@ -13,11 +11,16 @@ from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.security.workspace_policy import WorkspaceBoundaryError, resolve_allowed_path
 
 MAX_FILE_PREVIEW_BYTES = 384 * 1024
+MAX_HTML_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
+_BINARY_CONTROL_RE = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f\x7f]")
+
+
+def _is_binary_content(sample: bytes) -> bool:
+    return sample.startswith(b"%PDF-") or bool(_BINARY_CONTROL_RE.search(sample))
 
 
 def _image_mime(prefix: bytes) -> str | None:
-    # Only inert raster formats; SVG/HTML continue to be shown as source.
     if prefix.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if prefix.startswith(b"\xff\xd8\xff"):
@@ -30,8 +33,6 @@ def _image_mime(prefix: bytes) -> str | None:
 
 
 class WebUIFilePreviewError(ValueError):
-    """Raised when a file cannot be previewed through the WebUI."""
-
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
@@ -39,8 +40,7 @@ class WebUIFilePreviewError(ValueError):
 
 
 def file_reference_payload(raw_path: str | None, *, scope: WorkspaceScope) -> dict[str, str | None]:
-    """Resolve copyable paths through the preview policy without reading file contents."""
-    resolved = _resolve_preview_path(raw_path, scope=scope)
+    resolved = resolve_file_path(raw_path, scope=scope)
     try:
         relative = resolved.relative_to(scope.project_path).as_posix()
     except ValueError:
@@ -52,19 +52,22 @@ def file_preview_payload(
     raw_path: str | None,
     *,
     scope: WorkspaceScope,
-    max_bytes: int = MAX_FILE_PREVIEW_BYTES,
+    max_bytes: int | None = None,
 ) -> dict[str, Any]:
-    """Return a bounded source or raster preview within the session workspace scope."""
-
-    resolved = _resolve_preview_path(raw_path, scope=scope)
+    resolved = resolve_file_path(raw_path, scope=scope)
+    language = _language_for_path(resolved)
 
     try:
+        size = resolved.stat().st_size
+        if max_bytes is None:
+            # Only complete HTML documents can render. Otherwise use the regular source budget.
+            render_html = language == "html" and size <= MAX_HTML_PREVIEW_BYTES
+            max_bytes = MAX_HTML_PREVIEW_BYTES if render_html else MAX_FILE_PREVIEW_BYTES
         with open(resolved, "rb") as f:
             prefix = f.read(12)
             mime = _image_mime(prefix)
             limit = MAX_IMAGE_PREVIEW_BYTES if mime else max_bytes
             raw = prefix + f.read(max(0, limit + 1 - len(prefix)))
-        size = resolved.stat().st_size
     except OSError as e:
         raise WebUIFilePreviewError(500, "failed to read file") from e
 
@@ -84,7 +87,7 @@ def file_preview_payload(
             "data_url": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}",
         }
 
-    if b"\0" in raw[:4096]:
+    if _is_binary_content(raw[:4096]):
         raise WebUIFilePreviewError(415, "binary files cannot be previewed")
 
     truncated = len(raw) > max_bytes
@@ -97,7 +100,7 @@ def file_preview_payload(
     return {
         **metadata,
         "kind": "text",
-        "language": _language_for_path(resolved),
+        "language": language,
         "content": content,
         "truncated": truncated,
     }
@@ -108,9 +111,7 @@ def file_preview_availability_payload(
     *,
     scope: WorkspaceScope,
 ) -> dict[str, bool]:
-    """Probe a readable source or raster candidate without loading it fully."""
-
-    resolved = _resolve_preview_path(raw_path, scope=scope)
+    resolved = resolve_file_path(raw_path, scope=scope)
     try:
         with open(resolved, "rb") as f:
             prefix = f.read(4096)
@@ -120,13 +121,15 @@ def file_preview_availability_payload(
     if _image_mime(prefix):
         if size > MAX_IMAGE_PREVIEW_BYTES:
             raise WebUIFilePreviewError(413, "image is too large to preview (maximum 8 MiB)")
-    elif b"\0" in prefix:
+    elif _is_binary_content(prefix):
         raise WebUIFilePreviewError(415, "binary files cannot be previewed")
     return {"available": True}
 
 
-def _resolve_preview_path(raw_path: str | None, *, scope: WorkspaceScope) -> Path:
-    path = _clean_preview_path(raw_path)
+def resolve_file_path(
+    raw_path: str | None, *, scope: WorkspaceScope, literal: bool = False,
+) -> Path:
+    path = (raw_path or "").strip() if literal else _clean_preview_path(raw_path)
     if not path:
         raise WebUIFilePreviewError(400, "missing path")
     if len(path) > 4096:
@@ -145,6 +148,8 @@ def _resolve_preview_path(raw_path: str | None, *, scope: WorkspaceScope) -> Pat
         raise WebUIFilePreviewError(404, "file not found") from e
     except WorkspaceBoundaryError as e:
         raise WebUIFilePreviewError(403, "file is outside the current workspace") from e
+    except PermissionError as e:
+        raise WebUIFilePreviewError(403, "file is not readable") from e
     except OSError as e:
         raise WebUIFilePreviewError(400, "invalid path") from e
 
@@ -188,7 +193,7 @@ def _language_for_path(path: Path) -> str:
         "cjs": "javascript",
         "css": "css",
         "cts": "typescript",
-        "html": "html",
+        "htm": "html",
         "js": "javascript",
         "json": "json",
         "jsonl": "json",

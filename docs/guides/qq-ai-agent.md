@@ -24,7 +24,9 @@ For terminal or server setup, use the manual configuration section below. Reuse 
 
 ## Enable the QQ channel
 
-Create a QQ bot application, copy its AppID and AppSecret, and add your account to the sandbox members. In **Channels → QQ**, enter those credentials, enable the channel, and save. Follow any installation or restart prompt.
+In **Channels → QQ**, scan the QR code with mobile QQ. nanobot saves the AppID and Secret automatically, enables the channel, and follows any installation or restart prompt.
+
+Choose **Enter credentials manually** to use existing credentials. **Rebind bot** may interrupt other apps using this QQ bot. If the App Secret is reset, the old secret becomes invalid and those apps need the new secret.
 
 <details>
 <summary>Manual configuration</summary>
@@ -53,6 +55,12 @@ In the QQ Open Platform, create a bot application and copy the AppID and AppSecr
 Omitting `allowFrom` enables pairing-only mode. A new private sender should get a pairing code before normal agent access.
 
 </details>
+
+## Direct text replies
+
+By default, answers to private text messages appear in one bubble as nanobot writes them. QQ streams Markdown even if **Message format** is set to plain text. To wait for the full answer instead, turn off **Stream direct text replies as Markdown** in QQ settings or set `channels.qq.streaming` to `false`. Group chats, guild DMs, slash commands and requests with attachments are unchanged.
+
+Tool updates can appear separately. If QQ rejects streaming before the first update, nanobot sends a regular reply. Long answers may continue in a second message. If QQ doesn't confirm delivery, you may see an incomplete reply because nanobot won't resend the whole answer.
 
 ## Apply the settings
 
@@ -89,7 +97,7 @@ Send the message again after approval.
 ## Troubleshooting
 
 - If private messages do not arrive, confirm the sender is in the QQ bot sandbox and the gateway is running.
-- If output formatting is unreliable, keep `msgFormat` as `"plain"`.
+- For plain text in private chats, set `streaming` to `false` and `msgFormat` to `"plain"`.
 - If a first private message returns a pairing code, approve it before testing normal replies.
 - If you need QQ groups, see the Napcat section in the full chat-apps reference.
 

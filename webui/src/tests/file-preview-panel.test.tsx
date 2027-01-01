@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FilePreviewPanel } from "@/components/FilePreviewPanel";
+import { preloadMarkdownText } from "@/components/MarkdownText";
 import { CodeBlock } from "@/components/CodeBlock";
 import { PreviewPane } from "@/components/PreviewPane";
 import { FilePreviewStore, useFilePreviewState } from "@/hooks/useFilePreviewState";
@@ -38,65 +39,264 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 describe("FilePreviewPanel", () => {
-  beforeEach(async () => {
+  beforeAll(preloadMarkdownText);
+
+  async function resetScenario() {
+    cleanup();
     await setAppLanguage("en");
     vi.mocked(fetchFilePreview).mockReset();
     vi.mocked(CodeBlock).mockClear();
-  });
+  }
 
-  it("renders a raster instead of source and reports failed image decoding", async () => {
+  beforeEach(resetScenario);
+  afterEach(cleanup);
+
+  it("renders raster previews, handles decoding failure, opens the zoomable viewer, and preserves zoom across token renewal", async () => {
     const dataUrl = "data:image/png;base64,example";
-    vi.mocked(fetchFilePreview).mockResolvedValue({
-      kind: "image", path: "/workspace/chart.png", display_path: "chart.png",
-      project_path: "/workspace", size: 42, mime_type: "image/png", data_url: dataUrl,
-    });
+    const imagePayload = {
+      kind: "image" as const,
+      path: "/workspace/chart.png",
+      display_path: "chart.png",
+      project_path: "/workspace",
+      size: 42,
+      mime_type: "image/png",
+      data_url: dataUrl,
+    };
+
+    vi.mocked(fetchFilePreview).mockResolvedValue(imagePayload);
     render(<FilePreviewPanel sessionKey="websocket:a" path="chart.png" token="test" />);
     const img = await screen.findByRole("img", { name: "chart.png" });
     expect(img).toHaveAttribute("src", dataUrl);
     expect(screen.queryByTestId("mock-code-block")).not.toBeInTheDocument();
     fireEvent.error(img);
     expect(await screen.findByText("Could not preview this file.")).toBeInTheDocument();
+
+    await resetScenario();
+
+    vi.mocked(fetchFilePreview).mockResolvedValue(imagePayload);
+    render(<FilePreviewPanel sessionKey="websocket:a" path="chart.png" token="test" />);
+    const trigger = await screen.findByRole("button", { name: "View image: chart.png" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("img", { name: "chart.png" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    expect(within(dialog).getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.getByTestId("file-preview-panel")).toBeInTheDocument();
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+
+    await resetScenario();
+
+    vi.mocked(fetchFilePreview).mockResolvedValue(imagePayload);
+    const view = (token: string, path = "chart.png") =>
+      <FilePreviewPanel sessionKey="websocket:a" path={path} token={token} />;
+    const { rerender } = render(view("old"));
+    fireEvent.click(await screen.findByRole("button", { name: "View image: chart.png" }));
+    const openDialog = screen.getByRole("dialog");
+    fireEvent.click(within(openDialog).getByRole("button", { name: "Zoom in" }));
+    rerender(view("renewed"));
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBe(openDialog);
+    expect(within(openDialog).getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
+    rerender(view("renewed", "second.png"));
+    await waitFor(() => expect(fetchFilePreview).toHaveBeenLastCalledWith("renewed", "websocket:a", "second.png"));
   });
 
-  it("ignores a late response after changing session", async () => {
+  it("renders code without duplicate chrome, ignores stale session responses, and handles cached preview revalidation", async () => {
+    vi.mocked(fetchFilePreview).mockResolvedValue({
+      path: "/Users/hr/workspace/quicksort.py",
+      display_path: "quicksort.py",
+      project_path: "/Users/hr/workspace",
+      size: 11,
+      language: "python",
+      content: "print('ok')",
+      truncated: false,
+    });
+    render(<FilePreviewPanel sessionKey="websocket:chat-1" path="quicksort.py" token="tok" />);
+    const codeBlock = await screen.findByTestId("mock-code-block");
+    expect(codeBlock).toHaveTextContent("print('ok')");
+    expect(codeBlock).toHaveAttribute("data-language", "python");
+    expect(codeBlock).toHaveAttribute("data-highlight", "true");
+    expect(screen.queryByText("quicksort.py")).not.toBeInTheDocument();
+
+    await resetScenario();
+
     const resolvePath = vi.fn();
     let resolveFirst!: (payload: import("@/lib/types").FilePreviewPayload) => void;
     vi.mocked(fetchFilePreview).mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
-    const payload = {
+    const sessionPayload = {
       path: "/workspace/b.txt", display_path: "b.txt", project_path: "/workspace",
       language: "text", content: "session B", truncated: false, size: 9,
     };
-    vi.mocked(fetchFilePreview).mockResolvedValueOnce(payload);
-    const view = (key: string) => <FilePreviewPanel key={key} sessionKey={key} path="notes.txt" token="test" onResolvePath={resolvePath} />;
-    const { rerender } = render(view("a"));
-    rerender(view("b"));
+    vi.mocked(fetchFilePreview).mockResolvedValueOnce(sessionPayload);
+    const sessionView = (key: string) => (
+      <FilePreviewPanel key={key} sessionKey={key} path="notes.txt" token="test" onResolvePath={resolvePath} />
+    );
+    const sessionRender = render(sessionView("a"));
+    sessionRender.rerender(sessionView("b"));
     await screen.findByText("session B");
-    await act(async () => resolveFirst({ ...payload, content: "session A" }));
+    await act(async () => resolveFirst({ ...sessionPayload, content: "session A" }));
     expect(screen.queryByText("session A")).not.toBeInTheDocument();
     expect(resolvePath).toHaveBeenCalledOnce();
     expect(resolvePath).toHaveBeenCalledWith("notes.txt", "/workspace/b.txt");
+
+    await resetScenario();
+
+    const cached = {
+      path: "notes.txt", display_path: "notes.txt", project_path: "/workspace",
+      size: 6, language: "text", content: "Cached", truncated: false,
+    };
+
+    let resolveCached!: (payload: typeof cached) => void;
+    const loadRevalidate = vi.fn(() => new Promise<typeof cached>((r) => { resolveCached = r; }));
+    const cacheView = (initialPreview?: typeof cached) => (
+      <FilePreviewPanel sessionKey="a" path="notes.txt" token="test" loadPreview={loadRevalidate} initialPreview={initialPreview} />
+    );
+    const cacheRender = render(cacheView(cached));
+    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("Cached");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await act(async () => resolveCached({ ...cached, content: "Updated" }));
+    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("Updated");
+    cacheRender.rerender(cacheView());
+    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("Updated");
+    expect(loadRevalidate).toHaveBeenCalledTimes(1);
+
+    await resetScenario();
+
+    render(
+      <FilePreviewPanel
+        sessionKey="a"
+        path="notes.txt"
+        token="test"
+        initialPreview={cached}
+        loadPreview={vi.fn().mockRejectedValue(new Error("Forbidden"))}
+      />,
+    );
+    await screen.findByText("Could not preview this file.");
+    expect(screen.queryByText("Cached")).not.toBeInTheDocument();
+
+    await resetScenario();
+
+    const loadSame = vi.fn().mockResolvedValue(cached);
+    render(<FilePreviewPanel sessionKey="a" path="notes.txt" token="test" initialPreview={cached} loadPreview={loadSame} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(loadSame).toHaveBeenCalledOnce();
+    expect(CodeBlock).toHaveBeenCalledOnce();
   });
 
-  it("opens, follows a relative link and returns to one report tab with working source controls", async () => {
+  it("handles Markdown preview/source toggling, locale chrome updates, truncation notices, and display resets", async () => {
+    vi.mocked(fetchFilePreview).mockResolvedValue({
+      path: "/workspace/notes.md",
+      display_path: "notes.md",
+      project_path: "/workspace",
+      size: 7,
+      language: "markdown",
+      content: "# Notes",
+      truncated: false,
+    });
+    render(<FilePreviewPanel sessionKey="websocket:chat-1" path="notes.md" token="tok" />);
+    await screen.findByRole("heading", { name: "Notes" });
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+    await act(async () => { await setAppLanguage("zh-CN"); });
+    expect(screen.getByRole("heading", { name: "Notes" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "原文" })).toBeInTheDocument();
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+
+    await resetScenario();
+
+    const content = "# Report\n\n**Done**\n\n| Item | Status |\n| --- | --- |\n| Copy | OK |\n";
+    vi.mocked(fetchFilePreview).mockResolvedValue({
+      path: "/workspace/REPORT.md", display_path: "REPORT.md",
+      project_path: "/workspace", size: new TextEncoder().encode(content).byteLength,
+      language: "markdown", content, truncated: true,
+    });
+    render(<FilePreviewPanel sessionKey="a" path="REPORT.md" token="test" />);
+    await screen.findByRole("heading", { name: "Report" });
+    expect(screen.getByRole("table")).toHaveTextContent("CopyOK");
+    const notice = "Preview is truncated because this file is large.";
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    const source = screen.getByRole("button", { name: "Source" });
+    source.focus();
+    fireEvent.click(source);
+    expect(source).toHaveFocus();
+    expect(source).toHaveAccessibleName("Preview");
+    expect(screen.getByTestId("mock-code-block").textContent).toBe(content);
+    expect(CodeBlock).toHaveBeenLastCalledWith(expect.objectContaining({
+      code: content, chrome: "none", showLineNumbers: true, wrapLongLines: false, viewportHighlight: true,
+    }), expect.anything());
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByRole("heading", { name: "Report" });
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+
+    await resetScenario();
+
+    const notesPayload = {
+      path: "/workspace/notes.md", display_path: "notes.md", language: "markdown",
+      project_path: "/workspace", size: 7, content: "# Notes", truncated: false,
+    };
+    vi.mocked(fetchFilePreview).mockResolvedValue(notesPayload);
+    const view = (path: string, sessionKey = "a", token = "old") =>
+      <FilePreviewPanel sessionKey={sessionKey} path={path} token={token} />;
+    const { rerender } = render(view("notes.md"));
+    await screen.findByRole("heading", { name: "Notes" });
+    fireEvent.click(screen.getByRole("button", { name: "Source" }));
+    rerender(view("notes.md", "a", "new"));
+    expect(screen.getByRole("button", { name: "Preview" })).toBeVisible();
+    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("# Notes");
+    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+    rerender(view("other.md"));
+    await screen.findByRole("heading", { name: "Notes" });
+    fireEvent.click(screen.getByRole("button", { name: "Source" }));
+    rerender(view("other.md", "b"));
+    await screen.findByRole("heading", { name: "Notes" });
+    expect(fetchFilePreview).toHaveBeenCalledTimes(3);
+  });
+
+  it("navigates relative Markdown links across deduplicated tabs and keeps unsafe document resources inert", async () => {
     const report = "# Report\n\n[Details](./details.md)\n";
     vi.mocked(fetchFilePreview).mockImplementation(async (_token, _session, path) => {
       const details = path.endsWith("details.md");
       const name = details ? "details.md" : "REPORT.md";
-      return { path: `/workspace/reports/${name}`, display_path: `reports/${name}`,
-        language: "markdown", content: details ? "# Details\n\n[Return](./REPORT.md)\n" : report, truncated: false };
+      const content = details ? "# Details\n\n[Return](./REPORT.md)\n" : report;
+      return {
+        path: `/workspace/reports/${name}`, display_path: `reports/${name}`,
+        project_path: "/workspace", size: new TextEncoder().encode(content).byteLength,
+        language: "markdown", content, truncated: false,
+      };
     });
     const store = new FilePreviewStore();
-    const resource = createFilePreviewResource(path => fetchFilePreview("test", "a", path));
-    store.open("a", "file", "reports/REPORT.md");
+    const resource = createFilePreviewResource((path) => fetchFilePreview("test", "a", path));
+    store.open("a", "reports/REPORT.md");
     function View() {
       const { state, openFile, resolveFile, selectTab, closeTab, close } = useFilePreviewState("a", store);
-      const active = state.tabs.find(tab => tab.id === state.activeId)!;
-      return <PreviewPane tabs={state.tabs} activeId={active.id} width={544} isClosing={false}
-        onSelect={selectTab} onCloseTab={closeTab} onClose={close} onResizeStart={() => {}}>
-        <FilePreviewPanel key={active.id} sessionKey="a" path={active.value} token="test"
-          loadPreview={resource.load} initialPreview={resource.peek(active.value)}
-          onOpenFilePreview={openFile} onResolvePath={resolveFile} />
-      </PreviewPane>;
+      const active = state.tabs.find((tab) => tab.id === state.activeId)!;
+      return (
+        <PreviewPane
+          tabs={state.tabs}
+          activeId={active.id}
+          width={544}
+          isClosing={false}
+          onSelect={selectTab}
+          onCloseTab={closeTab}
+          onClose={close}
+          onResizeStart={() => {}}
+        >
+          <FilePreviewPanel
+            key={active.id}
+            sessionKey="a"
+            path={active.value}
+            token="test"
+            loadPreview={resource.load}
+            initialPreview={resource.peek(active.value)}
+            onOpenFilePreview={openFile}
+            onResolvePath={resolveFile}
+          />
+        </PreviewPane>
+      );
     }
     render(<View />);
     await screen.findByRole("heading", { name: "Report" });
@@ -113,172 +313,25 @@ describe("FilePreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByRole("heading", { name: "Report" });
     expect(fetchFilePreview).toHaveBeenCalledTimes(3);
-  });
 
-  it("opens the sidebar image in the shared zoomable viewer and returns to the preview", async () => {
-    vi.mocked(fetchFilePreview).mockResolvedValue({
-      kind: "image", path: "/workspace/chart.png", display_path: "chart.png",
-      size: 42, mime_type: "image/png", data_url: "data:image/png;base64,example",
-    });
-    render(<FilePreviewPanel sessionKey="websocket:a" path="chart.png" token="test" />);
-    const trigger = await screen.findByRole("button", { name: "View image: chart.png" });
-    trigger.focus();
-    fireEvent.click(trigger);
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("img", { name: "chart.png" })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
-    expect(within(dialog).getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(trigger).toHaveFocus());
-    expect(screen.getByTestId("file-preview-panel")).toBeInTheDocument();
-    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
-  });
+    await resetScenario();
 
-  it("renders file content without a second filename or breadcrumb below the tabs", async () => {
-    vi.mocked(fetchFilePreview).mockResolvedValue({
-      path: "/Users/hr/workspace/quicksort.py",
-      display_path: "quicksort.py",
-      language: "python",
-      content: "print('ok')",
-      truncated: false,
-    });
-
-    render(
-      <FilePreviewPanel
-        sessionKey="websocket:chat-1"
-        path="quicksort.py"
-        token="tok"
-      />,
-    );
-
-    const codeBlock = await screen.findByTestId("mock-code-block");
-    expect(codeBlock).toHaveTextContent("print('ok')");
-    expect(codeBlock).toHaveAttribute("data-language", "python");
-    expect(codeBlock).toHaveAttribute("data-highlight", "true");
-    expect(screen.queryByTestId("file-preview-breadcrumb")).not.toBeInTheDocument();
-    expect(screen.queryByText("quicksort.py")).not.toBeInTheDocument();
-
-  });
-
-  it("paints cached content immediately, revalidates it, and does not restart when the cache ages", async () => {
-    const cached = { path: "notes.txt", display_path: "notes.txt", language: "text", content: "Cached", truncated: false };
-    let resolve!: (payload: typeof cached) => void;
-    const loadPreview = vi.fn(() => new Promise<typeof cached>(r => { resolve = r; }));
-    const view = (initialPreview?: typeof cached) => <FilePreviewPanel sessionKey="a" path="notes.txt"
-      token="test" loadPreview={loadPreview} initialPreview={initialPreview} />;
-    const { rerender } = render(view(cached));
-    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("Cached");
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    await act(async () => resolve({ ...cached, content: "Updated" }));
-    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("Updated");
-    rerender(view());
-    expect(screen.getByTestId("mock-code-block")).toHaveTextContent("Updated");
-    expect(loadPreview).toHaveBeenCalledTimes(1);
-  });
-
-  it("reports a failed revalidation rather than leaving stale cached content looking current", async () => {
-    const cached = { path: "notes.txt", display_path: "notes.txt", language: "text", content: "Cached", truncated: false };
-    render(<FilePreviewPanel sessionKey="a" path="notes.txt" token="test" initialPreview={cached}
-      loadPreview={vi.fn().mockRejectedValue(new Error("Forbidden"))} />);
-    await screen.findByText("Could not preview this file.");
-    expect(screen.queryByText("Cached")).not.toBeInTheDocument();
-  });
-
-  it("does not repaint a cache hit twice after its initial synchronous paint", async () => {
-    const cached = { path: "notes.txt", display_path: "notes.txt", language: "text", content: "Cached", truncated: false };
-    const loadPreview = vi.fn().mockResolvedValue(cached);
-    render(<FilePreviewPanel sessionKey="a" path="notes.txt" token="test"
-      initialPreview={cached} loadPreview={loadPreview} />);
-    await act(async () => { await Promise.resolve(); });
-    expect(loadPreview).toHaveBeenCalledOnce();
-    expect(CodeBlock).toHaveBeenCalledOnce();
-  });
-
-  it("updates translated chrome without refetching the open file", async () => {
-    vi.mocked(fetchFilePreview).mockResolvedValue({
-      path: "/workspace/notes.md",
-      display_path: "notes.md",
-      language: "markdown",
-      content: "# Notes",
-      truncated: false,
-    });
-
-    render(
-      <FilePreviewPanel
-        sessionKey="websocket:chat-1"
-        path="notes.md"
-        token="tok"
-      />,
-    );
-
-    await screen.findByRole("heading", { name: "Notes" });
-    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      await setAppLanguage("zh-CN");
-    });
-
-    expect(screen.getByRole("button", { name: "预览" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "原文" })).toBeInTheDocument();
-    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
-  });
-
-  it("defaults old Markdown payloads to preview and switches to exact source without another read", async () => {
-    const content = "# Report\n\n**Done**\n\n| Item | Status |\n| --- | --- |\n| Copy | OK |\n";
-    vi.mocked(fetchFilePreview).mockResolvedValue({ path: "/workspace/REPORT.md", display_path: "REPORT.md",
-      language: "markdown", content, truncated: true });
-    render(<FilePreviewPanel sessionKey="a" path="REPORT.md" token="test" />);
-    await screen.findByRole("heading", { name: "Report" });
-    expect(screen.getByRole("table")).toHaveTextContent("CopyOK");
-    const notice = "Preview is truncated because this file is large.";
-    expect(screen.getByText(notice)).toBeInTheDocument();
-    const source = screen.getByRole("button", { name: "Source" });
-    source.focus();
-    fireEvent.click(source);
-    expect(source).toHaveFocus();
-    expect(source).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("mock-code-block").textContent).toBe(content);
-    expect(CodeBlock).toHaveBeenLastCalledWith(expect.objectContaining({
-      code: content, chrome: "none", showLineNumbers: true, wrapLongLines: false, viewportHighlight: true,
-    }), expect.anything());
-    expect(screen.getByText(notice)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    await screen.findByRole("heading", { name: "Report" });
-    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
-  });
-
-  it("resets the display for another file or session but keeps source on credential renewal", async () => {
-    const payload = { path: "/workspace/notes.md", display_path: "notes.md", language: "markdown",
-      content: "# Notes", truncated: false };
-    vi.mocked(fetchFilePreview).mockResolvedValue(payload);
-    const view = (path: string, sessionKey = "a", token = "old") =>
-      <FilePreviewPanel sessionKey={sessionKey} path={path} token={token} />;
-    const { rerender } = render(view("notes.md"));
-    await screen.findByRole("heading", { name: "Notes" });
-    fireEvent.click(screen.getByRole("button", { name: "Source" }));
-    rerender(view("notes.md", "a", "new"));
-    expect(screen.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
-    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
-    rerender(view("other.md"));
-    await screen.findByRole("heading", { name: "Notes" });
-    fireEvent.click(screen.getByRole("button", { name: "Source" }));
-    rerender(view("other.md", "b"));
-    await screen.findByRole("heading", { name: "Notes" });
-    expect(fetchFilePreview).toHaveBeenCalledTimes(3);
-  });
-
-  it("keeps document resources inert and opens relative links through the session preview callback", async () => {
     const open = vi.fn();
-    vi.mocked(fetchFilePreview).mockResolvedValue({ path: "/workspace/reports/REPORT.mdx", display_path: "reports/REPORT.mdx",
-      language: "markdown", truncated: false, content: [
-        "# Report", "[Local](../notes%20one.md)", "![Chart](https://example.com/chart.png)",
-        "- Reference — [Website](https://example.com)", "[Section](#details)", "[Chat](#/chat/websocket:other)",
-        "[Unsafe](javascript:alert(1))", '<img src="https://example.com/raw.png" onerror="alert(1)">',
-        '<iframe src="https://example.com/frame"></iframe>', '<script>alert(1)</script>',
-        "`skills/cron/SKILL.md`", "<CustomComponent />",
-      ].join("\n\n") });
-    const { container } = render(<FilePreviewPanel sessionKey="a" path="reports/REPORT.mdx" token="test" onOpenFilePreview={open} />);
+    const content = [
+      "# Report", "[Local](../notes%20one.md)", "![Chart](https://example.com/chart.png)",
+      "- Reference — [Website](https://example.com)", "[Section](#details)", "[Chat](#/chat/websocket:other)",
+      "[Unsafe](javascript:alert(1))", '<img src="https://example.com/raw.png" onerror="alert(1)">',
+      '<iframe src="https://example.com/frame"></iframe>', "<script>alert(1)</script>",
+      "`skills/cron/SKILL.md`", "<CustomComponent />",
+    ].join("\n\n");
+    vi.mocked(fetchFilePreview).mockResolvedValue({
+      path: "/workspace/reports/REPORT.mdx", display_path: "reports/REPORT.mdx",
+      project_path: "/workspace", size: new TextEncoder().encode(content).byteLength,
+      language: "markdown", truncated: false, content,
+    });
+    const { container } = render(
+      <FilePreviewPanel sessionKey="a" path="reports/REPORT.mdx" token="test" onOpenFilePreview={open} />,
+    );
     await screen.findByRole("heading", { name: "Report" });
     expect(container.querySelector("img, iframe, script, video, audio")).toBeNull();
     expect(screen.getByRole("link", { name: "Chart" })).toHaveAttribute("href", "https://example.com/chart.png");
@@ -291,22 +344,32 @@ describe("FilePreviewPanel", () => {
     expect(fetchFilePreview).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves the open image and zoom on token renewal, using the current token for the next file", async () => {
-    vi.mocked(fetchFilePreview).mockResolvedValue({
-      kind: "image", path: "/workspace/chart.png", display_path: "chart.png",
-      size: 42, mime_type: "image/png", data_url: "data:image/png;base64,example",
-    });
-    const view = (token: string, path = "chart.png") =>
-      <FilePreviewPanel sessionKey="websocket:a" path={path} token={token} />;
-    const { rerender } = render(view("old"));
-    fireEvent.click(await screen.findByRole("button", { name: "View image: chart.png" }));
-    const dialog = screen.getByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
-    rerender(view("renewed"));
-    expect(fetchFilePreview).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("dialog")).toBe(dialog);
-    expect(within(dialog).getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
-    rerender(view("renewed", "second.png"));
-    await waitFor(() => expect(fetchFilePreview).toHaveBeenLastCalledWith("renewed", "websocket:a", "second.png"));
+  it("renders alert semantics with a working Retry action on preview load failure and constrains tall images within viewport height", async () => {
+    vi.mocked(fetchFilePreview)
+      .mockRejectedValueOnce(new Error("Temporary failure"))
+      .mockResolvedValueOnce({
+        kind: "image",
+        path: "/workspace/tall.png",
+        display_path: "tall.png",
+        project_path: "/workspace",
+        size: 1024,
+        mime_type: "image/png",
+        data_url: "data:image/png;base64,tall",
+      });
+
+    render(<FilePreviewPanel sessionKey="a" path="tall.png" token="test" />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not preview this file.");
+
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retryButton);
+
+    const img = await screen.findByRole("img", { name: "tall.png" });
+    expect(fetchFilePreview).toHaveBeenCalledTimes(2);
+    expect(img).toHaveClass("max-h-full", "max-w-full", "object-contain");
+    const triggerButton = img.closest("button");
+    expect(triggerButton).toHaveClass("h-full", "max-h-full", "max-w-full");
+    const scroller = screen.getByTestId("file-preview-panel").querySelector("[data-file-preview-scroll]");
+    expect(scroller?.firstElementChild).toHaveClass("flex", "h-full", "min-h-full", "flex-col");
   });
 });

@@ -1,9 +1,3 @@
-"""Serve only the installed client's assets on each isolated host origin.
-
-Missing files never fall through to the remote host. Remote data must not be
-able to replace executable frontend code, styles, or the application's shell.
-"""
-
 from __future__ import annotations
 
 import re
@@ -36,7 +30,6 @@ class LocalClientAssets:
         candidate = (self.directory / relative).resolve()
         if not candidate.is_relative_to(self.directory) or not candidate.is_file():
             raise web.HTTPNotFound()
-        # FileResponse may automatically choose a compressed sibling.
         for suffix in (".br", ".gz"):
             if not candidate.with_name(candidate.name + suffix).resolve().is_relative_to(self.directory):
                 raise web.HTTPNotFound()

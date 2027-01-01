@@ -16,8 +16,6 @@ Connect nanobot to Telegram, Discord, Slack, WeChat, Email, Mattermost, Linear, 
 | Mattermost | [Build a Mattermost AI Agent with nanobot](./guides/mattermost-ai-agent.md) |
 | Linear | [Use nanobot as a native Linear agent](./guides/linear-agent.md) |
 
-Want to build your own channel? See the [Channel Package Guide](./channel-package-guide.md).
-
 Before configuring a chat app, make sure the local CLI path works:
 
 ```bash
@@ -97,12 +95,12 @@ If `nanobot channels status` does not show the channel as enabled, the config sn
 | **Slack** | Bot token + App-Level token |
 | **Matrix** | Homeserver URL + Access token |
 | **Email** | IMAP/SMTP credentials |
-| **QQ** | App ID + App Secret |
+| **QQ** | QR code scan (`nanobot channels login qq`) or App ID + App Secret |
 | **Napcat (QQ)** | Napcat Forward WebSocket URL + access token |
 | **Wecom** | Bot ID + Bot Secret |
 | **Microsoft Teams** | App ID + App Password + public HTTPS endpoint |
-| **Mochat** | Claw token (auto-setup available) |
 | **Signal** | signal-cli daemon + phone number |
+| **SimpleX Chat** | A running `simplex-chat` CLI |
 | **Linear** | Private OAuth app + public HTTPS callback and webhook URLs |
 
 </details>
@@ -110,11 +108,11 @@ If `nanobot channels status` does not show the channel as enabled, the config sn
 <details id="linear">
 <summary><b>Linear</b></summary>
 
-Linear is a native Agent channel rather than a comment bot. A user starts a task by explicitly mentioning the installed nanobot app in an issue. Follow-up prompts inside that Agent Session continue the same nanobot session without another mention. Ordinary issue comments do not invoke nanobot.
+Linear is a native Agent channel rather than a comment bot. A user starts a task by explicitly mentioning the installed nanobot app in an issue or delegating an issue to it. Follow-up prompts inside that Agent Session continue the same nanobot session without another mention. Ordinary issue comments do not invoke nanobot.
 
 The native Agent API is webhook-based. Linear must reach a public HTTPS URL. An HTTPS tunnel can forward requests to nanobot's local listener without a public IP; a publicly reachable server can use a reverse proxy. Use a fixed hostname for ongoing use. Temporary tunnels also work for testing, but a hostname change requires updating nanobot's public URL and the app's callback and webhook URLs.
 
-The recommended setup is **Channels → Linear**. Enter the public URL and wait for automatic saving, select **Create prefilled Linear app**, create the app, then copy its Client ID, Client Secret, and Webhook Signing Secret back into nanobot. Leave each secret field to save it. Once the settings are saved, choose **Connect Linear**. OAuth requests only `read`, `write`, and `app:mentionable`; it deliberately does not request `app:assignable` so a new task must begin with an @mention.
+The recommended setup is **Channels → Linear**. Enter the public URL and wait for automatic saving, select **Create prefilled Linear app**, create the app, then copy its Client ID, Client Secret, and Webhook Signing Secret back into nanobot. Select **Save** beside each secret field and wait for its **Saved** status. Once the settings are saved, choose **Connect Linear**. OAuth requests `read`, `write`, `app:mentionable`, and `app:assignable`.
 
 See the [native Linear agent guide](./guides/linear-agent.md) for the complete setup, tunnel examples, security model, and troubleshooting.
 
@@ -127,7 +125,7 @@ See the [native Linear agent guide](./guides/linear-agent.md) for the complete s
 
 1. Create a bot with `@BotFather` and copy its token.
 2. Run `nanobot webui`, then open **Channels → Telegram**.
-3. Paste the token. If the gateway cannot reach Telegram directly, expand **Advanced** and add an HTTP or SOCKS proxy.
+3. Paste the token. If the gateway cannot reach Telegram directly, set the address in **Settings → Advanced → Shared proxy**, then enable **Use proxy** in Telegram's advanced options.
 4. Save and enable Telegram, then send the bot a direct message.
 
 The configuration badge means nanobot found a saved token. The live connection check is separate, so a temporary Telegram or proxy outage does not make an existing configuration disappear. Saved tokens and proxy URLs remain masked.
@@ -161,13 +159,14 @@ nanobot plugins enable telegram
 }
 ```
 
-If the gateway cannot reach Telegram directly, add a proxy to the same section:
+If the gateway cannot reach Telegram directly, set the shared address and enable it for Telegram:
 
 ```json
 {
+  "network": { "proxy": "http://127.0.0.1:7890" },
   "channels": {
     "telegram": {
-      "proxy": "http://127.0.0.1:7890"
+      "useProxy": true
     }
   }
 }
@@ -178,6 +177,8 @@ HTTP, HTTPS, SOCKS5, and SOCKS5H proxy URLs are accepted. Treat a proxy URL cont
 > You can find your **User ID** in Telegram settings. It is shown as `@yourUserId`. Copy this value **without the `@` symbol** and paste it into the config file.
 >
 > `richMessages` defaults to `false`. Set it to `true` only if your Telegram client supports Bot API 10.1 rich messages and you want richer markdown rendering; keep it disabled for Telegram Web, which may show unsupported-message errors for rich messages.
+>
+> To use one language for the command menu, `/start`, `/help`, and command replies, choose **Telegram → Advanced → Command language** or set `channels.telegram.language` (e.g. `"zh-CN"` or `"ja"`). Select **Follow Telegram** or leave it empty to use each user's Telegram language. Restart the gateway to update the menus. This setting does not change AI responses.
 
 
 **3. Run**
@@ -212,71 +213,6 @@ Telegram uses long polling by default. To receive updates through a webhook, exp
 > `webhookSecretToken` is required in webhook mode. Do not expose the local webhook listener directly to the public internet without a reverse proxy or tunnel in front of it. TLS/Host policy is handled by your proxy; nanobot only listens on `webhookListenHost:webhookListenPort` and validates Telegram's webhook secret token. `webhookMaxConnections` defaults to `4`; nanobot still serializes Telegram updates per conversation before forwarding them to the agent.
 >
 > `webhookUrl` is the public HTTPS URL registered with Telegram. `webhookPath` is the local path nanobot listens on. They often use the same path, but may differ when a reverse proxy or tunnel rewrites the request path.
-
-</details>
-
-<details>
-<summary><b>Mochat (Claw IM)</b></summary>
-
-Uses **Socket.IO WebSocket** by default, with HTTP polling fallback.
-
-**Install the optional realtime dependency**
-
-```bash
-nanobot plugins enable mochat
-```
-
-Without these dependencies, Mochat still works through HTTP polling.
-
-**1. Ask nanobot to set up Mochat for you**
-
-Simply send this message to nanobot (replace `xxx@xxx` with your real email):
-
-```
-Read https://raw.githubusercontent.com/HKUDS/MoChat/refs/heads/main/skills/nanobot/skill.md and register on MoChat. My Email account is xxx@xxx Bind me as your owner and DM me on MoChat.
-```
-
-nanobot will automatically register, configure `~/.nanobot/config.json`, and connect to Mochat.
-
-**2. Restart gateway**
-
-```bash
-nanobot gateway
-```
-
-That's it — nanobot handles the rest!
-
-<br>
-
-<details>
-<summary>Manual configuration (advanced)</summary>
-
-If you prefer to configure manually, add the following to `~/.nanobot/config.json`:
-
-> Keep `claw_token` private. It should only be sent in `X-Claw-Token` header to your Mochat API endpoint.
-
-```json
-{
-  "channels": {
-    "mochat": {
-      "enabled": true,
-      "base_url": "https://mochat.io",
-      "socket_url": "https://mochat.io",
-      "socket_path": "/socket.io",
-      "claw_token": "claw_xxx",
-      "agent_user_id": "6982abcdef",
-      "sessions": ["*"],
-      "panels": ["*"],
-      "reply_delay_mode": "non-mention",
-      "reply_delay_ms": 120000
-    }
-  }
-}
-```
-
-
-
-</details>
 
 </details>
 
@@ -317,7 +253,7 @@ If you prefer to configure manually, add the following to `~/.nanobot/config.jso
 > `groupPolicy` controls how the bot responds in group channels:
 > - `"mention"` (default) — Reply only when someone @mentions the bot.
 > - `"open"` — Reply to all messages in group channels.
-> - In direct messages, the bot replies only when the sender is listed in `allowFrom`.
+> - In direct messages, the bot replies normally to senders listed in `allowFrom` or approved via DM pairing, and sends a pairing code to unapproved DM senders.
 >
 > For open group policy, create a private thread and @mention the bot to start a session there. Otherwise, the bot starts a session in both the thread and the channel where you created it. `allowChannels` restricts the bot to specific Discord channel IDs. The default empty list allows every channel the bot can see. Example: `["1234567890", "0987654321"]`. The `allowFrom` and `allowChannels` filters both apply. Threads under an allowed channel are also allowed; for Forum channels, allowing the parent Forum channel allows all its threads and posts. `streaming` defaults to `true`; disable it only if you want non-streaming replies. `replyToMessage` defaults to `false`; enable it to use Discord's native reply UI for responses.
 
@@ -375,6 +311,7 @@ nanobot plugins enable matrix
       "allowFrom": ["@your_user:matrix.org"],
       "groupPolicy": "open",
       "groupAllowFrom": [],
+      "groupPolicyOverrides": {},
       "allowRoomMentions": false,
       "maxMediaBytes": 20971520
     }
@@ -387,12 +324,16 @@ nanobot plugins enable matrix
 | Option | Description |
 |--------|-------------|
 | `allowFrom` | User IDs allowed to interact. Empty denies all; use `["*"]` to allow everyone. |
-| `groupPolicy` | `open` (default), `mention`, or `allowlist`. |
+| `groupPolicy` | `open` (default), `mention`, `allowlist`, or `listen`. |
 | `groupAllowFrom` | Room allowlist (used when policy is `allowlist`). |
+| `groupPolicyOverrides` | Optional per-room overrides for `groupPolicy`, keyed by Matrix room ID (for example, `"!abc123:matrix.org"`). Values mirror `groupPolicy`: `"open"`, `"mention"`, `"allowlist"`, or `"listen"` (an `allowlist` override is checked against `groupAllowFrom`). Rooms not listed fall back to `groupPolicy`. |
 | `allowRoomMentions` | Accept `@room` mentions in mention mode. |
+| `replyToMessage` | Quote the user's message in non-threaded replies (default `true`). Set `false` to send without quotes; thread replies are unchanged. |
 | `e2eeEnabled` | E2EE support (default `true`). Set `false` for plaintext-only. |
 | `sasVerification` | Complete Element-initiated SAS device verification for allowed users (default `false`). This does not add cross-signing, clear Element's cross-signing trust warning, or let the bot initiate verification. |
 | `maxMediaBytes` | Max attachment size (default `20MB`). Set `0` to block all media. |
+
+In `listen` mode the bot reads every message from allowed senders in the room but replies only when mentioned (same mention semantics as `mention`, including `allowRoomMentions`). Unheard messages are kept in a bounded per-room buffer and attached as context to the next mention-triggered reply, so the answer reflects the conversation since its last response. The buffer clears once used, and nothing is ever replied to unheard messages. The buffer is in-memory only — if the bot restarts it starts empty (the bot does not announce the gap). When the buffer cap evicts older messages, the context block notes how many were dropped.
 
 
 
@@ -573,7 +514,7 @@ If QR login is unavailable for your account, use manual setup below.
 }
 ```
 
-> `streaming` defaults to `true`. Use `false` if your app does not have **`cardkit:card:write`** (see permissions above). `encryptKey` and `verificationToken` are optional for Long Connection mode. `allowFrom`: Add your open_id (find it in nanobot logs when you message the bot). Use `["*"]` to allow all users. `groupPolicy`: `"mention"` (default — respond only when @mentioned), `"open"` (respond to all group messages). Private chats always respond. `reactEmoji`: Emoji for "processing" status (default: `OnIt`). See [available emojis](https://open.larkoffice.com/document/server-docs/im-v1/message-reaction/emojis-introduce). `doneEmoji`: Optional emoji for "completed" status (e.g., `DONE`, `OK`, `HEART`). When set, bot adds this reaction after removing `reactEmoji`. `toolHintPrefix`: Prefix for inline tool hints in streaming cards (default: `🔧`). `domain`: `"feishu"` (default) for China (open.feishu.cn), `"lark"` for international Lark (open.larksuite.com).
+> `streaming` defaults to `true`. Use `false` if your app does not have **`cardkit:card:write`** (see permissions above). `encryptKey` and `verificationToken` are optional for Long Connection mode. `allowFrom`: Add your open_id (find it in nanobot logs when you message the bot). Use `["*"]` to allow all users. `groupPolicy`: `"mention"` (default — respond only when @mentioned), `"open"` (respond to all group messages). Private chats always respond. `reactEmoji`: Emoji for "processing" status (default: `THUMBSUP`). See [available emojis](https://open.larkoffice.com/document/server-docs/im-v1/message-reaction/emojis-introduce). `doneEmoji`: Optional emoji for "completed" status (e.g., `DONE`, `OK`, `HEART`). When set, bot adds this reaction after removing `reactEmoji`. `toolHintPrefix`: Prefix for inline tool hints in streaming cards (default: `🔧`). `domain`: `"feishu"` (default) for China (open.feishu.cn), `"lark"` for international Lark (open.larksuite.com).
 
 **3. Run**
 
@@ -587,9 +528,9 @@ nanobot gateway
 </details>
 
 <details>
-<summary><b>QQ (QQ单聊)</b></summary>
+<summary><b>QQ</b></summary>
 
-Uses **botpy SDK** with WebSocket — no public IP required. Currently supports **private messages only**.
+Uses **botpy SDK** with WebSocket — no public IP required. Supports both private (C2C/DM) messages and group `@`-mention messages (pairing codes apply only to private messages).
 
 **Install the optional channel dependency**
 
@@ -608,6 +549,14 @@ nanobot plugins enable qq
 - Once added, scan the bot's QR code with mobile QQ → open the bot profile → tap "发消息" to start chatting
 
 **3. Configure**
+
+Run the QR login and scan with mobile QQ to save the AppID and AppSecret automatically. Scanning again replaces the App Secret and stops the previous secret from working:
+
+```bash
+nanobot channels login qq
+```
+
+To enter them yourself, copy **AppID** and **AppSecret** from **开发设置 (Developer Settings)** into `channels.qq`:
 
 > - `allowFrom`: Add your openid (find it in nanobot logs when you message the bot). Use `["*"]` for public access.
 > - `msgFormat`: Optional. Use `"plain"` (default) for maximum compatibility with legacy QQ clients, or `"markdown"` for richer formatting on newer clients.
@@ -1064,5 +1013,80 @@ nanobot gateway
 
 > [!TIP]
 > The channel automatically reconnects to the signal-cli daemon with exponential backoff if the connection drops. Markdown in bot replies is automatically converted to Signal text styles (bold, italic, code, etc.).
+
+</details>
+
+<details>
+<summary><b>SimpleX Chat</b></summary>
+
+[SimpleX Chat](https://simplex.chat) needs no phone number or platform account. You share a link, and that link is how people reach your nanobot. This channel supports text, images, voice messages and files in direct messages and groups.
+
+**1. Start simplex-chat**
+
+Install the [SimpleX Chat CLI](https://github.com/simplex-chat/simplex-chat/blob/stable/docs/CLI.md), preferably on the machine that runs nanobot, then start it and leave it running:
+
+```bash
+simplex-chat -p 5225 --create-bot-display-name nanobot --create-bot-allow-files
+```
+
+The `--create-bot-*` options create a profile on the first run. Leave them out if you already have one.
+
+If you use your own profile, contacts who message you will get a pairing code from nanobot.
+
+> [!WARNING]
+> The `simplex-chat` port has no password. Anyone who can reach it controls the SimpleX account, so never expose it to a network.
+
+If `simplex-chat` runs on another machine, reach it through an SSH tunnel and keep the default `wsUrl`:
+
+```bash
+ssh -N -L 5225:127.0.0.1:5225 user@server
+```
+
+Files only work when `simplex-chat` and nanobot run on the same machine, because they pass files to each other on disk.
+
+**2. Configure**
+
+```json
+{
+  "channels": {
+    "simplex": {
+      "enabled": true,
+      "linkType": "one-time",
+      "groupPolicy": "mention"
+    }
+  }
+}
+```
+
+> - `linkType`: `"one-time"` (each link works for one person) or `"address"` (one reusable link; nanobot accepts contact requests automatically).
+> - `groupPolicy`: `"mention"` (reply when mentioned or replied to) or `"open"` (reply to every message from an approved member).
+> - `streaming`: Show the reply while it is being written (default `true`).
+> - `replyToMessage`: Quote the message nanobot is answering (default `false`).
+> - `reactEmoji`: Reaction shown while nanobot works on a message (default `👍`). SimpleX only accepts a few emoji, such as 👍, ✅ and 🚀. Leave it empty to turn reactions off.
+> - `allowFrom`: Sender IDs that skip pairing. Leave it empty to approve people with pairing codes.
+> - `wsUrl`: Where `simplex-chat` listens (default `ws://127.0.0.1:5225`). Unencrypted connections to another machine are refused unless you set `allowInsecureRemoteWs`.
+
+**3. Run and connect**
+
+```bash
+nanobot gateway
+```
+
+In a second terminal, create a link and QR code:
+
+```bash
+nanobot channels login simplex
+```
+
+Open the link in the SimpleX app and send a message. nanobot replies with a pairing code to approve. A link only opens a chat; nobody can use the agent before you approve them.
+
+With `"linkType": "address"`, running the command again shows the same address. Add `--force` to replace it. People who are already connected stay connected.
+
+> [!TIP]
+> Create links while the gateway is running. Messages that arrive while it is stopped are delivered to the next program that connects to `simplex-chat`, which would otherwise be the `login` command.
+
+Files are downloaded only from approved people, up to 20 MB each. Voice messages are transcribed if [transcription](./configuration.md#transcription-settings) is set up.
+
+To use nanobot in a group, invite it from an approved contact. It ignores invitations from anyone else.
 
 </details>

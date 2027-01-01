@@ -1,5 +1,3 @@
-"""Shared lifecycle hook primitives for agent runs."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,8 +14,6 @@ from nanobot.providers.base import LLMResponse, LLMUsage, ToolCallRequest
 
 @dataclass(slots=True)
 class AgentHookContext:
-    """Mutable per-iteration state exposed to runner hooks."""
-
     iteration: int
     messages: list[dict[str, Any]]
     response: LLMResponse | None = None
@@ -25,7 +21,10 @@ class AgentHookContext:
     tool_calls: list[ToolCallRequest] = field(default_factory=list)
     tool_results: list[Any] = field(default_factory=list)
     tool_events: list[dict[str, str]] = field(default_factory=list)
+    tool_batch_id: str | None = None
     streamed_content: bool = False
+    sent_texts: tuple[str, ...] = ()
+    streamed_content_parts: list[str] = field(default_factory=list, repr=False)
     streamed_reasoning: bool = False
     stream_continues_current_message: bool = False
     final_content: str | None = None
@@ -36,8 +35,6 @@ class AgentHookContext:
 
 @dataclass(slots=True)
 class AgentRunHookContext:
-    """Run-level state snapshot exposed to runner hooks."""
-
     messages: list[dict[str, Any]]
     final_content: str | None = None
     tools_used: list[str] = field(default_factory=list)
@@ -47,12 +44,11 @@ class AgentRunHookContext:
     tool_events: list[dict[str, str]] = field(default_factory=list)
     had_injections: bool = False
     exception: BaseException | None = None
+    failure_error_kind: str | None = None
 
 
 @dataclass(slots=True)
 class AgentTurnHookContext:
-    """Turn-local inputs available when constructing per-turn hooks."""
-
     events: EventSink = NO_EVENTS
     workspace: Path | None = None
     channel: str = "cli"
@@ -65,8 +61,6 @@ class AgentTurnHookContext:
 
 
 class AgentHook:
-    """Minimal lifecycle surface for shared runner customization."""
-
     def __init__(self, reraise: bool = False) -> None:
         self._reraise = reraise
 
@@ -74,7 +68,6 @@ class AgentHook:
         return False
 
     def has_run_hooks(self) -> bool:
-        """Whether run-level callbacks consume a detached context snapshot."""
         return any(
             getattr(getattr(self, name), "__func__", None) is not getattr(AgentHook, name)
             for name in ("before_run", "after_run", "on_error", "on_finally")
@@ -92,6 +85,9 @@ class AgentHook:
     async def on_finally(self, context: AgentRunHookContext) -> None:
         pass
 
+    async def before_model_request(self) -> None:
+        pass
+
     async def before_iteration(self, context: AgentHookContext) -> None:
         pass
 
@@ -106,7 +102,9 @@ class AgentHook:
         context: AgentHookContext,
         event: dict[str, Any],
     ) -> None:
-        """Observe a provider-hosted tool lifecycle event."""
+        pass
+
+    async def on_tool_execution_event(self, context: AgentHookContext) -> None:
         pass
 
     async def before_execute_tools(self, context: AgentHookContext) -> None:
@@ -145,11 +143,6 @@ class AgentHook:
         pass
 
     async def emit_reasoning_end(self) -> None:
-        """Mark the end of an in-flight reasoning stream.
-
-        Hooks that buffer ``emit_reasoning`` chunks (for in-place UI updates)
-        flush and freeze the rendered group here. One-shot hooks ignore.
-        """
         pass
 
     async def after_iteration(self, context: AgentHookContext) -> None:
@@ -163,13 +156,6 @@ AgentTurnHookFactory = Callable[[AgentTurnHookContext], AgentHook | None]
 
 
 class CompositeHook(AgentHook):
-    """Fan-out hook that delegates to an ordered list of hooks.
-
-    Error isolation: async methods catch and log per-hook exceptions
-    so a faulty custom hook cannot crash the agent loop.
-    ``finalize_content`` is a pipeline (no isolation — bugs should surface).
-    """
-
     __slots__ = ("_hooks",)
 
     def __init__(self, hooks: list[AgentHook]) -> None:
@@ -200,6 +186,9 @@ class CompositeHook(AgentHook):
                     "AgentHook.{} error in {}", method_name, type(h).__name__,
                 )
 
+    async def before_model_request(self) -> None:
+        await self._for_each_hook_safe("before_model_request")
+
     async def before_iteration(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("before_iteration", context)
 
@@ -227,6 +216,9 @@ class CompositeHook(AgentHook):
         event: dict[str, Any],
     ) -> None:
         await self._for_each_hook_safe("on_provider_tool_event", context, event)
+
+    async def on_tool_execution_event(self, context: AgentHookContext) -> None:
+        await self._for_each_hook_safe("on_tool_execution_event", context)
 
     async def before_execute_tools(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("before_execute_tools", context)
@@ -290,15 +282,6 @@ class CompositeHook(AgentHook):
 
 
 class SDKCaptureHook(AgentHook):
-    """Record tool names and the final message list for ``RunResult``.
-
-    The runner mutates ``context.messages`` in place across iterations, so the
-    snapshot is refreshed on every ``after_iteration`` call; the last call
-    reflects the end-of-turn state the SDK caller cares about.  The run-level
-    snapshot is authoritative when available and covers paths without a final
-    per-iteration callback.
-    """
-
     def __init__(self) -> None:
         super().__init__()
         self.tools_used: list[str] = []
@@ -306,6 +289,7 @@ class SDKCaptureHook(AgentHook):
         self.usage: LLMUsage | None = None
         self.stop_reason: str | None = None
         self.error: str | None = None
+        self.failure_error_kind: str | None = None
         self.tool_events: list[dict[str, str]] = []
         self.had_injections: bool = False
 
@@ -326,3 +310,4 @@ class SDKCaptureHook(AgentHook):
         self.error = context.error
         self.tool_events = list(context.tool_events)
         self.had_injections = context.had_injections
+        self.failure_error_kind = context.failure_error_kind

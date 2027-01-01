@@ -15,22 +15,15 @@
         "label": "Aturan grup",
         "choices": {
           "mention": "Hanya mention",
-          "open": "Semua pesan",
-          "allowlist": "Daftar izin"
+          "open": "Semua pesan"
         }
       },
       "allowFrom": {
         "label": "Pengguna diizinkan",
         "placeholder": "ID pengguna, dipisahkan koma"
       },
-      "proxy": {
-        "label": "Proksi jaringan"
-      },
-      "proxyUsername": {
-        "label": "Nama pengguna proxy"
-      },
-      "proxyPassword": {
-        "label": "Kata sandi proksi"
+      "useProxy": {
+        "label": "Gunakan proxy"
       },
       "intents": {
         "label": "Maksud gerbang"

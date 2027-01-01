@@ -1,0 +1,79 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt aģenta iestatīšanas pamācību",
+    "officialLabel": "Atvērt WhatsApp aģenta palīdzību",
+    "privacyNotice": "Aģenta tērzēšanas nav aizsargātas ar pilnīgu šifrēšanu. Ziņojumus apstrādā nanobot un jūsu konfigurētais modeļu nodrošinātājs.",
+    "fields": {
+      "token": {
+        "label": "API marķieris",
+        "placeholder": "Ielīmējiet aģenta API atslēgu",
+        "description": "Lietotnē WhatsApp atveriet Iestatījumi → Aģenti, izveidojiet aģentu un nokopējiet atslēgu no aģenta tērzēšanas → Tērzēšanas informācija → API atslēga."
+      },
+      "allowFrom": {
+        "label": "Atļautie sūtītāji",
+        "placeholder": "user:1234567890"
+      },
+      "stateDir": {
+        "label": "Stāvokļa direktorija",
+        "placeholder": "~/.nanobot/whatsapp-agent"
+      },
+      "pollTimeout": {
+        "label": "Aptaujas noildze (sekundes)",
+        "placeholder": "25"
+      },
+      "maxMediaMb": {
+        "label": "Maks. multivides izmērs (MB)",
+        "placeholder": "16"
+      },
+      "markRead": {
+        "label": "Sūtīt izlasīšanas paziņojumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "typingIndicator": {
+        "label": "Rādīt rakstīšanas indikatoru",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "downloadMedia": {
+        "label": "Lejupielādēt ienākošo multividi",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "deleteMediaAfterDownload": {
+        "label": "Dzēst multividi pēc lejupielādes",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "retryAmbiguousSends": {
+        "label": "Atkārtot sūtīšanu nezināma iznākuma gadījumā",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "sendProgress": {
+        "label": "Sūtīt progresa ziņojumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "sendToolHints": {
+        "label": "Sūtīt rīku norādes",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  }
+}

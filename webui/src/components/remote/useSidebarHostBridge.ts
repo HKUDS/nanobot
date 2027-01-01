@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { HOST_BRIDGE, bridgeMessage, isLocalShellOrigin, readEmbeddedHost, readHostAnchor, type EmbeddedHost, type HostAnchor } from "./host-bridge";
 import type { HostFrame } from "./useHostSessions";
+import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
 
 interface Peer { source: Window; origin: string; nonce: string }
 export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | undefined,
   nodes: RefObject<Map<string, HTMLIFrameElement>>, restoreLocalFocus: () => void,
-  activity: { pendingName?: string; error?: string }, managing = false, onLeaveManagement?: () => void) {
+  activity: { pendingName?: string; error?: string }, managing = false, onManagementChange?: (open: boolean) => void, onReveal?: (id: string) => void) {
   const [embedded, setEmbedded] = useState<EmbeddedHost | null>(null);
   const [readyIds, setReadyIds] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<HostAnchor | null>(null);
@@ -13,8 +14,14 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
   const [hostedManagement, setHostedManagement] = useState(false);
   const parent = useRef<Peer | null>(null);
   const peers = useRef(new Map<string, Peer>());
-  const latest = useRef({ frames, selectedId, restoreLocalFocus, activity, managing, onLeaveManagement });
-  latest.current = { frames, selectedId, restoreLocalFocus, activity, managing, onLeaveManagement };
+  const snapshot = { frames, selectedId, restoreLocalFocus, activity, managing, onManagementChange, onReveal };
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
+  const send = useCallback((type: "ready" | "reveal-notification" | "surface" | "open-management" | "leave-management" | "open",
+    payload?: { rect: HostAnchor; theme: "light" | "dark" } | { anchor: HostAnchor }) => {
+    const peer = parent.current;
+    peer?.source.postMessage({ channel: HOST_BRIDGE, type, nonce: peer.nonce, ...payload }, peer.origin);
+  }, []);
   const initialize = useCallback((id: string) => {
     const frame = latest.current.frames.find((item) => item.connection.id === id);
     const source = nodes.current?.get(id)?.contentWindow;
@@ -26,7 +33,6 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
       peers.current.set(id, peer);
       setReadyIds((ids) => ids.filter((value) => value !== id));
     }
-    // Deliberately only public display identity, never SSH metadata or secrets.
     source.postMessage({ channel: HOST_BRIDGE, type: "init", nonce: peer.nonce,
       name: frame.connection.name, hostname: frame.connection.hostname,
       managing: latest.current.selectedId === id && latest.current.managing,
@@ -46,11 +52,10 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
           parent.current = { source: window.parent, origin: event.origin, nonce: message.nonce };
           setEmbedded(host);
           setHostedManagement(message.managing === true);
-          window.parent.postMessage({ channel: HOST_BRIDGE, type: "ready", nonce: message.nonce }, event.origin);
+          send("ready");
         } else if (message.type === "focus" && current) latest.current.restoreLocalFocus();
         return;
       }
-      // Both source and origin must match a frame this shell actually owns.
       const frame = latest.current.frames.find((item) => nodes.current?.get(item.connection.id)?.contentWindow === event.source
         && new URL(item.connection.url).origin === event.origin);
       if (!frame) return;
@@ -68,16 +73,24 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
         const rect = readHostAnchor(message.rect);
         const theme = message.theme === "light" || message.theme === "dark" ? message.theme : undefined;
         if (rect && rect.left >= 0 && rect.top >= 0) setSurfaces((previous) => ({ ...previous, [id]: { ...rect, theme } }));
+      } else if (message.type === "open-management" && latest.current.selectedId === id && !frame.offline) {
+        setAnchor(null);
+        latest.current.onManagementChange?.(true);
       } else if (message.type === "leave-management" && latest.current.selectedId === id) {
-        latest.current.onLeaveManagement?.();
+        latest.current.onManagementChange?.(false);
+      } else if (message.type === "reveal-notification" && frame.loaded && !frame.offline) {
+        latest.current.onReveal?.(id);
       }
-      // No select/connect/disconnect action is accepted from an embedded page.
     };
     window.addEventListener("message", receive);
-    // A public capability probe carries no identity, settings or credentials.
+    const revealNotification = () => send("reveal-notification");
+    window.addEventListener(NOTIFICATION_OPEN_EVENT, revealNotification);
     if (window.parent !== window) window.parent.postMessage({ channel: HOST_BRIDGE, type: "hello" }, "*");
-    return () => window.removeEventListener("message", receive);
-  }, [initialize, nodes]);
+    return () => {
+      window.removeEventListener("message", receive);
+      window.removeEventListener(NOTIFICATION_OPEN_EVENT, revealNotification);
+    };
+  }, [initialize, nodes, send]);
   useEffect(() => { setAnchor(null); }, [selectedId]);
   const selectedName = frames.find((frame) => frame.connection.id === selectedId)?.connection.name;
   useEffect(() => {
@@ -95,18 +108,9 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
     if (peer && readyIds.includes(id)) peer.source.postMessage({ channel: HOST_BRIDGE, type: "focus", nonce: peer.nonce }, peer.origin);
     else nodes.current?.get(id)?.focus({ preventScroll: true });
   };
-  const reportSurface = useCallback((rect: HostAnchor, theme: "light" | "dark") => {
-    const peer = parent.current;
-    peer?.source.postMessage({ channel: HOST_BRIDGE, type: "surface", nonce: peer.nonce, rect, theme }, peer.origin);
-  }, []);
-  const leaveManagement = () => {
-    const peer = parent.current;
-    peer?.source.postMessage({ channel: HOST_BRIDGE, type: "leave-management", nonce: peer.nonce }, peer.origin);
-  };
-  return { anchor, close: () => setAnchor(null), readyIds, initialize, focus, hostedManagement, reportSurface, leaveManagement,
-    surface: selectedId ? surfaces[selectedId] || null : null,
-    embedded: embedded ? { ...embedded, kind: "embedded" as const, open: (position: HostAnchor) => {
-      const peer = parent.current;
-      peer?.source.postMessage({ channel: HOST_BRIDGE, type: "open", nonce: peer.nonce, anchor: position }, peer.origin);
-    } } : null };
+  const reportSurface = useCallback((rect: HostAnchor, theme: "light" | "dark") => send("surface", { rect, theme }), [send]);
+  return { anchor, close: () => setAnchor(null), readyIds, initialize, focus, hostedManagement, reportSurface,
+    leaveManagement: () => send("leave-management"), surface: selectedId ? surfaces[selectedId] || null : null,
+    embedded: embedded ? { ...embedded, kind: "embedded" as const,
+      manage: () => send("open-management"), open: (anchor: HostAnchor) => send("open", { anchor }) } : null };
 }

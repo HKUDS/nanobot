@@ -1,0 +1,70 @@
+:root[data-theme-fade="dark"] {
+  --theme-ink-delay: 180ms;
+}
+
+:root[data-theme-fade="light"] {
+  --theme-ink-delay: 100ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-theme-snapshot]) .theme-art {
+    transition: opacity 200ms ease-in-out;
+  }
+}
+
+:root[data-theme-fade] {
+  --theme-paint-duration: 280ms;
+  --theme-paint-transition: background-color var(--theme-paint-duration) linear, border-color var(--theme-paint-duration) linear, box-shadow var(--theme-paint-duration) linear;
+  --theme-ink-transition: color 0s linear var(--theme-ink-delay);
+
+  & [data-theme-surface] { transition: var(--theme-paint-transition); }
+
+  & [data-theme-ink] { transition: var(--theme-ink-transition); }
+
+  & :is(body, [data-theme-surface][data-theme-ink]) {
+    transition: var(--theme-paint-transition), var(--theme-ink-transition);
+  }
+
+  & .thread-composer-surface textarea::placeholder {
+    transition: color 0s linear var(--theme-ink-delay);
+  }
+}
+
+:root[data-theme-snapshot] .thread-composer-surface { --theme-paint-transition: background-color 0s; }
+
+:root[data-theme-snapshot] :is(.transition-colors, .ui-button-transition) { transition-duration: 0s; }
+
+:root[data-theme-snapshot]::view-transition {
+  pointer-events: none;
+}
+
+:root[data-theme-snapshot]::view-transition-group(root) {
+  animation: none;
+}
+
+:root[data-theme-snapshot]::view-transition-image-pair(root) {
+  isolation: isolate;
+}
+
+:root[data-theme-snapshot]::view-transition-old(root),
+:root[data-theme-snapshot]::view-transition-new(root) {
+  mix-blend-mode: plus-lighter;
+}
+
+:root[data-theme-snapshot]::view-transition-old(root) {
+  animation: theme-crossfade-out 200ms ease-in-out both;
+}
+
+:root[data-theme-snapshot]::view-transition-new(root) {
+  animation: theme-crossfade-in 200ms ease-in-out both;
+}
+
+@keyframes theme-crossfade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes theme-crossfade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

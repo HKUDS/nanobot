@@ -1,5 +1,3 @@
-"""Short-lived WebUI channel connection sessions."""
-
 # pyright: reportPrivateUsage=false
 
 from __future__ import annotations
@@ -31,24 +29,33 @@ class FeishuConnectSession:
     expire_in: int
     created_wall: float
     deadline: float
-    last_error: str | None = None
 
 
 class FeishuConnectStore:
-    """In-memory Feishu/Lark QR connection state.
-
-    Sessions intentionally live only in the gateway process and expire quickly.
-    The app secret is never returned to the browser; it is saved directly to
-    config when Feishu/Lark completes authorization.
-    """
-
     def __init__(self) -> None:
         self._sessions: dict[str, FeishuConnectSession] = {}
         self._completion_lock = threading.Lock()
 
+    @property
+    def has_pending_work(self) -> bool:
+        now = time.monotonic()
+        return any(session.deadline > now for session in tuple(self._sessions.values()))
+
+    async def close(self) -> None:
+        def clear() -> None:
+            with self._completion_lock:
+                self._sessions.clear()
+
+        await asyncio.to_thread(clear)
+
     async def handle(self, action: str, query: QueryParams) -> dict[str, Any]:
-        """Handle one generic settings connection action."""
         if action == "start":
+            operation = (query_first(query, "operation") or "").strip()
+            if operation == "remove":
+                return await asyncio.to_thread(
+                    self.remove,
+                    instance_id=(query_first(query, "instance_id") or DEFAULT_INSTANCE_ID).strip(),
+                )
             return await asyncio.to_thread(
                 self.start,
                 domain=(query_first(query, "domain") or "feishu").strip(),
@@ -64,6 +71,38 @@ class FeishuConnectStore:
         if action == "cancel":
             return await asyncio.to_thread(self.cancel, session_id)
         raise ChannelConnectError(f"unsupported Feishu connect action: {action}", status=404)
+
+    def remove(self, *, instance_id: str = DEFAULT_INSTANCE_ID) -> dict[str, Any]:
+        from nanobot.channels.feishu.config import feishu_default_config
+        from nanobot.channels.feishu.instances import (
+            remove_feishu_instance,
+            runtime_channel_name,
+        )
+        from nanobot.config.loader import load_config, save_config
+        from nanobot.pairing import clear_channel
+
+        try:
+            resolved_id = validate_instance_id(instance_id or DEFAULT_INSTANCE_ID)
+        except ValueError as exc:
+            raise ChannelConnectError(str(exc), status=400) from exc
+        config = load_config()
+        try:
+            updated = remove_feishu_instance(
+                getattr(config.channels, "feishu", None),
+                feishu_default_config(),
+                resolved_id,
+            )
+        except ValueError as exc:
+            raise ChannelConnectError(str(exc), status=404) from exc
+        setattr(config.channels, "feishu", updated)
+        save_config(config)
+        clear_channel(runtime_channel_name("feishu", resolved_id))
+        return {
+            "session_id": "",
+            "instance_id": resolved_id,
+            "status": "removed",
+            "message": "Feishu assistant removed.",
+        }
 
     def start(
         self,
@@ -127,8 +166,7 @@ class FeishuConnectStore:
                 device_code=session.device_code,
                 domain=session.domain,
             )
-        except (RuntimeError, OSError, json.JSONDecodeError, httpx.HTTPError) as exc:
-            session.last_error = str(exc)
+        except (RuntimeError, OSError, json.JSONDecodeError, httpx.HTTPError):
             return _pending_payload(session)
 
         status = result.get("status")
