@@ -31,9 +31,13 @@ class DeliveryOutbox:
 
     @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection, None, None]:
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-        os.close(fd)
+        exists = self.path.is_file()
+        if not (self._initialized and exists):
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+            os.close(fd)
+            if not exists:
+                self._initialized = False
         db = sqlite3.connect(self.path)
         db.execute("PRAGMA secure_delete=ON")
         db.row_factory = sqlite3.Row
@@ -46,6 +50,14 @@ class DeliveryOutbox:
                         payload TEXT, status TEXT NOT NULL, created REAL NOT NULL,
                         updated REAL NOT NULL, next_attempt REAL NOT NULL, error TEXT
                     )""")
+                    db.execute(
+                        "CREATE INDEX IF NOT EXISTS deliveries_pending_idx "
+                        "ON deliveries(status, next_attempt, created)"
+                    )
+                    db.execute(
+                        "CREATE INDEX IF NOT EXISTS deliveries_status_updated_idx "
+                        "ON deliveries(status, updated DESC)"
+                    )
                     interrupted = db.execute("SELECT id, run_id, channel FROM deliveries WHERE status='sending'").fetchall()
                     db.execute("""UPDATE deliveries SET status='unknown', payload=NULL,
                         error='interrupted_send', updated=? WHERE status='sending'""", (time.time(),))
