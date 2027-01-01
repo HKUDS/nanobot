@@ -234,10 +234,8 @@ class MainActivity : ComponentActivity() {
             .setAutoCancel(true)
             .setSilent(!signal.playSound)
 
-        try {
+        runCatching {
             NotificationManagerCompat.from(this).notify(signal.chatId.hashCode(), builder.build())
-        } catch (_: SecurityException) {
-            return
         }
     }
 
@@ -262,10 +260,10 @@ class MainActivity : ComponentActivity() {
             .setContentText(strings.notifyTestBody)
             .setAutoCancel(true)
             .setSilent(!playSound)
-        try {
+        runCatching {
             NotificationManagerCompat.from(this).notify(1001, builder.build())
             vm.showToast(strings.notifyTest, ToastTone.SUCCESS)
-        } catch (_: SecurityException) {
+        }.onFailure {
             vm.showToast(strings.notifyOpenSettings, ToastTone.INFO)
         }
     }
