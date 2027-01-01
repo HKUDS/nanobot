@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from nanobot.agent.goal_permission import GoalInputScope
+from nanobot.agent.goal_permission import GoalInputScope, goal_mutation_allowed
 from nanobot.bus.runtime_events import GoalStateChanged, RuntimeEventContext
 from nanobot.session.goal_state import (
     GOAL_STATE_KEY,
@@ -15,6 +16,7 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.utils.cancellation import shield_and_drain
 
 if TYPE_CHECKING:
+    from nanobot.bus.events import InboundMessage
     from nanobot.bus.queue import MessageBus
     from nanobot.session.state import SessionState
 
@@ -35,13 +37,21 @@ GOAL_GENERATION_VOLATILE_KEYS = frozenset({
 class GoalExecutionScope(GoalInputScope):
     def __init__(
         self, state: SessionState, session_key: str | None, generation: str | None,
-        *, persistent: bool,
+        *, persistent: bool, requested: set[str],
     ) -> None:
         super().__init__()
         self._state = state
         self._session_key = session_key
         self._generation = generation
         self._persistent = persistent
+        self._requested = requested
+        if session_key:
+            self.callback(requested.discard, session_key)
+
+    def consume_inputs(self, messages: Iterable[InboundMessage]) -> None:
+        super().consume_inputs(messages)
+        if self._session_key and goal_mutation_allowed():
+            self._requested.add(self._session_key)
 
     async def continuation_prompt(self) -> str | None:
         key = self._session_key
@@ -63,6 +73,15 @@ class GoalExecutionPolicy:
     def __init__(self, state: SessionState, bus: MessageBus | None = None) -> None:
         self._state = state
         self._bus = bus
+        self._requested: set[str] = set()
+        if bus is not None:
+            bus.subscribe(self._goal_changed, GoalStateChanged)
+
+    def _goal_changed(self, event: GoalStateChanged) -> None:
+        self._requested.discard(event.context.session_key)
+
+    def goal_requested(self, session_key: str) -> bool:
+        return session_key in self._requested
 
     async def on_failure(self, context: RuntimeEventContext, reason: str) -> None:
         recap = _FAILURE_RECAPS.get(reason)
@@ -93,4 +112,6 @@ class GoalExecutionPolicy:
     def scope(
         self, session_key: str | None, generation: str | None, *, persistent: bool,
     ) -> GoalExecutionScope:
-        return GoalExecutionScope(self._state, session_key, generation, persistent=persistent)
+        return GoalExecutionScope(
+            self._state, session_key, generation, persistent=persistent, requested=self._requested,
+        )

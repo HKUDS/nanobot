@@ -11,6 +11,7 @@ from nanobot.command.builtin import cmd_stop
 from nanobot.command.results import command_reply, line
 from nanobot.command.router import CommandContext, CommandExpansion, CommandInput, CommandRouter
 from nanobot.command.spec import BuiltinCommandSpec
+from nanobot.goal.runtime import GoalExecutionPolicy
 from nanobot.session.goal_state import GOAL_COMMAND, GOAL_STATE_KEY, read_goal_state
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.sqlite_store import SessionConflictError
@@ -63,10 +64,13 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
     if ctx.msg.session_generation is not None and ctx.msg.session_generation != session.generation:
         return reply("goal.changed")
     goal = read_goal_state(session.metadata)
-    if goal is None or goal.get("status") not in {"active", "blocked"}:
+    status = goal.get("status") if goal is not None else None
+    policy = ctx.loop.execution_policy
+    requested = isinstance(policy, GoalExecutionPolicy) and policy.goal_requested(ctx.key)
+    if not requested and status not in {"active", "blocked"}:
         return reply("goal.none")
 
-    if goal.get("status") == "active":
+    if requested or status == "active":
         await cmd_stop(ctx)
 
     async def cancel_and_publish() -> bool:
@@ -98,7 +102,7 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
         return reply("goal.changed")
     except (OSError, sqlite3.Error):
         return reply("goal.saveFailed")
-    return reply("goal.cancelled" if changed else "goal.none")
+    return reply("goal.cancelled" if changed or requested else "goal.none")
 
 
 def register_goal_command(router: CommandRouter) -> None:

@@ -59,7 +59,7 @@ Switching persists for future turns in this conversation (even across restarts) 
 
 ## Goals
 
-Use `/goal <task>` to start a sustained goal. Only you can cancel a goal—either run `/cancel_goal` or expand the goal in the WebUI and click **Cancel goal**. Cancelling an active goal stops its work while keeping chat history; cancelling a blocked goal leaves unrelated replies running.
+Use `/goal <task>` to start a sustained goal. Only you can cancel a goal—either run `/cancel_goal` or expand the goal in the WebUI and click **Cancel goal**. Cancelling an active goal stops its work while keeping chat history; cancelling a blocked goal leaves unrelated replies running. A running `/goal` reply that has not recorded its goal yet is stopped as well.
 
 ## Local Triggers
 
