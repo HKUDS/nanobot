@@ -216,8 +216,6 @@ def capability_settings_payload(
             "provider_configured": transcription.configured,
             "model": transcription.model,
             "language": transcription.language,
-            "max_duration_sec": transcription.max_duration_sec,
-            "max_upload_mb": transcription.max_upload_mb,
             "providers": _transcription_provider_rows(config),
         },
     }
@@ -449,13 +447,6 @@ def update_transcription_settings(config: Config, query: QueryParams) -> bool:
             )
         transcription.language = language
 
-    max_duration_sec = bounded_int_param_alias(query, "max_duration_sec", "maxDurationSec", 1, 600)
-    if max_duration_sec is not None:
-        transcription.max_duration_sec = max_duration_sec
-
-    max_upload_mb = bounded_int_param_alias(query, "max_upload_mb", "maxUploadMb", 1, 100)
-    if max_upload_mb is not None:
-        transcription.max_upload_mb = max_upload_mb
     return transcription != before
 
 

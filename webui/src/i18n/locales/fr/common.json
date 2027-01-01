@@ -461,7 +461,6 @@
     "nextPane": "Volet suivant",
     "browse": "Parcourir les sujets sur l’accueil",
     "newline": "Retour à la ligne",
-    "voice": "Maintenir pour parler",
     "notices": "Accéder à la notification",
     "theme": "Basculer entre modes clair et sombre",
     "run": "Exécuter"
@@ -918,8 +917,6 @@
       "transcriptionProviderStatus": "État de configuration",
       "transcriptionModel": "Modèle",
       "transcriptionLanguage": "Langue",
-      "voiceDuration": "Durée maximale (secondes)",
-      "voiceUpload": "Taille maximale d’envoi (Mo)",
       "streamingText": "Texte en continu"
     },
     "help": {
@@ -933,7 +930,7 @@
       "notificationSound": "Joue un son à la fin d’une réponse, même en arrière-plan.",
       "localServiceAccessNative": "Les commandes Shell avec accès complet peuvent joindre les services de ce Mac.\n\nAutorise les commandes shell avec accès complet à atteindre les services sur ce Mac.",
       "webuiDefaultAccessNative": "Valeur par défaut des discussions de bureau sans permissions de projet.\n\nUtilisé par les chats natifs sans permission propre au projet.",
-      "transcription": "Transcrivez d’abord l’audio ; les plateformes de discussion partagent ces réglages.\n\nTranscrit l’entrée du micro avant l’envoi. Les messages vocaux des canaux utilisent les mêmes réglages.",
+      "transcription": "Transcrit uniquement les messages vocaux reçus dans les canaux de discussion.",
       "transcriptionProviderStatus": "Les clés API sont enregistrées dans Fournisseurs.\n\nLes clés API restent dans les fournisseurs, pas dans les réglages de transcription.",
       "transcriptionModel": "Utilisez la valeur par défaut ou saisissez l’ID de modèle requis.\n\nLaissez le modèle résolu par défaut, sauf si votre fournisseur exige un identifiant personnalisé.",
       "transcriptionLanguage": "Code de langue, comme zh ou en.\n\nIndice ISO-639 facultatif, comme en, zh, ja ou ko."
@@ -2204,25 +2201,6 @@
         "edit": "Modifier le message"
       },
       "attachImage": "Joindre des fichiers",
-      "tools": {
-        "voice": "Entrée vocale"
-      },
-      "voice": {
-        "hint": "Sélectionnez pour dicter, ou maintenez pour enregistrer.",
-        "stop": "Arrêter l'enregistrement",
-        "transcribing": "Transcription",
-        "recordingStatus": "Enregistrement {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Pour des raisons de sécurité, Chrome et d’autres navigateurs bloquent l’accès au microphone sur les pages HTTP distantes. Ouvrez cette WebUI en HTTPS pour utiliser la saisie vocale.",
-        "unsupported": "La saisie vocale n'est pas prise en charge par ce navigateur.",
-        "permission": "Autorisez le microphone dans la barre d'adresse, puis réessayez.",
-        "notConfigured": "Configurez d'abord un fournisseur de transcription.",
-        "tooLong": "L'enregistrement est trop long.",
-        "tooShort": "Maintenez un peu plus longtemps pour enregistrer la voix.",
-        "noDevice": "Branchez un micro pour enregistrer.",
-        "failed": "Impossible de transcrire l'audio."
-      },
       "slash": {
         "ariaLabel": "Commandes slash",
         "navigateHint": "↑↓ Naviguer",

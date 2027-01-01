@@ -1634,11 +1634,13 @@ def test_update_transcription_settings_providers_and_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with monkeypatch.context() as mp:
-        config = Config()
-        config.channels.transcription_provider = "openai"
-        config.channels.transcription_language = "en"
-        config.providers.groq.api_key = "gsk-test"
-        config_path = _use_config(tmp_path, mp, "groq", config)
+        config_path = tmp_path / "groq.json"
+        config_path.write_text(json.dumps({
+            "channels": {"transcriptionProvider": "openai", "transcriptionLanguage": "en"},
+            "providers": {"groq": {"apiKey": "gsk-test"}},
+            "transcription": {"maxDurationSec": 90, "maxUploadMb": 20},
+        }), encoding="utf-8")
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
 
         payload = update_transcription_settings(
             {
@@ -1646,8 +1648,6 @@ def test_update_transcription_settings_providers_and_validation(
                 "provider": ["groq"],
                 "model": ["whisper-large-v3-turbo"],
                 "language": ["ko"],
-                "maxDurationSec": ["90"],
-                "maxUploadMb": ["20"],
             }
         )
         saved = load_config(config_path)
@@ -1657,8 +1657,12 @@ def test_update_transcription_settings_providers_and_validation(
         assert saved.transcription.provider == "groq"
         assert saved.transcription.model == "whisper-large-v3-turbo"
         assert saved.transcription.language == "ko"
-        assert saved.transcription.max_duration_sec == 90
-        assert saved.transcription.max_upload_mb == 20
+        assert set(json.loads(config_path.read_text(encoding="utf-8"))["transcription"]) == {
+            "enabled", "provider", "model", "language",
+        }
+        assert set(payload["transcription"]) == {
+            "enabled", "provider", "model", "language", "provider_configured", "providers",
+        }
         assert payload["transcription"]["provider"] == "groq"
         assert payload["transcription"]["provider_configured"] is True
 

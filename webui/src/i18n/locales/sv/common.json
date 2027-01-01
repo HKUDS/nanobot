@@ -461,7 +461,6 @@
     "nextPane": "Nästa panel",
     "browse": "Bläddra bland ämnen på startsidan",
     "newline": "Ny rad",
-    "voice": "Håll ned för att tala",
     "notices": "Gå till aviseringen",
     "theme": "Växla mellan ljust och mörkt läge",
     "run": "Kör"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "Konfigurationsstatus",
       "transcriptionModel": "Modell",
       "transcriptionLanguage": "Språk",
-      "voiceDuration": "Maximal längd (sekunder)",
-      "voiceUpload": "Maximal uppladdningsstorlek (MB)",
       "streamingText": "Strömmad text"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "Används när projektet inte har någon anpassad behörighet.\n\nAnvänds av webbchattar utan projektspecifik behörighet.",
       "localServiceAccessNative": "Skalkommandon med full åtkomst kan nå tjänster på den här Mac-datorn.\n\nTillåt skalkommandon med full åtkomst att nå tjänster på den här Mac-datorn.",
       "webuiDefaultAccessNative": "Standard för skrivbordschattar utan projektbehörigheter.\n\nAnvänds av skrivbordschattar utan projektspecifik behörighet.",
-      "transcription": "Transkribera ljud först; chattplattformar delar de här inställningarna.\n\nTranskribera mikrofoninmatning innan den skickas. Röstmeddelanden från chattkanaler använder samma inställningar.",
+      "transcription": "Transkribera endast röstmeddelanden som tas emot via chattkanaler.",
       "transcriptionProviderStatus": "API-nycklar sparas under Leverantörer.\n\nAPI-nycklar hanteras under Leverantörer, inte i transkriberingsinställningarna.",
       "transcriptionModel": "Använd standardvärdet eller ange det modell-ID som krävs.\n\nBehåll standardmodellen om inte din leverantör kräver ett specifikt modell-ID.",
       "transcriptionLanguage": "Språkkod, till exempel zh eller en.\n\nValfri språkkod, till exempel en för engelska, zh för kinesiska, ja för japanska eller ko för koreanska."
@@ -2204,25 +2201,6 @@
         "edit": "Redigera meddelande"
       },
       "attachImage": "Bifoga filer",
-      "tools": {
-        "voice": "Röstinmatning"
-      },
-      "voice": {
-        "hint": "Välj för att diktera eller håll ned för att spela in.",
-        "stop": "Stoppa inspelning",
-        "transcribing": "Transkriberar",
-        "recordingStatus": "Spelar in {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Chrome och andra webbläsare blockerar mikrofonåtkomst på fjärrsidor över HTTP av säkerhetsskäl. Öppna WebUI över HTTPS för att använda röstinmatning.",
-        "unsupported": "Röstinmatning stöds inte i den här webbläsaren.",
-        "permission": "Tillåt mikrofonåtkomst i adressfältet och försök igen.",
-        "notConfigured": "Konfigurera en transkriberingsleverantör först.",
-        "tooLong": "Inspelningen är för lång.",
-        "tooShort": "Håll ned lite längre för att spela in röst.",
-        "noDevice": "Anslut en mikrofon för att spela in.",
-        "failed": "Kunde inte transkribera ljudet."
-      },
       "slash": {
         "ariaLabel": "Slash-kommandon",
         "navigateHint": "↑↓ Navigera",

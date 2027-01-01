@@ -461,7 +461,6 @@
     "nextPane": "Następny panel",
     "browse": "Przeglądaj tematy na stronie głównej",
     "newline": "Nowy wiersz",
-    "voice": "Przytrzymaj, aby mówić",
     "notices": "Przejdź do powiadomienia",
     "theme": "Przełącz tryb jasny lub ciemny",
     "run": "Wykonaj"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "Stan konfiguracji",
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Język",
-      "voiceDuration": "Maksymalny czas trwania (sekundy)",
-      "voiceUpload": "Maksymalny rozmiar przesyłanego pliku (MB)",
       "streamingText": "Strumieniowanie tekstu"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "Obowiązuje, gdy projekt nie ma własnych uprawnień.\n\nUżywany przez czaty WWW bez uprawnień przypisanych do projektu.",
       "localServiceAccessNative": "Polecenia powłoki z pełnym dostępem mogą łączyć się z usługami na tym Macu.\n\nZezwól poleceniom powłoki z pełnym dostępem na łączenie się z usługami na tym Macu.",
       "webuiDefaultAccessNative": "Domyślny dostęp dla czatów w aplikacji komputerowej bez uprawnień projektu.\n\nUżywany przez czaty aplikacji natywnej bez uprawnień przypisanych do projektu.",
-      "transcription": "Najpierw przepisuj nagrania. Platformy czatu korzystają z tych samych ustawień.\n\nPrzepisuj nagranie z mikrofonu przed wysłaniem. Wiadomości głosowe w kanałach czatu używają tych samych ustawień.",
+      "transcription": "Transkrybuj tylko wiadomości głosowe otrzymane w kanałach czatu.",
       "transcriptionProviderStatus": "Klucze API są zapisane w sekcji „Dostawcy”.\n\nKlucze API pozostają w sekcji „Dostawcy”, a nie w ustawieniach transkrypcji.",
       "transcriptionModel": "Użyj modelu domyślnego lub podaj wymagany identyfikator modelu.\n\nZachowaj model domyślny, chyba że dostawca wymaga konkretnego identyfikatora modelu.",
       "transcriptionLanguage": "Kod języka, np. zh lub en.\n\nOpcjonalny kod języka, np. en dla angielskiego, zh dla chińskiego, ja dla japońskiego lub ko dla koreańskiego."
@@ -2206,25 +2203,6 @@
         "edit": "Edytuj wiadomość"
       },
       "attachImage": "Dołącz pliki",
-      "tools": {
-        "voice": "Wprowadzanie głosowe"
-      },
-      "voice": {
-        "hint": "Naciśnij, aby dyktować, lub przytrzymaj, aby nagrywać.",
-        "stop": "Zatrzymaj nagrywanie",
-        "transcribing": "Transkrypcja",
-        "recordingStatus": "Nagrywanie {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Chrome i inne przeglądarki ze względów bezpieczeństwa blokują mikrofon na zdalnych stronach HTTP. Otwórz WebUI przez HTTPS, aby używać wprowadzania głosowego.",
-        "unsupported": "Ta przeglądarka nie obsługuje wprowadzania głosowego.",
-        "permission": "Zezwól na dostęp do mikrofonu na pasku adresu, a następnie spróbuj ponownie.",
-        "notConfigured": "Najpierw skonfiguruj dostawcę transkrypcji.",
-        "tooLong": "Nagranie jest za długie.",
-        "tooShort": "Przytrzymaj trochę dłużej, aby nagrać głos.",
-        "noDevice": "Podłącz mikrofon, aby nagrywać.",
-        "failed": "Nie udało się wykonać transkrypcji dźwięku."
-      },
       "slash": {
         "ariaLabel": "Polecenia ukośnikowe",
         "navigateHint": "↑↓ Nawigacja",

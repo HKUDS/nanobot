@@ -240,13 +240,7 @@ final class DesktopWindowController: NSObject,
         type: WKMediaCaptureType,
         decisionHandler: @escaping (WKPermissionDecision) -> Void
     ) {
-        guard type == .microphone,
-              let expectedOrigin = allowedOrigin,
-              DesktopNavigationPolicy.matches(origin, expectedOrigin) else {
-            decisionHandler(.deny)
-            return
-        }
-        decisionHandler(.prompt)
+        decisionHandler(.deny)
     }
 
     func webView(

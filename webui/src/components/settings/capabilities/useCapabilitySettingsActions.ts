@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import {
   imageGenerationFormFromPayload, imageGenerationNumbersValid, networkSafetyFormFromPayload,
-  transcriptionFormFromPayload, transcriptionNumbersValid, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
+  transcriptionFormFromPayload, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
 } from "@/application/settings/editors/capabilities";
 import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import {
@@ -95,7 +95,7 @@ export function useCapabilitySettingsActions(options: CapabilitySettingsActionsO
       return persistImage();
     },
     async saveTranscriptionSettings() {
-      if (!settings || !transcriptionNumbersValid(voice)) return false;
+      if (!settings) return false;
       return save("voice", () => updateTranscriptionSettings(client, voice), (payload) =>
         state.setTranscriptionForm((current) => current === voice ? transcriptionFormFromPayload(payload) : current));
     },

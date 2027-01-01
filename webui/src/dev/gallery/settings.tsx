@@ -63,7 +63,7 @@ export const settings: SettingsPayload = {
     providers: [{ name: "openai", label: "OpenAI", configured: true, uses_images_api: true,
       default_api_base: "https://api.openai.com/v1", models: ["gpt-image-1", "gpt-image-1-mini"] }] },
   transcription: { enabled: true, provider: "groq", provider_configured: true, model: "whisper-large-v3", language: null,
-    max_duration_sec: 120, max_upload_mb: 25, providers: [{ name: "groq", label: "Groq", configured: true }] },
+    providers: [{ name: "groq", label: "Groq", configured: true }] },
   runtime: { config_path: "config.json", workspace_path: "workspace", gateway_host: "127.0.0.1", gateway_port: 8765,
     dream: { schedule: "0 3 * * *" } },
   advanced: { restrict_to_workspace: true, ssrf_whitelist_count: 0, webui_allow_local_service_access: true,

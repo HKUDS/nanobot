@@ -4555,6 +4555,16 @@ async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
                 err = json.loads(await client.recv())
                 assert err["event"] == "error", bad_frame
 
+            await client.send(json.dumps({
+                "type": "transcribe_audio", "request_id": "voice-1",
+                "data_url": "data:audio/webm;base64,dm9pY2U=",
+                "chat_id": "abc", "content": "must not become a legacy message",
+            }))
+            assert json.loads(await asyncio.wait_for(client.recv(), timeout=3)) == {
+                "event": "error", "detail": "unknown type: 'transcribe_audio'",
+            }
+            assert inbound_q.empty()
+
             await client.send("still-alive")
             alive = await asyncio.wait_for(inbound_q.get(), timeout=3)
             bus.publish_inbound.assert_awaited()

@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Cài đặt chép lời",
-    "description": "Bật/tắt chép lời, sửa mô hình, ngôn ngữ, giới hạn thời lượng và dung lượng tải lên; thử tự động lưu.",
+    "description": "Bật hoặc tắt tính năng chép lời tin nhắn thoại từ các kênh trò chuyện. Chọn nhà cung cấp, mô hình và ngôn ngữ rồi thử tính năng tự động lưu.",
     "options": "settings cung cấp thông tin nhà cung cấp; thành phần cha quản lý form và hàm gọi lại lưu."
   },
   "safety": {

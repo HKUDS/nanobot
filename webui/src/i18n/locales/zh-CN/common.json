@@ -461,7 +461,6 @@
     "nextPane": "下一分屏",
     "browse": "在主页浏览话题",
     "newline": "换行",
-    "voice": "按住说话",
     "notices": "聚焦通知",
     "theme": "切换深浅色",
     "run": "执行"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "配置状态",
       "transcriptionModel": "模型",
       "transcriptionLanguage": "语言",
-      "voiceDuration": "最长时长（秒）",
-      "voiceUpload": "最大上传大小（MB）",
       "streamingText": "流式文字"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "项目未设置权限时使用\n\n对话所属项目未单独设置权限时，使用此权限。",
       "localServiceAccessNative": "完全访问的 Shell 可连接本机服务\n\n允许具有“完全访问权限”的 Shell 命令连接这台 Mac 上的服务。",
       "webuiDefaultAccessNative": "桌面对话的项目未设权限时使用\n\n桌面应用中的对话所属项目未单独设置权限时，使用此权限。",
-      "transcription": "先将录音转为文字；聊天平台共用设置\n\n发送前先把麦克风输入转写到输入框。聊天平台里的语音消息也使用同一套设置。",
+      "transcription": "仅转写通过聊天平台收到的语音消息。",
       "transcriptionProviderStatus": "API 密钥保存在提供商页\n\nAPI 密钥仍保存在“提供商”配置中，不写入“语音转写”设置。",
       "transcriptionModel": "通常保留默认，可填写模型 ID\n\n通常保留默认模型即可；提供商有特殊要求时，可填写模型 ID。",
       "transcriptionLanguage": "可填语言代码，如 zh、en\n\n可选填语言代码，例如 en（英语）、zh（中文）、ja（日语）或 ko（韩语）。"
@@ -2204,25 +2201,6 @@
         "edit": "编辑消息"
       },
       "attachImage": "添加文件",
-      "tools": {
-        "voice": "语音输入"
-      },
-      "voice": {
-        "hint": "点击听写或长按录音",
-        "stop": "停止录音",
-        "transcribing": "正在转写",
-        "recordingStatus": "正在录音 {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "出于安全考虑，Chrome 等浏览器会阻止远程 HTTP 页面访问麦克风。请通过 HTTPS 打开此 WebUI 以使用语音输入。",
-        "unsupported": "当前浏览器不支持语音输入。",
-        "permission": "请在地址栏允许麦克风后重试。",
-        "notConfigured": "请先配置转写提供商。",
-        "tooLong": "录音时间太长。",
-        "tooShort": "请稍微多录一会儿。",
-        "noDevice": "未找到麦克风，请连接后重试。",
-        "failed": "语音转写失败。"
-      },
       "slash": {
         "ariaLabel": "斜杠命令",
         "navigateHint": "↑↓ 选择",

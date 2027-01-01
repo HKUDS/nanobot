@@ -686,8 +686,6 @@ describe("settings-search", () => {
           provider_configured: true,
           model: "whisper-1",
           language: "",
-          max_duration_sec: 120,
-          max_upload_mb: 25,
           providers: [{ name: "openai", label: "OpenAI", configured: true }],
         },
       };

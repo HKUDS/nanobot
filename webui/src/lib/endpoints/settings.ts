@@ -82,8 +82,6 @@ export const updateTranscriptionSettings = /*#__PURE__*/ mutationEndpoint<Settin
     provider: update.provider,
     model: update.model,
     language: update.language,
-    max_duration_sec: update.maxDurationSec,
-    max_upload_mb: update.maxUploadMb,
   }),
 );
 

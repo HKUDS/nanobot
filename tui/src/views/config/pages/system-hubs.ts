@@ -480,7 +480,7 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     label: "Voice transcription",
     value: tr.enabled ? (tr.providerConfigured ? "On" : "On (provider needs key)") : "Off",
     tone: tr.enabled ? (tr.providerConfigured ? "success" : "warning") : "muted",
-    description: "Transcribe incoming audio messages and browser voice input.",
+    description: "Transcribe voice messages from chat channels.",
     run: toggleVoice,
     onLeftRight: toggleVoice,
   })

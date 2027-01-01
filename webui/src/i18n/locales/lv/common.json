@@ -461,7 +461,6 @@
     "nextPane": "Nākamā rūts",
     "browse": "Pārlūkot tēmas sākumlapā",
     "newline": "Jauna rinda",
-    "voice": "Turēt nospiestu, lai runātu",
     "notices": "Pāriet uz paziņojumu",
     "theme": "Pārslēgt gaišo vai tumšo režīmu",
     "run": "Izpildīt"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "Iestatīšanas statuss",
       "transcriptionModel": "Modelis",
       "transcriptionLanguage": "Valoda",
-      "voiceDuration": "Maksimālais ilgums (sekundes)",
-      "voiceUpload": "Maksimālais augšupielādes izmērs (MB)",
       "streamingText": "Teksta straumēšana"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "Tiek izmantots, ja projektam nav pielāgotas atļaujas.\n\nIzmanto tīmekļa tērzēšanās bez projektam specifiskas atļaujas.",
       "localServiceAccessNative": "Pilnas piekļuves čaulas komandas var sasniegt pakalpojumus šajā Mac ierīcē.\n\nAtļaut pilnas piekļuves čaulas komandām sasniegt pakalpojumus šajā Mac ierīcē.",
       "webuiDefaultAccessNative": "Noklusējums darbvirsmas tērzēšanām bez projekta atļaujām.\n\nIzmanto lokālajās tērzēšanās bez projektam specifiskas atļaujas.",
-      "transcription": "Vispirms transkribēt audio; tērzēšanas platformas koplieto šos iestatījumus.\n\nTranskribēt mikrofona ievadi pirms tās nosūtīšanas. Tērzēšanas kanālu balss ziņojumi izmanto tos pašus iestatījumus.",
+      "transcription": "Transkribēt tikai tērzēšanas kanālos saņemtos balss ziņojumus.",
       "transcriptionProviderStatus": "API atslēgas tiek glabātas sadaļā Sniedzēji.\n\nAPI atslēgas paliek pie sniedzējiem, nevis transkripcijas iestatījumos.",
       "transcriptionModel": "Izmantojiet noklusējumu vai ievadiet nepieciešamo modeļa ID.\n\nSaglabājiet noklusējuma modeli, ja vien jūsu sniedzējs nepieprasa konkrētu modeļa ID.",
       "transcriptionLanguage": "Valodas kods, piemēram, zh vai en.\n\nNeobligāts valodas kods, piemēram, en angļu valodai, zh ķīniešu valodai, ja japāņu valodai vai ko korejiešu valodai."
@@ -2205,25 +2202,6 @@
         "edit": "Rediģēt ziņojumu"
       },
       "attachImage": "Pievienot failus",
-      "tools": {
-        "voice": "Balss ievade"
-      },
-      "voice": {
-        "hint": "Atlasiet, lai diktētu, vai turiet nospiestu, lai ierakstītu.",
-        "stop": "Apturēt ierakstu",
-        "transcribing": "Transkribē",
-        "recordingStatus": "Ieraksta {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Drošības dēļ Chrome un citi pārlūki bloķē piekļuvi mikrofonam attālās HTTP lapās. Lai izmantotu balss ievadi, atveriet šo WebUI caur HTTPS.",
-        "unsupported": "Balss ievade šajā pārlūkā netiek atbalstīta.",
-        "permission": "Atļaujiet piekļuvi mikrofonam adreses joslā un pēc tam mēģiniet vēlreiz.",
-        "notConfigured": "Vispirms konfigurējiet transkripcijas pakalpojumu sniedzēju.",
-        "tooLong": "Ieraksts ir pārāk garš.",
-        "tooShort": "Turiet nospiestu nedaudz ilgāk, lai ierakstītu balsi.",
-        "noDevice": "Lai ierakstītu, pievienojiet mikrofonu.",
-        "failed": "Neizdevās transkribēt audio."
-      },
       "slash": {
         "ariaLabel": "Slīpsvītras komandas",
         "navigateHint": "↑↓ Pārvietoties",

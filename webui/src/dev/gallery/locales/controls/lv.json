@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Transkripcijas iestatījumi",
-    "description": "Pārslēdziet transkripciju; rediģējiet modeli, valodu, ilguma un augšupielādes izmēra ierobežojumus; izmēģiniet automātisko saglabāšanu.",
+    "description": "Ieslēdziet vai izslēdziet tērzēšanas kanālu balss ziņojumu transkripciju. Izvēlieties pakalpojumu sniedzēju, modeli un valodu un izmēģiniet automātisko saglabāšanu.",
     "options": "settings nodrošina pakalpojumu sniedzēja informāciju; vecākkomponents pārvalda formu un saglabāšanas atzvanījumus."
   },
   "safety": {
