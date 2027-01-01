@@ -78,6 +78,7 @@ describe("App layout", () => {
         for (const handler of statusHandlers) handler("reconnecting");
         localStorage.removeItem("nanobot-webui.restartStartedAt");
         for (const handler of statusHandlers) handler("open");
+        for (const handler of readyHandlers) handler();
       });
       await waitFor(() => expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled());
       expect(createChatSpy).not.toHaveBeenCalled();
@@ -157,6 +158,7 @@ describe("App layout", () => {
       act(() => {
         for (const handler of statusHandlers) handler("reconnecting");
         for (const handler of statusHandlers) handler("open");
+        for (const handler of readyHandlers) handler();
       });
 
       await waitFor(() => expect(refreshedSettingsRequests).toBeGreaterThan(1));

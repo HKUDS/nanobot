@@ -414,12 +414,18 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
             assert stored.messages[-1]["content"] == "Both results received."
         if gateway_shutdown and boundary in {"awaiting_tools", "tools_completed"}:
             state = stored.metadata[RECOVERY_METADATA_KEY]
-            if boundary == "awaiting_tools":
-                assert state["status"] == "awaiting_user"
-                await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": state["recovery_id"]})
-            else:
+            if boundary == "tools_completed":
                 assert state["status"] == "resuming"
-            await resumed._dispatch_one(resumed.bus.inbound.get_nowait(), asyncio.Queue())
+                coordinator = WebuiTurnCoordinator(resumed.bus, sessions, recovery=recovery)
+                with coordinator.connected(), monkeypatch.context() as probe:
+                    probe.setattr(resumed, "_run_turn", AsyncMock(side_effect=RuntimeError("internal failure")))
+                    await resumed._dispatch_one(resumed.bus.inbound.get_nowait(), asyncio.Queue())
+                state = (await sessions.state.get(request.session_key)).metadata[RECOVERY_METADATA_KEY]
+            assert state["status"] == "awaiting_user"
+            await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": state["recovery_id"]})
+            with WebuiTurnCoordinator(resumed.bus, sessions, recovery=recovery).connected():
+                await resumed._dispatch_one(resumed.bus.inbound.get_nowait(), asyncio.Queue())
+            assert (await sessions.state.get(request.session_key)).metadata[RECOVERY_METADATA_KEY]["status"] == "recovered"
             history = requests[-1]
             assert [row["tool_call_id"] for row in history if row["role"] == "tool"] == ["A", second_id]
         assert attempts == ["A.txt", "B.txt"]

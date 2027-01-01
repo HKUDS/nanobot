@@ -23,7 +23,6 @@ from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.recovery import (
     KNOWN_CHECKPOINT_PHASES,
-    PENDING_FOLLOWUP_ID_KEY,
     PENDING_USER_TURN_KEY,
     RECOVERY_INBOUND_METADATA_KEY,
     RECOVERY_METADATA_KEY,
@@ -32,6 +31,7 @@ from nanobot.session.recovery import (
     UNCERTAIN_TOOL_PHASES,
     append_superseded_interruption,
     discard_runtime_checkpoint,
+    has_unconsumed_followups,
     pending_followups,
     public_recovery_failure_kind,
     recovery_state_from_metadata,
@@ -100,12 +100,12 @@ class RecoveryCoordinator:
             if session is None or not self.sessions.types.public_history(session.metadata):
                 continue
             try:
-                await self._recover_session(session, chat_id, unfinished=unfinished)
-                await self._close_interrupted_turns(session)
-                await self._requeue_pending_followups(session)
-                state = recovery_state_from_metadata(session.metadata)
-                if state and state.get("reason") == "auto_resumed":
-                    resumed += 1
+                started = await self._recover_session(session, chat_id, unfinished=unfinished)
+                followups = pending_followups(session)
+                await self._close_interrupted_turns(session, followups)
+                for message in followups:
+                    await self.bus.publish_inbound(message)
+                resumed += started
             except Exception:
                 logger.exception("failed to recover interrupted WebUI session {}", session.key)
                 state = recovery_state_from_metadata(session.metadata)
@@ -168,16 +168,9 @@ class RecoveryCoordinator:
         chat_id = webui_chat_id(session_key)
         if chat_id is None:
             return
-        if failure_kind != "model":
+        if not failure_kind:
             header = await self.sessions.state.get_header(session_key)
             state = recovery_state_from_metadata(header.metadata)
-            if failure_kind and header.metadata.get(PENDING_USER_TURN_KEY) is True:
-                # A terminal failure can leave the same journal as an interrupted turn.
-                await self._commit_state(
-                    await self.sessions.state.get_replay(session_key), chat_id, status="awaiting_user",
-                    recovery_id=uuid4().hex, attempts=0, reason="turn_failed",
-                )
-                return
             if not state or state["status"] != "resuming":
                 return
         session = await self.sessions.state.get_replay(session_key)
@@ -202,6 +195,13 @@ class RecoveryCoordinator:
                 failure_detail=sanitize_recovery_failure_detail(failure_detail),
                 reply_preserved=reply_preserved,
             )
+            return
+        # Restoring a tool checkpoint clears pending_user_turn before the continuation runs.
+        if failure_kind:
+            if session.metadata.get(PENDING_USER_TURN_KEY) is True or (state and state["status"] == "resuming"):
+                await self._commit_state(
+                    session, chat_id, status="awaiting_user", recovery_id=uuid4().hex, attempts=0, reason="turn_failed",
+                )
             return
         if not state or state["status"] != "resuming":
             return
@@ -245,27 +245,9 @@ class RecoveryCoordinator:
             session, chat_id, recovery_id, attempts=cast(int, state.get("attempts", 0)) + 1, reason="user_confirmed",
         )
 
-    async def _resume(
-        self, session: Session, chat_id: str, recovery_id: str, *, attempts: int, reason: str,
-    ) -> dict[str, Any]:
-        next_state = await self._commit_state(
-            session, chat_id,
-            status="resuming",
-            recovery_id=recovery_id,
-            attempts=attempts,
-            reason=reason,
-            resume_message_count=session.total_message_count,
-        )
-        await self._queue_continuation(session, chat_id, next_state)
-        return next_state
-
-    async def _recover_session(self, session: Session, chat_id: str, *, unfinished: bool) -> None:
-        checkpoint_value = cast(object, session.metadata.get(RUNTIME_CHECKPOINT_KEY))
-        checkpoint = (
-            cast(dict[str, Any], checkpoint_value)
-            if isinstance(checkpoint_value, dict)
-            else None
-        )
+    async def _recover_session(self, session: Session, chat_id: str, *, unfinished: bool) -> bool:
+        """Return whether startup queued a continuation for this chat."""
+        checkpoint = cast(dict[str, Any] | None, session.metadata.get(RUNTIME_CHECKPOINT_KEY))
         pending_input = session.metadata.get(PENDING_USER_TURN_KEY) is True
         has_pending_work = pending_input or checkpoint is not None
         state = recovery_state_from_metadata(session.metadata)
@@ -284,7 +266,7 @@ class RecoveryCoordinator:
                 attempts=cast(int, state.get("attempts", 0 if committed else 1)),
                 reason="committed" if committed else "loop_guard",
             )
-            return
+            return False
         if not has_pending_work:
             if unfinished:
                 can_continue = self._has_saved_continuation_context(session)
@@ -300,10 +282,10 @@ class RecoveryCoordinator:
                     ),
                     can_continue=can_continue,
                 )
-            return
+            return False
         if state and state["status"] in {"awaiting_user", "failed"}:
             await self._publish(chat_id, state)
-            return
+            return False
 
         recovery_id = uuid4().hex
         phase = None
@@ -321,9 +303,10 @@ class RecoveryCoordinator:
                     reason="checkpoint_unknown" if unknown_phase else "checkpoint_invalid",
                     can_continue=False,
                 )
-                return
+                return False
 
         restore_runtime_checkpoint(session)
+        inputs = session.messages if checkpoint else session.messages[-1:]
         if phase == "final_response":
             status, reason = "recovered", "answer_restored"
         elif phase in UNCERTAIN_TOOL_PHASES or (checkpoint and any(
@@ -333,21 +316,16 @@ class RecoveryCoordinator:
         )):
             # A cancelled tool batch can have a placeholder for every missing result.
             status, reason = "awaiting_user", "tool_state_unknown"
-        elif not pending_input or not any(row.get("role") == "user" for row in session.messages):
-            # System turns can also checkpoint tools in a conversation with older user messages.
+        elif not pending_input or not any(row.get("role") == "user" for row in inputs):
+            # System turns can checkpoint tools in a chat with older user messages.
             status, reason = "awaiting_user", "restart_requires_confirmation"
-        elif checkpoint is None and (checkpoint_value is not None or session.messages[-1].get("role") != "user"):
-            status, reason = "awaiting_user", "restart_requires_confirmation"
-        elif any(
-            message.metadata.get(PENDING_FOLLOWUP_ID_KEY) not in session.consumed_followup_ids
-            for message in pending_followups(session)
-        ):
+        elif has_unconsumed_followups(session):
             # The queued input continues the same conversation. Don't race it with a second request.
             restore_pending_interruption(session, superseded=True)
             status, reason = "recovered", "superseded"
         else:
             await self._resume(session, chat_id, recovery_id, attempts=1, reason="auto_resumed")
-            return
+            return True
         await self._commit_state(
             session, chat_id,
             status=status,
@@ -355,14 +333,15 @@ class RecoveryCoordinator:
             attempts=0,
             reason=reason,
         )
+        return False
 
-    async def _queue_continuation(
-        self,
-        session: Session,
-        chat_id: str,
-        state: Mapping[str, Any],
-    ) -> None:
-        recovery_id = cast(str, state["recovery_id"])
+    async def _resume(
+        self, session: Session, chat_id: str, recovery_id: str, *, attempts: int, reason: str,
+    ) -> dict[str, Any]:
+        state = await self._commit_state(
+            session, chat_id, status="resuming", recovery_id=recovery_id, attempts=attempts,
+            reason=reason, resume_message_count=session.total_message_count,
+        )
         origin = request_origin_from_metadata(session.metadata)
         await self.bus.publish_inbound(
             InboundMessage(
@@ -386,9 +365,10 @@ class RecoveryCoordinator:
                 require_existing_session=True,
             )
         )
+        return state
 
-    async def _close_interrupted_turns(self, session: Session) -> None:
-        queued_turns = {message.metadata.get(WEBUI_TURN_METADATA_KEY) for message in pending_followups(session)}
+    async def _close_interrupted_turns(self, session: Session, followups: list[InboundMessage]) -> None:
+        queued_turns = {message.metadata.get(WEBUI_TURN_METADATA_KEY) for message in followups}
 
         def completions(history: HistoryReader) -> list[HistoryFact]:
             return [HistoryFact(
@@ -399,10 +379,6 @@ class RecoveryCoordinator:
         facts = await self.sessions.state.project_history(session.key, completions)
         if facts:
             await self.sessions.state.append_history(session.key, facts, expected_generation=session.generation)
-
-    async def _requeue_pending_followups(self, session: Session) -> None:
-        for message in pending_followups(session):
-            await self.bus.publish_inbound(message)
 
     @staticmethod
     def _resume_message_count(session: Session) -> int | None:

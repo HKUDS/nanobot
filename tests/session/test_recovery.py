@@ -466,42 +466,30 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
         }
         _persist(sessions, final_session)
 
-    for chat_id in ("input", "child"):
-        pending = sessions.get_or_create(f"websocket:{chat_id}")
-        pending.add_message("user", "continue writing")
-        pending.metadata[PENDING_USER_TURN_KEY] = True
-        if chat_id == "child":
-            pending.metadata["session_type"] = "subagent"
-        _persist(sessions, pending)
-
-    partial = sessions.get_or_create("websocket:partial")
-    partial.add_message("user", "inspect")
     checkpoint = tools_session.metadata[RUNTIME_CHECKPOINT_KEY]
-    background = sessions.get_or_create("websocket:background")
-    background.add_message("user", "older request")
-    background.metadata[RUNTIME_CHECKPOINT_KEY] = checkpoint
-    _persist(sessions, background)
-    partial.metadata[PENDING_USER_TURN_KEY] = True
-    partial.metadata[RUNTIME_CHECKPOINT_KEY] = {
+    partial = {
         **checkpoint,
         "completed_tool_results": [{**checkpoint["completed_tool_results"][0], "_recovery_interrupted": True}],
     }
-    _persist(sessions, partial)
-
-    failed = sessions.get_or_create("websocket:failed")
-    failed.add_message("user", "failed request")
-    failed.metadata[PENDING_USER_TURN_KEY] = True
-    _persist(sessions, failed)
+    for chat_id, metadata in (
+        ("input", {}), ("failed", {}), ("child", {"session_type": "subagent"}),
+        ("background", {RUNTIME_CHECKPOINT_KEY: checkpoint, PENDING_USER_TURN_KEY: False}),
+        ("partial", {RUNTIME_CHECKPOINT_KEY: partial}),
+    ):
+        session = sessions.get_or_create(f"websocket:{chat_id}")
+        session.add_message("user", "inspect")
+        session.metadata.update({PENDING_USER_TURN_KEY: True, **metadata})
+        _persist(sessions, session)
 
     coordinator, bus, restarted = _coordinator(phases_dir)
     try:
-        await coordinator.turn_completed(failed.key, failure_kind="internal")
+        await coordinator.turn_completed("websocket:failed", failure_kind="internal")
         await coordinator.scan()
         queued = _drain_inbound(bus)
         assert sorted(msg.chat_id for msg in queued) == ["input", "tools-completed"]
         notice = coordinator.startup_notice()
         assert notice and notice["count"] == 2 and notice["id"]
-        assert restarted.get_or_create(partial.key).metadata[RECOVERY_METADATA_KEY]["reason"] == "tool_state_unknown"
+        assert restarted.get_or_create("websocket:partial").metadata[RECOVERY_METADATA_KEY]["reason"] == "tool_state_unknown"
         events_by_chat: dict[str, list] = {}
         for msg in _drain_outbound(bus):
             events_by_chat.setdefault(msg.chat_id, []).append(msg.event)
@@ -1011,11 +999,11 @@ async def test_scan_failure_is_visible_instead_of_aborting_other_sessions(
     recover_session = RecoveryCoordinator._recover_session
     attempted = []
 
-    async def fail_first(self, session: Session, chat_id: str, *, unfinished: bool) -> None:
+    async def fail_first(self, session: Session, chat_id: str, *, unfinished: bool) -> bool:
         attempted.append((session.key, chat_id))
         if len(attempted) == 1:
             raise RuntimeError("boom")
-        await recover_session(self, session, chat_id, unfinished=unfinished)
+        return await recover_session(self, session, chat_id, unfinished=unfinished)
 
     monkeypatch.setattr(RecoveryCoordinator, "_recover_session", fail_first)
     try:

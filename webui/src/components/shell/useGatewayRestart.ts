@@ -26,7 +26,6 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
   const showToast = useToast()!;
   const { setSettingsSnapshot, settingsRefreshGenerationRef: generation } = settings;
   const attempt = useRef<Attempt | null>(null);
-  const completed = useRef<number | null>(null);
   const lastBatch = useRef<string | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
   const chatId = useRef<string | null>(null);
@@ -75,46 +74,46 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
       }
     }
     const unsubscribe = client.onStatus(status => {
+      if (status === "open") return;
       const current = attempt.current ?? restoredAttempt();
-      if (!current) return;
-      if (status !== "open") {
-        current.disconnected = true;
-        attempt.current = current;
-        return;
-      }
-      const elapsed = Date.now() - current.started;
-      if (!current.disconnected && elapsed < 1500) return;
-      finish();
-      completed.current = elapsed;
-      void refresh(++generation.current);
+      if (current) attempt.current = { ...current, disconnected: true };
     });
-    // A socket opens before the gateway sends its recovery summary. Announce both together.
-    function announce() {
+    function announce(elapsed?: number) {
       const batch = client.startupRecovery;
-      const elapsed = completed.current;
-      if (document.hidden || client.status !== "open") return;
-      completed.current = null;
+      let message: string;
       if (batch && batch.expiresAt > Date.now()) {
-        if (batch.id === lastBatch.current) return;
+        if (document.hidden || batch.id === lastBatch.current) return;
         lastBatch.current = batch.id;
         const key = `nanobot-webui.recovery.${client.preferenceScope}`;
         try {
           if (localStorage.getItem(key) === batch.id) return;
           localStorage.setItem(key, batch.id);
-        } catch { /* In-memory deduplication still works without storage. */ }
-        showToast({ message: t("recovery.autoResumed", { count: batch.count }), tone: "success", dedupeKey: "restart-completed" });
-      } else if (elapsed !== null) {
-        showToast({ message: t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
-      }
+        } catch { /* Storage is optional. */ }
+        message = t("recovery.autoResumed", { count: batch.count });
+      } else if (elapsed !== undefined) {
+        message = t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) });
+      } else return;
+      showToast({ message, tone: "success", dedupeKey: "restart-completed" });
     }
-    const offReady = client.onReady(announce);
-    if (client.defaultChatId) announce();
-    document.addEventListener("visibilitychange", announce);
+    // The ready frame, not the socket opening, tells us which confirmation to show.
+    function ready() {
+      const current = attempt.current ?? restoredAttempt();
+      if (!current) return announce();
+      const elapsed = Date.now() - current.started;
+      if (!current.disconnected && elapsed < 1500) return;
+      finish();
+      announce(elapsed);
+      void refresh(++generation.current);
+    }
+    const offReady = client.onReady(ready);
+    if (client.defaultChatId && client.status === "open") ready();
+    const onVisibility = () => { if (client.status === "open") announce(); };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       unsubscribe();
       offReady();
-      document.removeEventListener("visibilitychange", announce);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(timer);
     };
   }, [client, finish, generation, getToken, setSettingsSnapshot, showToast, t]);
