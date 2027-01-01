@@ -468,6 +468,14 @@ test.describe("mobile overflow menu", () => {
 
         const more = page.getByTestId("topbar-global-menu");
         const capsule = page.getByTestId("topbar-right-capsule");
+        const copy = page.locator("[data-message-mobile-actions] [data-message-block-copy-action]").first();
+        for (const action of [more, copy]) {
+          const button = (await action.boundingBox())!;
+          const icon = (await action.locator("svg").boundingBox())!;
+          expect.soft(button.width).toBeGreaterThanOrEqual(44);
+          expect.soft(icon.width).toBe(16);
+          expect.soft(icon.x + icon.width / 2).toBeCloseTo(button.x + button.width / 2, 1);
+        }
         for (const width of [700, 390]) {
           await page.setViewportSize({ width, height: 844 });
           const [pill, button] = await Promise.all([capsule.boundingBox(), more.boundingBox()]);

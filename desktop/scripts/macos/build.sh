@@ -88,7 +88,7 @@ while IFS= read -r -d '' native_candidate; do
   codesign "${NESTED_SIGN_ARGS[@]}" "$native_candidate"
 done < <(find "$RUNTIME_RESOURCES" -type f -print0)
 
-codesign "${SIGN_ARGS[@]}" --entitlements "$ROOT/resources/macos/Nanobot.entitlements" "$APP"
+codesign "${SIGN_ARGS[@]}" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
 NOTARIZED=false

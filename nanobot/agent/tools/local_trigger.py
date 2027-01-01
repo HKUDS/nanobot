@@ -3,6 +3,7 @@ from typing import Any
 from nanobot.agent.tools.base import Tool, tool_parameters
 from nanobot.agent.tools.context import ToolContext, current_request_context
 from nanobot.agent.tools.schema import StringSchema, tool_parameters_schema
+from nanobot.session.manager import SessionManager
 from nanobot.triggers.local_store import LocalTriggerStore
 
 
@@ -24,8 +25,9 @@ class LocalTriggerTool(Tool):
             "Each message must be self-contained. A fresh subagent runs it without chat history and reports back here."
         )
 
-    def __init__(self, store: LocalTriggerStore):
+    def __init__(self, store: LocalTriggerStore, sessions: SessionManager | None = None):
         self._store = store
+        self._sessions = sessions
 
     @classmethod
     def enabled(cls, ctx: ToolContext) -> bool:
@@ -35,7 +37,7 @@ class LocalTriggerTool(Tool):
     def create(cls, ctx: ToolContext) -> Tool:
         if ctx.local_trigger_store is None:
             raise RuntimeError("LocalTriggerTool requires a local trigger store")
-        return cls(ctx.local_trigger_store)
+        return cls(ctx.local_trigger_store, ctx.sessions)
 
     async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
         self, action: str, name: str = "", trigger_id: str = "", **kwargs: Any,
@@ -47,6 +49,8 @@ class LocalTriggerTool(Tool):
         if action == "create":
             if not name.strip():
                 return self.error("Error: create requires a trigger name")
+            if self._sessions and await self._sessions.state.is_private(ctx.session_key):
+                return self.error("Error: subagents cannot create triggers; request it from the parent session in your final answer")
             trigger = store.create(
                 name=name, channel=ctx.channel, chat_id=ctx.chat_id,
                 session_key=ctx.session_key, origin_metadata=ctx.metadata,

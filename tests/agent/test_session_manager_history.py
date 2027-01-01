@@ -15,7 +15,7 @@ from nanobot.runtime_context import (
     append_runtime_context,
 )
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
-from nanobot.session.manager import Session, SessionManager
+from nanobot.session.manager import Session, SessionManager, SessionPolicy, fork_session
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
 from nanobot.utils.prompt_templates import render_template
 
@@ -481,6 +481,21 @@ def test_get_history_extend_to_user_window_boundaries():
     newer_history = newer_user.get_history(max_messages=6, extend_to_user=True)
     assert [m["content"] for m in newer_history] == ["new question", "new answer"]
     _assert_no_orphans(newer_history)
+
+
+def test_fork_session_preserves_restricted_temporary_policy():
+    policy = SessionPolicy(
+        persist=False,
+        log_content=False,
+        disabled_tools=frozenset({"exec", "write_file"}),
+    )
+    source = Session(key="test:source", policy=policy)
+    source.add_message("user", "hello")
+
+    forked = fork_session(source, "test:fork", before_user_index=1)
+
+    assert forked is not None
+    assert forked.policy == policy
 
 
 @pytest.mark.asyncio

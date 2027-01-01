@@ -461,7 +461,6 @@
     "nextPane": "Nästa panel",
     "browse": "Bläddra bland ämnen på startsidan",
     "newline": "Ny rad",
-    "voice": "Håll ned för att tala",
     "notices": "Gå till aviseringen",
     "theme": "Växla mellan ljust och mörkt läge",
     "run": "Kör"
@@ -783,6 +782,7 @@
       "usage": "Användning",
       "appearance": "Utseende",
       "notifications": "Aviseringar",
+      "devices": "Enheter",
       "models": "Modeller",
       "providers": "Leverantörer",
       "image": "Bild",
@@ -986,8 +986,6 @@
       "transcriptionProviderStatus": "Konfigurationsstatus",
       "transcriptionModel": "Modell",
       "transcriptionLanguage": "Språk",
-      "voiceDuration": "Maximal längd (sekunder)",
-      "voiceUpload": "Maximal uppladdningsstorlek (MB)",
       "streamingText": "Strömmad text"
     },
     "help": {
@@ -1001,7 +999,7 @@
       "webuiDefaultAccess": "Används när projektet inte har någon anpassad behörighet.\n\nAnvänds av webbchattar utan projektspecifik behörighet.",
       "localServiceAccessNative": "Skalkommandon med full åtkomst kan nå tjänster på den här Mac-datorn.\n\nTillåt skalkommandon med full åtkomst att nå tjänster på den här Mac-datorn.",
       "webuiDefaultAccessNative": "Standard för skrivbordschattar utan projektbehörigheter.\n\nAnvänds av skrivbordschattar utan projektspecifik behörighet.",
-      "transcription": "Transkribera ljud först; chattplattformar delar de här inställningarna.\n\nTranskribera mikrofoninmatning innan den skickas. Röstmeddelanden från chattkanaler använder samma inställningar.",
+      "transcription": "Transkribera endast röstmeddelanden som tas emot via chattkanaler.",
       "transcriptionProviderStatus": "API-nycklar sparas under Leverantörer.\n\nAPI-nycklar hanteras under Leverantörer, inte i transkriberingsinställningarna.",
       "transcriptionModel": "Använd standardvärdet eller ange det modell-ID som krävs.\n\nBehåll standardmodellen om inte din leverantör kräver ett specifikt modell-ID.",
       "transcriptionLanguage": "Språkkod, till exempel zh eller en.\n\nValfri språkkod, till exempel en för engelska, zh för kinesiska, ja för japanska eller ko för koreanska."
@@ -1840,6 +1838,8 @@
       "installedTab": "Installerade",
       "discoverTab": "Marknadsplats",
       "customGroup": "Anpassade",
+      "projectGroup": "Projektspecifika",
+      "sharedGroup": "Delade",
       "builtinGroup": "Inbyggda",
       "otherGroup": "Övriga",
       "searchInstalled": "Sök bland installerade färdigheter",
@@ -1853,9 +1853,12 @@
       "statusDisabled": "Inaktiverad",
       "statusEnabled": "Aktiverad",
       "statusNeedsSetup": "Kräver konfiguration",
+      "readOnly": "Skrivskyddad",
+      "copyName": "Kopiera namn",
+      "viewSource": "Visa SKILL.md",
       "showLess": "Visa mindre",
       "showMore": "Visa mer",
-      "enabledControl": "Använd färdighet",
+      "enabledControl": "Aktivera färdighet",
       "enableSkill": "Aktivera {{name}}",
       "disableSkill": "Inaktivera {{name}}",
       "updateFailed": "Kunde inte uppdatera den här färdigheten.",
@@ -1863,10 +1866,8 @@
       "deleteDescription": "Ta bort den här färdigheten från nuvarande arbetsyta.",
       "deleteAction": "Ta bort",
       "deleteFailed": "Kunde inte ta bort den här färdigheten.",
-      "deleteConfirmName": "Skriv {{name}} för att bekräfta borttagningen.",
       "deleteConfirmTitle": "Ta bort {{name}}?",
       "deleteConfirmDescription": "Ta bort färdighetsfiler från arbetsytan. Det här kan inte ångras.",
-      "deleteConfirmAction": "Ta bort färdighet",
       "instructionsTitle": "Instruktioner för färdighet",
       "setupRequired": "Konfiguration krävs",
       "setupDescription": "Installera beroenden på gateway-värden och kontrollera sedan igen.\n\nInstallera det saknade beroendet på datorn som kör nanobot och kontrollera sedan igen.",
@@ -1902,6 +1903,8 @@
       "featured": "Färdigheter",
       "empty": "Inga färdigheter är tillgängliga",
       "sourceWorkspace": "Anpassad",
+      "sourceProject": "Projektspecifik",
+      "sourceShared": "Delad",
       "sourceBuiltin": "Inbyggd",
       "openDetails": "Öppna detaljer för {{name}}",
       "loadingDetail": "Laddar färdighetsdetaljer",
@@ -2117,6 +2120,7 @@
       "expandDraft": "Expandera textfältet",
       "collapseDraft": "Fäll ihop textfältet",
       "send": "Skicka meddelande",
+      "queue": "Köa till nästa tur",
       "stop": "Stoppa svar",
       "stopSharedTurn": "Stoppa det pågående svaret, även om det startades i chattappen.",
       "quotedContext": "Citerad kontext",
@@ -2198,25 +2202,6 @@
         "edit": "Redigera meddelande"
       },
       "attachImage": "Bifoga filer",
-      "tools": {
-        "voice": "Röstinmatning"
-      },
-      "voice": {
-        "hint": "Välj för att diktera eller håll ned för att spela in.",
-        "stop": "Stoppa inspelning",
-        "transcribing": "Transkriberar",
-        "recordingStatus": "Spelar in {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Chrome och andra webbläsare blockerar mikrofonåtkomst på fjärrsidor över HTTP av säkerhetsskäl. Öppna WebUI över HTTPS för att använda röstinmatning.",
-        "unsupported": "Röstinmatning stöds inte i den här webbläsaren.",
-        "permission": "Tillåt mikrofonåtkomst i adressfältet och försök igen.",
-        "notConfigured": "Konfigurera en transkriberingsleverantör först.",
-        "tooLong": "Inspelningen är för lång.",
-        "tooShort": "Håll ned lite längre för att spela in röst.",
-        "noDevice": "Anslut en mikrofon för att spela in.",
-        "failed": "Kunde inte transkribera ljudet."
-      },
       "slash": {
         "ariaLabel": "Slash-kommandon",
         "navigateHint": "↑↓ Navigera",
@@ -2621,6 +2606,8 @@
   "recovery": {
     "details": "Detaljer",
     "restart": "Gateway startade om innan uppgiften slutfördes",
+    "autoResumed_one": "Gatewayen startade om och återupptog {{count}} uppgift",
+    "autoResumed_other": "Gatewayen startade om och återupptog {{count}} uppgifter",
     "uncertainTool": "Ett verktyg kan redan ha körts",
     "interruptedAgain": "Uppgiften avbröts igen",
     "actionFailed": "Försök utföra återställningsåtgärden igen",
@@ -2812,7 +2799,11 @@
       "switchView": "Byt vy",
       "switchProject": "Byt projekt",
       "switchSession": "Byt session",
-      "archiveSession": "Arkivera session"
+      "archiveSession": "Arkivera session",
+      "windowControls": "Fönsterkontroller",
+      "minimizeWindow": "Minimera",
+      "maximizeWindow": "Maximera",
+      "restoreWindow": "Återställ"
     },
     "dialog": {
       "manual": "Klistra in sökväg",
@@ -2852,5 +2843,36 @@
       "cancel": "Avbryt",
       "switchDirectory": "Byt katalog"
     }
+  },
+  "mobileDevices": {
+    "section": "Parkopplade enheter",
+    "emptyTitle": "Använd nanobot på din telefon",
+    "connect": "Anslut telefon",
+    "add": "Lägg till enhet",
+    "scan": "Skanna med nanobot på telefonen",
+    "qrAlt": "QR-kod för mobil parkoppling",
+    "deviceMeta": "{{platform}}, senast ansluten {{lastSeen}}",
+    "remove": "Ta bort",
+    "removeTitle": "Ta bort {{name}}?",
+    "removeDescription": "Enheten kopplas från direkt. Parkoppla den på nytt för att ansluta igen.",
+    "removeFailed": "Kunde inte ta bort enheten",
+    "paired": "{{name}} har parkopplats",
+    "loadFailed": "Kunde inte läsa in mobila enheter",
+    "pairFailed": "Kunde inte skapa en parkopplingskod",
+    "expired": "Koden har gått ut",
+    "regenerate": "Ny kod",
+    "copyCode": "Kopiera parkopplingskod",
+    "copied": "Kopierat",
+    "copyFailed": "Det gick inte att kopiera parkopplingskoden",
+    "copiedHint": "Koden gäller tills den går ut, även om du stänger fönstret",
+    "invalidate": "Ogiltigförklara kod",
+    "cancelFailed": "Kunde inte ogiltigförklara koden",
+    "httpsRequired": "Öppna webbgränssnittet via en privat IP-adress i det lokala nätverket eller en HTTPS-adress som telefonen kan nå.",
+    "lanWarning": "HTTP skickar inloggningsuppgifter och chattar utan kryptering. Fortsätt bara på ett lokalt nätverk som du litar på.",
+    "lanContinue": "Fortsätt via HTTP",
+    "confirm": "Tillåt att {{name}} ansluter?",
+    "access": "Godkänn bara telefonen du nyss skannade med. Den har åtkomst till chattar, inställningar och verktyg tills du tar bort den.",
+    "allow": "Tillåt",
+    "decisionFailed": "Det gick inte att parkoppla. Skanna en ny kod."
   }
 }

@@ -668,7 +668,9 @@ class CronService:
                 job.enabled = False
                 job.state.next_run_at_ms = None
         else:
-            job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
+            job.state.next_run_at_ms = (
+                _compute_next_run(job.schedule, _now_ms()) if job.enabled else None
+            )
 
     def _append_action(
         self,

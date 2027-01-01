@@ -99,7 +99,6 @@ interface ThreadShellProps extends FirstMessageOptions, SessionOptions, ThreadPa
   hideHeader?: boolean;
   headerActions?: ReactNode;
   headerPortalTarget?: HTMLElement | null;
-  paneActionsPortalTarget?: HTMLElement | null;
   actionsPortalTarget?: HTMLElement | null;
   goalPortalTarget?: HTMLElement | null;
   composerTargetControl?: ReactNode;
@@ -214,17 +213,15 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
 
   const composerScope = session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope;
   const { workspaceDefaultScope = null, workspaceControls = null } = props;
-  const { transcribeAudio } = stream;
   const composerEnvironment = useMemo(() => ({
     draftStore: activeDraftStore, slashCommands: availableSlashCommands, onMentionSearch: requestMentionCatalogs,
     cliApps, mcpPresets, sessions: mentionSessions, skills, userShellEnabled: !channelSession,
-    onInspectAttachment: inspectAttachment, onTranscribeAudio: transcribeAudio, hostOnline: online, connectionOffline,
+    onInspectAttachment: inspectAttachment, hostOnline: online, connectionOffline, ingressLimits,
     workspaceScope: composerScope, workspaceControlsHidden: temporary, workspaceDefaultScope, workspaceControls,
-    transcriptionProvider: settingsSnapshot?.transcription?.provider, ingressLimits,
   }), [
     activeDraftStore, availableSlashCommands, requestMentionCatalogs, cliApps, mcpPresets, mentionSessions, skills,
-    channelSession, inspectAttachment, transcribeAudio, online, connectionOffline, composerScope, temporary,
-    workspaceDefaultScope, workspaceControls, settingsSnapshot?.transcription?.provider, ingressLimits,
+    channelSession, inspectAttachment, online, connectionOffline, ingressLimits, composerScope, temporary,
+    workspaceDefaultScope, workspaceControls,
   ]);
   const renderSubagentComposer = useCallback(({ task, ...slot }: SubagentComposerSlotProps) => (
     <ThreadComposer key={task.session_key} draftKey={`subagent:${task.session_key}`}
@@ -304,8 +301,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
   const showPromptNavigatorTrigger = usePromptNavigatorTrigger(conversationElement);
   const jumpToPrompt = useCallback((id: string) => viewportRef.current?.jumpToUserPrompt(id), []);
   const minimal = !session && !history.loading;
-  const hasPaneHeaderHost = multiplePanes && props.paneActionsPortalTarget !== undefined;
-  const paneLocalActions = {
+  const headerActions = {
     sessionInfoAction: session && historyKey && !channelSession
       ? <SessionInfoPopover client={client} sessionKey={historyKey} token={token} /> : undefined,
     promptNavigatorAction: session && historyKey ? (
@@ -314,15 +310,10 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
         messageCache={thread.messageCache} historyKey={historyKey} conversationElement={conversationElement}
         onJumpToPrompt={jumpToPrompt} onJumpToMessage={promptNavigation.openSearch} />
     ) : undefined,
-  };
-  const sharedHeaderActions = {
     actions: props.headerActions, temporaryChatEnabled,
     temporaryChatDisabled: booting || turnActive,
     onTemporaryChatEnabledChange: minimal ? props.onTemporaryChatEnabledChange : undefined,
   };
-  const headerActions = hasPaneHeaderHost
-    ? sharedHeaderActions
-    : { ...paneLocalActions, ...sharedHeaderActions };
   const inlineActions = actionsPortalTarget === undefined;
   const threadHeader = !hideHeader && (inlineActions || (goalElement && goalPortalTarget === undefined)) ? (
     <ThreadHeader
@@ -409,23 +400,18 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
       )}>
-        {props.hideHeaderTitle && multiplePanes && !temporary && !hasPaneHeaderHost && (
-          <div
-            data-workbench-pane-header
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 pb-1.5 pt-[calc(var(--pane-topbar-inset,0px)+0.375rem)] text-[11px]"
-          >
-            <span className="min-w-0 truncate text-[12px] font-medium text-foreground/90">{title}</span>
-            <div className="flex shrink-0 items-center gap-2">
-              {parent && <button type="button" disabled={!visitParent} onClick={visitParent} className={cn(
-                "inline-flex h-6 items-center rounded-full border border-border/60 bg-foreground/[0.03] px-2 text-[11px] text-muted-foreground",
-                visitParent ? "transition-colors hover:bg-foreground/[0.07] hover:text-foreground" : "cursor-default",
-              )}>
-                {t("thread.subagents.fromParent", { parent: parent.label })}
-              </button>}
-              {handle && <span aria-label={`Session @${handle.name}`} className="flex h-6 items-center font-mono">
-                <SessionHandleLabel id={handle.id}>@{handle.name}</SessionHandleLabel>
-              </span>}
-            </div>
+        {props.hideHeaderTitle && multiplePanes && !temporary && (handle || parent) && (
+          <div aria-label={handle ? `Session @${handle.name}` : undefined}
+            className="flex shrink-0 items-center justify-end gap-2 px-3 pt-[var(--pane-topbar-inset,0px)] text-[11px]">
+            {parent && <button type="button" disabled={!visitParent} onClick={visitParent} className={cn(
+              "inline-flex h-6 items-center rounded-full border border-border/60 bg-foreground/[0.03] px-2 text-[11px] text-muted-foreground",
+              visitParent ? "transition-colors hover:bg-foreground/[0.07] hover:text-foreground" : "cursor-default",
+            )}>
+              {t("thread.subagents.fromParent", { parent: parent.label })}
+            </button>}
+            {handle && <span className="flex h-8 items-center">
+              <SessionHandleLabel id={handle.id}>@{handle.name}</SessionHandleLabel>
+            </span>}
           </div>
         )}
         {headerPortalTarget === undefined ? threadHeader : null}
@@ -476,28 +462,6 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
       {headerSlot(headerPortalTarget, threadHeader)}
       {headerSlot(actionsPortalTarget, <ThreadHeaderActions {...headerActions} />)}
       {headerSlot(goalPortalTarget, goalElement)}
-      {hasPaneHeaderHost && props.paneActionsPortalTarget && !hideHeader
-        ? createPortal(
-            <>
-              {parent && (
-                <button
-                  type="button"
-                  data-pane-parent-pill
-                  disabled={!visitParent}
-                  onClick={visitParent}
-                  className={cn(
-                    "inline-flex h-5 max-w-[9rem] items-center truncate rounded-full border border-border/60 bg-foreground/[0.03] px-2 text-[11px] text-muted-foreground",
-                    visitParent ? "transition-colors hover:bg-foreground/[0.07] hover:text-foreground" : "cursor-default",
-                  )}
-                >
-                  <span className="truncate">{t("thread.subagents.fromParent", { parent: parent.label })}</span>
-                </button>
-              )}
-              <ThreadHeaderActions {...paneLocalActions} />
-            </>,
-            props.paneActionsPortalTarget,
-          )
-        : null}
       <ComposerUsagePopover {...pane.context} context={composerContextUsage} rounds={composerRoundUsage}
         snapshots={contextGraphSnapshots} hasHistory={hasHistory}>
         {(renderContextUsage) => createPortal(

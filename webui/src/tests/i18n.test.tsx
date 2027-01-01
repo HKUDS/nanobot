@@ -103,7 +103,6 @@ describe("i18n", () => {
     "settings.skills.deleteFailed",
     "settings.skills.deleteConfirmTitle",
     "settings.skills.deleteConfirmDescription",
-    "settings.skills.deleteConfirmAction",
     "settings.skills.instructionsTitle",
     "settings.skills.setupRequired",
     "settings.skills.setupDescription",

@@ -84,10 +84,10 @@ export function MediaGroup<T extends { enabled: boolean; provider: string }>(pro
   return <>
     {!embedded && <SettingsSectionTitle>{image
       ? t("settings.sections.imageGeneration", "Image generation")
-      : t("settings.sections.voiceInput", "Voice input")}</SettingsSectionTitle>}
+      : t("settings.sections.voiceInput", "Transcription")}</SettingsSectionTitle>}
     <SettingsGroup>
       {!embedded && <SettingsRow title={title} description={image ? undefined : t("settings.help.transcription",
-        "Transcribe microphone input before sending it. Chat channel voice messages use the same settings.")}>
+        "Transcribe only voice messages received through chat channels.")}>
         <CapabilityToggle title={title} checked={form.enabled} onChange={props.onToggle} />
       </SettingsRow>}
       <AnimatedPresencePanel open={embedded || form.enabled}>

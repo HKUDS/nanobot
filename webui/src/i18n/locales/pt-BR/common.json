@@ -461,7 +461,6 @@
     "nextPane": "Próximo painel",
     "browse": "Navegar pelos tópicos no início",
     "newline": "Quebra de linha",
-    "voice": "Segurar para falar",
     "notices": "Ir para a notificação",
     "theme": "Alternar entre os modos claro e escuro",
     "run": "Executar"
@@ -783,6 +782,7 @@
       "usage": "Uso",
       "appearance": "Aparência",
       "notifications": "Notificações",
+      "devices": "Dispositivos",
       "models": "Modelos",
       "providers": "Provedores",
       "image": "Imagem",
@@ -986,8 +986,6 @@
       "transcriptionProviderStatus": "Status da configuração",
       "transcriptionModel": "Modelo",
       "transcriptionLanguage": "Idioma",
-      "voiceDuration": "Duração máxima (segundos)",
-      "voiceUpload": "Tamanho máximo de upload (MB)",
       "streamingText": "Texto em streaming"
     },
     "help": {
@@ -1001,7 +999,7 @@
       "webuiDefaultAccess": "Usado quando o projeto não tem permissão específica.\n\nUsado por chats web sem permissão específica de projeto.",
       "localServiceAccessNative": "Comandos Shell com acesso total podem acessar serviços neste Mac.\n\nPermite que comandos shell com acesso completo alcancem serviços neste Mac.",
       "webuiDefaultAccessNative": "Padrão para conversas de desktop sem permissões de projeto.\n\nUsado por chats nativos sem permissão específica de projeto.",
-      "transcription": "Transcreva o áudio primeiro; plataformas de conversa compartilham estes ajustes.\n\nTranscreve a entrada do microfone antes de enviá-la. Mensagens de voz dos canais de chat usam as mesmas configurações.",
+      "transcription": "Transcreva apenas as mensagens de voz recebidas nos canais de chat.",
       "transcriptionProviderStatus": "As chaves API são salvas em Provedores.\n\nAs chaves de API ficam em provedores, não nas configurações de transcrição.",
       "transcriptionModel": "Use o padrão ou informe o ID de modelo necessário.\n\nUse o modelo padrão, a menos que o provedor exija um ID de modelo específico.",
       "transcriptionLanguage": "Código de idioma, como zh ou en.\n\nCódigo de idioma ISO-639 opcional, como en, zh, ja ou ko. Deixe em branco para detectar o idioma automaticamente."
@@ -1840,6 +1838,8 @@
       "installedTab": "Instaladas",
       "discoverTab": "Mercado de habilidades",
       "customGroup": "Personalizadas",
+      "projectGroup": "Do projeto",
+      "sharedGroup": "Compartilhadas",
       "builtinGroup": "Integradas",
       "otherGroup": "Outras",
       "searchInstalled": "Buscar habilidades instaladas",
@@ -1853,9 +1853,12 @@
       "statusDisabled": "Desativada",
       "statusEnabled": "Ativada",
       "statusNeedsSetup": "Requer configuração",
+      "readOnly": "Somente leitura",
+      "copyName": "Copiar nome",
+      "viewSource": "Ver SKILL.md",
       "showLess": "Mostrar menos",
       "showMore": "Mostrar mais",
-      "enabledControl": "Usar habilidade",
+      "enabledControl": "Ativar habilidade",
       "enableSkill": "Ativar {{name}}",
       "disableSkill": "Desativar {{name}}",
       "updateFailed": "Não foi possível atualizar esta habilidade.",
@@ -1863,10 +1866,8 @@
       "deleteDescription": "Remova esta habilidade do espaço de trabalho atual.",
       "deleteAction": "Excluir",
       "deleteFailed": "Não foi possível excluir esta habilidade.",
-      "deleteConfirmName": "Digite {{name}} para confirmar a exclusão.",
       "deleteConfirmTitle": "Excluir {{name}}?",
       "deleteConfirmDescription": "Exclua os arquivos da habilidade do espaço. Não é possível desfazer.",
-      "deleteConfirmAction": "Excluir habilidade",
       "instructionsTitle": "Instruções da habilidade",
       "setupRequired": "Requer configuração",
       "setupDescription": "Instale dependências no host do gateway e verifique novamente.\n\nInstale a dependência ausente na máquina que executa o nanobot e verifique novamente.",
@@ -1902,6 +1903,8 @@
       "featured": "Habilidades",
       "empty": "Nenhuma habilidade disponível",
       "sourceWorkspace": "Personalizada",
+      "sourceProject": "Do projeto",
+      "sourceShared": "Compartilhada",
       "sourceBuiltin": "Integrada",
       "openDetails": "Abrir detalhes de {{name}}",
       "loadingDetail": "Carregando detalhes da habilidade",
@@ -2117,6 +2120,7 @@
       "expandDraft": "Expandir a área de edição",
       "collapseDraft": "Recolher a área de edição",
       "send": "Enviar mensagem",
+      "queue": "Enfileirar para o próximo turno",
       "stop": "Parar resposta",
       "stopSharedTurn": "Interrompe a resposta atual, mesmo que tenha começado no app de chat.",
       "quotedContext": "Contexto citado",
@@ -2198,25 +2202,6 @@
         "edit": "Editar mensagem"
       },
       "attachImage": "Anexar imagem",
-      "tools": {
-        "voice": "Entrada de voz"
-      },
-      "voice": {
-        "hint": "Selecione para ditar ou mantenha pressionado para gravar.",
-        "stop": "Parar gravação",
-        "transcribing": "Transcrevendo",
-        "recordingStatus": "Gravando {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Por segurança, o Chrome e outros navegadores bloqueiam o acesso ao microfone em páginas HTTP remotas. Abra esta WebUI por HTTPS para usar a entrada de voz.",
-        "unsupported": "A entrada de voz não é compatível com este navegador.",
-        "permission": "Permita o microfone na barra de endereço e tente novamente.",
-        "notConfigured": "Configure primeiro um provedor de transcrição.",
-        "tooLong": "A gravação é longa demais.",
-        "tooShort": "Segure um pouco mais para gravar voz.",
-        "noDevice": "Conecte um microfone para gravar.",
-        "failed": "Não foi possível transcrever o áudio."
-      },
       "slash": {
         "ariaLabel": "Comandos de barra",
         "navigateHint": "↑↓ Navegar",
@@ -2621,6 +2606,8 @@
   "recovery": {
     "details": "Detalhes",
     "restart": "O gateway reiniciou antes de concluir a tarefa",
+    "autoResumed_one": "O gateway reiniciou e retomou {{count}} tarefa",
+    "autoResumed_other": "O gateway reiniciou e retomou {{count}} tarefas",
     "uncertainTool": "Uma ferramenta pode já ter sido executada",
     "interruptedAgain": "A tarefa foi interrompida novamente",
     "actionFailed": "Tente a recuperação novamente",
@@ -2812,7 +2799,11 @@
       "switchView": "Alternar visualização",
       "switchProject": "Alternar projeto",
       "switchSession": "Alternar sessão",
-      "archiveSession": "Arquivar sessão"
+      "archiveSession": "Arquivar sessão",
+      "windowControls": "Controles da janela",
+      "minimizeWindow": "Minimizar",
+      "maximizeWindow": "Maximizar",
+      "restoreWindow": "Restaurar"
     },
     "dialog": {
       "manual": "Colar caminho",
@@ -2852,5 +2843,36 @@
       "cancel": "Cancelar",
       "switchDirectory": "Trocar diretório"
     }
+  },
+  "mobileDevices": {
+    "section": "Dispositivos pareados",
+    "emptyTitle": "Use o nanobot no seu celular",
+    "connect": "Conectar celular",
+    "add": "Adicionar dispositivo",
+    "scan": "Escaneie com o nanobot no celular",
+    "qrAlt": "QR code de pareamento móvel",
+    "deviceMeta": "{{platform}}, última conexão: {{lastSeen}}",
+    "remove": "Remover",
+    "removeTitle": "Remover {{name}}?",
+    "removeDescription": "Este dispositivo será desconectado imediatamente. Para reconectá-lo, faça o pareamento de novo.",
+    "removeFailed": "Não foi possível remover o dispositivo",
+    "paired": "{{name}} pareado",
+    "loadFailed": "Não foi possível carregar os dispositivos móveis",
+    "pairFailed": "Não foi possível gerar um código de pareamento",
+    "expired": "Este código expirou",
+    "regenerate": "Novo código",
+    "copyCode": "Copiar código de pareamento",
+    "copied": "Copiado",
+    "copyFailed": "Não foi possível copiar o código de pareamento",
+    "copiedHint": "Mesmo após fechar a janela, o código vale até expirar",
+    "invalidate": "Invalidar código",
+    "cancelFailed": "Não foi possível invalidar o código",
+    "httpsRequired": "Abra a interface web usando um IP privado da rede local ou um endereço HTTPS acessível pelo celular.",
+    "lanWarning": "O HTTP envia credenciais e conversas sem criptografia. Continue apenas em uma rede local confiável.",
+    "lanContinue": "Continuar via HTTP",
+    "confirm": "Permitir que {{name}} se conecte?",
+    "access": "Autorize somente o celular que acabou de ler o código. Ele terá acesso às conversas, configurações e ferramentas até ser removido.",
+    "allow": "Permitir",
+    "decisionFailed": "Não foi possível parear. Leia um novo código."
   }
 }

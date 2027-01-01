@@ -120,29 +120,6 @@
     transform-origin: top left;
   }
 
-  .workbench-pane:has(> [data-workbench-pane-header]) .thread-message-viewport {
-    --thread-prompt-top-inset: 1rem;
-  }
-
-  .workbench-pane:has(> [data-workbench-pane-header]) > .thread-preview-layout {
-    --sidebar-top-inset: 0.5rem;
-  }
-
-  .workbench-pane-actions button:not([data-pane-parent-pill]) {
-    display: inline-flex;
-    height: 1.5rem;
-    width: 1.5rem;
-    align-items: center;
-    justify-content: center;
-    border-radius: 9999px;
-    padding: 0;
-  }
-
-  .workbench-pane-actions button:not([data-pane-parent-pill]) svg {
-    height: 0.875rem;
-    width: 0.875rem;
-  }
-
   .workbench-pane[data-dragging="true"] {
     z-index: 10;
     box-shadow:

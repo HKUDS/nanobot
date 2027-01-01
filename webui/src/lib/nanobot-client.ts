@@ -237,6 +237,7 @@ export class NanobotClient {
   private readonly errors = new Listeners<[error: StreamError]>();
   private readonly taskNotices = new Listeners<[notice: TaskNotice]>();
   private readonly pairingChange = new Listeners();
+  private readonly mobileDevicesChanged = new Listeners();
   private readonly ready = new Listeners();
 
   onRuntimeModelUpdate = this.runtimeModel.subscribe;
@@ -247,6 +248,7 @@ export class NanobotClient {
   onError = this.errors.subscribe;
   onTaskNotice = this.taskNotices.subscribe;
   onPairingChange = this.pairingChange.subscribe;
+  onMobileDevicesChanged = this.mobileDevicesChanged.subscribe;
   onReady = this.ready.subscribe;
 
   private readonly chatHandlers = new ChatMap(() => new Set<EventHandler>());
@@ -273,6 +275,7 @@ export class NanobotClient {
   private currentUrl: string;
   private readonly storageScope?: string;
   private readyChatId: string | null = null;
+  startupRecovery?: { id: string; count: number; expiresAt: number };
 
   constructor(options: NanobotClientOptions) {
     this.maxFrameBytes = this.normalizeMaxFrameBytes(options.maxFrameBytes);
@@ -570,10 +573,6 @@ export class NanobotClient {
     return this.requests.createChat({ type: "new_temporary_chat" }, timeoutMs);
   }
 
-  transcribeAudio(...args: Parameters<GatewayRequests["transcribeAudio"]>) {
-    return this.requests.transcribeAudio(...args);
-  }
-
   requestMutation<T>(...args: Parameters<GatewayRequests["requestMutation"]>) {
     return this.requests.requestMutation<T>(...args);
   }
@@ -752,7 +751,7 @@ export class NanobotClient {
       return;
     }
 
-    if (parsed.event === "webui_response" || parsed.event === "transcription_result" || parsed.event === "transcription_error") {
+    if (parsed.event === "webui_response") {
       this.requests.reply(parsed);
       return;
     }
@@ -811,13 +810,20 @@ export class NanobotClient {
     switch (parsed.event) {
       case "message_accepted":
         return this.dispatch(parsed.chat_id, parsed);
-      case "ready":
+      case "ready": {
         this.upload = uploadCapability(parsed.upload);
         this.readyChatId = parsed.chat_id;
+        const batch = parsed.startup_recovery;
+        this.startupRecovery = batch && typeof batch.id === "string" && batch.id
+          && Number.isSafeInteger(batch.count) && batch.count > 0 && Number.isSafeInteger(batch.ttl)
+          ? { id: batch.id, count: batch.count, expiresAt: Date.now() + batch.ttl * 1000 } : undefined;
         this.knownChats.add(parsed.chat_id);
         return this.ready.emitSafely();
+      }
       case "pairing_changed":
         return this.pairingChange.emitSafely();
+      case "mobile_devices_changed":
+        return this.mobileDevicesChanged.emitSafely();
       case "runtime_model_updated":
         return this.runtimeModel.emit(parsed.model_name || null, parsed.model_preset ?? null);
       case "sessions_changed":

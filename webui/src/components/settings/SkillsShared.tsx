@@ -31,32 +31,25 @@ export function SkillError({ message, onDismiss }: { message: string; onDismiss:
   );
 }
 
-function focus(target: RefObject<HTMLElement | null>) {
-  return (event: Event) => {
-    event.preventDefault();
-    target.current?.focus();
-  };
-}
-
-export function SkillConfirmation({ kind, name, description, open, onClose, initialFocus, trigger, onConfirm, disabled, children }: {
+export function SkillConfirmation({ kind, name, description, open, onClose, trigger, onConfirm, disabled }: {
   kind: "install" | "delete";
   name: string;
   description: ReactNode;
   open: boolean;
   onClose: () => void;
-  initialFocus?: RefObject<HTMLElement | null>;
   trigger: RefObject<HTMLElement | null>;
   onConfirm: () => void;
   disabled?: boolean;
-  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const install = kind === "install";
   const layout = install ? undefined : compactAlert;
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <AlertDialogContent className={layout?.content}
-        onOpenAutoFocus={initialFocus && focus(initialFocus)} onCloseAutoFocus={focus(trigger)}>
+      <AlertDialogContent className={layout?.content} onCloseAutoFocus={event => {
+        event.preventDefault();
+        trigger.current?.focus();
+      }}>
         <AlertDialogHeader className={layout?.header}>
           {install ? (
             <>
@@ -66,15 +59,14 @@ export function SkillConfirmation({ kind, name, description, open, onClose, init
               <AlertDialogTitle>{t("settings.skills.marketplaceConfirmTitle", { name, defaultValue: "Install {{name}}?" })}</AlertDialogTitle>
             </>
           ) : (
-            <AlertDialogTitle aria-label={t("settings.skills.deleteConfirmTitle", { name })} className={compactAlert.title}>
-              {t("settings.skills.deleteTitle")}
+            <AlertDialogTitle className={`${compactAlert.title} select-text [overflow-wrap:anywhere]`}>
+              {t("settings.skills.deleteConfirmTitle", { name })}
             </AlertDialogTitle>
           )}
           <AlertDialogDescription className={install ? "space-y-2" : "text-ui"}>
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {children}
         <AlertDialogFooter className={layout?.footer}>
           <AlertDialogCancel className={layout?.cancel}>
             {t("common.cancel", { defaultValue: "Cancel" })}
@@ -87,7 +79,7 @@ export function SkillConfirmation({ kind, name, description, open, onClose, init
             {!install && <Trash2 className="size-4" aria-hidden />}
             {install
               ? t("settings.skills.marketplaceConfirmInstall", { defaultValue: "Install skill" })
-              : t("settings.skills.deleteConfirmAction", { defaultValue: "Delete skill" })}
+              : t("settings.skills.deleteAction")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

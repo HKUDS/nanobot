@@ -76,6 +76,7 @@ _ALLOWED_MSG_KEYS = frozenset({
     "role", "content", "tool_calls", "tool_call_id", "name",
     "reasoning_content", "extra_content",
 })
+_TOOL_RESULT_KEYS = frozenset({"role", "tool_call_id", "content"})
 _ALNUM = string.ascii_letters + string.digits
 
 _STANDARD_TC_KEYS = frozenset({"id", "type", "index", "function"})
@@ -614,7 +615,18 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         model: str | None = None,
     ) -> list[dict[str, Any]]:
-        sanitized = LLMProvider._sanitize_request_messages(messages, _ALLOWED_MSG_KEYS)
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        # Gemini's OpenAI endpoint can reject a function response without a name.
+        tool_keys = _TOOL_RESULT_KEYS | {"name"} if is_gemini else _TOOL_RESULT_KEYS
+        sanitized: list[dict[str, Any]] = []
+        for msg in messages:
+            role = msg.get("role")
+            keys = tool_keys if role == "tool" else _ALLOWED_MSG_KEYS
+            clean = {k: v for k, v in msg.items() if k in keys}
+            if role == "assistant":
+                clean.setdefault("content", None)
+            sanitized.append(clean)
+
         id_map: dict[str, str] = {}
         pending_tool_ids: dict[str, deque[str]] = {}
         force_string_content = False
@@ -622,14 +634,9 @@ class OpenAICompatProvider(LLMProvider):
             metadata = self._spec.model_metadata(model or self.default_model)
             force_string_content = metadata is None or "image" not in metadata.input_modalities
         normalize_tool_ids = self._should_normalize_tool_call_ids()
-        strip_reasoning = bool(
-            self._spec
-            and getattr(self._spec, "strip_history_reasoning_content", False)
-        )
-        if strip_reasoning:
+        if self._spec and self._spec.strip_history_reasoning_content:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        is_gemini = self._spec is not None and self._spec.name == "gemini"
         if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
@@ -774,6 +781,12 @@ class OpenAICompatProvider(LLMProvider):
     def _request_model_name(self, model_name: str) -> str:
         return self._spec.request_model_name(model_name) if self._spec else model_name
 
+    def _supports_openai_reasoning_none(self, model_name: str) -> bool:
+        return (
+            self._spec is not None and self._spec.name == "openai"
+            and _model_slug(model_name) in {"gpt-6-sol", "gpt-6-luna"}
+        )
+
     @staticmethod
     def _supports_temperature(
         model_name: str,
@@ -828,9 +841,7 @@ class OpenAICompatProvider(LLMProvider):
         if self._supports_temperature(model_name, reasoning_effort):
             kwargs["temperature"] = temperature
 
-        if (
-            spec and getattr(spec, "supports_max_completion_tokens", False)
-        ) or _requires_max_completion_tokens(model_name):
+        if (spec and spec.supports_max_completion_tokens) or _requires_max_completion_tokens(model_name):
             kwargs["max_completion_tokens"] = max(1, max_tokens)
         else:
             kwargs["max_tokens"] = max(1, max_tokens)
@@ -878,7 +889,7 @@ class OpenAICompatProvider(LLMProvider):
             semantic_effort = wire_effort = "low"
 
         strip_effort = False
-        if spec and getattr(spec, "implicit_reasoning_models", ()):
+        if spec and spec.implicit_reasoning_models:
             model_lower = model_name.lower()
             strip_effort = any(
                 pat in model_lower for pat in spec.implicit_reasoning_models
@@ -887,7 +898,7 @@ class OpenAICompatProvider(LLMProvider):
         if (
             not strip_effort
             and spec
-            and getattr(spec, "reasoning_effort_remap", ())
+            and spec.reasoning_effort_remap
             and isinstance(semantic_effort, str)
         ):
             remap = dict(spec.reasoning_effort_remap)
@@ -896,7 +907,9 @@ class OpenAICompatProvider(LLMProvider):
                 wire_effort = mapped or None
                 semantic_effort = mapped or "none"
 
-        if not strip_effort and wire_effort and semantic_effort != "none":
+        if not strip_effort and wire_effort and (
+            semantic_effort != "none" or self._supports_openai_reasoning_none(model_name)
+        ):
             kwargs["reasoning_effort"] = wire_effort
 
         if reasoning_effort is not None:
@@ -907,13 +920,12 @@ class OpenAICompatProvider(LLMProvider):
                 extra = _thinking_extra_body(thinking_style, thinking_enabled)
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
-            gateway_style = getattr(spec, "gateway_reasoning_style", "") if spec else ""
             if (
-                gateway_style
+                spec and spec.gateway_reasoning_style
                 and _model_thinking_style(model_name)
                 and (thinking_enabled or slug not in _KIMI_ALWAYS_THINKING_MODELS)
             ):
-                extra = _gateway_reasoning_extra_body(gateway_style, semantic_effort)
+                extra = _gateway_reasoning_extra_body(spec.gateway_reasoning_style, semantic_effort)
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
 
@@ -1133,8 +1145,8 @@ class OpenAICompatProvider(LLMProvider):
                     model_name,
                 )
             )
-        supports_reasoning_none = bool(
-            self._spec and self._spec.name in {"deepseek", "xiaomi_mimo"}
+        supports_reasoning_none = self._supports_openai_reasoning_none(model_name) or (
+            self._spec is not None and self._spec.name in {"deepseek", "xiaomi_mimo"}
         )
         if (
             self._spec and self._spec.name == "minimax"
@@ -1177,9 +1189,8 @@ class OpenAICompatProvider(LLMProvider):
         if prepared.replayed and "gpt-5.6" in model_name.lower():
             body.setdefault("reasoning", {})["context"] = "all_turns"
 
-        extra_body = getattr(self, "_extra_body", {})
-        if extra_body:
-            body = _merge_responses_extra_body(body, extra_body)
+        if self._extra_body:
+            body = _merge_responses_extra_body(body, self._extra_body)
 
         if self._persistent_requested:
             configured = body.get("tools", [])
@@ -1392,14 +1403,16 @@ class OpenAICompatProvider(LLMProvider):
         if interrupted := self._chat_interruption(finish_reason, usage):
             return interrupted
 
+        refusal = self._extract_text_content(msg0.get("refusal"))
+        if refusal:
+            content = (content or "") + refusal
         raw_tool_calls: list[object] = []
         if not content and msg0.get("reasoning") and self._spec and self._spec.reasoning_as_content:
             content = self._extract_text_content(msg0.get("reasoning"))
         reasoning_content = msg0.get("reasoning_content")
         if reasoning_content is None and msg0.get("reasoning"):
             reasoning_content = self._extract_text_content(msg0.get("reasoning"))
-        spec = getattr(self, "_spec", None)
-        if reasoning_content is None and getattr(spec, "extract_thinking_blocks", False):
+        if reasoning_content is None and self._spec is not None and self._spec.extract_thinking_blocks:
             reasoning_content = self._extract_thinking_content(msg0.get("content"))
         for ch in choices:
             ch_map = self._maybe_mapping(ch) or {}
@@ -1439,7 +1452,7 @@ class OpenAICompatProvider(LLMProvider):
         return LLMResponse(
             content=content,
             tool_calls=parsed_tool_calls,
-            finish_reason=finish_reason,
+            finish_reason="refusal" if refusal else finish_reason,
             usage=usage,
             reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
         )
@@ -1471,6 +1484,48 @@ class OpenAICompatProvider(LLMProvider):
             e, msg, OpenAICompatProvider._sdk_error_payload(e), header_delay_only=True,
         )
 
+    async def _try_responses(
+        self,
+        client: AsyncOpenAIType,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        model: str | None,
+        max_tokens: int,
+        temperature: float,
+        reasoning_effort: str | None,
+        tool_choice: str | dict[str, Any] | None,
+        provider_context: ProviderCallContext | None,
+        affinity: dict[str, str] | None,
+        *,
+        stream: bool,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> LLMResponse | None:
+        if not self._should_use_responses_api(model, reasoning_effort):
+            return None
+        try:
+            body = self._build_responses_body(
+                messages, tools, model, max_tokens, temperature, reasoning_effort, tool_choice, provider_context,
+            )
+            if stream:
+                body["stream"] = True
+            result = await self._responses.sdk_request(
+                client, body, provider=self._responses_state_provider(), extra_headers=affinity,
+                timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
+                on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+            )
+        except Exception as exc:
+            if self._responses_is_required(model, reasoning_effort):
+                raise
+            if not self._should_fallback_from_responses_error(exc):
+                raise
+            self._record_responses_failure(model, reasoning_effort)
+            return None
+        self._record_responses_success(model, reasoning_effort)
+        return result
 
     async def chat(
         self,
@@ -1486,26 +1541,12 @@ class OpenAICompatProvider(LLMProvider):
         client = await self._ensure_client()
         affinity = self._opencode_affinity_headers(provider_context)
         try:
-            if self._should_use_responses_api(model, reasoning_effort):
-                try:
-                    body = self._build_responses_body(
-                        messages, tools, model, max_tokens, temperature,
-                        reasoning_effort, tool_choice,
-                        provider_context,
-                    )
-                    result = await self._responses.sdk_request(
-                        client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity,
-                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
-                    )
-                    self._record_responses_success(model, reasoning_effort)
-                    return result
-                except Exception as responses_error:
-                    if self._responses_is_required(model, reasoning_effort):
-                        raise
-                    if not self._should_fallback_from_responses_error(responses_error):
-                        raise
-                    self._record_responses_failure(model, reasoning_effort)
+            result = await self._try_responses(
+                client, messages, tools, model, max_tokens, temperature, reasoning_effort,
+                tool_choice, provider_context, affinity, stream=False,
+            )
+            if result is not None:
+                return result
 
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
@@ -1542,29 +1583,15 @@ class OpenAICompatProvider(LLMProvider):
         idle_timeout_s = resolve_stream_idle_timeout_s()
         affinity = self._opencode_affinity_headers(provider_context)
         try:
-            if self._should_use_responses_api(model, reasoning_effort):
-                try:
-                    body = self._build_responses_body(
-                        messages, tools, model, max_tokens, temperature,
-                        reasoning_effort, tool_choice,
-                        provider_context,
-                    )
-                    body["stream"] = True
-                    result = await self._responses.sdk_request(
-                        client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity,
-                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
-                        on_content_delta=on_content_delta,
-                        on_thinking_delta=on_thinking_delta, on_tool_call_delta=on_tool_call_delta,
-                    )
-                    self._record_responses_success(model, reasoning_effort)
-                    return result
-                except Exception as responses_error:
-                    if self._responses_is_required(model, reasoning_effort):
-                        raise
-                    if not self._should_fallback_from_responses_error(responses_error):
-                        raise
-                    self._record_responses_failure(model, reasoning_effort)
+            result = await self._try_responses(
+                client, messages, tools, model, max_tokens, temperature, reasoning_effort,
+                tool_choice, provider_context, affinity, stream=True,
+                on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+            )
+            if result is not None:
+                return result
 
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
@@ -1611,6 +1638,8 @@ class OpenAICompatProvider(LLMProvider):
                             text = self._extract_text_content(raw_delta_content)
                             if text:
                                 await _emit_chat_delta(on_content_delta, text)
+                            if refusal := self._extract_text_content(_get(delta_obj, "refusal")):
+                                await _emit_chat_delta(on_content_delta, refusal)
                         if on_tool_call_delta:
                             indexed_calls = accumulator.indexed_calls(_get(delta_obj, "tool_calls") or [])
                             for tool_index, tool_delta in indexed_calls:
@@ -1767,13 +1796,17 @@ class OpenAICompatProvider(LLMProvider):
                     self._content_parts.append(text)
                 return
             choice = cls._maybe_mapping(choices[0]) or {}
-            if choice.get("finish_reason"):
+            # A refusal can be followed by a separate stop or tool_calls chunk.
+            if choice.get("finish_reason") and self._finish_reason != "refusal":
                 self._finish_reason = str(choice["finish_reason"])
             delta = cls._maybe_mapping(choice.get("delta")) or {}
             raw_delta_content = delta.get("content")
             text = cls._extract_text_content(raw_delta_content)
             if text:
                 self._content_parts.append(text)
+            if refusal := cls._extract_text_content(delta.get("refusal")):
+                self._content_parts.append(refusal)
+                self._finish_reason = "refusal"
             text = cls._extract_text_content(delta.get("reasoning_content"))
             if not text:
                 text = cls._extract_text_content(delta.get("reasoning"))

@@ -127,6 +127,11 @@
       &[data-thread-art="reading"]::after { opacity: 0.0585; }
     }
 
+    /* Chromium can leave text sharp behind the composer when the grain blends over a transparent base. */
+    html[data-theme-style="paper"] [data-thread-art="reading"] {
+      background-color: hsl(var(--background));
+    }
+
     html[data-theme-style="paper"] [data-thread-art="hero"]::after { opacity: 0.141375; }
 
     /* Keep the tile close to one texture pixel per device pixel. */

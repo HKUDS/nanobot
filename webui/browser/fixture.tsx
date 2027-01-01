@@ -81,8 +81,7 @@ async function loadFixture() {
       </MessageEditingProvider>);
     }
     case "composer-action": {
-      const { ComposerActionFixture, installMissingMicrophonePreview } = await import("./composer-action-fixture");
-      if (parameters.get("voiceError") === "noDevice") installMissingMicrophonePreview();
+      const { ComposerActionFixture } = await import("./composer-action-fixture");
       return <ComposerActionFixture parameters={parameters} />;
     }
     case "workspace-alignment": {

@@ -1,7 +1,6 @@
 import asyncio
 import json
 import threading
-import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -87,6 +86,10 @@ from nanobot.webui.settings_api import settings_payload, update_provider_setting
 from .ws_test_client import http_get as _http_get
 
 _PORT = 0
+
+
+def _api_headers(gateway: GatewayServices) -> Headers:
+    return Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(300)}"})
 
 
 @asynccontextmanager
@@ -3297,11 +3300,10 @@ async def test_incomplete_transcript_marker_pending_and_http_restart_recovery(
                 {"enabled": True, "allowFrom": ["*"]}, bus,
                 gateway=_basic_handler(bus, session_manager=SessionManager(sessions_path)),
             )
-            restarted_channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
             encoded_key = quote(key, safe="")
             request = Request(
                 f"/api/sessions/{encoded_key}/webui-thread",
-                Headers([("Authorization", "Bearer tok")]),
+                _api_headers(restarted_channel.gateway),
             )
             response = await restarted_channel.gateway.http._handle_webui_thread_get_async(request, encoded_key)
             assert response.status_code == 200
@@ -3592,10 +3594,8 @@ async def test_end_to_end_token_issuance_capacity_and_handshake_auth(bus: MagicM
                 pass
         assert reuse.value.response.status_code == 401
 
-        ch_issue.gateway.tokens.issued_tokens = {
-            f"nbwt_fill_{i}": time.monotonic() + 300
-            for i in range(ch_issue.gateway.tokens.max_tokens)
-        }
+        ch_issue.gateway.tokens.max_tokens = 1
+        ch_issue.gateway.tokens.issue_token(300)
         cap_resp = await _http_get(
             f"http://127.0.0.1:{port}/auth/token",
             headers={"Authorization": "Bearer route-secret"},
@@ -3676,7 +3676,7 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
         }
     )
     channel = _ch(bus, port=port, image_generation_reload=image_reload)
-    channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300
+    api_token = channel.gateway.tokens.issue_api_token(300)
 
     port, server_task = await start_listener(channel)
 
@@ -3691,7 +3691,7 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
 
         settings = await _http_get(
             f"http://127.0.0.1:{port}/api/settings",
-            headers={"Authorization": "Bearer tok"},
+            headers={"Authorization": f"Bearer {api_token}"},
         )
         assert settings.status_code == 200
         body = settings.json()
@@ -3771,7 +3771,7 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
 
         unknown_api = await _http_get(
             f"http://127.0.0.1:{port}/api/settings/model-configurations/missing",
-            headers={"Authorization": "Bearer tok"},
+            headers={"Authorization": f"Bearer {api_token}"},
         )
         assert unknown_api.status_code == 404
         assert "<!doctype html>" not in unknown_api.text.lower()
@@ -4084,7 +4084,6 @@ async def test_image_settings_hot_reload_and_restart_fallback(
                 )
 
             channel = _ch(runtime_bus, port=0, image_generation_reload=image_reload)
-            channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300
             port, server_task = await start_listener(channel)
             webui_client = None
             try:
@@ -4144,7 +4143,6 @@ async def test_image_settings_hot_reload_and_restart_fallback(
                 "ok": False, "message": "Image generation hot reload timed out.", "requires_restart": True,
             })
             channel = _ch(bus, port=0, image_generation_reload=image_reload if runtime_available else None)
-            channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300
             port, server_task = await start_listener(channel)
             webui_client = None
             try:
@@ -4173,13 +4171,13 @@ async def test_end_to_end_allow_from_commands_api_and_native_bootstrap(
     bus: MagicMock, start_listener,
 ) -> None:
     ch_cmd = _ch(bus, port=0)
-    ch_cmd.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300
+    api_token = ch_cmd.gateway.tokens.issue_api_token(300)
     port, server_task = await start_listener(ch_cmd)
     try:
         assert (await _http_get(f"http://127.0.0.1:{port}/api/commands")).status_code == 401
         response = await _http_get(
             f"http://127.0.0.1:{port}/api/commands",
-            headers={"Authorization": "Bearer tok"},
+            headers={"Authorization": f"Bearer {api_token}"},
         )
         assert response.status_code == 200
         body = response.json()
@@ -4557,6 +4555,16 @@ async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
                 err = json.loads(await client.recv())
                 assert err["event"] == "error", bad_frame
 
+            await client.send(json.dumps({
+                "type": "transcribe_audio", "request_id": "voice-1",
+                "data_url": "data:audio/webm;base64,dm9pY2U=",
+                "chat_id": "abc", "content": "must not become a legacy message",
+            }))
+            assert json.loads(await asyncio.wait_for(client.recv(), timeout=3)) == {
+                "event": "error", "detail": "unknown type: 'transcribe_audio'",
+            }
+            assert inbound_q.empty()
+
             await client.send("still-alive")
             alive = await asyncio.wait_for(inbound_q.get(), timeout=3)
             bus.publish_inbound.assert_awaited()
@@ -4740,14 +4748,13 @@ async def test_sessions_list_context_snapshot_and_off_loop_session_io(
                 bus,
                 gateway=_basic_handler(bus, session_manager=session_manager),
             )
-            channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
             wth.clear_websocket_turns("chat-1")
             try:
                 await _register_running_turn("chat-1", 1_700_000_000.0, owner="owner-1")
                 if retired:
                     assert wth.mark_websocket_turn_transcript_persistence_failed("chat-1", "owner-1")
                     wth.clear_websocket_turn_if_current("chat-1", "owner-1", preserve_persistence_failure=True)
-                req = Request("/api/sessions", Headers([("Authorization", "Bearer tok")]))
+                req = Request("/api/sessions", _api_headers(channel.gateway))
                 resp = await channel.gateway.http._handle_sessions_list(req)
             finally:
                 wth.clear_websocket_turns("chat-1")
@@ -4782,9 +4789,8 @@ async def test_sessions_list_context_snapshot_and_off_loop_session_io(
     manager = MagicMock()
     manager.read_session_snapshot.return_value = session
     gateway = _basic_handler(MagicMock(), session_manager=manager)
-    gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
     encoded = quote(session.key, safe="")
-    ctx_req = Request(f"/api/sessions/{encoded}/context", Headers([("Authorization", "Bearer tok")]))
+    ctx_req = Request(f"/api/sessions/{encoded}/context", _api_headers(gateway))
     ctx_resp = await gateway.http._handle_session_context_get(ctx_req, encoded)
     assert ctx_resp.status_code == 200
     ctx_body = json.loads(ctx_resp.body.decode())
@@ -4889,9 +4895,9 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
         history.append(ev_key, {"event": "turn_end", "chat_id": f"event-route-{i}"})
 
     channel = _ch(MagicMock(), session_manager=history.sessions)
-    channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
+    headers = _api_headers(channel.gateway)
     enc = quote(key, safe="")
-    req = Request(f"/api/sessions/{enc}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+    req = Request(f"/api/sessions/{enc}/webui-thread", headers)
     resp = await channel.gateway.http._handle_webui_thread_get_async(req, enc)
     assert resp.status_code == 200
     body = json.loads(resp.body.decode())
@@ -4903,9 +4909,8 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
 
     with monkeypatch.context() as mp:
         gateway = _basic_handler(MagicMock(), workspace_path=tmp_path, session_manager=history.sessions)
-        gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
         enc_off = quote(key_off, safe="")
-        req_off = Request(f"/api/sessions/{enc_off}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        req_off = Request(f"/api/sessions/{enc_off}/webui-thread", _api_headers(gateway))
         import threading
         entered, release = threading.Event(), threading.Event()
         original = gateway.http._handle_webui_thread_get
@@ -4928,10 +4933,9 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS", 1)
         diag_gw = _basic_handler(MagicMock(), workspace_path=tmp_path, session_manager=history.sessions)
-        diag_gw.tokens.api_tokens["tok"] = time.monotonic() + 300.0
         diag_gw.http._log = MagicMock()
         enc_priv = quote(priv_key, safe="")
-        req_priv = Request(f"/api/sessions/{enc_priv}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        req_priv = Request(f"/api/sessions/{enc_priv}/webui-thread", _api_headers(diag_gw))
         diag_resp = await diag_gw.http._dispatch_session_routes(req_priv, req_priv.path)
         assert diag_resp is not None and diag_resp.status_code == 200
         call = diag_gw.http._log.warning.call_args
@@ -4941,7 +4945,7 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
     enc_paged = quote(paged_key, safe="")
     paged_req = Request(
         f"/api/sessions/{enc_paged}/webui-thread?limit=2&direction=latest",
-        Headers([("Authorization", "Bearer tok")]),
+        headers,
     )
     paged_resp = await channel.gateway.http._handle_webui_thread_get_async(paged_req, enc_paged)
     assert paged_resp.status_code == 200
@@ -4953,7 +4957,7 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
     for i, sources in enumerate(source_cases):
         ev_key = f"websocket:event-route-{i}"
         enc_ev = quote(ev_key, safe="")
-        ev_req = Request(f"/api/sessions/{enc_ev}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        ev_req = Request(f"/api/sessions/{enc_ev}/webui-thread", headers)
         ev_resp = await channel.gateway.http._handle_webui_thread_get_async(ev_req, enc_ev)
         assert ev_resp.status_code == 200
         ev_body = json.loads(ev_resp.body.decode())
@@ -5005,9 +5009,8 @@ async def test_webui_thread_http_pending_turn_reconciliation_and_owner_restorati
             lambda cid: "turn-running" if cid == "running" else None,
         )
         channel = _ch(MagicMock(), session_manager=history.sessions)
-        channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
         enc = quote(key, safe="")
-        req = Request(f"/api/sessions/{enc}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        req = Request(f"/api/sessions/{enc}/webui-thread", _api_headers(channel.gateway))
         resp = await channel.gateway.http._handle_webui_thread_get_async(req, enc)
         assert resp.status_code == 200
         body = json.loads(resp.body.decode())
@@ -5021,9 +5024,8 @@ async def test_webui_thread_http_pending_turn_reconciliation_and_owner_restorati
         metadata={"webui_turn_id": turn_id},
     )
     ch_idle = _ch(bus_idle, session_manager=history.sessions)
-    ch_idle.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
     enc_idle = quote(key_idle, safe="")
-    req_idle = Request(f"/api/sessions/{enc_idle}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+    req_idle = Request(f"/api/sessions/{enc_idle}/webui-thread", _api_headers(ch_idle.gateway))
     try:
         await wth.publish_turn_run_status(bus_idle, inbound, "running")
         await wth.publish_turn_run_status(bus_idle, inbound, "idle")
@@ -5058,9 +5060,8 @@ async def test_webui_thread_http_pending_turn_reconciliation_and_owner_restorati
         await wth.publish_turn_run_status(bus_conc, second, "running", started_at=200.0)
         assert wth.clear_websocket_turn_if_current(chat_conc, "owner-second") is True
         ch_conc = _ch(bus_conc, session_manager=history.sessions)
-        ch_conc.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
         enc_conc = quote(key_conc, safe="")
-        req_conc = Request(f"/api/sessions/{enc_conc}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        req_conc = Request(f"/api/sessions/{enc_conc}/webui-thread", _api_headers(ch_conc.gateway))
         conc_resp = await ch_conc.gateway.http._handle_webui_thread_get_async(req_conc, enc_conc)
         assert conc_resp.status_code == 200
         assert json.loads(conc_resp.body.decode())["has_pending_tool_calls"] is True
@@ -5083,9 +5084,8 @@ async def test_webui_thread_http_pending_turn_reconciliation_and_owner_restorati
             )
             r_key = f"websocket:{cid}"
             ch_rec = _ch(MagicMock(), session_manager=history.sessions)
-            ch_rec.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
             enc_rec = quote(r_key, safe="")
-            req_rec = Request(f"/api/sessions/{enc_rec}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+            req_rec = Request(f"/api/sessions/{enc_rec}/webui-thread", _api_headers(ch_rec.gateway))
             rec_resp = await ch_rec.gateway.http._handle_webui_thread_get_async(req_rec, enc_rec)
             assert rec_resp.status_code == 200
             rec_body = json.loads(rec_resp.body.decode())
@@ -5107,12 +5107,11 @@ def test_http_file_preview_metadata_probe_normalization_and_workspace_access(tmp
     meta_bin = tmp_path / "notes.bin"
     meta_bin.write_bytes(b"\0binary")
     meta_gw = _basic_handler(MagicMock(), workspace_path=tmp_path)
-    meta_gw.tokens.api_tokens["tok"] = time.monotonic() + 300.0
     enc_act = quote("websocket:file-actions", safe="")
     for authorized in (True, False):
         req = Request(
             f"/api/sessions/{enc_act}/file-preview?path=notes.bin&metadata=1",
-            Headers([("Authorization", "Bearer tok")]) if authorized else Headers(),
+            _api_headers(meta_gw) if authorized else Headers(),
         )
         resp = meta_gw.http._handle_file_preview(req, enc_act)
         assert resp.status_code == (200 if authorized else 401)
@@ -5135,10 +5134,8 @@ def test_http_file_preview_metadata_probe_normalization_and_workspace_access(tmp
     outside.write_text("value = 42\n", encoding="utf-8")
 
     enc_prev = quote("websocket:file-preview", safe="")
-    auth_hdr = Headers([("Authorization", "Bearer tok")])
-
     gw_full = _basic_handler(MagicMock(), workspace_path=workspace, default_restrict_to_workspace=False)
-    gw_full.tokens.api_tokens["tok"] = time.monotonic() + 300.0
+    auth_hdr = _api_headers(gw_full)
 
     resp_file = gw_full.http._handle_file_preview(
         Request(f"/api/sessions/{enc_prev}/file-preview?path={quote('nanobot/agent/hook.py:12', safe='')}", auth_hdr),
@@ -5177,7 +5174,7 @@ def test_http_file_preview_metadata_probe_normalization_and_workspace_access(tmp
     assert out_body["content"].splitlines() == ["value = 42"]
 
     gw_restricted = _basic_handler(MagicMock(), workspace_path=workspace, default_restrict_to_workspace=True)
-    gw_restricted.tokens.api_tokens["tok"] = time.monotonic() + 300.0
+    auth_hdr = _api_headers(gw_restricted)
     out_restricted = gw_restricted.http._handle_file_preview(
         Request(f"/api/sessions/{enc_prev}/file-preview?path={quote(str(outside), safe='')}", auth_hdr),
         enc_prev,
@@ -5205,7 +5202,7 @@ async def test_webui_thread_legacy_backfill_visibility_rules(
         bus,
         gateway=_basic_handler(bus, session_manager=sessions, workspace_path=workspace),
     )
-    channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
+    headers = _api_headers(channel.gateway)
 
     cases = [
         ("c-legacy", "legacy question", {}, "legacy answer", ["user", "assistant"], ["legacy question", "legacy answer"]),
@@ -5235,7 +5232,7 @@ async def test_webui_thread_legacy_backfill_visibility_rules(
     for chat_id, _, _, _, expected_roles, expected_contents in cases:
         key = f"websocket:{chat_id}"
         enc = quote(key, safe="")
-        req = Request(f"/api/sessions/{enc}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        req = Request(f"/api/sessions/{enc}/webui-thread", headers)
         resp = await channel.gateway.http._handle_webui_thread_get_async(req, enc)
         assert resp.status_code == 200, chat_id
         body = json.loads(resp.body.decode())
@@ -5308,11 +5305,11 @@ async def test_model_requests_and_compaction_boundary_replay(
             assert "response_input_ids" not in frames[1]
 
     cap_channel = _ch(MagicMock(), session_manager=history.sessions)
-    cap_channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300
+    api_token = cap_channel.gateway.tokens.issue_api_token(300)
     encoded = quote(cap_key, safe="")
 
     async def fetch(query, etag=None):
-        headers = [("Authorization", "Bearer tok")]
+        headers = [("Authorization", f"Bearer {api_token}")]
         if etag:
             headers.append(("If-None-Match", etag))
         response = await cap_channel.gateway.http._handle_webui_thread_get_async(
@@ -5342,11 +5339,11 @@ async def test_model_requests_and_compaction_boundary_replay(
             mp.setattr("nanobot.config.paths.get_data_dir", lambda _d=case_dir: _d)
             comp_key = f"websocket:legacy-context-{state}"
             gateway = _basic_handler(MagicMock(), workspace_path=case_dir, session_manager=history.sessions)
-            gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
+            headers = _api_headers(gateway)
             enc_comp = quote(comp_key, safe="")
             path = f"/api/sessions/{enc_comp}/webui-thread?include_model_requests=1"
             resp = await gateway.http._handle_webui_thread_get_async(
-                Request(path, Headers([("Authorization", "Bearer tok")])), enc_comp,
+                Request(path, headers), enc_comp,
             )
             assert resp.status_code == 200
             comp_body = json.loads(resp.body)
@@ -5356,10 +5353,8 @@ async def test_model_requests_and_compaction_boundary_replay(
                 assert ev["context_snapshot"] == snapshot
             else:
                 assert "context_snapshot" not in ev
-            cached = await gateway.http._handle_webui_thread_get_async(
-                Request(path, Headers([("Authorization", "Bearer tok"), ("If-None-Match", resp.headers["ETag"])])),
-                enc_comp,
-            )
+            headers["If-None-Match"] = resp.headers["ETag"]
+            cached = await gateway.http._handle_webui_thread_get_async(Request(path, headers), enc_comp)
             assert cached.status_code == 304
 
 
@@ -5377,7 +5372,7 @@ async def test_context_graph_dictionary_pages_are_self_contained_and_opt_in(hist
         history.append(key, {"event": "context_compaction", "compaction_id": str(number), "phase": "succeeded", "context_snapshot": {"graph": graph, "estimated_tokens": 5, "context_window_tokens": 100}})
         history.append(key, {"event": "turn_end"})
     channel = _ch(MagicMock(), session_manager=history.sessions)
-    channel.gateway.tokens.api_tokens["tok"] = time.monotonic() + 300
+    api_token = channel.gateway.tokens.issue_api_token(300)
     encoded = quote(key, safe="")
 
     async def fetch(before=None, compact=False, etag=None):
@@ -5386,7 +5381,7 @@ async def test_context_graph_dictionary_pages_are_self_contained_and_opt_in(hist
             query += "&before=" + quote(before, safe="")
         if compact:
             query += "&context_graph_encoding=references-v1"
-        headers = [("Authorization", "Bearer tok")]
+        headers = [("Authorization", f"Bearer {api_token}")]
         if etag:
             headers.append(("If-None-Match", etag))
         return await channel.gateway.http._handle_webui_thread_get_async(Request(f"/api/sessions/{encoded}/webui-thread?{query}", Headers(headers)), encoded)

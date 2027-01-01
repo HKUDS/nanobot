@@ -111,7 +111,6 @@ export function ShortcutGuide({ buttonRef, onCommands }: { buttonRef: RefObject<
           <dl>
             {row(t("thread.composer.send"), touch ? [apple ? "⌘" : "Ctrl", "Enter"] : ["Enter"])}
             {row(t("shortcuts.newline"), touch ? ["Enter"] : [apple ? "⇧" : "Shift", "Enter"])}
-            {row(t("shortcuts.voice"), apple ? ["⌃", "⇧", "D"] : ["Ctrl", "Shift", "D"])}
             {row(t("shortcuts.notices"), ["F8"])}
             {row(t("shortcuts.title"), shortcutKeys("shortcuts", apple), "?")}
             {row(t("common.close"), ["Esc"])}

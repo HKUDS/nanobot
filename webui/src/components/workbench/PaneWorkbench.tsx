@@ -67,7 +67,6 @@ interface PaneRenderContext {
   active: boolean;
   multiplePanes: boolean;
   headerPortalTarget: HTMLElement | null | undefined;
-  paneActionsPortalTarget: HTMLElement | null | undefined;
   composerPortalTarget: HTMLElement | null | undefined;
   composerTargetControl?: ReactNode;
   navigationFrame: HTMLElement | null | undefined;
@@ -330,20 +329,6 @@ export function PaneWorkbench({
   const [headerPortalTarget, setHeaderPortalTarget] = useState<HTMLElement | null>(null);
   const [composerPortalTarget, setComposerPortalTarget] = useState<HTMLElement | null>(null);
   const [navigationFrame, setNavigationFrame] = useState<HTMLElement | null>(null);
-  const [paneActionsHosts, setPaneActionsHosts] = useState<Record<string, HTMLDivElement | null>>({});
-  const paneActionsHostCallbacks = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
-  const paneActionsHostRef = useCallback((paneKey: string) => {
-    let callback = paneActionsHostCallbacks.current.get(paneKey);
-    if (!callback) {
-      callback = (node: HTMLDivElement | null) => {
-        setPaneActionsHosts((current) => (
-          current[paneKey] === node ? current : { ...current, [paneKey]: node }
-        ));
-      };
-      paneActionsHostCallbacks.current.set(paneKey, callback);
-    }
-    return callback;
-  }, []);
   const [targetMenuOpen, setTargetMenuOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -686,55 +671,40 @@ export function PaneWorkbench({
 
   const composerTargetControl = multiplePanes && activePaneForTarget ? (
     <DropdownMenu open={targetMenuOpen} onOpenChange={setTargetMenuOpen} modal={false}>
-      <HoverHint
-        content={t("workbench.switchSendTarget", {
-          defaultValue: "Switch target pane: {{title}}",
-          title: activePaneForTarget.title,
-        })}
-        side="top"
-        enabled={!targetMenuOpen}
-      >
+      <HoverHint content={activePaneForTarget.title} side="top" enabled={!targetMenuOpen}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             data-testid="workbench-composer-target"
             aria-label={t("workbench.switchSendTarget", {
               defaultValue: "Switch target pane: {{title}}",
-              title: activePaneForTarget.title,
+              title: activePaneForTarget.handle
+                ? `${activePaneForTarget.title} @${activePaneForTarget.handle.name}`
+                : activePaneForTarget.title,
             })}
             className={cn(
-              "host-no-drag touch-target inline-flex h-7 min-w-0 max-w-[17rem] shrink items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:max-w-[20rem]",
-              targetMenuOpen
-                ? "bg-foreground/[0.1] text-foreground dark:bg-white/[0.14]"
-                : "bg-foreground/[0.055] text-foreground/90 hover:bg-foreground/[0.09] hover:text-foreground dark:bg-white/[0.08] dark:hover:bg-white/[0.13]",
+              "host-no-drag touch-target inline-flex h-7 min-w-0 max-w-[17rem] shrink items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-foreground outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:max-w-[20rem]",
+              targetMenuOpen ? "bg-foreground/10" : "bg-foreground/[0.055] hover:bg-foreground/10",
             )}
           >
             <BlurMorph
               contentKey={activePaneForTarget.key}
               variant="text"
-              className="inline-flex min-w-0 items-center gap-1.5"
+              className="inline-flex min-w-0 items-center gap-1"
             >
-              <Columns2 className="h-3.5 w-3.5 shrink-0 text-foreground/70" aria-hidden />
-              <span
-                data-testid="workbench-composer-target-title"
-                className="min-w-0 truncate font-medium text-foreground"
-              >
-                {activePaneForTarget.title}
-              </span>
-              {activePaneForTarget.handle ? (
-                <span
-                  data-testid="workbench-composer-target-handle"
-                  className="max-w-[6.5rem] shrink-0 truncate font-mono text-[11px] font-normal opacity-80"
-                >
+              <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
+              <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
+              {activePaneForTarget.handle && (
+                <span className="max-w-[45%] shrink-0 truncate">
                   <SessionHandleLabel id={activePaneForTarget.handle.id}>
                     @{activePaneForTarget.handle.name}
                   </SessionHandleLabel>
                 </span>
-              ) : null}
+              )}
             </BlurMorph>
             <ChevronRight
               className={cn(
-                "h-3 w-3 shrink-0 text-muted-foreground/75 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                "h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform duration-150 ease-out motion-reduce:transition-none",
                 targetMenuOpen && "-rotate-90",
               )}
               aria-hidden
@@ -753,7 +723,7 @@ export function PaneWorkbench({
               onDetachPane(key);
             })}>
             <span className="min-w-0 flex-1 truncate">{title}</span>
-            {handle && <span className="max-w-[6rem] shrink-0 truncate font-mono text-[11px] font-normal opacity-80">
+            {handle && <span className="max-w-[45%] shrink-0 truncate text-[11px]">
               <SessionHandleLabel id={handle.id}>@{handle.name}</SessionHandleLabel>
             </span>}
           </PaneMenuRow>
@@ -814,76 +784,17 @@ export function PaneWorkbench({
                   onPointerDownCapture={(event) => activatePane(pane.key, event.target)}
                   onFocusCapture={(event) => activatePane(pane.key, event.target)}
                   className={cn(
-                    "workbench-pane group/pane relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-background",
+                    "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
                     chrome && multiplePanes && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
                     chrome && multiplePanes && !active
-                      && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle]):not([data-workbench-pane-header])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle]):not([data-workbench-pane-header])]:opacity-95 [&>:not([data-workbench-move-handle]):not([data-workbench-pane-header])]:transition-opacity [&>:not([data-workbench-move-handle]):not([data-workbench-pane-header])]:duration-200",
+                      && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle])]:opacity-95 [&>:not([data-workbench-move-handle])]:transition-opacity [&>:not([data-workbench-move-handle])]:duration-200",
                   )}
                   style={layoutGeometry.paneStyles[index]}
                 >
-                  {chrome && multiplePanes ? (
-                    <div
-                      data-workbench-pane-header
-                      data-testid={`workbench-pane-header-${pane.key}`}
-                      data-active={active ? "true" : "false"}
-                      className={cn(
-                        "workbench-pane-header relative z-10 mt-[var(--pane-topbar-inset,0px)] flex h-8 shrink-0 items-center justify-between gap-2 px-3",
-                        "border-b transition-colors duration-150 motion-reduce:transition-none",
-                        active
-                          ? "border-foreground/[0.12] bg-foreground/[0.03] dark:border-white/[0.12] dark:bg-white/[0.045]"
-                          : "border-border/50 bg-transparent group-hover/pane:bg-foreground/[0.015] dark:group-hover/pane:bg-white/[0.02]",
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "pointer-events-none absolute inset-x-0 top-0 h-[1.5px] transition-opacity duration-150 motion-reduce:transition-none",
-                          active ? "bg-foreground/40 opacity-100 dark:bg-white/45" : "opacity-0",
-                        )}
-                      />
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span
-                          aria-hidden
-                          data-testid={`workbench-pane-active-indicator-${pane.key}`}
-                          className={cn(
-                            "h-1.5 w-1.5 shrink-0 rounded-full transition-all duration-150 motion-reduce:transition-none",
-                            active
-                              ? "scale-100 bg-foreground/80 dark:bg-white/85"
-                              : "scale-75 bg-muted-foreground/30 group-hover/pane:bg-muted-foreground/50",
-                          )}
-                        />
-                        <span
-                          data-testid={`workbench-pane-title-${pane.key}`}
-                          className={cn(
-                            "min-w-0 truncate text-[12px] leading-none transition-colors",
-                            active
-                              ? "font-semibold text-foreground"
-                              : "font-medium text-muted-foreground group-hover/pane:text-foreground/85",
-                          )}
-                        >
-                          {pane.title}
-                        </span>
-                        {pane.handle ? (
-                          <span
-                            aria-label={`Session @${pane.handle.name}`}
-                            className="max-w-[7rem] shrink-0 truncate font-mono text-[11px] leading-none opacity-85"
-                          >
-                            <SessionHandleLabel id={pane.handle.id}>@{pane.handle.name}</SessionHandleLabel>
-                          </span>
-                        ) : null}
-                      </div>
-                      <div
-                        ref={paneActionsHostRef(pane.key)}
-                        data-testid={`workbench-pane-actions-${pane.key}`}
-                        className="workbench-pane-actions host-no-drag flex shrink-0 items-center gap-0.5 empty:hidden"
-                      />
-                    </div>
-                  ) : null}
                   {renderPane(pane, {
                     active,
                     multiplePanes,
                     headerPortalTarget: chrome && !hideHeaderHost && multiplePanes ? headerPortalTarget : undefined,
-                    paneActionsPortalTarget: chrome && multiplePanes ? (paneActionsHosts[pane.key] ?? null) : undefined,
                     composerPortalTarget: sharedComposer ? composerPortalTarget : undefined,
                     composerTargetControl: active ? composerTargetControl : undefined,
                     navigationFrame: displayedPanes.length === 1 ? navigationFrame : undefined,

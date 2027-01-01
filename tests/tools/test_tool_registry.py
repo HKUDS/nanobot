@@ -482,7 +482,13 @@ def test_tool_search_index_ranking_and_schema_field_matching() -> None:
     date = _indexed_tool("date_lookup", "Look up a calendar entry")
     assert ToolSearchIndex([near, date, checks]).search("parcel customs clearance date")[0] == checks.name
 
-    weather = _indexed_tool("mcp_office_barometer", server="Weather Station")
-    assert ToolSearchIndex([_indexed_tool("mcp_office_calendar"), weather]).search("weather station") == [
-        weather.name
-    ]
+    weather = _indexed_tool("mcp_office_barometer", "查询指定城市的天气预报", server="Weather Station")
+    send = _indexed_tool("mcp_office_send", "给联系人发送一条消息")
+    issues = _indexed_tool("mcp_office_issues", "列出GitHub仓库里的议题")
+    calendar = _indexed_tool("mcp_office_calendar", "カレンダーの予定を検索する")
+    office = ToolSearchIndex([calendar, weather, send, issues])
+    for query in ("weather station", "天气预报", "天气 预报"):
+        assert office.search(query) == [weather.name], query
+    assert office.search("发送消息") == [send.name]
+    assert office.search("GitHub") == [issues.name]
+    assert office.search("カレンダー") == [calendar.name]

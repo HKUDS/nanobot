@@ -438,7 +438,7 @@ describe("App layout", () => {
                     explicit: false,
                     title: "Research",
                     paneKeys: ["websocket:alpha", "websocket:new-pane"],
-                    layoutPaneKeys: ["websocket:alpha", "websocket:new-pane"],
+                    layoutPaneKeys: ["websocket:new-pane", "websocket:alpha"],
                     layout: "columns",
                     splitRatios: [],
                   },
@@ -453,7 +453,10 @@ describe("App layout", () => {
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-      expect((await screen.findByTestId("pane-grid", {}, { timeout: 5_000 })).children).toHaveLength(2);
+      const grid = await screen.findByTestId("pane-grid", {}, { timeout: 5_000 });
+      expect(Array.from(grid.children, pane => pane.getAttribute("aria-label"))).toEqual(["New topic", "Alpha"]);
+      const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
+      expect(breadcrumb).toHaveTextContent(/New topic.*Alpha/);
       const drawer = await openOverview();
       fireEvent.pointerDown(within(drawer).getByRole("button", {
         name: "Topic actions for New topic",
@@ -472,120 +475,6 @@ describe("App layout", () => {
       expect((await screen.findByTestId("pane-grid")).children).toHaveLength(1);
       expect(screen.getByTestId("pane-grid").firstElementChild)
         .toHaveAttribute("aria-label", "Alpha");
-    }
-  }, 30_000);
-
-  it("syncs top-bar split order on pane reorder, shows per-pane headers with local actions, clarifies shared composer target, and replaces BSP copy", async () => {
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })));
-    HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-      if (!this.classList.contains("workbench-pane")) return originalRect.call(this);
-      const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
-      return {
-        x: index * 500, y: 0, left: index * 500, top: 0, width: 500, height: 800,
-        right: (index + 1) * 500, bottom: 800, toJSON: () => ({}),
-      };
-    };
-    try {
-      scenario.mockSessions = [
-        {
-          key: "websocket:topic-a",
-          channel: "websocket",
-          chatId: "topic-a",
-          createdAt: "2026-08-01T10:00:00Z",
-          updatedAt: "2026-08-01T10:00:00Z",
-          title: "Topic A",
-          preview: "",
-          handle: { id: "handle_0000000000000000000000000000000a", name: "alpha" },
-        },
-        {
-          key: "websocket:topic-b",
-          channel: "websocket",
-          chatId: "topic-b",
-          createdAt: "2026-08-02T10:00:00Z",
-          updatedAt: "2026-08-02T10:00:00Z",
-          title: "Topic B",
-          preview: "",
-          handle: { id: "handle_0000000000000000000000000000000b", name: "beta" },
-        },
-      ];
-      window.history.replaceState(null, "", "/#/chat/websocket%3Atopic-b");
-      mockFetchRoutes({
-        "/api/webui/sidebar-state": {
-          workbench: {
-            version: 1,
-            tabs: {
-              "tab:websocket:topic-a": {
-                explicit: true,
-                title: "Split group",
-                paneKeys: ["websocket:topic-a", "websocket:topic-b"],
-                layoutPaneKeys: ["websocket:topic-a", "websocket:topic-b"],
-                layout: "columns",
-              },
-            },
-          },
-        },
-      });
-
-      render(<App />);
-      await act(async () => { await import("@/components/thread/ThreadShell"); });
-      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-      await screen.findByTestId("workbench-pane-header-websocket:topic-a");
-      await screen.findByTestId("workbench-pane-header-websocket:topic-b");
-
-      const topBar = getTopBar();
-      const breadcrumb = within(topBar).getByRole("navigation", { name: "Breadcrumb" });
-      const detachOrder = () => Array.from(
-        breadcrumb.querySelectorAll<HTMLButtonElement>('[data-testid^="topbar-detach-pane-"]'),
-      ).map((button) => button.dataset.testid);
-
-      expect(detachOrder()).toEqual([
-        "topbar-detach-pane-websocket:topic-a",
-        "topbar-detach-pane-websocket:topic-b",
-      ]);
-
-      expect(screen.getByTestId("workbench-pane-title-websocket:topic-a")).toHaveTextContent("Topic A");
-      expect(screen.getByTestId("workbench-pane-title-websocket:topic-b")).toHaveTextContent("Topic B");
-      expect(screen.getByTestId("workbench-pane-header-websocket:topic-a")).toHaveAttribute("data-active", "false");
-      expect(screen.getByTestId("workbench-pane-header-websocket:topic-b")).toHaveAttribute("data-active", "true");
-
-      await within(screen.getByTestId("workbench-pane-actions-websocket:topic-b"))
-        .findByRole("button", { name: "Automations for this chat" });
-      const topBarThreadActions = within(topBar).getByTestId("topbar-thread-actions");
-      expect(within(topBarThreadActions).queryByRole("button", { name: "Automations for this chat" })).not.toBeInTheDocument();
-      expect(within(topBarThreadActions).getByRole("button", { name: "Layout" })).toBeInTheDocument();
-      expect(within(topBarThreadActions).getByRole("button", { name: "Add pane" })).toBeInTheDocument();
-
-      const composerTarget = await screen.findByTestId("workbench-composer-target");
-      expect(within(composerTarget).getByTestId("workbench-composer-target-title")).toHaveTextContent("Topic B");
-      expect(within(composerTarget).getByTestId("workbench-composer-target-handle")).toHaveTextContent("@beta");
-
-      const moveHandle = screen.getByTestId("pane-move-handle-websocket:topic-b");
-      fireEvent.keyDown(moveHandle, { key: "ArrowLeft" });
-      await waitFor(() => {
-        expect(Array.from(screen.getByTestId("pane-grid").children).map((pane) => pane.getAttribute("aria-label")))
-          .toEqual(["Topic B", "Topic A"]);
-        expect(detachOrder()).toEqual([
-          "topbar-detach-pane-websocket:topic-b",
-          "topbar-detach-pane-websocket:topic-a",
-        ]);
-      });
-
-      fireEvent.pointerDown(within(topBar).getByRole("button", { name: "Layout" }), { button: 0, ctrlKey: false });
-      expect(screen.queryByRole("menuitemradio", { name: "BSP" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto tile" }));
-      expect(screen.getByTestId("pane-grid")).toHaveAttribute("data-layout", "bsp");
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
     }
   }, 30_000);
 });

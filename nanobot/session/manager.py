@@ -452,6 +452,7 @@ def fork_session(
         key=target_key, created_at=now, updated_at=now, last_consolidated=archived,
         messages=[public_history_message(message) for message in source.messages[:boundary]],
         metadata=deepcopy({k: v for k, v in source.metadata.items() if k not in excluded}),
+        policy=source.policy,
     )
 
 

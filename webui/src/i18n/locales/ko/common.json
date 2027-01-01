@@ -461,7 +461,6 @@
     "nextPane": "다음 창",
     "browse": "홈에서 주제 탐색",
     "newline": "줄바꿈",
-    "voice": "길게 눌러 말하기",
     "notices": "알림으로 이동",
     "theme": "라이트 모드와 다크 모드 전환",
     "run": "실행"
@@ -783,6 +782,7 @@
       "usage": "사용량",
       "appearance": "외관",
       "notifications": "알림",
+      "devices": "기기",
       "models": "모델",
       "providers": "제공업체",
       "image": "이미지",
@@ -917,8 +917,6 @@
       "transcriptionProviderStatus": "설정 상태",
       "transcriptionModel": "모델",
       "transcriptionLanguage": "언어",
-      "voiceDuration": "최대 길이(초)",
-      "voiceUpload": "최대 업로드 크기(MB)",
       "streamingText": "스트리밍 텍스트"
     },
     "help": {
@@ -932,7 +930,7 @@
       "notificationSound": "응답이 끝나면 백그라운드에서도 알림음을 재생합니다.",
       "localServiceAccessNative": "전체 접근 Shell 명령이 이 Mac의 서비스에 연결할 수 있습니다.\n\n전체 접근 권한 셸 명령이 이 Mac의 서비스에 접근할 수 있게 합니다.",
       "webuiDefaultAccessNative": "프로젝트 권한이 없는 데스크톱 채팅의 기본값입니다.\n\n프로젝트별 권한이 없는 네이티브 채팅에 사용됩니다.",
-      "transcription": "먼저 음성을 문자로 변환합니다. 채팅 플랫폼도 이 설정을 사용합니다.\n\n마이크 입력을 보내기 전에 텍스트로 변환합니다. 채널 음성 메시지도 같은 설정을 사용합니다.",
+      "transcription": "채팅 채널에서 받은 음성 메시지만 텍스트로 변환합니다.",
       "transcriptionProviderStatus": "API 키는 제공업체에 저장됩니다.\n\nAPI 키는 음성 변환 설정이 아니라 제공업체 설정에 유지됩니다.",
       "transcriptionModel": "기본값을 사용하거나 필요한 모델 ID를 입력하세요.\n\n기본 모델을 사용합니다. 제공업체에서 별도의 모델 ID를 요구하는 경우에만 변경하세요.",
       "transcriptionLanguage": "zh 또는 en과 같은 언어 코드입니다.\n\nen, zh, ja, ko 등의 ISO-639 언어 코드를 입력할 수 있습니다. 비워 두면 자동으로 감지합니다."
@@ -1840,6 +1838,8 @@
       "installedTab": "설치됨",
       "discoverTab": "스킬 마켓",
       "customGroup": "사용자 지정",
+      "projectGroup": "프로젝트",
+      "sharedGroup": "공유",
       "builtinGroup": "기본 제공",
       "otherGroup": "기타",
       "searchInstalled": "설치된 스킬 검색",
@@ -1853,9 +1853,12 @@
       "statusDisabled": "비활성화됨",
       "statusEnabled": "활성화됨",
       "statusNeedsSetup": "설정 필요",
+      "readOnly": "읽기 전용",
+      "copyName": "이름 복사",
+      "viewSource": "SKILL.md 보기",
       "showLess": "접기",
       "showMore": "더 보기",
-      "enabledControl": "스킬 사용",
+      "enabledControl": "스킬 활성화",
       "enableSkill": "{{name}} 활성화",
       "disableSkill": "{{name}} 비활성화",
       "updateFailed": "이 스킬을 업데이트할 수 없습니다.",
@@ -1863,10 +1866,8 @@
       "deleteDescription": "현재 작업 공간에서 이 스킬을 삭제합니다.",
       "deleteAction": "삭제",
       "deleteFailed": "이 스킬을 삭제할 수 없습니다.",
-      "deleteConfirmName": "삭제하려면 {{name}}을(를) 입력하세요.",
       "deleteConfirmTitle": "{{name}}을(를) 삭제하시겠습니까?",
       "deleteConfirmDescription": "작업 공간에서 스킬 파일을 삭제합니다. 되돌릴 수 없습니다.",
-      "deleteConfirmAction": "스킬 삭제",
       "instructionsTitle": "스킬 안내",
       "setupRequired": "설정 필요",
       "setupDescription": "게이트웨이 호스트에 의존성을 설치한 뒤 다시 확인하세요.\n\nnanobot을 실행하는 컴퓨터에 필요한 패키지를 설치한 후 다시 확인하세요.",
@@ -1902,6 +1903,8 @@
       "featured": "스킬",
       "empty": "사용 가능한 스킬이 없습니다",
       "sourceWorkspace": "사용자 지정",
+      "sourceProject": "프로젝트",
+      "sourceShared": "공유",
       "sourceBuiltin": "내장",
       "openDetails": "{{name}} 상세 열기",
       "loadingDetail": "스킬 상세를 불러오는 중",
@@ -2117,6 +2120,7 @@
       "expandDraft": "입력창 펼치기",
       "collapseDraft": "입력창 접기",
       "send": "메시지 보내기",
+      "queue": "다음 턴에 대기열 추가",
       "stop": "응답 중지",
       "stopSharedTurn": "채팅 앱에서 시작된 경우에도 현재 답변을 중지합니다.",
       "quotedContext": "인용한 문맥",
@@ -2198,25 +2202,6 @@
         "edit": "메시지 편집"
       },
       "attachImage": "파일 첨부",
-      "tools": {
-        "voice": "음성 입력"
-      },
-      "voice": {
-        "hint": "선택하면 받아쓰고, 길게 누르면 녹음합니다.",
-        "stop": "녹음 중지",
-        "transcribing": "변환 중",
-        "recordingStatus": "녹음 중 {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "보안을 위해 Chrome 및 기타 브라우저는 원격 HTTP 페이지의 마이크 접근을 차단합니다. 음성 입력을 사용하려면 HTTPS로 이 WebUI를 여세요.",
-        "unsupported": "이 브라우저는 음성 입력을 지원하지 않습니다.",
-        "permission": "주소 표시줄에서 마이크를 허용한 후 다시 시도하세요.",
-        "notConfigured": "먼저 음성 변환 제공업체를 설정하세요.",
-        "tooLong": "녹음 시간이 너무 깁니다.",
-        "tooShort": "음성을 녹음하려면 조금 더 길게 눌러 주세요.",
-        "noDevice": "녹음하려면 마이크를 연결하세요.",
-        "failed": "오디오를 변환하지 못했습니다."
-      },
       "slash": {
         "ariaLabel": "슬래시 명령",
         "navigateHint": "↑↓ 선택",
@@ -2621,6 +2606,8 @@
   "recovery": {
     "details": "자세히",
     "restart": "작업을 마치기 전에 게이트웨이가 다시 시작되었습니다",
+    "autoResumed_one": "게이트웨이 재시작 후 작업 {{count}}개가 자동으로 재개되었습니다",
+    "autoResumed_other": "게이트웨이 재시작 후 작업 {{count}}개가 자동으로 재개되었습니다",
     "uncertainTool": "도구가 이미 실행되었을 수 있습니다",
     "interruptedAgain": "작업이 다시 중단되었습니다",
     "actionFailed": "복구 작업을 다시 시도하세요",
@@ -2812,7 +2799,11 @@
       "switchView": "보기 전환",
       "switchProject": "프로젝트 전환",
       "switchSession": "세션 전환",
-      "archiveSession": "세션 보관"
+      "archiveSession": "세션 보관",
+      "windowControls": "창 제어",
+      "minimizeWindow": "최소화",
+      "maximizeWindow": "최대화",
+      "restoreWindow": "이전 크기로 복원"
     },
     "dialog": {
       "manual": "경로 붙여넣기",
@@ -2852,5 +2843,36 @@
       "cancel": "취소",
       "switchDirectory": "디렉터리 전환"
     }
+  },
+  "mobileDevices": {
+    "section": "페어링된 기기",
+    "emptyTitle": "휴대폰에서 nanobot 사용하기",
+    "connect": "휴대폰 연결",
+    "add": "기기 추가",
+    "scan": "휴대폰의 nanobot으로 스캔하세요",
+    "qrAlt": "모바일 페어링 QR 코드",
+    "deviceMeta": "{{platform}}, 마지막 연결 {{lastSeen}}",
+    "remove": "삭제",
+    "removeTitle": "{{name}} 기기를 삭제할까요?",
+    "removeDescription": "이 기기의 연결이 즉시 끊어집니다. 다시 연결하려면 새로 페어링해야 합니다.",
+    "removeFailed": "기기를 삭제할 수 없습니다",
+    "paired": "{{name}} 페어링 완료",
+    "loadFailed": "모바일 기기 목록을 불러올 수 없습니다",
+    "pairFailed": "페어링 코드를 생성할 수 없습니다",
+    "expired": "이 코드는 만료되었습니다",
+    "regenerate": "새 코드",
+    "copyCode": "페어링 코드 복사",
+    "copied": "복사됨",
+    "copyFailed": "페어링 코드를 복사할 수 없습니다",
+    "copiedHint": "창을 닫아도 만료 전까지 사용할 수 있습니다",
+    "invalidate": "코드 무효화",
+    "cancelFailed": "코드를 무효화할 수 없습니다",
+    "httpsRequired": "휴대폰에서 접속할 수 있는 로컬 네트워크의 사설 IP 주소 또는 HTTPS 주소로 WebUI를 여세요.",
+    "lanWarning": "HTTP는 인증 정보와 채팅 내용을 암호화하지 않고 전송합니다. 신뢰할 수 있는 로컬 네트워크에서만 계속하세요.",
+    "lanContinue": "HTTP로 계속",
+    "confirm": "{{name}}의 연결을 허용할까요?",
+    "access": "방금 코드를 스캔한 휴대폰만 허용하세요. 기기를 삭제할 때까지 채팅, 설정 및 도구에 접근할 수 있습니다.",
+    "allow": "허용",
+    "decisionFailed": "페어링하지 못했습니다. 새 코드를 스캔하세요."
   }
 }

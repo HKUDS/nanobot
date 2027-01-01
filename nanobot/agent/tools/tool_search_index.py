@@ -5,21 +5,32 @@ import re
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from difflib import get_close_matches
+from itertools import pairwise
 from typing import TYPE_CHECKING, cast
+
+import regex
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.mcp import MCPTool
 
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _WORD = re.compile(r"[^\W_]+")
+_HAN_KANA = regex.compile(r"([\p{Han}\p{Hiragana}\p{Katakana}ー]+)")
 _K1 = 1.2
 _B = 0.75
 _NAME_WEIGHT = 2
 
 
 def _tokens(text: str) -> list[str]:
-    words = _WORD.findall(_CAMEL_BOUNDARY.sub(" ", text).casefold())
-    return words + [f"{a} {b}" for a, b in zip(words, words[1:])]
+    tokens: list[str] = []
+    for part in _HAN_KANA.split(text):
+        if len(part) > 1 and _HAN_KANA.fullmatch(part):
+            tokens.extend(a + b for a, b in pairwise(part))
+        elif part:
+            words = _WORD.findall(_CAMEL_BOUNDARY.sub(" ", part).casefold())
+            tokens.extend(words)
+            tokens.extend(f"{a} {b}" for a, b in pairwise(words))
+    return tokens
 
 
 def _parameter_text(schema: object) -> Iterator[str]:
