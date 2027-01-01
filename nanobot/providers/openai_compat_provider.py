@@ -781,6 +781,12 @@ class OpenAICompatProvider(LLMProvider):
     def _request_model_name(self, model_name: str) -> str:
         return self._spec.request_model_name(model_name) if self._spec else model_name
 
+    def _supports_openai_reasoning_none(self, model_name: str) -> bool:
+        return (
+            self._spec is not None and self._spec.name == "openai"
+            and _model_slug(model_name) in {"gpt-6-sol", "gpt-6-luna"}
+        )
+
     @staticmethod
     def _supports_temperature(
         model_name: str,
@@ -901,7 +907,9 @@ class OpenAICompatProvider(LLMProvider):
                 wire_effort = mapped or None
                 semantic_effort = mapped or "none"
 
-        if not strip_effort and wire_effort and semantic_effort != "none":
+        if not strip_effort and wire_effort and (
+            semantic_effort != "none" or self._supports_openai_reasoning_none(model_name)
+        ):
             kwargs["reasoning_effort"] = wire_effort
 
         if reasoning_effort is not None:
@@ -1137,8 +1145,8 @@ class OpenAICompatProvider(LLMProvider):
                     model_name,
                 )
             )
-        supports_reasoning_none = bool(
-            self._spec and self._spec.name in {"deepseek", "xiaomi_mimo"}
+        supports_reasoning_none = self._supports_openai_reasoning_none(model_name) or (
+            self._spec is not None and self._spec.name in {"deepseek", "xiaomi_mimo"}
         )
         if (
             self._spec and self._spec.name == "minimax"
