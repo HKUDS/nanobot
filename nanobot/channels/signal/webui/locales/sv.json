@@ -1,0 +1,69 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Signal",
+    "officialLabel": "Öppna guide för signal-cli",
+    "fields": {
+      "phoneNumber": {
+        "label": "Telefonnummer",
+        "placeholder": "+1234567890"
+      },
+      "daemonHost": {
+        "label": "Daemon-värd",
+        "placeholder": "localhost"
+      },
+      "daemonPort": {
+        "label": "Daemon-port",
+        "placeholder": "8080"
+      },
+      "dm_allowFrom": {
+        "label": "Tillåtna DM-användare",
+        "placeholder": "Telefonnummer eller UUID:er"
+      },
+      "group_allowFrom": {
+        "label": "Tillåtna grupper",
+        "placeholder": "Grupp-ID:n"
+      },
+      "groupMessageBufferSize": {
+        "label": "Kontextmeddelanden"
+      },
+      "attachmentsDir": {
+        "label": "Bilagskatalog"
+      },
+      "dm_enabled": {
+        "label": "Aktivera direktmeddelanden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "dm_policy": {
+        "label": "Direktmeddelandeåtkomst",
+        "choices": {
+          "allowlist": "Tillåtelselista",
+          "open": "Öppen"
+        }
+      },
+      "group_enabled": {
+        "label": "Aktivera grupper",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "group_policy": {
+        "label": "Gruppåtkomst",
+        "choices": {
+          "allowlist": "Tillåtelselista",
+          "open": "Öppen"
+        }
+      },
+      "group_requireMention": {
+        "label": "Kräv omnämnande i grupp",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  }
+}

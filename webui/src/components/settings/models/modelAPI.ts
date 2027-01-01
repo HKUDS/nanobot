@@ -9,11 +9,9 @@ export const REQUEST_API_LABELS: Record<ModelRequestAPI, string> = {
 };
 
 export function modelAPIConfigurable(provider: SettingsPayload["providers"][number] | undefined): boolean {
-  if (Array.isArray(provider?.request_apis)) {
-    const supported = provider.request_apis;
-    return MODEL_REQUEST_APIS.filter((api) => supported.includes(api)).length > 1;
-  }
-  return provider?.model_api_configurable === true;
+  if (!Array.isArray(provider?.request_apis)) return false;
+  const supported = provider.request_apis;
+  return MODEL_REQUEST_APIS.filter((api) => supported.includes(api)).length > 1;
 }
 
 export function preferredModelAPI(api: ModelAPIConfig | null | undefined): ModelRequestAPI | "auto" {

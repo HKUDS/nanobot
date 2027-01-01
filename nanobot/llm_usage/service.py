@@ -1,10 +1,8 @@
-"""Unified, content-free LLM usage backend."""
-
 from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from loguru import logger
 
@@ -34,6 +32,7 @@ def empty_usage_payload() -> dict[str, Any]:
         "requests_30d": 0,
         "failed_requests_30d": 0,
         "providers_30d": [],
+        "model_days_30d": [],
         "updated_at": None,
     }
 
@@ -42,8 +41,8 @@ def llm_usage_store_path() -> Path:
     return get_data_dir() / "llm_usage.sqlite3"
 
 
-def get_llm_usage_store(path: Path | None = None) -> LLMUsageStore:
-    resolved = (path or llm_usage_store_path()).resolve(strict=False)
+def get_llm_usage_store() -> LLMUsageStore:
+    resolved = llm_usage_store_path().resolve(strict=False)
     with _STORES_LOCK:
         store = _STORES.get(resolved)
         if store is None:
@@ -53,7 +52,6 @@ def get_llm_usage_store(path: Path | None = None) -> LLMUsageStore:
 
 
 def record_llm_call(call: LLMCallRecord) -> None:
-    """Default fail-open callback attached to gateway provider snapshots."""
     try:
         get_llm_usage_store().record(call)
     except Exception:
@@ -62,12 +60,12 @@ def record_llm_call(call: LLMCallRecord) -> None:
 
 def llm_usage_payload(
     *,
-    days: int = 371,
+    view: Literal["history", "overview", "models"] = "history",
     timezone_name: str | None = None,
 ) -> dict[str, Any]:
     try:
         return get_llm_usage_store().usage_payload(
-            days=days,
+            view=view,
             timezone_name=timezone_name,
         )
     except Exception:

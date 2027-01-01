@@ -1,156 +1,161 @@
+import i18n from "i18next";
+import { resolveInitialLocale } from "../i18n/config";
 import { uploadAttachments, uploadCapability, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments";
 import { DeliveryReceipts } from "../../../packages/client-events/delivery";
 import { decodeNotification } from "../../../packages/client-events/notifications";
 import type {
+  ActiveDialogueIntent,
+  ActiveDialogueRow,
+  ChatSummary,
   ConnectionStatus,
   InboundEvent,
   Outbound,
-  OutboundCliAppMention,
-  OutboundMcpPresetMention,
   OutboundMedia,
-  SessionMention,
+  UIMessage,
   SidebarStatePayload,
   GoalStateWsPayload,
   WorkspaceScopePayload,
 } from "./types";
-import { createHostWebSocket } from "./runtime";
-import { ClientRunLedger } from "./client-run-ledger";
-import type { CanonicalRunSnapshot, RunEffect, RunObservation } from "./client-run-ledger";
+import { WebuiThreadCache } from "./webui-thread-cache";
+import { gatewayScope, type ReloadCache } from "./reload-cache";
+import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
+import { GatewayConnection } from "../../../packages/client-core/gateway-connection";
+import { ClientStops } from "../../../packages/client-core/client-stops";
+import { GatewayRequests } from "../../../packages/client-core/gateway-requests";
+import { openGatewaySocket } from "./runtime";
+import { GatewayOutbox } from "../../../packages/client-core/gateway-outbox";
+import { createSessionCatalog } from "./session-catalog";
+import { isChannelChatAlias } from "./session-identity";
+import { createSubagentTaskStore } from "./subagent-task-store";
+import {
+  ClientRunLedger, type CanonicalRunSnapshot, type RunEffect, type RunObservation, type RunState,
+} from "../../../packages/client-core/client-run-ledger";
 
-export type { CanonicalRunSnapshot } from "./client-run-ledger";
+export type { CanonicalRunSnapshot };
 
-/** WebSocket readyState constants, referenced by value to stay portable
- * across runtimes that don't expose a global ``WebSocket`` (tests, SSR). */
-const WS_OPEN = 1;
-const WS_CLOSING = 2;
-const HOST_SOCKET_URL_PREFIX = "nanobot-host://";
+const WS_DEBUG_CACHE_TTL_MS = 1_000;
+let wsDebugCache: { checkedAt: number; enabled: boolean } | null = null;
 
-function createDefaultSocket(url: string): WebSocket {
-  if (url.startsWith(HOST_SOCKET_URL_PREFIX)) {
-    return createHostWebSocket(url);
-  }
-  return new WebSocket(url);
-}
-
-/** Inbound WebSocket ``console.log`` / parse-failure ``console.warn``.
- *
- * - **Dev** (non-production bundle): **on by default** — messages appear at default log level.
- * - **Production**: off unless ``localStorage.setItem('nanobot_debug_ws','1')`` (or ``true``).
- * - **Silence anywhere**: ``localStorage.setItem('nanobot_debug_ws','0')`` (or ``false`` / ``off``).
- * Values are read on every frame; no reload needed.
- */
 function wsInboundDebugEnabled(): boolean {
   if (typeof globalThis === "undefined") return false;
-  try {
-    if (import.meta.env.MODE === "test") return false;
-    const ls = (globalThis as unknown as { localStorage?: Storage }).localStorage;
-    const raw = ls?.getItem("nanobot_debug_ws")?.trim().toLowerCase() ?? "";
-    if (raw === "0" || raw === "false" || raw === "off" || raw === "no") {
-      return false;
-    }
-    if (raw === "1" || raw === "true" || raw === "on" || raw === "yes") {
-      return true;
-    }
-    return !import.meta.env.PROD;
-  } catch {
-    return !import.meta.env.PROD;
+  if (import.meta.env.MODE === "test") return false;
+  const now = Date.now();
+  if (wsDebugCache && now - wsDebugCache.checkedAt < WS_DEBUG_CACHE_TTL_MS) {
+    return wsDebugCache.enabled;
   }
+  let enabled = !import.meta.env.PROD;
+  try {
+    const raw = globalThis.localStorage?.getItem("nanobot_debug_ws")?.trim().toLowerCase() ?? "";
+    if (["0", "false", "off", "no"].includes(raw)) enabled = false;
+    if (["1", "true", "on", "yes"].includes(raw)) enabled = true;
+  } catch { /* Storage may be unavailable. Keep the environment default. */ }
+  wsDebugCache = { checkedAt: now, enabled };
+  return enabled;
 }
 
-/** Shorten streaming text fields so logging stays usable for huge deltas. */
 function summarizeInboundWsPayload(ev: InboundEvent): unknown {
-  const kind = (ev as { event?: string }).event;
-  if (kind === "ready") return { ...ev, upload: "[redacted]" };
-  if (kind !== "delta" && kind !== "reasoning_delta") return ev;
-  const row = { ...(ev as object) } as Record<string, unknown>;
-  const text = typeof row.text === "string" ? row.text : "";
+  if (ev.event === "ready") return { ...ev, upload: "[redacted]" };
+  if (ev.event !== "delta" && ev.event !== "reasoning_delta") return ev;
+  const { text } = ev;
   const max = 240;
-  if (text.length > max) {
-    row.text = `${text.slice(0, max)}… (${text.length} chars)`;
-  }
-  return row;
+  return typeof text === "string" && text.length > max
+    ? { ...ev, text: `${text.slice(0, max)}… (${text.length} chars)` }
+    : { ...ev };
 }
+
+function validDialogueRow(row: ActiveDialogueRow): boolean {
+  return !!row && typeof row.key === "string"
+    && Number.isSafeInteger(row.sequence) && row.sequence >= 0
+    && Number.isSafeInteger(row.viewed_until_ms) && row.viewed_until_ms >= 0
+    && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
+    && typeof row.queued === "boolean" && typeof row.unread === "boolean"
+    && typeof row.running === "boolean" && typeof row.recovery === "boolean"
+    && typeof row.pinned === "boolean";
+}
+
+type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;
 
 type Unsubscribe = () => void;
 type EventHandler = (ev: InboundEvent) => void;
-type StatusHandler = (status: ConnectionStatus) => void;
-type RunCompletionHandler = (chatId: string) => void;
-type RuntimeModelHandler = (modelName: string | null, modelPreset?: string | null) => void;
-type SessionUpdateScope = "metadata" | "thread" | string;
-type SessionUpdateHandler = (
-  chatId: string,
-  scope?: SessionUpdateScope,
-  workspaceScope?: WorkspaceScopePayload,
-) => void;
-type SidebarStateUpdateHandler = (state: SidebarStatePayload) => void;
-type RunStatusHandler = (chatId: string, startedAt: number | null) => void;
+type SessionUpdateScope = Extract<InboundEvent, { event: "session_updated" }>["scope"];
+export interface TaskNotice {
+  event: Extract<InboundEvent, { event: "turn_end" | "recovery_state" }>;
+  temporary: boolean;
+  sessionKey?: string;
+}
 
-/** Structured errors surfaced to the UI.
- *
- * Most entries are transport-level or protocol-level faults. Runtime and
- * workspace failures are promoted here when they must remain visible outside
- * the message stream.
- */
+class Listeners<Args extends unknown[] = []> extends Set<(...args: Args) => void> {
+  subscribe = (handler: (...args: Args) => void): Unsubscribe => {
+    this.add(handler);
+    return () => { this.delete(handler); };
+  };
+
+  emit(...args: Args) {
+    for (const handler of this) handler(...args);
+  }
+
+  // A failing consumer must not block ready, pairing or reconnect bookkeeping.
+  emitSafely(...args: Args) {
+    for (const handler of this) {
+      try { handler(...args); } catch { /* Continue with the next listener. */ }
+    }
+  }
+}
+
+class ChatMap<T> extends Map<string, T> {
+  constructor(private readonly create: () => T) {
+    super();
+  }
+
+  ensure(chatId: string): T {
+    const current = this.get(chatId);
+    if (current !== undefined) return current;
+    const value = this.create();
+    this.set(chatId, value);
+    return value;
+  }
+}
+
+interface Transcript {
+  handler: EventHandler;
+  readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined;
+  readPrompt?: (turnId: string) => string | undefined;
+}
+
+type ErrorTarget = { chatId: string; turnId?: string };
+type Rejection = Extract<InboundEvent, { event: "error" }>;
+
 export type StreamError =
-  /** Server rejected the inbound frame as too large (WS close code 1009).
-   * This is the transport fallback after text and attachment policies have
-   * already been checked independently. */
-  | { kind: "message_too_big"; chatId?: string; turnId?: string }
-  | {
-      kind: "workspace_scope_rejected";
-      reason?: string;
-      chatId?: string;
-      turnId?: string;
-    }
-  | {
-      kind: "turn_rejected";
-      detail?: string;
-      reason?: string;
-      chatId: string;
-      turnId: string;
-    }
-  | {
+  | (Partial<ErrorTarget> & { kind: "message_too_big" })
+  | (Partial<ErrorTarget> & Pick<Rejection, "reason"> & { kind: "workspace_scope_rejected" })
+  | (Required<ErrorTarget> & Pick<Rejection, "detail" | "reason"> & { kind: "turn_rejected" })
+  | (ErrorTarget & {
       kind: "model_request_failed";
-      chatId: string;
-      turnId?: string;
       errorKind?: string;
       attempts?: number;
-    };
+    });
 
-type ErrorHandler = (error: StreamError) => void;
+interface SendOptions extends Pick<UIMessage, "cliApps" | "mcpPresets" | "sessionMentions" | "turnId">,
+  Pick<ChatSummary, "modelOptions" | "workspaceScope">,
+  Pick<Extract<Outbound, { type: "message" }>, "intent"> {
+  quotedContext?: string;
+  userShell?: boolean;
+  startsNewRun?: boolean;
+}
 
-interface PendingRequest<T> {
-  resolve: (value: T) => void;
+interface PendingSystemCommand {
+  chatId: string;
+  resolve: (value: SystemCommandReply) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
-interface PendingWebUIRequest extends PendingRequest<unknown> {
-  serializedFrame: string;
-}
-
-class WebUIMutationError extends Error {
-  status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-    this.name = "WebUIMutationError";
-  }
-}
-
-interface PendingChatRequest extends PendingRequest<string> {
-  temporary: boolean;
+function schedule(delay: number, run: () => void) {
+  const timer = setTimeout(run, delay);
+  return () => clearTimeout(timer);
 }
 
 const SYSTEM_COMMAND_TURN_PREFIX = "webui-system:";
-const TURN_REJECTION_DETAILS = new Set([
-  "access_denied",
-  "attachment_rejected",
-  "message_rejected",
-  "missing content",
-  "workspace_scope_rejected",
-]);
 
 export function isSystemCommandTurnId(value: string | null | undefined): value is string {
   return typeof value === "string" && value.startsWith(SYSTEM_COMMAND_TURN_PREFIX);
@@ -158,25 +163,24 @@ export function isSystemCommandTurnId(value: string | null | undefined): value i
 
 export interface NanobotClientOptions {
   url: string;
+  reloadCache?: ReloadCache;
   reconnect?: boolean;
-  /** Maximum UTF-8 bytes accepted for one websocket message. */
   maxFrameBytes?: number;
-  /** Called when a connection drops so the app can refresh its token. */
-  onReauth?: () => Promise<string | null>;
-  /** Inject a custom WebSocket factory (used by unit tests). */
+  onReauth?: (signal: AbortSignal) => Promise<string | null>;
   socketFactory?: (url: string) => WebSocket;
-  /** Delay-cap for reconnect backoff (ms). */
   maxBackoffMs?: number;
 }
 
-function runObservation(event: InboundEvent): RunObservation | null {
+function runObservation(event: InboundEvent, turnId: string | null): RunObservation | null {
   if (!("chat_id" in event) || !event.chat_id) return null;
-  const turnId = "turn_id" in event && typeof event.turn_id === "string" ? event.turn_id : null;
   const base = { chatId: event.chat_id, turnId, systemCommand: isSystemCommandTurnId(turnId) };
   switch (event.event) {
     case "message_accepted":
     case "user_message": {
       const activeTurnId = event.active_turn_id ?? (event.starts_turn ? event.turn_id : undefined);
+      if (event.event === "user_message" && event.provenance?.session_message && !activeTurnId) {
+        return { ...base, kind: "activity" };
+      }
       return {
         ...base,
         kind: event.event === "message_accepted" ? "admission" : "input",
@@ -185,10 +189,33 @@ function runObservation(event: InboundEvent): RunObservation | null {
     }
     case "goal_status":
       return { ...base, kind: "status", activity: event.status, startedAt: event.started_at };
-    case "turn_end":
-      return { ...base, kind: "completed" };
+    case "turn_failure_notice":
+      return null;
+    case "goal_state":
+    case "turn_end": {
+      const goal = event.goal_state;
+      return {
+        ...base, kind: event.event === "turn_end" ? "completed" : "progress",
+        goalState: typeof goal?.active === "boolean" ? goal : undefined,
+      };
+    }
     case "error":
       return { ...base, kind: "rejection" };
+    case "delta":
+    case "reasoning_delta":
+      return { ...base, kind: event.text ? "activity" : "progress" };
+    case "stream_end":
+      return { ...base, kind: "activity" };
+    case "retry_status":
+      return { ...base, lifecycleSignal: true, kind: event.state === "recovered" || event.state === "cleared" ? "progress" : "activity" };
+    case "recovery_state":
+      return event.status === "recovered" && event.reason === "superseded"
+        ? { ...base, kind: "progress" }
+        : { ...base, kind: "recovery", active: event.status === "resuming" };
+    case "attached":
+      return event.recovery_state && event.recovery_state.status !== "recovered"
+        ? { ...base, kind: "recovery", active: event.recovery_state.status === "resuming" }
+        : { ...base, kind: "progress" };
     case "message":
       return { ...base, kind: "message" };
     default:
@@ -196,74 +223,128 @@ function runObservation(event: InboundEvent): RunObservation | null {
   }
 }
 
-/**
- * Singleton WebSocket client that multiplexes chat streams.
- *
- * One socket carries many chat_ids: the server tags every outbound event with
- * ``chat_id``, and this class fans those events out to handlers registered
- * per chat. Reconnects are transparent and re-attach every known chat_id.
- */
 export class NanobotClient {
-  private socket: WebSocket | null = null;
+  private readonly connection: GatewayConnection;
   private upload: UploadCapability | null = null;
   private receipts = new DeliveryReceipts();
-  private statusHandlers = new Set<StatusHandler>();
-  private runtimeModelHandlers = new Set<RuntimeModelHandler>();
-  private sessionUpdateHandlers = new Set<SessionUpdateHandler>();
-  private sidebarStateUpdateHandlers = new Set<SidebarStateUpdateHandler>();
-  private runStatusHandlers = new Set<RunStatusHandler>();
-  private runCompletionHandlers = new Set<RunCompletionHandler>();
-  private errorHandlers = new Set<ErrorHandler>();
-  // chat_id -> handlers listening on it
-  private chatHandlers = new Map<string, Set<EventHandler>>();
-  /** Inbound frames received while no subscriber is registered (e.g. user switched away). */
-  private pendingInboundByChat = new Map<string, InboundEvent[]>();
-  private static readonly PENDING_INBOUND_MAX = 2000;
-  // chat_ids we've attached to since connect; re-attached after reconnects
-  private knownChats = new Set<string>();
-  /** Temporary chats are connection-owned and intentionally not reattached. */
-  private temporaryChatIds = new Set<string>();
-  private readonly runs = new ClientRunLedger();
-  /** Last tracked application frame written, for conservative transport-error attribution. */
-  private lastSocketMessageSend: { chatId: string; turnId: string } | null = null;
-  /** Latest ``goal_state`` snapshot per ``chat_id`` (multi-session isolation). */
-  private goalStateByChatId = new Map<string, GoalStateWsPayload>();
-  private pendingNewChat: PendingChatRequest | null = null;
-  private pendingTranscriptions = new Map<string, PendingRequest<string>>();
-  private pendingSystemCommands = new Map<string, PendingRequest<void>>();
-  private pendingWebUIRequests = new Map<string, PendingWebUIRequest>();
-  // Frames queued while the socket is not yet OPEN
-  private sendQueue: Outbound[] = [];
-  private reconnectAttempts = 0;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly shouldReconnect: boolean;
-  private readonly maxBackoffMs: number;
-  private maxFrameBytes: number | undefined;
-  private socketFactory: (url: string) => WebSocket;
-  private currentUrl: string;
-  private status_: ConnectionStatus = "idle";
-  private readyChatId: string | null = null;
-  // Set by ``close()`` so the onclose handler knows the drop was intentional
-  // and must not schedule a reconnect or flip status back to "reconnecting".
-  private intentionallyClosed = false;
+  private readonly runtimeModel = new Listeners<[modelName: string | null, modelPreset?: string | null]>();
+  private readonly sessionsChanged = new Listeners();
+  private readonly sessionUpdate = new Listeners<[chatId: string, scope?: SessionUpdateScope, workspaceScope?: WorkspaceScopePayload]>();
+  private readonly sidebarUpdate = new Listeners<[state: SidebarStatePayload]>();
+  private readonly activeDialogues = new Listeners<[rows: ActiveDialogueRow[]]>();
+  private readonly runStatus = new Listeners<[chatId: string, state: RunState]>();
+  private readonly runCompletion = new Listeners<[chatId: string]>();
+  private readonly errors = new Listeners<[error: StreamError]>();
+  private readonly taskNotices = new Listeners<[notice: TaskNotice]>();
+  private readonly pairingChange = new Listeners();
+  private readonly mobileDevicesChanged = new Listeners();
+  private readonly ready = new Listeners();
 
-  constructor(private options: NanobotClientOptions) {
-    this.shouldReconnect = options.reconnect ?? true;
-    this.maxBackoffMs = options.maxBackoffMs ?? 15_000;
+  onRuntimeModelUpdate = this.runtimeModel.subscribe;
+  onSessionsChanged = this.sessionsChanged.subscribe;
+  onSessionUpdate = this.sessionUpdate.subscribe;
+  onSidebarStateUpdate = this.sidebarUpdate.subscribe;
+  onActiveDialogues = this.activeDialogues.subscribe;
+  onError = this.errors.subscribe;
+  onTaskNotice = this.taskNotices.subscribe;
+  onPairingChange = this.pairingChange.subscribe;
+  onMobileDevicesChanged = this.mobileDevicesChanged.subscribe;
+  onReady = this.ready.subscribe;
+
+  private readonly chatHandlers = new ChatMap(() => new Set<EventHandler>());
+  private readonly transcriptHandlers = new Map<string, Transcript>();
+  private readonly pendingInboundByChat = new ChatMap<InboundEvent[]>(() => []);
+  private readonly disconnectedStreamsByChat = new ChatMap(() => new Set<string>());
+  private readonly turnPromptsByChat = new ChatMap(() => new Map<string, string>());
+  private static readonly TURN_PROMPTS_MAX = 32;
+  private static readonly PENDING_INBOUND_MAX = 2000;
+  private static readonly PENDING_TEMP_INBOUND_MAX = 20_000;
+  private knownChats = new Set<string>();
+  private temporaryChatIds = new Set<string>();
+  readonly threadCache: WebuiThreadCache;
+  readonly sessionCatalog: ReturnType<typeof createSessionCatalog>;
+  private readonly runs = new ClientRunLedger();
+  readonly subagentTasks = createSubagentTaskStore(this);
+  readonly runStore: Pick<ClientRunLedger, "subscribe" | "getSnapshot" | "subscribeActive" | "getActiveSnapshot"> = this.runs;
+  readonly stops: ClientStops;
+  private readonly outbox: GatewayOutbox;
+  private readonly requests: GatewayRequests;
+  private pendingSystemCommands = new Map<string, PendingSystemCommand>();
+  private maxFrameBytes: number | undefined;
+  private socketFactory?: (url: string) => WebSocket;
+  private currentUrl: string;
+  private readonly storageScope?: string;
+  private readyChatId: string | null = null;
+
+  constructor(options: NanobotClientOptions) {
     this.maxFrameBytes = this.normalizeMaxFrameBytes(options.maxFrameBytes);
-    this.socketFactory = options.socketFactory ?? createDefaultSocket;
+    this.socketFactory = options.socketFactory;
     this.currentUrl = options.url;
+    this.storageScope = options.reloadCache?.scope;
+    const { onReauth } = options;
+    this.connection = new GatewayConnection({
+      open: events => openGatewaySocket(this.currentUrl, events, this.socketFactory),
+      schedule,
+      refresh: onReauth && (() => {
+        const controller = new AbortController();
+        const done = onReauth(controller.signal).then(url => {
+          if (url && !controller.signal.aborted) this.currentUrl = url;
+        });
+        return { done, cancel: () => controller.abort() };
+      }),
+    }, {
+      reconnect: options.reconnect, maxBackoffMs: options.maxBackoffMs,
+      opened: () => this.handleOpen(),
+      message: data => this.handleMessage(data),
+      disconnected: (retry, code) => this.handleClose(retry, code),
+    });
+    const fits = (data: string) => this.maxFrameBytes === undefined
+      || new TextEncoder().encode(data).byteLength <= this.maxFrameBytes;
+    this.outbox = new GatewayOutbox(this.connection, this.runs, {
+      fits,
+      effects: effects => this.applyRunEffects(effects),
+      submitted: ({ chat_id, turn_id, content }, ownsRun) => {
+        if (!this.temporaryChatIds.has(chat_id)) this.knownChats.add(chat_id);
+        if (ownsRun && turn_id && content.trim()) this.recordTurnPrompt(chat_id, turn_id, content);
+      },
+      tooBig: (chatId, turnId, submitted) => {
+        if (isSystemCommandTurnId(turnId)) this.rejectSystemCommand(turnId, "message_too_big");
+        this.errors.emitSafely({ kind: "message_too_big", ...(chatId ? { chatId } : {}), ...(turnId ? { turnId } : {}) });
+        if (submitted && chatId && turnId && !isSystemCommandTurnId(turnId)) {
+          this.dispatch(chatId, { event: "error", detail: "message_too_big", chat_id: chatId, turn_id: turnId });
+        }
+      },
+    });
+    this.stops = new ClientStops(this.runs, this.connection, schedule);
+    this.requests = new GatewayRequests(this.connection, {
+      requestId: () => crypto.randomUUID(),
+      schedule, fits,
+      written: () => this.outbox.otherWritten(),
+    });
+    this.threadCache = new WebuiThreadCache(options.reloadCache);
+    this.sessionCatalog = createSessionCatalog(this, options.reloadCache);
   }
 
   get status(): ConnectionStatus {
-    return this.status_;
+    return this.connection.getSnapshot();
+  }
+
+  get connectionSession(): symbol | undefined {
+    return this.connection.writableSession;
   }
 
   get defaultChatId(): string | null {
     return this.readyChatId;
   }
 
-  /** Swap the URL (e.g. after fetching a fresh token) then reconnect. */
+  sessionKeyForChat(chatId: string): string | null {
+    return this.sessionCatalog.sessionKeyForChat(chatId);
+  }
+
+  get preferenceScope(): string {
+    return this.storageScope ?? gatewayScope(this.currentUrl);
+  }
+
   updateUrl(url: string, socketFactory?: (url: string) => WebSocket): void {
     this.currentUrl = url;
     if (socketFactory) {
@@ -271,68 +352,48 @@ export class NanobotClient {
     }
   }
 
-  onStatus(handler: StatusHandler): Unsubscribe {
-    this.statusHandlers.add(handler);
-    handler(this.status_);
-    return () => {
-      this.statusHandlers.delete(handler);
-    };
+  onStatus(handler: (status: ConnectionStatus) => void): Unsubscribe {
+    const unsubscribe = this.connection.subscribe(() => handler(this.status));
+    handler(this.status);
+    return unsubscribe;
   }
 
-  onRuntimeModelUpdate(handler: RuntimeModelHandler): Unsubscribe {
-    this.runtimeModelHandlers.add(handler);
-    return () => {
-      this.runtimeModelHandlers.delete(handler);
-    };
+  requestActiveDialogues(): void {
+    if (this.status === "open") this.rawSend({ type: "get_active_dialogues" });
   }
 
-  onSessionUpdate(handler: SessionUpdateHandler): Unsubscribe {
-    this.sessionUpdateHandlers.add(handler);
-    return () => {
-      this.sessionUpdateHandlers.delete(handler);
-    };
+  updateActiveDialogue(key: string, intent: ActiveDialogueIntent): void {
+    if (this.status !== "open" || (key.startsWith("websocket:") && this.temporaryChatIds.has(key.slice(10)))) return;
+    this.rawSend({ type: "update_active_dialogue", key, ...intent });
   }
 
-  onSidebarStateUpdate(handler: SidebarStateUpdateHandler): Unsubscribe {
-    this.sidebarStateUpdateHandlers.add(handler);
-    return () => {
-      this.sidebarStateUpdateHandlers.delete(handler);
-    };
+  onRunStatus(handler: (chatId: string, state: RunState) => void): Unsubscribe {
+    const unsubscribe = this.runStatus.subscribe(handler);
+    for (const { chatId, state } of this.runs.states()) handler(chatId, state);
+    return unsubscribe;
   }
 
-  onRunStatus(handler: RunStatusHandler): Unsubscribe {
-    this.runStatusHandlers.add(handler);
-    for (const { chatId, startedAt } of this.runs.activeClocks()) {
-      handler(chatId, startedAt);
-    }
-    return () => {
-      this.runStatusHandlers.delete(handler);
-    };
+  onRunCompletion(handler: (chatId: string) => void): Unsubscribe {
+    this.runCompletion.add(handler);
+    return () => this.runCompletion.delete(handler);
   }
 
-  /** Subscribe to transport-level faults (see :type:`StreamError`). */
-  onError(handler: ErrorHandler): Unsubscribe {
-    this.errorHandlers.add(handler);
-    return () => {
-      this.errorHandlers.delete(handler);
-    };
+  getRunState(chatId: string): RunState {
+    return this.runs.getSnapshot(chatId);
   }
 
-  /** Last ``goal_status`` ``started_at`` (unix sec) for *chatId*, if the turn is running. */
-  getRunStartedAt(chatId: string): number | null {
-    return this.runs.view(chatId).startedAt;
+  restorePendingRun(chatId: string, generation: number, turnId: string | null): void {
+    this.applyRunEffects(this.runs.transition({ kind: "restore-pending", chatId, generation, turnId }));
   }
 
-  /** Canonical lifecycle turn currently owning the run, retained after completion. */
   getRunTurnId(chatId: string): string | null {
-    return this.runs.view(chatId).latestTurnId;
+    return this.getRunState(chatId).latestTurnId;
   }
 
   isRunCompleted(chatId: string, turnId: string): boolean {
     return this.runs.isCompleted({ chatId, turnId });
   }
 
-  /** End the local optimistic run without confirming gateway cancellation. */
   finishRunLocally(chatId: string): void {
     this.applyRunEffects(this.runs.transition({ kind: "local-stop", chatId }));
   }
@@ -342,16 +403,11 @@ export class NanobotClient {
   }
 
   getRunGeneration(chatId: string): number {
-    return this.runs.view(chatId).generation;
+    return this.getRunState(chatId).generation;
   }
 
   hasUnsettledRun(chatId: string): boolean {
-    return this.runs.view(chatId).unsettled;
-  }
-
-  onRunCompletion(handler: RunCompletionHandler): Unsubscribe {
-    this.runCompletionHandlers.add(handler);
-    return () => this.runCompletionHandlers.delete(handler);
+    return this.getRunState(chatId).unsettled;
   }
 
   getUnsettledRunChatIds(): string[] {
@@ -365,7 +421,6 @@ export class NanobotClient {
     return Math.floor(value);
   }
 
-  /** Pure preflight; it neither settles runs nor prunes queued frames. */
   canReconcileCanonicalCompletion(
     chatId: string,
     expectedRunGeneration: number,
@@ -377,7 +432,6 @@ export class NanobotClient {
     });
   }
 
-  /** Preserve explicit completion fences even when a newer run prevents adoption. */
   reconcileCanonicalCompletion(
     chatId: string,
     expectedRunGeneration: number,
@@ -395,41 +449,36 @@ export class NanobotClient {
     this.applyRunEffects(this.runs.transition({ kind: "fence", chatId, completedTurnIds }));
   }
 
-  /** Last ``goal_state`` payload for *chatId*, if any frame has arrived this connection. */
-  getGoalState(chatId: string): GoalStateWsPayload | undefined {
-    return this.goalStateByChatId.get(chatId);
+  settleCompletedRunLifecycle(chatId: string, completedTurnIds: readonly string[]): void {
+    this.applyRunEffects(this.runs.transition({ kind: "settle-completed-lifecycle", chatId, completedTurnIds }));
   }
 
-  private legacyRejectionTarget(ev: Extract<InboundEvent, { event: "error" }>): {
-    chatId: string;
-    turnId: string;
-  } | null {
-    if (!ev.detail || !TURN_REJECTION_DETAILS.has(ev.detail)) return null;
-    if (
-      ev.detail === "workspace_scope_rejected"
-      && ev.chat_id === undefined
-      && this.pendingNewChat
-    ) return null;
-    return this.runs.soleSentTurn(this.lastSocketMessageSend, ev.chat_id);
+  hasTranscript(chatId: string): boolean {
+    return this.transcriptHandlers.has(chatId);
+  }
+
+  getGoalState(chatId: string): GoalStateWsPayload | undefined {
+    return this.getRunState(chatId).goalState;
+  }
+
+  clearGoalState(chatId: string): void {
+    this.runs.clearGoal(chatId);
   }
 
   private applyRunEffects(effects: readonly RunEffect[]): void {
     for (const effect of effects) {
       switch (effect.kind) {
         case "run-status":
-          this.emitRunStatus(effect.chatId, effect.startedAt);
+          this.runStatus.emit(effect.chatId, effect.state);
           break;
         case "completion":
-          for (const handler of this.runCompletionHandlers) handler(effect.chatId);
+          this.runCompletion.emit(effect.chatId);
           break;
         case "discard-send":
-          this.sendQueue = this.sendQueue.filter((frame) => !(
-            frame.type === "message"
-            && frame.chat_id === effect.chatId
-            && frame.turn_id === effect.turnId
-          ));
+          this.outbox.discard(effect.chatId, effect.turnId);
           break;
-        case "prune-inbound": {
+        case "prune-inbound":
+        case "prune-lifecycle-inbound": {
           const pending = this.pendingInboundByChat.get(effect.chatId);
           if (!pending) break;
           const turnIds = new Set(effect.turnIds);
@@ -437,9 +486,14 @@ export class NanobotClient {
             !("turn_id" in event)
             || typeof event.turn_id !== "string"
             || !turnIds.has(event.turn_id)
+            || (effect.kind === "prune-lifecycle-inbound"
+              && event.event !== "goal_status" && event.event !== "recovery_state" && event.event !== "retry_status")
           ));
           if (remaining.length > 0) this.pendingInboundByChat.set(effect.chatId, remaining);
           else this.pendingInboundByChat.delete(effect.chatId);
+          if (effect.kind === "prune-inbound") {
+            for (const turnId of turnIds) this.clearTurn(effect.chatId, turnId);
+          }
           break;
         }
         default: {
@@ -450,32 +504,8 @@ export class NanobotClient {
     }
   }
 
-  private recordGoalStateSnapshot(chatId: string, ev: InboundEvent): void {
-    if (ev.event === "goal_state") {
-      this.goalStateByChatId.set(chatId, ev.goal_state);
-      return;
-    }
-    if (ev.event === "turn_end" && ev.goal_state != null && typeof ev.goal_state === "object") {
-      this.goalStateByChatId.set(chatId, ev.goal_state);
-    }
-  }
-
-  /** Subscribe to events for a given chat_id. Auto-attaches on the next open. */
   onChat(chatId: string, handler: EventHandler): Unsubscribe {
-    let handlers = this.chatHandlers.get(chatId);
-    if (!handlers) {
-      handlers = new Set();
-      this.chatHandlers.set(chatId, handlers);
-    }
-    handlers.add(handler);
-    const pending = this.pendingInboundByChat.get(chatId);
-    if (pending !== undefined && pending.length > 0) {
-      const flushed = pending.splice(0);
-      this.pendingInboundByChat.delete(chatId);
-      for (const ev of flushed) {
-        handler(ev);
-      }
-    }
+    this.chatHandlers.ensure(chatId).add(handler);
     this.attach(chatId);
     return () => {
       const current = this.chatHandlers.get(chatId);
@@ -485,238 +515,156 @@ export class NanobotClient {
     };
   }
 
-  connect(): void {
-    if (this.socket && this.socket.readyState < WS_CLOSING) return;
-    this.intentionallyClosed = false;
-    this.setStatus("connecting");
-    const sock = this.socketFactory(this.currentUrl);
-    this.socket = sock;
-    sock.onopen = () => this.handleOpen();
-    sock.onmessage = (ev) => this.handleMessage(ev);
-    sock.onerror = () => this.setStatus("error");
-    sock.onclose = (ev) => this.handleClose(ev);
+  readTurnReply(chatId: string, turnId: string): string | undefined {
+    const disconnected = this.disconnectedStreamsByChat.get(chatId);
+    const mounted = this.transcriptHandlers.get(chatId);
+    return mounted
+      ? mounted.readReply?.(turnId, disconnected)
+      : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId, disconnected);
   }
 
-  close(): void {
-    this.upload = null;
-    this.receipts.close();
-    this.intentionallyClosed = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
+  readTurnPrompt(chatId: string, turnId: string): string | undefined {
+    return this.turnPromptsByChat.get(chatId)?.get(turnId)
+      ?? this.transcriptHandlers.get(chatId)?.readPrompt?.(turnId);
+  }
+
+  onTranscript(
+    chatId: string,
+    handler: EventHandler,
+    readReply?: Transcript["readReply"],
+    readPrompt?: Transcript["readPrompt"],
+  ): Unsubscribe {
+    if (this.transcriptHandlers.has(chatId)) {
+      throw new Error(`Transcript already subscribed: ${chatId}`);
     }
-    const sock = this.socket;
-    this.socket = null;
-    try {
-      sock?.close();
-    } catch {
-      // ignore
-    }
-    this.clearTemporaryChats();
-    this.setStatus("closed");
+    const subscription = { handler, readReply, readPrompt };
+    this.transcriptHandlers.set(chatId, subscription);
+    const pending = this.pendingInboundByChat.get(chatId);
+    this.pendingInboundByChat.delete(chatId);
+    for (const event of pending ?? []) handler(event);
+    this.attach(chatId, { includeStreams: true });
+    return () => {
+      if (this.transcriptHandlers.get(chatId) === subscription) {
+        this.transcriptHandlers.delete(chatId);
+      }
+    };
+  }
+
+  connect(): void { this.connection.connect(); }
+  close(): void { this.connection.close(); }
+  reconnectNow(): void { this.connection.reconnectNow(); }
+
+  cancelPendingChat(): boolean {
+    return this.requests.cancelPendingChat();
   }
 
   discardTemporaryChat(chatId: string): void {
     if (!this.temporaryChatIds.has(chatId)) return;
-    if (this.socket?.readyState === WS_OPEN) {
-      this.rawSend({ type: "discard_temporary_chat", chat_id: chatId });
-    }
+    this.rawSend({ type: "discard_temporary_chat", chat_id: chatId });
     this.forgetTemporaryChat(chatId);
   }
 
-  /** Ask the server to provision a new chat_id; resolves with the assigned id. */
-  newChat(timeoutMs: number = 5_000, workspaceScope?: WorkspaceScopePayload | null): Promise<string> {
-    if (this.pendingNewChat) {
-      return Promise.reject(new Error("newChat already in flight"));
-    }
-    return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingNewChat = null;
-        reject(new Error("newChat timed out"));
-      }, timeoutMs);
-      this.pendingNewChat = { resolve, reject, timer, temporary: false };
-      this.queueSend({
-        type: "new_chat",
-        ...(workspaceScope ? { workspace_scope: workspaceScope } : {}),
-      });
-    });
+  newChat(timeoutMs?: number, workspaceScope?: WorkspaceScopePayload | null): Promise<string> {
+    return this.requests.createChat({ type: "new_chat", workspace_scope: workspaceScope ?? undefined }, timeoutMs);
   }
 
-  /** Ask the WebUI gateway to create a connection-owned non-persistent chat. */
-  newTemporaryChat(timeoutMs: number = 5_000): Promise<string> {
-    if (this.pendingNewChat) {
-      return Promise.reject(new Error("newChat already in flight"));
-    }
-    return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingNewChat = null;
-        reject(new Error("newTemporaryChat timed out"));
-      }, timeoutMs);
-      this.pendingNewChat = { resolve, reject, timer, temporary: true };
-      this.queueSend({ type: "new_temporary_chat" });
-    });
+  newTemporaryChat(timeoutMs?: number): Promise<string> {
+    return this.requests.createChat({ type: "new_temporary_chat" }, timeoutMs);
   }
 
-  transcribeAudio(
-    dataUrl: string,
-    options?: { durationMs?: number; timeoutMs?: number },
-  ): Promise<string> {
-    const requestId = crypto.randomUUID();
-    const timeoutMs = options?.timeoutMs ?? 120_000;
-    return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingTranscriptions.delete(requestId);
-        reject(new Error("transcription timed out"));
-      }, timeoutMs);
-      this.pendingTranscriptions.set(requestId, { resolve, reject, timer });
-      this.queueSend({
-        type: "transcribe_audio",
-        request_id: requestId,
-        data_url: dataUrl,
-        ...(options?.durationMs !== undefined ? { duration_ms: options.durationMs } : {}),
-      });
-    });
+  transcribeAudio(...args: Parameters<GatewayRequests["transcribeAudio"]>) {
+    return this.requests.transcribeAudio(...args);
   }
 
-  /**
-   * Send one WebUI mutation over the authenticated socket. Pending requests are
-   * replayed with the same request_id after reconnect so the gateway can join or
-   * replay the original operation. A client-side timeout still ends all retries.
-   */
-  requestMutation<T>(
-    action: string,
-    payload: Record<string, unknown> = {},
-    timeoutMs: number = 20_000,
-  ): Promise<T> {
-    const socket = this.socket;
-    if (!socket || socket.readyState !== WS_OPEN) {
-      return Promise.reject(
-        new WebUIMutationError(503, "WebUI connection is not open"),
-      );
-    }
-    const requestId = crypto.randomUUID();
-    const frame: Outbound = {
-      type: "webui_request",
-      request_id: requestId,
-      action,
-      payload,
-    };
-    if (!this.frameFitsTransport(frame)) {
-      return Promise.reject(
-        new WebUIMutationError(413, "WebUI mutation payload is too large"),
-      );
-    }
-
-    return new Promise<T>((resolve, reject) => {
-      let serializedFrame: string;
-      try {
-        serializedFrame = JSON.stringify(frame);
-      } catch {
-        reject(new WebUIMutationError(503, "Could not encode WebUI request"));
-        return;
-      }
-      const timer = setTimeout(() => {
-        this.pendingWebUIRequests.delete(requestId);
-        reject(
-          new WebUIMutationError(
-            504,
-            `WebUI request timed out after ${timeoutMs}ms`,
-          ),
-        );
-      }, timeoutMs);
-      this.pendingWebUIRequests.set(requestId, {
-        resolve: (value) => resolve(value as T),
-        reject,
-        timer,
-        serializedFrame,
-      });
-      try {
-        socket.send(serializedFrame);
-      } catch {
-        clearTimeout(timer);
-        this.pendingWebUIRequests.delete(requestId);
-        reject(new WebUIMutationError(503, "Could not send WebUI request"));
-      }
-    });
+  requestMutation<T>(...args: Parameters<GatewayRequests["requestMutation"]>) {
+    return this.requests.requestMutation<T>(...args);
   }
 
-  /** Ask the server to create a non-destructive fork before a user-message index. */
   forkChat(
     sourceChatId: string,
     beforeUserIndex: number,
     title?: string,
-    timeoutMs: number = 5_000,
+    timeoutMs?: number,
   ): Promise<string> {
-    if (this.pendingNewChat) {
-      return Promise.reject(new Error("newChat already in flight"));
-    }
-    return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingNewChat = null;
-        reject(new Error("forkChat timed out"));
-      }, timeoutMs);
-      this.pendingNewChat = { resolve, reject, timer, temporary: false };
-      this.queueSend({
-        type: "fork_chat",
-        source_chat_id: sourceChatId,
-        before_user_index: beforeUserIndex,
-        ...(title?.trim() ? { title: title.trim() } : {}),
-      });
-    });
+    return this.requests.createChat({
+      type: "fork_chat",
+      source_chat_id: sourceChatId,
+      before_user_index: beforeUserIndex,
+      ...(title?.trim() ? { title: title.trim() } : {}),
+    }, timeoutMs);
   }
 
-  attach(chatId: string): void {
+  attach(chatId: string, { includeStreams = false } = {}): void {
     if (this.temporaryChatIds.has(chatId)) return;
     this.knownChats.add(chatId);
-    if (this.socket?.readyState === WS_OPEN) {
-      this.queueSend({ type: "attach", chat_id: chatId });
+    if (this.connection.writableSession) {
+      this.rawSend({ type: "attach", chat_id: chatId, ...(includeStreams ? { include_streams: true } : {}) });
     }
   }
 
-  async sendAttachments(
-    chatId: string, content: string, media: OutboundMedia[],
-    options?: Parameters<NanobotClient["sendMessage"]>[3],
-  ): Promise<void> {
-    const socket = this.socket;
+  private captureUpload() {
+    const session = this.connection.writableSession;
     const capability = this.upload;
+    const stillConnected = () => !!session && this.connection.writableSession === session && this.upload === capability;
+    const upload = (media: OutboundMedia[]) => uploadAttachments(media, capability,
+      typeof window !== "undefined" ? window.location.href : this.currentUrl, stillConnected);
+    return { upload, stillConnected };
+  }
+
+  async uploadBackground(file: File): Promise<void> {
+    const { upload } = this.captureUpload();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read image"));
+      reader.onerror = () => reject(new Error("Could not read image"));
+      reader.readAsDataURL(file);
+    });
+    const [attachment] = await upload([{ data_url: dataUrl, name: file.name }]);
+    if (!attachment || !("reference" in attachment)) throw new Error("Could not upload image");
+    await this.requestMutation("background.update", { reference: attachment.reference });
+  }
+
+  sendAttachments(chatId: string, content: string, media: OutboundMedia[], options?: SendOptions): Promise<void> {
+    return this.sendWithReceipt(chatId, content, options, media);
+  }
+
+  sendUserShellCommand(chatId: string, content: string, options?: SendOptions): Promise<void> {
+    return this.sendWithReceipt(chatId, content, options, "shell");
+  }
+
+  private async sendWithReceipt(chatId: string, content: string, options: SendOptions | undefined, input: OutboundMedia[] | "shell") {
+    const transfer = input === "shell" ? null : { ...this.captureUpload(), media: input };
     const turnId = options?.turnId ?? crypto.randomUUID();
-    const stillConnected = () => this.socket === socket
-      && socket?.readyState === WS_OPEN && this.upload === capability;
+    if (transfer) {
+      this.applyRunEffects(this.runs.transition({
+        kind: "submit", chatId, turnId,
+        role: options?.startsNewRun === false ? "supplement" : "candidate-owner",
+      }));
+    }
     try {
-      const references = await uploadAttachments(media, capability,
-        typeof window !== "undefined" ? window.location.href : this.currentUrl,
-        stillConnected);
-      if (!stillConnected()) throw new Error("Connection changed during attachment send");
+      const references = transfer ? await transfer.upload(transfer.media) : undefined;
+      if (transfer && !transfer.stillConnected()) throw new Error("Connection changed during attachment send");
       await this.receipts.wait(turnId, () => {
-        if (!this.sendMessage(chatId, content, references, { ...options, turnId })) {
-          throw new Error("Message exceeds the gateway's WebSocket frame limit; draft retained");
+        const sendOptions = transfer ? { ...options, turnId } : { ...options, turnId, userShell: true, startsNewRun: false };
+        if (!this.sendMessage(chatId, content, references, sendOptions)) {
+          throw new Error(transfer ? "Message exceeds the gateway's WebSocket frame limit; draft retained"
+            : "Shell command was not sent; draft retained");
         }
       });
     } catch (error) {
-      this.emitError({ kind: "turn_rejected", chatId, turnId, detail: "attachment_rejected",
-        reason: error instanceof Error ? error.message : "Attachment send failed" });
+      this.applyRunEffects(this.runs.transition({ kind: "reject", chatId, turnId }));
+      this.errors.emitSafely({
+        kind: "turn_rejected", chatId, turnId,
+        detail: transfer ? "attachment_rejected" : "message_rejected",
+        reason: error instanceof Error ? error.message : transfer ? "Attachment send failed" : "Shell command send failed",
+      });
       throw error;
     }
   }
 
-  sendMessage(
-    chatId: string,
-    content: string,
-    media?: AttachmentReference[],
-    options?: {
-      cliApps?: OutboundCliAppMention[];
-      mcpPresets?: OutboundMcpPresetMention[];
-      sessionMentions?: SessionMention[];
-      quotedContext?: string;
-      intent?: "create_automation";
-      workspaceScope?: WorkspaceScopePayload | null;
-      turnId?: string;
-      /** False for side-channel or injected messages that do not own a lifecycle. */
-      startsNewRun?: boolean;
-    },
-  ): boolean {
+  sendMessage(chatId: string, content: string, media?: AttachmentReference[], options?: SendOptions): boolean {
+    const slash = content.trimStart().startsWith("/");
     const temporary = this.temporaryChatIds.has(chatId);
-    if (!temporary) this.knownChats.add(chatId);
     const frame: Outbound = {
       type: "message",
       chat_id: chatId,
@@ -729,91 +677,64 @@ export class NanobotClient {
         : {}),
       ...(options?.quotedContext?.trim() ? { quoted_context: options.quotedContext.trim() } : {}),
       ...(options?.intent === "create_automation" ? { intent: options.intent } : {}),
+      ...(options?.userShell ? { user_shell: true } : {}),
+      ...(!temporary && !options?.userShell && options?.modelOptions
+        ? { model_options: options.modelOptions } : {}),
       ...(options?.workspaceScope ? { workspace_scope: options.workspaceScope } : {}),
       ...(options?.turnId ? { turn_id: options.turnId } : {}),
       webui: true,
+      ...(slash ? { locale: i18n.resolvedLanguage || resolveInitialLocale() } : {}),
     };
-    if (!this.frameFitsTransport(frame)) {
-      if (options?.turnId && isSystemCommandTurnId(options.turnId)) {
-        this.rejectSystemCommand(options.turnId, "message_too_big");
-      }
-      this.emitError({
-        kind: "message_too_big",
-        chatId,
-        ...(options?.turnId ? { turnId: options.turnId } : {}),
-      });
-      return false;
-    }
-    if (options?.turnId && !isSystemCommandTurnId(options.turnId)) {
-      this.applyRunEffects(this.runs.transition({
-        kind: "submit",
-        chatId,
-        turnId: options.turnId,
-        role: options.startsNewRun === false ? "supplement" : "candidate-owner",
-      }));
-    }
-    this.queueSend(frame);
-    return true;
+    const role = isSystemCommandTurnId(options?.turnId) ? "system"
+      : options?.startsNewRun === false ? "supplement" : "candidate-owner";
+    return this.outbox.send(frame, role);
   }
 
-  sendSystemCommand(chatId: string, command: string, timeoutMs = 5_000): Promise<void> {
+  sendSystemCommand(chatId: string, command: string, { timeoutMs = 5_000, ...options }:
+    Pick<SendOptions, "workspaceScope" | "intent"> & { timeoutMs?: number } = {}): Promise<SystemCommandReply> {
     const normalized = command.trim();
     const turnId = `${SYSTEM_COMMAND_TURN_PREFIX}${crypto.randomUUID()}`;
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<SystemCommandReply>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pendingSystemCommands.delete(turnId);
-        reject(new Error("system command timed out"));
+        this.rejectSystemCommand(turnId, "system command timed out");
       }, timeoutMs);
-      this.pendingSystemCommands.set(turnId, { resolve, reject, timer });
-      this.sendMessage(chatId, normalized, undefined, { turnId });
+      this.pendingSystemCommands.set(turnId, { chatId, resolve, reject, timer });
+      if (!this.sendMessage(chatId, normalized, undefined, { ...options, turnId })) {
+        this.rejectSystemCommand(turnId, "Could not send system command");
+      }
     });
   }
 
   setWorkspaceScope(chatId: string, workspaceScope: WorkspaceScopePayload): void {
     if (this.temporaryChatIds.has(chatId)) return;
     this.knownChats.add(chatId);
-    this.queueSend({
-      type: "set_workspace_scope",
-      chat_id: chatId,
-      workspace_scope: workspaceScope,
-    });
+    this.outbox.setWorkspaceScope(chatId, workspaceScope);
+  }
+
+  archiveSessions(keys: string[], archived: boolean): Promise<{ ok: true }> {
+    return this.requestMutation("sessions.archive", { keys, archived });
   }
 
   setSidebarState(state: SidebarStatePayload): Promise<SidebarStatePayload> {
     return this.requestMutation<SidebarStatePayload>("sidebar.update", { state });
   }
 
-  // -- internals ---------------------------------------------------------
-
-  private setStatus(status: ConnectionStatus): void {
-    if (this.status_ === status) return;
-    this.status_ = status;
-    for (const handler of this.statusHandlers) handler(status);
-  }
 
   private handleOpen(): void {
-    this.setStatus("open");
-    this.reconnectAttempts = 0;
-    // Re-attach every known chat_id so deliveries continue routing after a drop.
     for (const chatId of this.knownChats) {
-      this.rawSend({ type: "attach", chat_id: chatId });
+      this.attach(chatId, { includeStreams: this.transcriptHandlers.has(chatId) });
     }
-    for (const pending of this.pendingWebUIRequests.values()) {
-      this.rawSendSerialized(pending.serializedFrame);
-    }
-    // Flush anything queued during reconnect.
-    const queued = this.sendQueue.splice(0);
-    for (const frame of queued) this.rawSend(frame);
+    this.requests.opened();
+    this.outbox.opened();
   }
 
-  private handleMessage(ev: MessageEvent): void {
+  private handleMessage(raw: string): void {
     let parsed: InboundEvent;
     try {
-      parsed = JSON.parse(typeof ev.data === "string" ? ev.data : "") as InboundEvent;
+      parsed = JSON.parse(raw) as InboundEvent;
       if (decodeNotification(parsed) === null) return;
     } catch {
       if (wsInboundDebugEnabled()) {
-        const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
         console.warn(
           "[nanobot ws inbound] invalid JSON",
           raw.length > 400 ? `${raw.slice(0, 400)}… (${raw.length} chars)` : raw,
@@ -826,39 +747,38 @@ export class NanobotClient {
       console.log("[nanobot ws inbound]", summarizeInboundWsPayload(parsed));
     }
 
-    if (parsed.event === "webui_response") {
-      const pending = this.pendingWebUIRequests.get(parsed.request_id);
-      if (!pending) return;
-      clearTimeout(pending.timer);
-      this.pendingWebUIRequests.delete(parsed.request_id);
-      if (parsed.ok) {
-        pending.resolve(parsed.result);
-      } else {
-        const status = Number.isFinite(parsed.error?.status)
-          ? parsed.error.status
-          : 500;
-        const message = parsed.error?.message || "WebUI mutation failed";
-        pending.reject(new WebUIMutationError(status, message));
+    if (parsed.event === "active_dialogues") {
+      if (Array.isArray(parsed.rows) && parsed.rows.every(validDialogueRow)) {
+        this.activeDialogues.emit(parsed.rows);
       }
       return;
     }
 
-    if (parsed.event === "error" && !parsed.turn_id) {
-      const fallback = this.legacyRejectionTarget(parsed);
-      if (fallback) {
-        parsed = {
-          ...parsed,
-          chat_id: parsed.chat_id ?? fallback.chatId,
-          turn_id: fallback.turnId,
-        };
-      }
+    if (parsed.event === "webui_response" || parsed.event === "transcription_result" || parsed.event === "transcription_error") {
+      this.requests.reply(parsed);
+      return;
     }
-    if (
-      (parsed.event === "goal_status" || parsed.event === "turn_end")
-      && !parsed.turn_id
-    ) {
-      const fallbackTurnId = this.runs.soleUnsettledTurn(parsed.chat_id);
-      if (fallbackTurnId) parsed = { ...parsed, turn_id: fallbackTurnId };
+
+    if (parsed.event === "history_invalidated") {
+      const chatId = parsed.chat_id;
+      const key = this.sessionKeyForChat(chatId);
+      if (key) {
+        this.threadCache.delete(key);
+        this.subagentTasks.invalidate(key);
+      }
+      this.clearChatHistory(chatId);
+      this.outbox.discard(chatId);
+      this.applyRunEffects(this.runs.transition({ kind: "forget", chatId }));
+      this.dispatch(chatId, parsed);
+      this.sessionUpdate.emit(chatId, "history_invalidated", undefined);
+      return;
+    }
+    if (parsed.event === "error" && parsed.request_id !== undefined) {
+      const detail = [parsed.detail, parsed.reason].filter(Boolean).join(":") || "server error";
+      if (this.requests.chatError(parsed.request_id, detail) && parsed.detail === "workspace_scope_rejected") {
+        this.errors.emitSafely({ kind: "workspace_scope_rejected", reason: parsed.reason });
+      }
+      return;
     }
 
     this.receipts.event(parsed);
@@ -866,7 +786,7 @@ export class NanobotClient {
       ? parsed.turn_id
       : null;
     const correlatedChatId = "chat_id" in parsed ? parsed.chat_id : undefined;
-    const observation = runObservation(parsed);
+    const observation = runObservation(parsed, turnId);
     if (observation) {
       const result = this.runs.observe(observation);
       this.applyRunEffects(result.effects);
@@ -878,12 +798,6 @@ export class NanobotClient {
         parsed = { ...parsed, active_turn_id: undefined, started_at: undefined, starts_turn: false };
       }
     }
-    if (parsed.event === "message_accepted") {
-      if (!isSystemCommandTurnId(turnId)) {
-        this.dispatch(parsed.chat_id, parsed);
-      }
-      return;
-    }
     if (isSystemCommandTurnId(turnId)) {
       if (parsed.event === "error") {
         this.rejectSystemCommand(
@@ -891,342 +805,179 @@ export class NanobotClient {
           [parsed.detail, parsed.reason].filter(Boolean).join(":") || "server error",
         );
       } else if (parsed.event === "message" || parsed.event === "turn_end") {
-        this.resolveSystemCommand(turnId);
+        this.takeSystemCommand(turnId)?.resolve(parsed.event === "message" ? parsed : undefined);
       }
       return;
     }
 
-    if (parsed.event === "error" && correlatedChatId && turnId) {
-      if (parsed.detail !== "workspace_scope_rejected") {
-        this.emitError({
-          kind: "turn_rejected",
-          detail: parsed.detail,
-          reason: parsed.reason,
-          chatId: correlatedChatId,
-          turnId,
-        });
+    switch (parsed.event) {
+      case "message_accepted":
+        return this.dispatch(parsed.chat_id, parsed);
+      case "ready":
+        this.upload = uploadCapability(parsed.upload);
+        this.readyChatId = parsed.chat_id;
+        this.knownChats.add(parsed.chat_id);
+        return this.ready.emitSafely();
+      case "pairing_changed":
+        return this.pairingChange.emitSafely();
+      case "mobile_devices_changed":
+        return this.mobileDevicesChanged.emitSafely();
+      case "runtime_model_updated":
+        return this.runtimeModel.emit(parsed.model_name || null, parsed.model_preset ?? null);
+      case "sessions_changed":
+        return this.sessionsChanged.emit();
+      case "session_updated":
+        return this.sessionUpdate.emit(parsed.chat_id, parsed.scope, parsed.workspace_scope);
+      case "sidebar_state_updated":
+        return this.sidebarUpdate.emit(parsed.state);
+      case "error": {
+        const { detail, reason, chat_id: chatId, turn_id } = parsed;
+        if (detail === "workspace_scope_rejected") {
+          this.errors.emitSafely({ kind: detail, reason, chatId, turnId: turn_id });
+        } else if (correlatedChatId && turnId) {
+          this.errors.emitSafely({ kind: "turn_rejected", detail, reason, chatId: correlatedChatId, turnId });
+        }
+        break;
       }
-    }
-
-    if (parsed.event === "ready") {
-      this.upload = uploadCapability(parsed.upload);
-      this.readyChatId = parsed.chat_id;
-      this.knownChats.add(parsed.chat_id);
-      return;
     }
 
     if (parsed.event === "attached") {
+      const known = this.knownChats.has(parsed.chat_id) || this.temporaryChatIds.has(parsed.chat_id);
+      const matches = this.requests.attached(parsed.request_id, parsed.chat_id);
+      if (!matches && parsed.request_id !== undefined && !known) {
+        if (parsed.temporary) this.rawSend({ type: "discard_temporary_chat", chat_id: parsed.chat_id });
+        return;
+      }
       if (parsed.temporary === true) {
         this.temporaryChatIds.add(parsed.chat_id);
       } else {
         this.knownChats.add(parsed.chat_id);
       }
-      if (
-        this.pendingNewChat
-        && this.pendingNewChat.temporary === (parsed.temporary === true)
-      ) {
-        clearTimeout(this.pendingNewChat.timer);
-        this.pendingNewChat.resolve(parsed.chat_id);
-        this.pendingNewChat = null;
+      const live = parsed.live_turn_ids;
+      if (Array.isArray(live) && live.every((id) => typeof id === "string" && id.length > 0)) {
+        this.applyRunEffects(this.runs.transition({ kind: "reattach", chatId: parsed.chat_id, liveTurnIds: live }));
       }
       this.dispatch(parsed.chat_id, parsed);
       return;
     }
 
-    if (parsed.event === "runtime_model_updated") {
-      this.emitRuntimeModelUpdate(parsed.model_name || null, parsed.model_preset ?? null);
-      return;
-    }
-
-    if (parsed.event === "transcription_result") {
-      this.resolveTranscription(parsed.request_id, parsed.text);
-      return;
-    }
-
-    if (parsed.event === "transcription_error") {
-      this.rejectTranscription(parsed.request_id, parsed.detail || "error");
-      return;
-    }
-
-    if (parsed.event === "session_updated") {
-      this.emitSessionUpdate(parsed.chat_id, parsed.scope, parsed.workspace_scope);
-      return;
-    }
-
-    if (parsed.event === "sidebar_state_updated") {
-      this.emitSidebarStateUpdate(parsed.state);
-      return;
-    }
-
-    if (parsed.event === "error" && parsed.detail === "workspace_scope_rejected") {
-      this.emitError({
-        kind: "workspace_scope_rejected",
-        reason: parsed.reason,
-        chatId: parsed.chat_id,
-        turnId: parsed.turn_id,
-      });
-      if (this.pendingNewChat) {
-        clearTimeout(this.pendingNewChat.timer);
-        this.pendingNewChat.reject(new Error(`workspace_scope_rejected:${parsed.reason || ""}`));
-        this.pendingNewChat = null;
-      }
-    }
-
-    if (parsed.event === "error" && this.pendingNewChat) {
-      clearTimeout(this.pendingNewChat.timer);
-      const detail = typeof parsed.detail === "string" ? parsed.detail : "server error";
-      const reason = typeof parsed.reason === "string" && parsed.reason ? `:${parsed.reason}` : "";
-      this.pendingNewChat.reject(new Error(`${detail}${reason}`));
-      this.pendingNewChat = null;
-    }
-
     if (correlatedChatId) {
-      this.recordGoalStateSnapshot(correlatedChatId, parsed);
+      if (parsed.event === "user_message" && !parsed.provenance?.session_message) {
+        const promptTurnId = parsed.active_turn_id ?? parsed.turn_id;
+        if (promptTurnId && !isSystemCommandTurnId(promptTurnId) && parsed.text.trim()) {
+          this.recordTurnPrompt(correlatedChatId, promptTurnId, parsed.text);
+        }
+      }
+      if ((parsed.event === "turn_end" || parsed.event === "recovery_state")
+        && (this.knownChats.has(correlatedChatId) || this.temporaryChatIds.has(correlatedChatId))) {
+        const channelSession = isChannelChatAlias(correlatedChatId);
+        const sessionKey = channelSession ? this.sessionKeyForChat(correlatedChatId) : null;
+        if (!channelSession || sessionKey) {
+          for (const handler of this.taskNotices) {
+            try { handler({ event: parsed, temporary: this.temporaryChatIds.has(correlatedChatId), ...(sessionKey ? { sessionKey } : {}) }); }
+            catch { /* The notification owner reports its own delivery failure. */ }
+          }
+        }
+      }
       this.dispatch(correlatedChatId, parsed);
-    }
-  }
-
-  private emitRuntimeModelUpdate(modelName: string | null, modelPreset?: string | null): void {
-    for (const handler of this.runtimeModelHandlers) {
-      handler(modelName, modelPreset);
-    }
-  }
-
-  private emitSessionUpdate(
-    chatId: string,
-    scope?: SessionUpdateScope,
-    workspaceScope?: WorkspaceScopePayload,
-  ): void {
-    for (const handler of this.sessionUpdateHandlers) {
-      handler(chatId, scope, workspaceScope);
-    }
-  }
-
-  private emitSidebarStateUpdate(state: SidebarStatePayload): void {
-    for (const handler of this.sidebarStateUpdateHandlers) {
-      handler(state);
-    }
-  }
-
-  private emitRunStatus(chatId: string, startedAt: number | null): void {
-    for (const handler of this.runStatusHandlers) {
-      handler(chatId, startedAt);
+      if (parsed.event === "turn_end" && parsed.turn_id) this.clearTurn(correlatedChatId, parsed.turn_id);
     }
   }
 
   private dispatch(chatId: string, ev: InboundEvent): void {
-    const handlers = this.chatHandlers.get(chatId);
-    if (handlers !== undefined && handlers.size > 0) {
-      for (const h of handlers) {
-        h(ev);
-      }
-      return;
+    const transcript = this.transcriptHandlers.get(chatId);
+    if (transcript) {
+      transcript.handler(ev);
+    } else {
+      const pending = this.pendingInboundByChat.ensure(chatId);
+      pending.push(ev);
+      const maxPending = this.temporaryChatIds.has(chatId)
+        ? NanobotClient.PENDING_TEMP_INBOUND_MAX
+        : NanobotClient.PENDING_INBOUND_MAX;
+      const over = pending.length - maxPending;
+      if (over > 0) pending.splice(0, over);
     }
-    let q = this.pendingInboundByChat.get(chatId);
-    if (!q) {
-      q = [];
-      this.pendingInboundByChat.set(chatId, q);
-    }
-    q.push(ev);
-    // Temporary chats have no canonical history to recover evicted events from.
-    // Like their pinned message snapshots, retain them until resubscribe, close
-    // or disconnect. Disk-backed chats keep the bounded replay tail below.
-    if (this.temporaryChatIds.has(chatId)) return;
-    const over = q.length - NanobotClient.PENDING_INBOUND_MAX;
-    if (over > 0) {
-      q.splice(0, over);
-    }
+    for (const handler of this.chatHandlers.get(chatId) ?? []) handler(ev);
   }
 
-  private handleClose(event?: { code?: number }): void {
+  private handleClose(willReconnect: boolean, code?: number): void {
     this.upload = null;
     this.receipts.close();
-    this.socket = null;
-    this.clearTemporaryChats();
-    const willReconnect = !this.intentionallyClosed && this.shouldReconnect;
-    if (this.pendingNewChat) {
-      clearTimeout(this.pendingNewChat.timer);
-      this.pendingNewChat.reject(new Error("socket closed"));
-      this.pendingNewChat = null;
-    }
-    this.rejectAllTranscriptions("socket closed");
-    if (!willReconnect) {
-      for (const pending of this.pendingWebUIRequests.values()) {
-        clearTimeout(pending.timer);
-        pending.reject(
-          new WebUIMutationError(503, "Socket closed before WebUI response"),
-        );
-      }
-      this.pendingWebUIRequests.clear();
-    }
-    for (const pending of this.pendingSystemCommands.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error("socket closed"));
-    }
-    this.pendingSystemCommands.clear();
-    // Surface structured reasons *before* reconnect logic so the UI can
-    // display the error even while the client transparently reconnects.
-    // Browsers populate ``CloseEvent.code`` with the wire-level close code;
-    // 1009 = Message Too Big (server's max frame guard).
-    if (event?.code === 1009) {
-      const rejected = this.runs.soleSentTurn(this.lastSocketMessageSend);
-      if (rejected) {
-        this.applyRunEffects(this.runs.transition({ kind: "reject", ...rejected }));
-        this.emitError({ kind: "message_too_big", ...rejected });
-        this.dispatch(rejected.chatId, {
-          event: "error",
-          detail: "message_too_big",
-          chat_id: rejected.chatId,
-          turn_id: rejected.turnId,
-        });
-      } else {
-        // A close frame cannot identify one message among multiplexed sends.
-        this.emitError({ kind: "message_too_big" });
-      }
-    }
-    this.applyRunEffects(this.runs.transition({ kind: "transport-lost" }));
-    this.lastSocketMessageSend = null;
-    if (!willReconnect) {
-      this.setStatus("closed");
-      return;
-    }
-    this.scheduleReconnect();
+    for (const chatId of [...this.temporaryChatIds]) this.forgetTemporaryChat(chatId);
+    this.taintPendingDisconnectedStreams();
+    this.requests.disconnected(willReconnect);
+    for (const id of this.pendingSystemCommands.keys()) this.rejectSystemCommand(id, "socket closed");
+    this.outbox.disconnected(code);
   }
 
-  private emitError(error: StreamError): void {
-    // Isolate subscribers so a throwing handler cannot abort the surrounding
-    // ``handleClose`` flow (which still owes us a reconnect decision + status
-    // update). We deliberately swallow here: error reporting is best-effort
-    // and must never be allowed to compound the failure it's reporting.
-    for (const handler of this.errorHandlers) {
-      try {
-        handler(error);
-      } catch {
-        // best-effort: subscriber fault must not stall transport bookkeeping
-      }
-    }
-  }
-
-  private resolveTranscription(requestId: string, text: string): void {
-    const pending = this.pendingTranscriptions.get(requestId);
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    this.pendingTranscriptions.delete(requestId);
-    pending.resolve(text);
-  }
-
-  private rejectTranscription(requestId: string | undefined, detail: string): void {
-    if (!requestId) {
-      this.rejectAllTranscriptions(detail);
-      return;
-    }
-    const pending = this.pendingTranscriptions.get(requestId);
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    this.pendingTranscriptions.delete(requestId);
-    pending.reject(new Error(detail));
-  }
-
-  private rejectAllTranscriptions(detail: string): void {
-    for (const [requestId, pending] of this.pendingTranscriptions) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error(detail));
-      this.pendingTranscriptions.delete(requestId);
-    }
-  }
-
-  private resolveSystemCommand(turnId: string): void {
+  private takeSystemCommand(turnId: string) {
     const pending = this.pendingSystemCommands.get(turnId);
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pendingSystemCommands.delete(turnId);
-    pending.resolve();
+    this.outbox.discard(pending.chatId, turnId);
+    return pending;
   }
 
   private rejectSystemCommand(turnId: string, detail: string): void {
-    const pending = this.pendingSystemCommands.get(turnId);
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    this.pendingSystemCommands.delete(turnId);
-    pending.reject(new Error(detail));
+    this.takeSystemCommand(turnId)?.reject(new Error(detail));
   }
 
-  private scheduleReconnect(): void {
-    this.setStatus("reconnecting");
-    const attempt = this.reconnectAttempts++;
-    // Exponential backoff: 0.5s, 1s, 2s, 4s, capped.
-    const delay = Math.min(500 * 2 ** attempt, this.maxBackoffMs);
-    this.reconnectTimer = setTimeout(async () => {
-      this.reconnectTimer = null;
-      if (this.options.onReauth) {
-        try {
-          const refreshed = await this.options.onReauth();
-          if (refreshed) this.currentUrl = refreshed;
-        } catch {
-          // fall through to retry with current URL
+  private taintPendingDisconnectedStreams(): void {
+    for (const [chatId, pending] of this.pendingInboundByChat) {
+      let tainted = this.disconnectedStreamsByChat.get(chatId);
+      for (const ev of pending) {
+        if (ev.event !== "delta") continue;
+        const key = replyStreamKey(ev.turn_id, ev.stream_id);
+        if (key) {
+          tainted ??= this.disconnectedStreamsByChat.ensure(chatId);
+          tainted.add(key);
         }
       }
-      this.connect();
-    }, delay);
-  }
-
-  private queueSend(frame: Outbound): void {
-    if (this.socket?.readyState === WS_OPEN) {
-      this.rawSend(frame);
-    } else {
-      this.sendQueue.push(frame);
     }
   }
 
-  private clearTemporaryChats(): void {
-    for (const chatId of [...this.temporaryChatIds]) {
-      this.forgetTemporaryChat(chatId);
+  private recordTurnPrompt(chatId: string, turnId: string, text: string): void {
+    const prompts = this.turnPromptsByChat.ensure(chatId);
+    prompts.delete(turnId);
+    prompts.set(turnId, text);
+    while (prompts.size > NanobotClient.TURN_PROMPTS_MAX) {
+      const oldest = prompts.keys().next().value;
+      if (oldest === undefined) break;
+      prompts.delete(oldest);
     }
+  }
+
+  private clearTurn(chatId: string, turnId: string): void {
+    const tainted = this.disconnectedStreamsByChat.get(chatId);
+    if (tainted) {
+      const prefix = `${turnId}\0`;
+      for (const key of tainted) if (key.startsWith(prefix)) tainted.delete(key);
+      if (!tainted.size) this.disconnectedStreamsByChat.delete(chatId);
+    }
+    const prompts = this.turnPromptsByChat.get(chatId);
+    prompts?.delete(turnId);
+    if (prompts?.size === 0) this.turnPromptsByChat.delete(chatId);
+  }
+
+  private clearChatHistory(chatId: string): void {
+    this.pendingInboundByChat.delete(chatId);
+    this.disconnectedStreamsByChat.delete(chatId);
+    this.turnPromptsByChat.delete(chatId);
   }
 
   private forgetTemporaryChat(chatId: string): void {
     this.temporaryChatIds.delete(chatId);
     this.knownChats.delete(chatId);
     this.chatHandlers.delete(chatId);
-    this.pendingInboundByChat.delete(chatId);
+    this.transcriptHandlers.delete(chatId);
+    this.clearChatHistory(chatId);
     const effects = this.runs.transition({ kind: "forget", chatId });
-    this.goalStateByChatId.delete(chatId);
-    this.sendQueue = this.sendQueue.filter((frame) => (
-      !("chat_id" in frame) || frame.chat_id !== chatId
-    ));
-    if (this.lastSocketMessageSend?.chatId === chatId) this.lastSocketMessageSend = null;
+    this.outbox.discard(chatId);
     this.applyRunEffects(effects);
   }
 
-  private frameFitsTransport(frame: Outbound): boolean {
-    if (this.maxFrameBytes === undefined) return true;
-    return new TextEncoder().encode(JSON.stringify(frame)).byteLength <= this.maxFrameBytes;
-  }
-
   private rawSend(frame: Outbound): void {
-    if (!this.socket) return;
-    try {
-      this.socket.send(JSON.stringify(frame));
-      this.lastSocketMessageSend = null;
-      if (frame.type === "message" && frame.turn_id) {
-        const ref = { chatId: frame.chat_id, turnId: frame.turn_id };
-        if (this.runs.hasPendingSend(ref)) {
-          this.applyRunEffects(this.runs.transition({ kind: "written", ...ref }));
-          this.lastSocketMessageSend = ref;
-        }
-      }
-    } catch {
-      // Send failure will materialize as a close; queue the frame for retry.
-      this.sendQueue.push(frame);
-    }
-  }
-
-  private rawSendSerialized(serializedFrame: string): void {
-    if (!this.socket) return;
-    try {
-      this.socket.send(serializedFrame);
-    } catch {
-      // The pending request remains available for the next successful reconnect.
-    }
+    if (this.connection.send(JSON.stringify(frame))) this.outbox.otherWritten();
   }
 }

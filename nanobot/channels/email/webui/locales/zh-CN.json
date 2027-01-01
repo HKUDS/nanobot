@@ -119,6 +119,7 @@
       "postAction": {
         "label": "处理后",
         "choices": {
+          "": "保留在收件箱",
           "delete": "删除",
           "move": "移动"
         }
@@ -158,7 +159,7 @@
       "trustedAuthservIds": {
         "label": "可信邮件认证服务",
         "placeholder": "mx.google.com，用逗号分隔",
-        "help": "填写可信的 authserv-id\n\n接收邮件服务添加的准确 authserv-id。启用 SPF 或 DKIM 验证时必填。"
+        "description": "开启 DKIM 或 SPF 验证时必填\n\n如果邮件服务商不提供 Authentication-Results 标头，请在「高级」中关闭「验证 DKIM」和「验证 SPF」。"
       }
     }
   },

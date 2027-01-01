@@ -4,6 +4,7 @@ import {
   SyntaxStyle,
   TextAttributes,
   parseColor,
+  rgbToHex,
   type ColorInput,
   type TextChunk,
 } from "@opentui/core"
@@ -12,6 +13,7 @@ import type { QueuePreviewTheme } from "../composer/queue-preview"
 import type { CommandMenuTheme } from "../menus/command-menu"
 import type { TranscriptTheme } from "../rendering/transcript"
 import type { ContextPanelTheme } from "../views/context-panel"
+import type { ConfigEditorTheme } from "../views/config"
 import type { DiffViewerTheme } from "../views/diff-viewer"
 import type { FooterHintTheme } from "../views/footer-hints"
 import type { RecoveryNoticeTheme } from "../views/recovery-notice"
@@ -54,7 +56,6 @@ export const DARK: Palette = {
   warning: "#F5C451",
   error: "#F87171",
   user: "#EF8E30",
-  // Codex-style turn anchor: 12% white over the reference dark background.
   userBackground: "#2B2C2E",
   warm: "#E9965A",
   cool: "#36B8C7",
@@ -64,39 +65,36 @@ export const DARK: Palette = {
 export const LIGHT: Palette = {
   referenceBackground: "#FAFAFA",
   text: "#18181B",
-  muted: "#62626B",
-  faint: "#62626B",
-  border: "#D4D4D8",
-  accent: "#B94D0B",
+  muted: "#52525B",
+  faint: "#52525B",
+  border: "#71717A",
+  accent: "#A34107",
   link: "#1D4ED8",
   success: "#166534",
-  warning: "#A16207",
+  warning: "#8A5004",
   error: "#B91C1C",
-  user: "#B94D0B",
-  // Codex-style turn anchor: 4% black over the reference light background.
-  userBackground: "#F0F0F0",
-  warm: "#C2410C",
+  user: "#A34107",
+  userBackground: "#ECECEF",
+  warm: "#AD3A08",
   cool: "#0F766E",
   selection: { background: RGBA.fromHex("#D4D4D8"), foreground: RGBA.fromHex("#18181B") },
 }
 
-// Until the terminal answers OSC 10/11, its default foreground is the only
-// text color known to match its default background.
 export const TERMINAL: Palette = {
   ...DARK,
   text: RGBA.defaultForeground(),
-  muted: RGBA.defaultForeground(),
-  faint: RGBA.defaultForeground(),
-  border: RGBA.defaultForeground(),
-  accent: RGBA.defaultForeground(),
-  link: RGBA.defaultForeground(),
-  success: RGBA.defaultForeground(),
-  warning: RGBA.defaultForeground(),
-  error: RGBA.defaultForeground(),
-  user: RGBA.defaultForeground(),
+  muted: RGBA.fromIndex(8),
+  faint: RGBA.fromIndex(8),
+  border: RGBA.fromIndex(8),
+  accent: RGBA.fromIndex(5),
+  link: RGBA.fromIndex(4),
+  success: RGBA.fromIndex(2),
+  warning: RGBA.fromIndex(3),
+  error: RGBA.fromIndex(1),
+  user: RGBA.fromIndex(5),
   userBackground: RGBA.defaultBackground(),
-  warm: RGBA.defaultForeground(),
-  cool: RGBA.defaultForeground(),
+  warm: RGBA.fromIndex(3),
+  cool: RGBA.fromIndex(6),
   selection: { background: RGBA.fromHex("#93C5FD"), foreground: RGBA.fromHex("#18181B") },
 }
 
@@ -142,6 +140,13 @@ export function transcriptTheme(palette: Palette, backgroundKnown: boolean): Tra
     userBackground: backgroundKnown ? palette.userBackground : null,
     border: palette.border,
     syntax: syntaxStyle(palette),
+    diagramColors: {
+      foreground: rgbToHex(parseColor(palette.text)),
+      muted: rgbToHex(parseColor(palette.muted)),
+      surface: rgbToHex(parseColor(palette.userBackground)),
+      border: rgbToHex(parseColor(palette.border)),
+      accent: rgbToHex(parseColor(palette.accent)),
+    },
   }
 }
 
@@ -172,8 +177,21 @@ export function contextPanelTheme(palette: Palette): ContextPanelTheme {
   }
 }
 
+export function configEditorTheme(palette: Palette): ConfigEditorTheme {
+  return {
+    text: palette.text,
+    muted: palette.muted,
+    faint: palette.faint,
+    accent: palette.accent,
+    success: palette.success,
+    warning: palette.warning,
+    error: palette.error,
+    selectedBackground: palette.userBackground,
+  }
+}
+
 export function usagePanelTheme(palette: Palette): UsagePanelTheme {
-  return { ...palette, cached: palette.cool }
+  return { ...palette, cached: palette.cool, selectedBackground: palette.userBackground }
 }
 
 export function diffViewerTheme(palette: Palette, backgroundKnown: boolean): DiffViewerTheme {
@@ -181,7 +199,6 @@ export function diffViewerTheme(palette: Palette, backgroundKnown: boolean): Dif
   return {
     text: palette.text,
     muted: palette.muted,
-    border: palette.border,
     accent: palette.accent,
     success: palette.success,
     error: palette.error,
@@ -215,25 +232,35 @@ export function recoveryNoticeTheme(palette: Palette): RecoveryNoticeTheme {
 export function footerHintTheme(palette: Palette): FooterHintTheme {
   return {
     accent: palette.accent,
-    danger: palette.error,
     muted: palette.muted,
-    separator: palette.faint,
   }
 }
 
-export function shimmerStatus(
-  label: string,
+export class StatusShimmer {
+  private paused?: { label: string; suffix: string; palette: Palette; text: StyledText }
+
+  render(label: string, suffix: string, frame: number, palette: Palette): StyledText {
+    const chars = Array.from(label)
+    const position = frame % (chars.length + SHIMMER_PAUSE)
+    const band = palette === TERMINAL ? TERMINAL_SHIMMER_BAND : SHIMMER_BAND - 1
+    if (position < chars.length + band) return shimmerFrame(chars, suffix, position, palette)
+
+    // OpenTUI skips redraws when the StyledText instance is unchanged.
+    const last = this.paused
+    if (last && last.label === label && last.suffix === suffix && last.palette === palette) return last.text
+    const text = shimmerFrame(chars, suffix, position, palette)
+    this.paused = { label, suffix, palette, text }
+    return text
+  }
+}
+
+function shimmerFrame(
+  chars: string[],
   suffix: string,
-  frame: number,
+  position: number,
   palette: Palette,
 ): StyledText {
-  const chars = Array.from(label)
-  // Sweep immediately, then leave a quiet pause before repeating. The text
-  // keeps a constant width throughout, so the footer never jitters.
-  const position = frame % (chars.length + SHIMMER_PAUSE)
   if (palette === TERMINAL) {
-    // Terminal-default colors cannot be interpolated without guessing the
-    // terminal theme, so move a bold band while preserving native color intent.
     const foreground = parseColor(palette.text)
     const chunks: TextChunk[] = chars.map((text, index) => ({
       __isChunk: true,

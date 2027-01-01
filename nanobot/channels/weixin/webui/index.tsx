@@ -20,12 +20,11 @@ const WeixinConnectFlow = lazy(() =>
 export default {
   Panel: WeixinPanel,
   ConnectFlow: WeixinConnectFlow,
-  canConnectBeforeConfigured: true,
   aliases: {
     wechat: {},
   },
   presentation: {
-    logoUrl: "https://weixin.qq.com/favicon.ico",
+    logoUrl: "/brand/channels/wechat.svg",
     displayName: "WeChat",
     initials: "WX",
     color: "#07C160",

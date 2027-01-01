@@ -1,0 +1,74 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Teams",
+    "officialLabel": "Öppna utvecklarportalen för Teams",
+    "fields": {
+      "appId": {
+        "label": "App-ID",
+        "placeholder": "App-ID för Microsoft"
+      },
+      "appPassword": {
+        "label": "Klienthemlighet",
+        "placeholder": "••••••"
+      },
+      "tenantId": {
+        "label": "Klientorganisations-ID",
+        "placeholder": "Valfritt klientorganisations-ID"
+      },
+      "path": {
+        "label": "Återuppringningssökväg",
+        "placeholder": "/api/messages"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n i Teams, kommaseparerade"
+      },
+      "host": {
+        "label": "Lyssningsvärd"
+      },
+      "port": {
+        "label": "Lyssningsport"
+      },
+      "replyInThread": {
+        "label": "Trådsvar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "mentionOnlyResponse": {
+        "label": "Svar vid enbart omnämnande"
+      },
+      "validateInboundAuth": {
+        "label": "Verifiera begäranden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "refTtlDays": {
+        "label": "Referensens livslängd (dagar)"
+      },
+      "pruneWebChatRefs": {
+        "label": "Rensa Web Chat-referenser",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "pruneNonPersonalRefs": {
+        "label": "Rensa gruppreferenser",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "refTouchIntervalS": {
+        "label": "Uppdateringsintervall (sekunder)"
+      },
+      "trustedServiceUrlHosts": {
+        "label": "Betrodda värdar"
+      }
+    }
+  }
+}

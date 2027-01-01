@@ -12,13 +12,11 @@
         "label": "群聊規則",
         "choices": {
           "mention": "提及回覆",
-          "open": "全部訊息",
-          "allowlist": "允許清單"
+          "open": "全部訊息"
         }
       },
-      "proxy": {
-        "label": "網路代理",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "使用代理"
       }
     }
   },
@@ -29,6 +27,8 @@
     "waiting": "正在等待 WhatsApp 掃描…",
     "connected": "WhatsApp 已連接。",
     "stopped": "WhatsApp 連接已停止。請重新開始以取得新的QR Code。",
+    "expired": "此次 WhatsApp 登入已過期，請重新開始。",
+    "failed": "無法連線 WhatsApp，請重試。",
     "connecting": "正在連接…",
     "scanAgain": "連結其他帳戶",
     "connect": "連結 WhatsApp"

@@ -1,315 +1,181 @@
-import { Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import "./code-content.css";
+
+import { lazy, memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { MorphCopyIcon } from "@/components/ui/motion-primitives";
+import { CodeGutter, CodeRow, hasCodeSelection } from "@/components/CodeRow";
+import type { HighlightedCodeProps } from "@/components/HighlightedCode";
+import { MarkdownRenderBoundary } from "@/components/MarkdownRenderBoundary";
+import { StreamingPlainText } from "@/components/StreamingBlurText";
 import { useThemeValue } from "@/hooks/useTheme";
-import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { hasAnsi, parseAnsiLines, parseAnsiSegments, stripAnsi, type AnsiSegment } from "@/lib/ansi";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { normalizeCodeLanguage } from "@/lib/code-language";
+import { discardCodeHighlight } from "@/lib/code-highlight-cache";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
-interface CodeBlockProps {
-  language?: string;
+interface CodeBlockProps extends Partial<HighlightedCodeProps> {
   code: string;
   className?: string;
-  chrome?: "default" | "none";
+  copyAdjacentAction?: ReactNode;
+  showCopyButton?: boolean;
   highlight?: boolean;
-  showLineNumbers?: boolean;
-  wrapLongLines?: boolean;
-  viewportHighlight?: boolean;
+  ansi?: boolean;
+  streamingBlur?: boolean;
+  streamingPaced?: boolean;
 }
 
-interface HighlightedCodeProps {
-  language?: string;
-  code: string;
-  chrome: "default" | "none";
-  showLineNumbers: boolean;
-  wrapLongLines: boolean;
-  viewportHighlight: boolean;
+const LazyHighlightedCode = lazy(async () => ({ default: (await import("./HighlightedCode")).HighlightedCode }));
+
+type TextMode = "plain" | "stream" | "paced" | "light" | "dark";
+
+function renderAnsiSegments(segments: AnsiSegment[]) {
+  return segments.length ? segments.map(({ style, text }, index) => <span key={index} style={style}>{text}</span>) : "";
 }
 
-const CODE_FONT_STACK = [
-  '"JetBrains Mono"',
-  '"SFMono-Regular"',
-  '"SF Mono"',
-  '"Fira Code"',
-  '"Cascadia Code"',
-  '"Source Code Pro"',
-  "Menlo",
-  "Consolas",
-  "monospace",
-].join(", ");
-
-const ANSI_LANGUAGES = new Set(["ansi", "ansi-output"]);
-
-const LazyHighlightedCode = lazy(async () => {
-  const [
-    { default: SyntaxHighlighter },
-    { ViewportCodeRows },
-  ] = await Promise.all([
-    import("react-syntax-highlighter/dist/esm/prism-async-light"),
-    import("@/components/ViewportCodeRows"),
-  ]);
-
-  return {
-    default({
-      language,
-      code,
-      chrome,
-      showLineNumbers,
-      wrapLongLines,
-      viewportHighlight,
-    }: HighlightedCodeProps) {
-      return (
-        <SyntaxHighlighter
-          language={language || "text"}
-          useInlineStyles={false}
-          style={{}}
-          customStyle={{
-            background: "transparent",
-            margin: 0,
-            padding: chrome === "none" ? "0.75rem 1rem" : "1rem 3.5rem 1rem 1.25rem",
-            fontFamily: CODE_FONT_STACK,
-            fontSize: "13px",
-            lineHeight: chrome === "none" ? 1.55 : 1.6,
-            tabSize: 2,
-            // FilePreviewPanel owns both scroll axes. Replacing this <pre>
-            // during progressive highlighting must not reset horizontal scroll.
-            ...(viewportHighlight ? { overflow: "visible" } : {}),
-          }}
-          codeTagProps={{
-            style: {
-              background: "transparent",
-              fontFamily: CODE_FONT_STACK,
-              ...(viewportHighlight ? { lineHeight: "inherit" } : {}),
-            },
-          }}
-          lineNumberStyle={{
-            minWidth: "2.6em",
-            paddingRight: "1.15rem",
-            color: "var(--code-comment)",
-            fontFamily: CODE_FONT_STACK,
-            userSelect: "none",
-          }}
-          PreTag="pre"
-          showLineNumbers={showLineNumbers && !viewportHighlight}
-          wrapLongLines={wrapLongLines}
-          renderer={viewportHighlight ? props => <ViewportCodeRows {...props} /> : undefined}
-        >
-          {code}
-        </SyntaxHighlighter>
-      );
-    },
-  };
-});
-
-function renderPlainText(value: string): ReactNode {
-  return value;
-}
-
-function renderAnsiText(value: string, theme: "light" | "dark"): ReactNode {
-  return parseAnsiSegments(value, theme).map((segment, index) => (
-    <span key={index} style={segment.style}>
-      {segment.text}
-    </span>
+function codeContent({ code, showLineNumbers, viewportHighlight }: HighlightedCodeProps, mode: TextMode) {
+  const ansi = mode === "dark" || mode === "light";
+  const renderText = (value: string) => mode === "paced" ? <StreamingPlainText text={value} streaming paced /> : value;
+  if (viewportHighlight || (!showLineNumbers && mode !== "stream")) {
+    const text = ansi ? renderAnsiSegments(parseAnsiSegments(code, mode)) : renderText(code);
+    if (!viewportHighlight) return text;
+    // The compact fallback also handles oversized files. Avoid materializing every line.
+    let total = 1;
+    for (let i = code.indexOf("\n"); i >= 0; i = code.indexOf("\n", i + 1)) total++;
+    return <span className="flex min-w-max">
+      <CodeGutter total={total} />
+      <span>{text}</span>
+    </span>;
+  }
+  // ANSI attributes can cross newlines, so parse before splitting into rows.
+  const lines = ansi ? parseAnsiLines(code, mode) : code.split("\n");
+  return lines.map((line, index) => (
+    <CodeRow key={index} lineNumber={showLineNumbers ? index + 1 : undefined} animate={mode === "stream"}>
+      {typeof line === "string" ? renderText(line) : renderAnsiSegments(line)}
+    </CodeRow>
   ));
 }
 
-function CodeTextBlock({
-  code,
-  chrome,
-  showLineNumbers,
-  testId,
-  className,
-  renderText = renderPlainText,
-  compact = false,
-}: {
-  code: string;
-  chrome: "default" | "none";
-  showLineNumbers: boolean;
-  testId: string;
-  className?: string;
-  renderText?: (value: string) => ReactNode;
-  compact?: boolean;
-}) {
-  const lines = showLineNumbers ? code.split("\n") : [];
-  return (
+function CodeTextBlock(props: HighlightedCodeProps & { mode: TextMode }) {
+  const { chrome, wrapLongLines, viewportHighlight: compact, mode } = props;
+  return <>
     <pre
       className={cn(
-        "m-0 bg-transparent font-mono text-[13px] text-foreground/90",
+        "m-0 bg-transparent font-mono text-code text-foreground/90",
         compact ? "overflow-visible" : "overflow-x-auto",
-        showLineNumbers ? "whitespace-pre" : "whitespace-pre-wrap",
-        chrome === "default"
-          ? "py-4 pl-5 pr-14 leading-[1.6]"
-          : compact ? "px-4 py-3 leading-[1.55]" : "p-3 leading-[1.55]",
-        className,
+        wrapLongLines ? "whitespace-pre-wrap" : "whitespace-pre",
+        chrome === "default" ? "py-4 pl-5 pr-[var(--code-action-gutter,3.5rem)]"
+          : compact ? "py-3 pl-2 pr-4" : "p-3",
       )}
-      data-testid={testId}
-      style={compact ? { fontFamily: CODE_FONT_STACK } : undefined}
+      data-testid={mode === "dark" || mode === "light" ? "ansi-code" : "plain-code-fallback"}
     >
-      <code className="text-inherit">
-        {showLineNumbers && compact ? (
-          <span className="flex min-w-max">
-            <span aria-hidden className="shrink-0 select-none pr-[1.15rem] text-right text-muted-foreground"
-              style={{ minWidth: "4.25em" }}>{lines.map((_, index) => index + 1).join("\n")}</span>
-            <span>{renderText(code)}</span>
-          </span>
-        ) : showLineNumbers ? (
-          lines.map((line, index) => (
-            <span key={index} className="flex min-w-max">
-              <span className="w-10 shrink-0 select-none pr-4 text-right text-muted-foreground">
-                {index + 1}
-              </span>
-              <span className="whitespace-pre">{renderText(line || " ")}</span>
-              {index < lines.length - 1 ? "\n" : null}
-            </span>
-          ))
-        ) : renderText(code)}
+      <code className={cn("text-inherit", !wrapLongLines && !compact && "block w-max")}>
+        {codeContent(props, mode)}
       </code>
     </pre>
-  );
+    {!compact && <Scrollbar horizontal />}
+  </>;
 }
 
-function shouldRenderAnsi(language: string | undefined, code: string): boolean {
-  const normalized = language?.trim().toLowerCase();
-  return Boolean((normalized && ANSI_LANGUAGES.has(normalized)) || hasAnsi(code));
-}
-
-export const CodeBlock = memo(function CodeBlock({
-  language,
-  code,
-  className,
-  chrome = "default",
-  highlight = true,
-  showLineNumbers = false,
-  wrapLongLines = true,
-  viewportHighlight = false,
-}: CodeBlockProps) {
-  const { t } = useTranslation();
+function useDeferredHighlight(code: string, defer: boolean) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
   const [highlightedSource, setHighlightedSource] = useState<string | null>(null);
-  const renderAnsi = useMemo(() => shouldRenderAnsi(language, code), [language, code]);
-  const plainCode = useMemo(() => renderAnsi ? stripAnsi(code) : code, [renderAnsi, code]);
-  const isDark = useThemeValue() === "dark";
-  const hasChrome = chrome === "default";
-  const syntaxLanguage = normalizeCodeLanguage(language);
-  const useViewportHighlight = viewportHighlight && showLineNumbers && !wrapLongLines;
-  // Minified/very large previews must not monopolize the main thread in Prism.
-  // Plain text still contains the entire preview, with normal selection and find.
-  const withinHighlightBudget = useMemo(() => {
-    if (!useViewportHighlight) return true;
-    if (code.length > 100_000) return false;
-    const lines = code.split("\n");
-    return lines.length <= 2_000 && !lines.some(line => line.length > 2_000);
-  }, [code, useViewportHighlight]);
-  const deferHighlight = highlight && !renderAnsi && useViewportHighlight
-    && withinHighlightBudget && code.length > 8_000;
   useEffect(() => {
-    if (!deferHighlight) return;
-    // Paint the tab and full plain source first. Color is a progressive enhancement,
-    // not a reason to hold up switching tabs (including an already cached file).
-    let readyToEnhance = false;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        readyToEnhance = true;
-        enhance();
-      });
-    });
+    if (!defer) return;
     function enhance() {
-      // A tab click may clear a selection before the first frame. Only resume
-      // selection-blocked work here after the initial paint opportunity.
-      if (!readyToEnhance) return;
-      const selection = document.getSelection();
-      if (rootRef.current && selection && !selection.isCollapsed && selection.rangeCount
-        && selection.getRangeAt(0).intersectsNode(rootRef.current)) return;
+      if (hasCodeSelection(rootRef.current)) return;
       document.removeEventListener("selectionchange", enhance);
       startTransition(() => setHighlightedSource(code));
     }
-    document.addEventListener("selectionchange", enhance);
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        document.addEventListener("selectionchange", enhance);
+        enhance();
+      });
+    });
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", enhance);
     };
-  }, [code, deferHighlight]);
-  const copyLabel = copied ? t("code.copied") : t("code.copyAria");
+  }, [code, defer]);
+  return { rootRef, ready: !defer || highlightedSource === code };
+}
 
-  const onCopy = useCallback(() => {
-    void copyTextToClipboard(plainCode).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_500);
-    });
-  }, [plainCode]);
+export const CodeBlock = memo(function CodeBlock({
+  language, code, className, chrome = "default", copyAdjacentAction, showCopyButton = true,
+  highlight = true, ansi = true, streamingBlur = false, streamingPaced = false,
+  showLineNumbers = false, wrapLongLines = true, viewportHighlight = false,
+}: CodeBlockProps) {
+  const { t } = useTranslation();
+  const renderAnsi = useMemo(() => ansi && (/^ansi(?:-output)?$/i.test(language?.trim() ?? "") || hasAnsi(code)),
+    [ansi, language, code]);
+  const plainCode = useMemo(() => renderAnsi ? stripAnsi(code) : code, [renderAnsi, code]);
+  const theme = useThemeValue() === "dark" ? "dark" : "light";
+  const hasChrome = chrome === "default";
+  const hasActions = hasChrome && (showCopyButton || Boolean(copyAdjacentAction));
+  const syntaxLanguage = normalizeCodeLanguage(language);
+  const compact = viewportHighlight && showLineNumbers && !wrapLongLines;
+  const withinHighlightBudget = useMemo(() => {
+    if (!compact) return true;
+    if (code.length > 100_000) return false;
+    const lines = code.split("\n");
+    return lines.length <= 2_000 && !lines.some(line => line.length > 2_000);
+  }, [code, compact]);
+  const canHighlight = highlight && !renderAnsi && withinHighlightBudget;
+  const { rootRef, ready } = useDeferredHighlight(code, canHighlight && compact && code.length > 8_000);
+  const { copied, copy: onCopy } = useCopyFeedback(plainCode);
+  const copyLabel = copied ? t("code.copied") : t("code.copyAria");
+  const layout = { code, chrome, showLineNumbers, wrapLongLines, viewportHighlight: compact };
+  const mode = renderAnsi ? theme : !streamingBlur ? "plain" : streamingPaced ? "paced" : "stream";
+  const fallback = <CodeTextBlock {...layout} mode={mode}
+    wrapLongLines={wrapLongLines && (renderAnsi || !showLineNumbers || streamingBlur || highlight)} />;
 
   return (
     <div
       ref={rootRef}
       className={cn(
-        "not-prose relative code-content",
-        useViewportHighlight ? "overflow-visible" : "overflow-hidden",
+        "not-prose relative code-content font-mono text-code",
+        compact ? "overflow-visible" : "overflow-clip",
         hasChrome && "rounded-floating bg-secondary/70",
+        hasChrome && !hasActions && "[--code-action-gutter:1.25rem]",
+        hasChrome && showCopyButton && copyAdjacentAction && "[--code-action-gutter:5.75rem]",
         className,
       )}
       data-language={language || t("code.fallbackLanguage")}
     >
-      {renderAnsi ? (
-        <CodeTextBlock
-          code={code}
-          chrome={chrome}
-          showLineNumbers={showLineNumbers}
-          testId="ansi-code"
-          renderText={(value) => renderAnsiText(value, isDark ? "dark" : "light")}
-          compact={useViewportHighlight}
-        />
-      ) : highlight && withinHighlightBudget && (!deferHighlight || highlightedSource === code) ? (
-        <Suspense
-          fallback={
-            <CodeTextBlock
-              code={code}
-              chrome={chrome}
-              showLineNumbers={showLineNumbers}
-              testId="plain-code-fallback"
-              compact={useViewportHighlight}
-            />
-          }
-        >
-          <LazyHighlightedCode
-            language={syntaxLanguage}
-            code={code}
-            chrome={chrome}
-            showLineNumbers={showLineNumbers}
-            wrapLongLines={wrapLongLines}
-            viewportHighlight={useViewportHighlight}
-          />
-        </Suspense>
-      ) : (
-        <CodeTextBlock
-          code={code}
-          chrome={chrome}
-          showLineNumbers={showLineNumbers}
-          testId="plain-code-fallback"
-          compact={useViewportHighlight}
-        />
-      )}
-      {hasChrome ? (
-        <button
-          type="button"
-          onClick={onCopy}
-          className={cn(
-            "absolute right-2.5 top-2.5 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full",
-            "text-muted-foreground transition-colors hover:text-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-          )}
-          aria-label={copyLabel}
-          title={copyLabel}
-        >
-          {copied ? (
-            <Check className="h-4 w-4" aria-hidden />
-          ) : (
-            <Copy className="h-4 w-4" aria-hidden />
-          )}
-        </button>
+      {canHighlight && ready ? (
+        <MarkdownRenderBoundary resetKey={code} language={syntaxLanguage} fallback={fallback} onError={error => {
+          discardCodeHighlight(code, syntaxLanguage);
+          console.warn("Code highlighting failed.", error);
+        }}>
+          <LazyHighlightedCode {...layout} language={syntaxLanguage} />
+        </MarkdownRenderBoundary>
+      ) : fallback}
+      {hasChrome && copied && withinHighlightBudget ? (
+        <span aria-hidden className="code-copy-sweep pointer-events-none absolute inset-0 rounded-[inherit]" />
+      ) : null}
+      {hasActions ? (
+        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-full bg-secondary/95 backdrop-blur-sm">
+          {copyAdjacentAction}
+          {showCopyButton ? (
+            <button
+              type="button"
+              onClick={onCopy}
+              className={cn(
+                "inline-flex h-8 w-8 items-center justify-center rounded-full",
+                "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground",
+                "motion-safe:active:scale-90",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+              )}
+              aria-label={copyLabel}
+              title={copyLabel}
+            >
+              <MorphCopyIcon copied={copied} className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

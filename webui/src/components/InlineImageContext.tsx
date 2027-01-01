@@ -3,7 +3,6 @@ import { createContext, useCallback, useContext, useLayoutEffect, useState, type
 const InlineImages = createContext<ReadonlyMap<string, number>>(new Map());
 const RegisterImage = createContext<((url: string) => () => void) | undefined>(undefined);
 
-/** Deduplicate only images actually rendered in this answer, not links or code examples. */
 export function InlineImageProvider({ children }: { children: ReactNode }) {
   const [urls, setUrls] = useState<ReadonlyMap<string, number>>(new Map());
   const register = useCallback((url: string) => {

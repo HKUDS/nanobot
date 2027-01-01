@@ -1,22 +1,19 @@
-"""Create LLM providers from config."""
-
 from __future__ import annotations
 
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from nanobot.config.schema import (
     Config,
-    InlineFallbackConfig,
     ModelPresetConfig,
     ProviderConfig,
+    RequestOverrides,
 )
 from nanobot.providers.base import GenerationSettings, LLMProvider
 from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.providers.registry import ProviderSpec, find_by_name
 from nanobot.providers.request_overrides import apply_request_overrides
-from nanobot.providers.routing import resolve_automatic_model_api as resolve_automatic_model_api
-from nanobot.providers.routing import resolve_model_api as resolve_model_api
 from nanobot.providers.routing import resolve_provider_route
 from nanobot.providers.routing import validate_provider_setup as validate_provider_setup
 
@@ -58,7 +55,6 @@ def _make_provider_core(
     preset: ModelPresetConfig,
     model: str | None = None,
 ) -> LLMProvider:
-    """Create a plain LLM provider without failover wrapping."""
     setup = resolve_provider_route(
         config,
         preset=preset,
@@ -69,14 +65,16 @@ def _make_provider_core(
     p = setup.provider_config
     spec = setup.spec
     backend = setup.backend
+    proxy = config.network.resolve_proxy(p.use_proxy) if p else None
 
     if backend == "openai_codex":
         from nanobot.providers.openai_codex_provider import OpenAICodexProvider
 
         provider = OpenAICodexProvider(
             default_model=model,
-            proxy=getattr(p, "proxy", None) if p else None,
+            proxy=proxy,
             extra_body=p.extra_body if p else None,
+            fast_mode=preset.codex_fast_mode,
             provider_name=provider_name,
         )
     elif backend == "xai_grok":
@@ -84,7 +82,7 @@ def _make_provider_core(
 
         provider = XAIGrokProvider(
             default_model=model,
-            proxy=getattr(p, "proxy", None) if p else None,
+            proxy=proxy,
             extra_body=p.extra_body if p else None,
             provider_name=provider_name,
         )
@@ -120,7 +118,7 @@ def _make_provider_core(
             extra_headers=_provider_extra_headers(spec, p),
             extra_body=p.extra_body if p else None,
             extra_query=p.extra_query if p else None,
-            proxy=p.proxy if p else None,
+            proxy=proxy,
             spec=custom_spec,
             provider_name=provider_name,
         )
@@ -148,46 +146,20 @@ def _make_provider_core(
             extra_body=p.extra_body if p else None,
             model_api=setup.model_api,
             extra_query=p.extra_query if p else None,
-            proxy=p.proxy if p else None,
+            proxy=proxy,
             provider_name=provider_name,
         )
 
-    provider.generation = preset.to_generation_settings()
+    provider.generation = preset.to_generation_settings(provider_name)
+    provider.supports_images = preset.supports_images
     return provider
 
 
-def _inline_fallback_preset(
-    primary: ModelPresetConfig,
-    fallback: InlineFallbackConfig,
-) -> ModelPresetConfig:
-    return ModelPresetConfig(
-        model=fallback.model,
-        provider=fallback.provider,
-        max_tokens=fallback.max_tokens if fallback.max_tokens is not None else primary.max_tokens,
-        context_window_tokens=(
-            fallback.context_window_tokens
-            if fallback.context_window_tokens is not None
-            else primary.context_window_tokens
-        ),
-        temperature=(
-            fallback.temperature if fallback.temperature is not None else primary.temperature
-        ),
-        reasoning_effort=fallback.reasoning_effort,
-        api=fallback.api,
-        extra_headers=fallback.extra_headers,
-        extra_query=fallback.extra_query,
-        extra_body=fallback.extra_body,
-    )
-
-
 def _resolve_fallback_presets(config: Config, primary: ModelPresetConfig) -> list[ModelPresetConfig]:
-    presets: list[ModelPresetConfig] = []
-    for fallback in config.agents.defaults.fallback_models:
-        if isinstance(fallback, str):
-            presets.append(config.model_presets[fallback])
-        else:
-            presets.append(_inline_fallback_preset(primary, fallback))
-    return presets
+    return [
+        config.model_presets[fallback] if isinstance(fallback, str) else fallback.to_preset(primary)
+        for fallback in config.agents.defaults.fallback_models
+    ]
 
 
 def make_provider(
@@ -197,11 +169,6 @@ def make_provider(
     preset: ModelPresetConfig | None = None,
     model: str | None = None,
 ) -> LLMProvider:
-    """Create the LLM provider implied by config.
-
-    When *model* is given, it overrides the resolved/preset model — used by
-    the failover path to create providers for fallback models.
-    """
     resolved = _resolve_model_preset(config, preset_name=preset_name, preset=preset)
     provider = _make_provider_core(config, preset=resolved, model=model)
     fallback_presets = _resolve_fallback_presets(config, resolved)
@@ -211,7 +178,6 @@ def make_provider(
             primary=provider,
             fallback_presets=fallback_presets,
             provider_factory=lambda fb: _make_provider_core(config, preset=fb),
-            primary_context_window_tokens=resolved.context_window_tokens,
             fallback_preset_names=[
                 fallback if isinstance(fallback, str) else None
                 for fallback in config.agents.defaults.fallback_models
@@ -222,7 +188,6 @@ def make_provider(
 
 
 def build_unconfigured_provider_snapshot(config: Config, setup_error: str) -> ProviderSnapshot:
-    """Build a non-networking runtime so the WebUI can collect first-time setup."""
     from nanobot.providers.unconfigured_provider import UnconfiguredProvider
 
     preset = config.resolve_preset()
@@ -247,6 +212,7 @@ def _preset_provider_signature(
     return (
         preset.model,
         preset.provider,
+        preset.supports_images,
         provider_name,
         config.get_api_key(preset.model, preset=preset),
         config.get_api_base(preset.model, preset=preset),
@@ -259,9 +225,10 @@ def _preset_provider_signature(
         preset.max_tokens,
         preset.temperature,
         preset.reasoning_effort,
+        preset.codex_fast_mode,
         preset.context_window_tokens,
         preset.api.model_dump_json() if preset.api is not None else None,
-        getattr(provider_config, "proxy", None) if provider_config else None,
+        config.network.resolve_proxy(provider_config.use_proxy) if provider_config else None,
         provider_config.thinking_style if provider_config else None,
     )
 
@@ -272,7 +239,6 @@ def provider_signature(
     preset_name: str | None = None,
     preset: ModelPresetConfig | None = None,
 ) -> tuple[object, ...]:
-    """Return the config fields that affect the active provider chain."""
     resolved = _resolve_model_preset(config, preset_name=preset_name, preset=preset)
     fallback_presets = _resolve_fallback_presets(config, resolved)
     return (
@@ -297,18 +263,36 @@ def build_provider_snapshot(
         if preset_name is None and preset is None
         else preset_name
     )
-    fallback_windows = [
-        fallback.context_window_tokens
-        for fallback in _resolve_fallback_presets(config, resolved)
-    ]
+    provider = make_provider(config, preset=resolved)
     return ProviderSnapshot(
-        provider=make_provider(config, preset=resolved),
+        provider=provider,
         model=resolved.model,
-        context_window_tokens=min([resolved.context_window_tokens, *fallback_windows]),
+        context_window_tokens=resolved.context_window_tokens,
         signature=provider_signature(config, preset=resolved),
-        generation=resolved.to_generation_settings(),
+        generation=provider.generation,
         model_preset=selected_preset,
     )
+
+
+def provider_override_declarations(
+    config: Config, *, preset: ModelPresetConfig,
+) -> tuple[tuple[bool, ...], ...]:
+    return tuple(
+        tuple(bool(getattr(item, field)) for field in RequestOverrides.model_fields)
+        for item in [preset, *_resolve_fallback_presets(config, preset)]
+    )
+
+
+def build_isolated_provider_snapshot(
+    config: Config, *, preset: ModelPresetConfig,
+) -> ProviderSnapshot:
+    owned = config.model_copy(deep=True)
+    resolved = preset.model_copy(deep=True)
+    chain = [resolved, *_resolve_fallback_presets(owned, resolved)]
+    if any((provider := owned.get_provider(preset=item)) and provider.use_proxy for item in chain):
+        owned.network.proxy = owned.network.resolve_proxy(True)
+    snapshot = build_provider_snapshot(owned, preset=resolved)
+    return replace(snapshot, signature=deepcopy(snapshot.signature))
 
 
 def load_provider_snapshot(

@@ -1,5 +1,3 @@
-"""Email management contract."""
-
 from nanobot.channels._manifest import field, required_fields
 from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.email.validation import validate
@@ -21,13 +19,14 @@ SETUP_SPEC = ChannelSetupSpec(
         "allowFrom": field("list"),
         "verifyDkim": field("bool", default=True),
         "verifySpf": field("bool", default=True),
+        "trustedAuthservIds": field("list"),
         "imapMailbox": field(default="INBOX"),
         "imapUseSsl": field("bool", default=True),
         "smtpUseTls": field("bool", default=True),
         "smtpUseSsl": field("bool", default=False),
         "autoReplyEnabled": field("bool", default=True),
         "markSeen": field("bool", default=True),
-        "postAction": field("enum", choices={"delete", "move"}),
+        "postAction": field("enum", choices={"delete", "move"}, default="", inheritable=True),
         "postActionMoveMailbox": field(),
         "postActionExpunge": field("bool", default=False),
         "postActionIgnoreSkipped": field("bool", default=True),
@@ -36,7 +35,6 @@ SETUP_SPEC = ChannelSetupSpec(
         "allowedAttachmentTypes": field("list"),
         "maxAttachmentSize": field("int", default=2_000_000),
         "maxAttachmentsPerEmail": field("int", default=5),
-        "trustedAuthservIds": field("list"),
     },
     required=required_fields(
         "consentGranted",
@@ -54,6 +52,7 @@ SETUP_SPEC = ChannelSetupSpec(
 
 PLUGIN = ChannelPlugin(
     name="email",
+    reply_format="Email replies are sent as plain text. Use blank lines to separate sections instead of Markdown headings.",
     display_name="Email",
     runtime=f"{__package__}.runtime:EmailChannel",
     setup=SETUP_SPEC,

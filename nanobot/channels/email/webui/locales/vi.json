@@ -120,6 +120,7 @@
       "postAction": {
         "label": "Sau khi xử lý",
         "choices": {
+          "": "Giữ trong hộp thư",
           "delete": "Xóa",
           "move": "Di chuyển"
         }
@@ -159,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Dịch vụ xác thực tin cậy",
         "placeholder": "mx.google.com, phân tách bằng dấu phẩy",
-        "help": "Nhập các authserv-id đáng tin cậy.\n\nGiá trị authserv-id chính xác do dịch vụ nhận thư thêm vào. Bắt buộc khi xác minh SPF hoặc DKIM."
+        "description": "Bắt buộc khi bật xác minh DKIM hoặc SPF\n\nTắt Xác minh DKIM và Xác minh SPF trong Nâng cao nếu nhà cung cấp không thêm tiêu đề Authentication-Results."
       }
     }
   }

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useTranslation } from "react-i18next";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { StarLinkView, StarPromptView } from "@/components/StarPromptView";
 import { starPromptAction } from "@/lib/api";
+import { hasAnyDialogMounted } from "@/lib/dom-overlays";
 import { useClient } from "@/providers/ClientProvider";
 
 export function StarLink({ onSaved, fullWidth = false }: {
@@ -20,60 +23,55 @@ export function StarLink({ onSaved, fullWidth = false }: {
 export function StarPrompt({ ready }: { ready: boolean }) {
   const { client } = useClient();
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const beginDismiss = useToastAttempt(client);
+  const { t } = useTranslation();
   const [error, setError] = useState(false);
-  const attempted = useRef(false);
-  const interacted = useRef(false);
+  const claim = useRef<"idle" | "claimed" | "interrupted">("idle");
   const previousFocus = useRef<HTMLElement | null>(null);
-  const [starError, setStarError] = useState(false);
 
   useEffect(() => {
-    const cancel = () => { interacted.current = true; };
-    const events = ["pointerdown", "keydown", "input", "wheel"] as const;
-    for (const event of events) document.addEventListener(event, cancel, { capture: true, passive: true });
-    return () => {
-      for (const event of events) document.removeEventListener(event, cancel, true);
-    };
+    const controller = new AbortController();
+    const cancel = () => { claim.current = "interrupted"; };
+    for (const event of ["pointerdown", "keydown", "input", "wheel"]) {
+      document.addEventListener(event, cancel, { capture: true, passive: true, signal: controller.signal });
+    }
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!ready || attempted.current) return;
-    let cancelled = false;
-    const unsubscribe = client.onStatus((status) => {
-      if (status !== "open" || attempted.current) return;
-      attempted.current = true;
-      if (interacted.current || document.visibilityState !== "visible"
-        || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    if (!ready || claim.current !== "idle") return;
+    const allowed = () => claim.current === "claimed" && document.visibilityState === "visible" && !hasAnyDialogMounted();
+    const unsubscribe = client.onStatus(status => {
+      if (status !== "open" || claim.current !== "idle") return;
+      claim.current = "claimed";
+      if (!allowed()) return;
       void starPromptAction(client, "claim").then(({ show }) => {
-        if (cancelled || !show || interacted.current || document.visibilityState !== "visible"
-          || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-        previousFocus.current = document.activeElement instanceof HTMLElement
-          ? document.activeElement : null;
+        if (!show || !allowed()) return;
+        previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setOpen(true);
-      }).catch(() => { /* Optional invitations stay hidden when storage is unavailable. */ });
+      }).catch(() => {});
     });
-    return () => { cancelled = true; unsubscribe(); };
+    return () => {
+      if (claim.current === "claimed") claim.current = "interrupted";
+      unsubscribe();
+    };
   }, [client, ready]);
 
   const dismissForever = async () => {
-    setSaving(true);
+    const attempt = beginDismiss();
+    setOpen(false);
     setError(false);
     try {
       await starPromptAction(client, "dismiss");
-      setOpen(false);
     } catch {
-      setError(true);
-    } finally {
-      setSaving(false);
+      if (!attempt.current()) return;
+      if (attempt.show) attempt.show({ tone: "error", message: t("starPrompt.saveError"), action: { label: t("common.retry"), run: () => void dismissForever() } });
+      else { setError(true); setOpen(true); }
     }
   };
 
-  const openRepository = () => {
-    setStarError(false);
-    void starPromptAction(client, "dismiss").then(() => setOpen(false)).catch(() => setStarError(true));
-  };
-  return <StarPromptView open={open} saving={saving} error={error} starError={starError}
-    onOpenChange={setOpen} onDismissForever={() => void dismissForever()} onStar={openRepository}
+  return <StarPromptView open={open} saving={false} error={error}
+    onOpenChange={setOpen} onDismissForever={dismissForever} onStar={dismissForever}
     onCloseAutoFocus={event => {
       event.preventDefault();
       previousFocus.current?.focus({ preventScroll: true });

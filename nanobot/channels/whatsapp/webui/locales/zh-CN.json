@@ -12,13 +12,11 @@
         "label": "群聊规则",
         "choices": {
           "mention": "提及回复",
-          "open": "全部消息",
-          "allowlist": "白名单"
+          "open": "全部消息"
         }
       },
-      "proxy": {
-        "label": "网络代理",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "使用代理"
       }
     }
   },
@@ -29,6 +27,8 @@
     "waiting": "正在等待 WhatsApp 扫码…",
     "connected": "WhatsApp 已连接。",
     "stopped": "WhatsApp 连接已停止。请重新开始以获取新二维码。",
+    "expired": "此次 WhatsApp 登录已过期，请重新开始。",
+    "failed": "无法连接 WhatsApp，请重试。",
     "connecting": "正在连接…",
     "scanAgain": "关联其他账户",
     "connect": "关联 WhatsApp"

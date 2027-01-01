@@ -1,8 +1,7 @@
-"""Build one bounded grep page from streams of located source lines."""
-
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass, field
 from itertools import chain, islice
@@ -12,7 +11,7 @@ from nanobot.utils.document import LocatedDocumentLine
 
 
 class MatchTooLargeError(ValueError):
-    """A match and its source locator cannot fit in an empty page."""
+    pass
 
 
 def _clip_line(text: str, limit: int, match_start: int | None) -> str:
@@ -43,7 +42,11 @@ def _format_line(line: LocatedDocumentLine, start: int | None, limit: int) -> st
 def _format_header(path: str, line: LocatedDocumentLine, start: int) -> str:
     locator = line.locator
     if locator.startswith("sheet="):
-        column_index = line.text[:start].count("\t") + 1
+        column_index = (
+            bisect_right(line.column_starts, start)
+            if line.column_starts is not None
+            else line.text[:start].count("\t") + 1
+        )
         column = ""
         while column_index:
             column_index, remainder = divmod(column_index - 1, 26)
@@ -57,8 +60,6 @@ def _format_header(path: str, line: LocatedDocumentLine, start: int) -> str:
 
 @dataclass
 class ContentPage:
-    """Select matches and append only context not already present in the page."""
-
     limit: int | None
     offset: int
     max_chars: int
@@ -117,7 +118,6 @@ class ContentPage:
             self.stopped = "size"
             if self.blocks:
                 return
-            # Even an oversized first context must return a match and advance the offset.
             additions = [(match.extracted_line, replacement)]
             added_chars = header_chars + len(replacement) + 1
             if added_chars > self.max_chars:

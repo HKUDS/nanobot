@@ -23,8 +23,7 @@
         "label": "Reglas de grupo",
         "choices": {
           "mention": "Solo menciones",
-          "open": "Todos los mensajes",
-          "allowlist": "Lista de permitidos"
+          "open": "Todos los mensajes"
         }
       },
       "allowFrom": {
@@ -83,6 +82,15 @@
     "waiting": "Esperando autorización...",
     "connected": "Feishu está conectado.",
     "stopped": "Conexión detenida.",
-    "connecting": "Conectando..."
+    "expired": "Esta conexión de Feishu ha caducado. Inténtalo de nuevo.",
+    "failed": "No se pudo conectar Feishu. Inténtalo de nuevo.",
+    "connecting": "Conectando...",
+    "reauthorize": "Volver a autorizar",
+    "removeAssistant": "Eliminar",
+    "removeAssistantLabel": "Eliminar {{name}}",
+    "removeAssistantTitle": "¿Eliminar {{name}}?",
+    "removeAssistantDescription": "Esto detendrá y eliminará este asistente junto con sus usuarios emparejados. Los demás asistentes de Feishu no se verán afectados.",
+    "removeLastAssistantDescription": "Esto detendrá el asistente y borrará sus credenciales de Feishu y usuarios emparejados. Podrás volver a autorizarlo más tarde.",
+    "removeAssistantConfirm": "Eliminar asistente"
   }
 }

@@ -7,20 +7,22 @@
         "label": "机器人令牌",
         "placeholder": "123456:ABC..."
       },
-      "proxy": {
-        "label": "网络代理",
-        "placeholder": "http://127.0.0.1:7890"
+      "useProxy": {
+        "label": "使用代理"
       },
       "allowFrom": {
         "label": "允许用户",
         "placeholder": "* 或 Telegram 用户 ID"
       },
+      "language": {
+        "label": "命令语言",
+        "placeholder": "跟随 Telegram"
+      },
       "groupPolicy": {
         "label": "群聊规则",
         "choices": {
           "mention": "提及回复",
-          "open": "全部消息",
-          "allowlist": "白名单"
+          "open": "全部消息"
         }
       },
       "mode": {
@@ -66,6 +68,23 @@
           "true": "开启",
           "false": "关闭"
         }
+      },
+      "coalesceToolHints": {
+        "label": "合并连续的工具调用提示",
+        "choices": {
+          "true": "开启",
+          "false": "关闭"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "用 AI 自动为私聊话题命名",
+        "choices": {
+          "true": "开启",
+          "false": "关闭"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "话题标题长度上限（1–128 个字符）"
       },
       "streamEditInterval": {
         "label": "更新间隔（秒）"

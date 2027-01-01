@@ -1,17 +1,15 @@
 import { useTranslation } from "react-i18next";
 
-/** Quiet layout placeholders while the authenticated application starts. */
-export function StartupShell({ embedded = false }: { embedded?: boolean }) {
+import { SETTINGS_SECTION_KEYS } from "./settings/contracts";
+import { readStartupLayout, StartupSkeleton, type StartupSurface } from "./StartupSkeleton";
+
+export function StartupShell({ embedded = false, surface, existingChat }: {
+  embedded?: boolean;
+  surface?: StartupSurface;
+  existingChat?: boolean;
+}) {
   const { t } = useTranslation();
-  const Root = embedded ? "section" : "main";
-  return (
-    <Root className="startup-shell" aria-busy="true">
-      <div className="startup-header" aria-hidden="true">
-        <span className="startup-control-shadow" />
-        <span className="startup-control-shadow" />
-      </div>
-      <div className="startup-composer" aria-hidden="true" />
-      <span className="startup-status" role="status">{t("app.loading.connecting")}</span>
-    </Root>
-  );
+  const layout = readStartupLayout(SETTINGS_SECTION_KEYS);
+  return <StartupSkeleton {...layout} embedded={embedded} surface={surface ?? layout.surface}
+    existingChat={existingChat ?? layout.existingChat} label={t("app.loading.boot")} />;
 }

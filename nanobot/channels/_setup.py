@@ -1,5 +1,3 @@
-"""Resolve channel-owned setup contracts for settings consumers."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -15,7 +13,6 @@ def channel_setup_spec(
     *,
     plugin: ChannelPlugin | None = None,
 ) -> ChannelSetupSpec | None:
-    """Return the setup contract declared by one channel descriptor."""
     if plugin is None:
         from nanobot.channels.registry import load_channel_plugin
 

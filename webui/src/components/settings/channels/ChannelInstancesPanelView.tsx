@@ -1,406 +1,245 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-
 import { channelUiPresentation } from "@/channel-plugins/registry";
-import { ToggleButton } from "@/components/ui/toggle-button";
-import type { ChannelConfigField } from "@/channel-plugins/catalog";
-import {
-  CredentialForm,
-  channelValuesForSave,
-  defaultChannelFieldValues,
-} from "@/components/settings/channels/CredentialForm";
-import {
-  channelValidationStatusClass,
-  channelValidationStatusIcon,
-} from "@/components/settings/channels/ChannelValidationProgress";
-import {
-  CHANNEL_SETUP_PANEL_CLASS_NAME,
-  ChannelLogo,
-  ChannelRuntimeError,
-  channelSetup,
-  localizedChannelDisplayName,
-} from "@/components/settings/channels/ChannelIdentity";
 import { Button } from "@/components/ui/button";
+import { DisclosureContent } from "@/components/ui/disclosure";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { LocalToastViewport, PersistentToast, useToast } from "@/components/ui/toast";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { logoFallbackUrls } from "@/lib/provider-brand";
-import type {
-  NanobotChannelInstanceInfo,
-  NanobotFeatureInfo,
-} from "@/lib/types";
+import type { NanobotChannelInstanceInfo as Instance, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { CredentialForm, channelValuesForSave } from "./CredentialForm";
+import { ChannelAdvancedButton } from "./ChannelSetupParts";
+import { channelValidationStatusClass, channelValidationStatusIcon } from "./ChannelValidationProgress";
+import {
+  CHANNEL_SETUP_PANEL_CLASS_NAME, ChannelLogo, ChannelRuntimeError, channelSetup, localizedChannelDisplayName,
+} from "./ChannelIdentity";
+import { useChannelDraft } from "./useChannelDraft";
 
-export type ChannelInstancesPanelCustomization = {
-  toggleAriaLabel?: (instance: NanobotChannelInstanceInfo) => string;
+type ChannelInstancesPanelCustomization = {
+  toggleAriaLabel?: (instance: Instance) => string;
   configuredLabel?: string;
   needsSetupLabel?: string;
-  renderInstanceSummary?: (instance: NanobotChannelInstanceInfo) => ReactNode;
-  renderInstanceAction?: (instance: NanobotChannelInstanceInfo) => ReactNode;
+  renderInstanceSummary?: (instance: Instance) => ReactNode;
+  renderInstanceAction?: (instance: Instance) => ReactNode;
   footer?: ReactNode;
 };
 
+type ActionResult = { applyIssue?: string | null } | void;
+type InstanceAction<T> = (instance: Instance, value: T) => ActionResult | Promise<ActionResult>;
+
 export type ChannelInstancesPanelViewProps = {
   feature: NanobotFeatureInfo;
-  showBrandLogos: boolean;
-  instances?: NanobotChannelInstanceInfo[];
-  onToggleInstance: (instance: NanobotChannelInstanceInfo, checked: boolean) => void | Promise<void>;
-  onSaveInstance: (instance: NanobotChannelInstanceInfo, values: Record<string, string>) => void | Promise<void>;
+  instances?: Instance[];
+  onToggleInstance: InstanceAction<boolean>;
+  onSaveInstance: InstanceAction<Record<string, string>>;
+  onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
   customization?: ChannelInstancesPanelCustomization;
 };
 
-export function ChannelInstancesPanelView({
-  feature,
-  showBrandLogos,
-  instances: providedInstances,
-  onToggleInstance,
-  onSaveInstance,
-  customization = {},
-}: ChannelInstancesPanelViewProps) {
+export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps) {
+  const { feature, instances = feature.instances ?? [], customization = {} } = props;
   const { t, i18n } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  const displayName = localizedChannelDisplayName(feature, t);
-  const instances = providedInstances ?? feature.instances ?? [];
+  const toast = useToast();
+  const panelIdPrefix = useId();
   const [editor, setEditor] = useState<{ id: string; expanded: boolean } | null>(null);
-  const selectedId = editor?.id;
-  const [pendingToggle, setPendingToggle] = useState<{ id: string; checked: boolean } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const selected = selectedId ? instances.find((instance) => instance.id === selectedId) : undefined;
+  const [visiblePanelId, setVisiblePanelId] = useState<string | null>(null);
+  const [pending, setPending] = useState<"save" | { id: string; checked: boolean } | null>(null);
+  const [fallbackToast, setFallbackToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
+  const pendingToggle = pending === "save" ? null : pending;
+  const selected = editor?.id ? instances.find(instance => instance.id === editor.id) : undefined;
   const setup = useMemo(
     () => channelSetup(feature, i18n.resolvedLanguage ?? i18n.language),
     [feature.name, feature.setup, i18n.language, i18n.resolvedLanguage],
   );
-  const instanceFields = useMemo(
-    () => channelInstanceFields(feature, setup.fields, setup.manualFields),
-    [feature, setup.fields, setup.manualFields],
+  const fields = useMemo(() => {
+    const all = [...setup.fields ?? [], ...setup.manualFields ?? []];
+    const available = new Map(all.map(field => [field.key, field]));
+    return feature.setup?.fields.flatMap(({ key }) => available.get(key) ?? []) ?? [...available.values()];
+  }, [feature, setup]);
+  const draft = useChannelDraft(
+    `${feature.name}:${selected?.id ?? ""}`, fields, selected?.config_values,
+    props.onBeforeCloseChange, saveSelected, Boolean(selected && !pendingToggle),
   );
-  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
-    defaultChannelFieldValues(instanceFields, selected?.config_values),
-  );
-  const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
-  const [savingFields, setSavingFields] = useState(false);
-  const selectedValuesKey = JSON.stringify(
-    defaultChannelFieldValues(instanceFields, selected?.config_values),
-  );
-  const selectedConfiguredFields = useMemo(
-    () => new Set(selected?.configured_fields ?? []),
-    [selected?.configured_fields],
-  );
-
   useEffect(() => {
-    if (selectedId && !instances.some((instance) => instance.id === selectedId)) {
-      setEditor(null);
-    }
-  }, [instances, selectedId]);
+    if (editor?.expanded) setVisiblePanelId(editor.id);
+    if (editor?.id && !selected) setEditor(null);
+  }, [editor, selected]);
 
-  useEffect(() => {
-    setFieldValues(defaultChannelFieldValues(instanceFields, selected?.config_values));
-    setVisibleSecrets({});
-  }, [selected?.id, selectedValuesKey]);
+  function reportToast(tone: "success" | "error", message: string) {
+    if (toast) toast({ tone, message, dedupeKey: `channel-instance:${feature.name}:${tone}` });
+    else setFallbackToast({ tone, message });
+  }
 
-  const toggleInstance = async (instance: NanobotChannelInstanceInfo, checked: boolean) => {
-    if (pendingToggle || savingFields) return;
-    setPendingToggle({ id: instance.id, checked });
-    setNotice(null);
+  async function apply(instance: Instance, checked?: boolean) {
+    if (pending) return false;
+    const saving = checked === undefined;
+    setPending(saving ? "save" : { id: instance.id, checked });
+    setFallbackToast(null);
     try {
-      await onToggleInstance(instance, checked);
+      const result = saving
+        ? await props.onSaveInstance(instance, channelValuesForSave(fields, draft.values))
+        : await props.onToggleInstance(instance, checked);
+      if (saving) draft.acknowledge();
+      if (result?.applyIssue) reportToast("error", result.applyIssue);
+      else if (saving) reportToast("success", t("settings.channels.savedSettings"));
+      return true;
     } catch (err) {
-      setNotice((err as Error).message);
+      reportToast("error", (err as Error).message);
+      return false;
     } finally {
-      setPendingToggle(null);
+      setPending(null);
     }
-  };
+  }
 
-  const saveSelectedInstanceSettings = async () => {
-    if (!selected || pendingToggle || savingFields) return;
-    setSavingFields(true);
-    setNotice(null);
-    try {
-      await onSaveInstance(selected, channelValuesForSave(instanceFields, fieldValues));
-      setNotice(tx("settings.channels.savedSettings", "Settings saved."));
-    } catch (err) {
-      setNotice((err as Error).message);
-    } finally {
-      setSavingFields(false);
-    }
-  };
+  function saveSelected(): Promise<boolean> {
+    return selected ? apply(selected) : Promise.resolve(false);
+  }
+
+  async function toggleAdvanced(id: string) {
+    if (editor?.id !== id && draft.dirty && !await draft.edits.commit()) return;
+    setEditor({ id, expanded: editor?.id !== id || !editor.expanded });
+  }
+
+  const form = selected && (
+    <form noValidate onSubmit={event => {
+      event.preventDefault();
+      if (draft.dirty) void draft.edits.commit();
+      else void saveSelected();
+    }}>
+      <CredentialForm compact fields={fields} values={draft.values}
+        configuredFields={new Set(selected.configured_fields)} visibleSecrets={draft.visibleSecrets}
+        onChange={(key, value) => draft.change({ [key]: value })} onToggleSecret={draft.toggleSecret} />
+      <div className="mt-3 flex justify-end">
+        <Button type="submit" size="sm" variant="secondary" disabled={!!pending}
+          className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
+          {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
+          {t("settings.channels.saveSettings")}
+        </Button>
+      </div>
+    </form>
+  );
 
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
+      {fallbackToast && <LocalToastViewport surface="catalog">
+        <PersistentToast {...fallbackToast} secondaryAction={{
+          label: t("common.dismiss"), run: () => setFallbackToast(null),
+        }} />
+      </LocalToastViewport>}
       <div className="pe-20">
-        <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
-        <h3 className="sr-only">{displayName}</h3>
+        <ChannelLogo feature={feature} />
+        <h3 className="sr-only">{localizedChannelDisplayName(feature, t)}</h3>
       </div>
-
-      <ChannelRuntimeError message={feature.runtime_error} />
-
+      {!instances.some(row => row.runtime_error === feature.runtime_error) && (
+        <ChannelRuntimeError message={feature.runtime_error} />
+      )}
       <div className="mt-5 space-y-3">
-        {instances.map((instance) => {
-          const expanded = selected?.id === instance.id && editor?.expanded === true;
-          const toggling = pendingToggle?.id === instance.id;
-          const checked = toggling ? pendingToggle.checked : instanceToggleChecked(instance);
-          const instanceSummary = customization.renderInstanceSummary
-            ? customization.renderInstanceSummary(instance)
-            : instance.id;
-          const instanceAction = customization.renderInstanceAction?.(instance);
-          const hasInstanceOverview = Boolean(instanceSummary || instanceAction);
+        {instances.map(instance => {
+          const { id, runtime_error: error } = instance;
+          const name = instance.display_name?.trim() || instance.name?.trim() || id;
+          const panelId = `${panelIdPrefix}-${id}`;
+          const expanded = selected?.id === id && !!editor?.expanded;
+          const visible = expanded || visiblePanelId === id;
+          const toggling = pendingToggle?.id === id;
+          const checked = toggling ? pendingToggle.checked : instance.enabled;
+          const summary = customization.renderInstanceSummary ? customization.renderInstanceSummary(instance) : id;
+          const action = customization.renderInstanceAction?.(instance);
+          const overview = !!(summary || action);
+          const details = !!error || overview;
           return (
-            <article
-              key={instance.id}
-              className={cn(
-                "overflow-hidden rounded-floating transition-colors",
-                expanded
-                  ? "bg-background"
-                  : "bg-background/70",
-              )}
-            >
+            <article key={id} className={cn("overflow-hidden rounded-floating transition-colors",
+              expanded ? "bg-background" : "bg-background/70")}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-3">
                 <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3">
-                  <ChannelInstanceAvatar
-                    feature={feature}
-                    instance={instance}
-                    showBrandLogos={showBrandLogos}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
-                    {channelInstanceDisplayName(instance)}
-                  </span>
-                  <ChannelInstanceStatusBadge
-                    instance={instance}
-                    configuredLabel={customization.configuredLabel}
-                    needsSetupLabel={customization.needsSetupLabel}
-                  />
+                  <ChannelInstanceAvatar feature={feature} avatar={instance.avatar_url} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">{name}</span>
+                  <ChannelInstanceStatusBadge instance={instance} labels={customization} />
                 </div>
                 <div className="ms-auto flex shrink-0 items-center gap-3">
-                  {instanceFields.length ? (
-                    <button
-                      type="button"
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded px-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-2"
-                      onClick={() =>
-                        setEditor((current) => ({
-                          id: instance.id,
-                          expanded: current?.id !== instance.id || !current.expanded,
-                        }))
-                      }
-                      aria-expanded={expanded}
-                    >
-                      {tx("settings.channels.advanced", "Advanced")}
-                      <ChevronDown
-                        className={cn(
-                          "h-3.5 w-3.5 transition-transform motion-reduce:transition-none",
-                          expanded && "rotate-180",
-                        )}
-                        aria-hidden
-                      />
-                    </button>
-                  ) : null}
-                  {toggling ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden />
-                  ) : null}
-                  <ToggleButton
-                    checked={checked}
-                    disabled={
-                      Boolean(pendingToggle)
-                      || savingFields
-                      || !instance.configured
-                    }
-                    ariaLabel={customization.toggleAriaLabel?.(instance)
-                      ?? t("settings.channels.toggleInstance", {
-                        name: channelInstanceDisplayName(instance),
-                        defaultValue: "{{name}} instance",
-                      })}
-                    label={checked ? tx("settings.values.on", "On") : tx("settings.values.off", "Off")}
-                    onChange={(checked) => void toggleInstance(instance, checked)}
-                  />
+                  {fields.length > 0 && <ChannelAdvancedButton open={expanded} panelId={panelId}
+                    onClick={() => void toggleAdvanced(id)} />}
+                  {toggling && <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />}
+                  <ToggleButton checked={checked} disabled={!!pending || (!instance.enabled && !instance.configured)}
+                    ariaLabel={customization.toggleAriaLabel?.(instance) ?? t("settings.channels.toggleInstance", { name })}
+                    label={t(checked ? "settings.values.on" : "settings.values.off")}
+                    onChange={next => void apply(instance, next)} />
                 </div>
               </div>
-
-              {hasInstanceOverview || (expanded && instanceFields.length > 0) ? (
-                <div className="space-y-3 px-4 pb-4 pt-1">
-                  {hasInstanceOverview ? <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    {instanceSummary ? (
-                      <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-6 text-muted-foreground">
-                        {instanceSummary}
-                      </p>
-                    ) : <span className="flex-1" />}
-                    {instanceAction}
-                  </section> : null}
-                  {expanded && instanceFields.length > 0 ? (
-                    <div className={cn(
-                      "text-[12px] leading-5 text-muted-foreground",
-                      hasInstanceOverview && "border-t border-border/50 pt-3",
-                    )}>
-                      <form
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void saveSelectedInstanceSettings();
-                        }}
-                      >
-                        <CredentialForm
-                          fields={instanceFields}
-                          values={fieldValues}
-                          configuredFields={selectedConfiguredFields}
-                          visibleSecrets={visibleSecrets}
-                          onChange={(key, value) =>
-                            setFieldValues((current) => ({ ...current, [key]: value }))
-                          }
-                          onToggleSecret={(key) =>
-                            setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }))
-                          }
-                          compact
-                        />
-                        <div className="mt-3 flex justify-end">
-                          <Button
-                            type="submit"
-                            size="sm"
-                            variant="secondary"
-                            className="h-8 rounded-full bg-muted/70 px-3 text-[12px] font-semibold settings-hover"
-                            disabled={savingFields || Boolean(pendingToggle)}
-                          >
-                            {savingFields ? (
-                              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-                            ) : null}
-                            {tx("settings.channels.saveSettings", "Save settings")}
-                          </Button>
-                        </div>
-                      </form>
-                    </div>
-                  ) : null}
+              {(details || fields.length > 0) && (
+                <div className={cn("px-4", details || visible ? "pb-4 pt-1" : "py-0")}>
+                  <ChannelRuntimeError message={error} className={overview || expanded ? "mb-3 mt-0" : "mt-0"} />
+                  {overview && <section className={summary
+                    ? "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" : "min-w-0"}>
+                    {summary ? <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-6 text-muted-foreground">
+                      {summary}
+                    </p> : null}
+                    {action}
+                  </section>}
+                  {fields.length > 0 && <DisclosureContent id={panelId} open={expanded}
+                    onExitComplete={() => setVisiblePanelId(current => current === id ? null : current)}
+                    className="text-[12px] leading-5 text-muted-foreground">
+                    {selected?.id === id && (
+                      <div hidden={!visible} className={cn(overview && "mt-3 border-t border-border/50 pt-3")} {...draft.capture}>
+                        {form}
+                      </div>
+                    )}
+                  </DisclosureContent>}
                 </div>
-              ) : null}
+              )}
             </article>
           );
         })}
       </div>
-
       {customization.footer}
-
-      {notice ? (
-        <div className="mt-3 rounded-control border border-destructive/20 px-3 py-2 text-[12px] leading-5 text-destructive">
-          {notice}
-        </div>
-      ) : null}
     </aside>
   );
 }
 
-function channelInstanceDisplayName(instance: NanobotChannelInstanceInfo): string {
-  const displayName = instance.display_name?.trim();
-  if (displayName) return displayName;
-  const localName = instance.name?.trim();
-  if (localName) return localName;
-  return instance.id;
-}
-
-function instanceToggleChecked(instance: NanobotChannelInstanceInfo): boolean {
-  return instance.runtime_status === "running" || instance.runtime_status === "starting";
-}
-
-function ChannelInstanceStatusBadge({
-  instance,
-  configuredLabel,
-  needsSetupLabel,
-}: {
-  instance: NanobotChannelInstanceInfo;
-  configuredLabel?: string;
-  needsSetupLabel?: string;
-}) {
+function ChannelInstanceStatusBadge({ instance, labels }: { instance: Instance; labels: ChannelInstancesPanelCustomization }) {
   const { t } = useTranslation();
-  let status = instance.configured ? "configured" : "needs_setup";
-  let label = instance.configured
-    ? t("settings.channels.instanceConfigured", { defaultValue: "Configured" })
-    : needsSetupLabel ?? t("settings.channels.instanceNeedsSetup", { defaultValue: "Needs setup" });
-  if (instance.runtime_status === "failed") {
-    status = "invalid";
-    label = t("settings.channels.runtimeFailed", { defaultValue: "Failed" });
-  } else if (instance.runtime_status === "starting") {
-    label = t("settings.channels.runtimeStarting", { defaultValue: "Starting" });
-  } else if (instance.enabled && instance.runtime_status !== "running") {
-    label = t("settings.channels.runtimeStopped", { defaultValue: "Not running" });
-  } else if (instance.runtime_status === "running") {
-    status = "connected";
-    label = configuredLabel
-      ?? t("settings.channels.validation.connected", { defaultValue: "Connected" });
-  }
+  const { runtime_status: runtime, configured, enabled } = instance;
+  const status = runtime === "failed" ? "invalid" : runtime === "running" ? "connected"
+    : configured ? "configured" : "needs_setup";
+  const label = runtime === "failed" ? t("settings.channels.runtimeFailed")
+    : runtime === "starting" ? t("settings.channels.runtimeStarting")
+    : runtime === "running" ? labels.configuredLabel ?? t("settings.channels.validation.connected")
+    : enabled ? t("settings.channels.runtimeStopped")
+    : configured ? t("settings.channels.instanceConfigured")
+    : labels.needsSetupLabel ?? t("settings.channels.instanceNeedsSetup");
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium",
-        channelValidationStatusClass(status),
-      )}
-    >
-      {channelValidationStatusIcon(status)}
-      {label}
+    <span className={cn(
+      "inline-flex shrink-0 items-center rounded-full ps-2.5 pe-3 py-1 text-[11.5px] font-medium transition-colors duration-200",
+      channelValidationStatusClass(status),
+    )}>
+      <BlurMorph contentKey={`${status}:${label}`} className="gap-1.5">
+        {runtime === "starting" ? <LoadingRing className="h-3.5 w-3.5" /> : channelValidationStatusIcon(status)}
+        <span>{label}</span>
+      </BlurMorph>
     </span>
   );
 }
 
-function ChannelInstanceAvatar({
-  feature,
-  instance,
-  showBrandLogos,
-}: {
+function ChannelInstanceAvatar({ feature, avatar }: {
   feature: NanobotFeatureInfo;
-  instance: NanobotChannelInstanceInfo;
-  showBrandLogos: boolean;
+  avatar: Instance["avatar_url"];
 }) {
-  const presentation = channelUiPresentation(feature.name, feature.webui);
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const fallbackLogoUrls = useMemo(() => logoFallbackUrls(presentation?.logoUrl), [presentation?.logoUrl]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(fallbackLogoUrls);
-  const remoteAvatarUrl = !avatarFailed ? instance.avatar_url?.trim() : "";
-  const imageUrl = remoteAvatarUrl || (showBrandLogos ? logoUrl : "");
-  const Icon = presentation?.icon;
-  const initials = presentation?.initials ?? feature.display_name.slice(0, 2).toUpperCase();
-  const color = presentation?.color ?? "#3370FF";
-
-  useEffect(() => {
-    setAvatarFailed(false);
-  }, [instance.avatar_url]);
-
+  const { logoUrl: brand, icon: Icon, initials, color } = channelUiPresentation(feature.name, feature.webui) ?? {};
+  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brand ? [brand] : undefined);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [avatar]);
+  const remote = !failed && avatar?.trim();
+  const src = remote || logoUrl;
   return (
-    <span
-      className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-background text-[10px] font-bold"
-      style={{ color }}
-      aria-hidden
-    >
-      {remoteAvatarUrl ? (
-        <img
-          src={remoteAvatarUrl}
-          alt=""
-          decoding="async"
-          loading="lazy"
-          className="h-full w-full object-cover"
-          onError={() => setAvatarFailed(true)}
-        />
-      ) : imageUrl ? (
-        <img
-          src={imageUrl}
-          alt=""
-          decoding="async"
-          loading="lazy"
-          className="h-6 w-6 object-contain"
-          onLoad={onLogoLoad}
-          onError={onLogoError}
-        />
-      ) : Icon ? (
-        <Icon className="h-5 w-5" strokeWidth={2.25} />
-      ) : (
-        initials
-      )}
+    <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-background text-[10px] font-bold"
+      style={{ color: color ?? "#3370FF" }} aria-hidden>
+      {src ? <img src={src} alt="" decoding="async" loading="lazy"
+        className={remote ? "h-full w-full object-cover" : "h-6 w-6 object-contain"}
+        onLoad={remote ? undefined : onLogoLoad}
+        onError={remote ? () => setFailed(true) : onLogoError} />
+        : Icon ? <Icon className="h-5 w-5" /> : initials ?? feature.display_name.slice(0, 2).toUpperCase()}
     </span>
   );
-}
-
-function channelInstanceFields(
-  feature: NanobotFeatureInfo,
-  fields: ChannelConfigField[] | undefined,
-  manualFields: ChannelConfigField[] | undefined,
-): ChannelConfigField[] {
-  const available = new Map(
-    [...(fields ?? []), ...(manualFields ?? [])].map((field) => [field.key, field]),
-  );
-  if (!feature.setup) return [...available.values()];
-  return feature.setup.fields.flatMap((field) => {
-    const resolved = available.get(field.key);
-    return resolved ? [resolved] : [];
-  });
 }

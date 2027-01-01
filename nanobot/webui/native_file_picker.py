@@ -1,5 +1,3 @@
-"""Select local SSH files for the WebUI without reading their contents."""
-
 from __future__ import annotations
 
 import asyncio
@@ -56,7 +54,7 @@ _WINDOWS_GUI_ENV_KEYS = (
 
 
 class NativeFilePickerError(RuntimeError):
-    """Raised when a native file picker cannot complete."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -132,7 +130,6 @@ def _picker_command() -> _PickerCommand | None:
 
 
 def _picker_environment() -> dict[str, str]:
-    """Pass only host UI/runtime variables, never provider or gateway secrets."""
     keys: list[str] = list(_COMMON_ENV_KEYS)
     if sys.platform == "darwin":
         keys.extend(_MACOS_GUI_ENV_KEYS)
@@ -161,7 +158,6 @@ async def _stop_process(process: asyncio.subprocess.Process) -> None:
 
 
 async def pick_native_file() -> str | None:
-    """Choose an existing local file without opening, uploading or copying it."""
     command = _picker_command()
     if command is None:
         raise NativeFilePickerError("native file picker is unavailable on this host")

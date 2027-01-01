@@ -39,4 +39,6 @@ When space is limited, prioritize user corrections and preferences, then solutio
 Return one concise retained fact per line in this form:
 - [mark] fact
 
+Keep the entire checkpoint concise (aim for at most ~40 lines; merge related facts instead of listing intermediate attempts or raw tool output).
+
 Use `(nothing)` when neither the previous checkpoint nor the current conversation contains a qualifying fact or active working state.

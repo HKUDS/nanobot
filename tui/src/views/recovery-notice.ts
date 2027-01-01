@@ -7,6 +7,7 @@ import {
   parseColor,
   type CliRenderer,
   type ColorInput,
+  type KeyEvent,
   type TextChunk,
 } from "@opentui/core"
 
@@ -26,7 +27,6 @@ interface RecoveryNoticeOptions {
   onDismiss: () => void
 }
 
-/** A quiet action surface for a gateway-owned interrupted turn. */
 export class RecoveryNotice {
   readonly root: BoxRenderable
   private readonly title: TextRenderable
@@ -35,12 +35,14 @@ export class RecoveryNotice {
   private readonly resume: TextRenderable
   private state: RecoveryState | null = null
   private busy = false
+  private showShortcuts: boolean
 
   constructor(
     renderer: CliRenderer,
     private theme: RecoveryNoticeTheme,
-    options: RecoveryNoticeOptions,
+    private readonly options: RecoveryNoticeOptions,
   ) {
+    this.showShortcuts = renderer.width >= 64
     this.root = new BoxRenderable(renderer, {
       id: "nanobot-tui-recovery-notice",
       width: "100%",
@@ -92,6 +94,10 @@ export class RecoveryNotice {
     return this.root.visible
   }
 
+  get canContinue(): boolean {
+    return this.visible && this.state?.can_continue !== false
+  }
+
   show(state: RecoveryState): void {
     this.state = state
     this.busy = false
@@ -108,6 +114,29 @@ export class RecoveryNotice {
   setBusy(busy: boolean): void {
     this.busy = busy
     if (this.visible) this.render()
+  }
+
+  resize(width: number): void {
+    const showShortcuts = width >= 64
+    if (this.showShortcuts === showShortcuts) return
+    this.showShortcuts = showShortcuts
+    if (this.visible) this.render()
+  }
+
+  handleKey(key: KeyEvent): boolean {
+    if (!this.visible || this.busy || !key.ctrl || key.meta || key.shift) return false
+    const name = key.name.toLocaleLowerCase()
+    if (name === "r" && this.canContinue) {
+      key.preventDefault()
+      this.options.onContinue()
+      return true
+    }
+    if (name === "x") {
+      key.preventDefault()
+      this.options.onDismiss()
+      return true
+    }
+    return false
   }
 
   setTheme(theme: RecoveryNoticeTheme): void {
@@ -161,7 +190,13 @@ export class RecoveryNotice {
       chunk(title, this.theme.text, true),
     ])
     this.detail.content = new StyledText([chunk(`  ${detail}`, this.theme.muted)])
+    const dismissLabel = this.showShortcuts ? "Dismiss (Ctrl+X)" : "Dismiss"
+    const resumeLabel = this.showShortcuts ? "Continue (Ctrl+R)" : "Continue"
+    this.dismiss.content = dismissLabel
+    this.dismiss.width = dismissLabel.length
     this.dismiss.fg = parseColor(this.busy ? this.theme.muted : this.theme.text)
+    this.resume.content = resumeLabel
+    this.resume.width = resumeLabel.length
     this.resume.visible = !contextUnavailable
     this.resume.fg = parseColor(this.busy ? this.theme.muted : this.theme.accent)
     this.dismiss.attributes = 0

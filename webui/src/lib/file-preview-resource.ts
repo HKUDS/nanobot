@@ -5,7 +5,6 @@ const RETAIN_MS = 60_000;
 const MAX_ENTRIES = 4;
 const MAX_BYTES = 8 * 1024 * 1024;
 
-/** Short-lived, in-memory only. The caller owns one resource per session/loader. */
 export function createFilePreviewResource(fetchPreview: (path: string) => Promise<FilePreviewPayload>) {
   const entries = new Map<string, {
     payload?: FilePreviewPayload;
@@ -29,7 +28,6 @@ export function createFilePreviewResource(fetchPreview: (path: string) => Promis
     entries.set(path, entry);
     while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
     entry.pending = Promise.resolve().then(() => fetchPreview(path)).then((payload) => {
-      // An evicted request may finish, but must not put its data back into the cache.
       if (entries.get(path) === entry) {
         entry.payload = payload;
         entry.pending = undefined;

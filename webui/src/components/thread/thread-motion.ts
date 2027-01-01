@@ -1,501 +1,254 @@
-import type {
-  ThreadCameraController,
-  ThreadCameraFollowResult,
-} from "@/components/thread/thread-camera";
+import {
+  frameScheduler, SETTLE_DISTANCE_PX, type ThreadCameraController, type ThreadCameraFollowResult,
+  type ThreadCameraScheduler, type ThreadCameraViewport,
+} from "./thread-camera";
 
-type ThreadMotionMode =
-  | "idle"
-  | "follow-latest"
-  | "anchor-prompt"
-  | "follow-output"
-  | "follow-completion"
-  | "navigating-latest"
-  | "navigating-history"
-  | "browsing-history";
+type ThreadMotionMode = "idle" | "follow-latest" | "follow-stream" | "anchor-prompt" | "reading-prompt"
+  | "navigating-latest" | "navigating-history" | "browsing-history";
+type ThreadScrollOwner = "automatic" | "navigation" | "user";
 
-type AutomaticThreadMotionMode =
-  | "idle"
-  | "follow-latest"
-  | "anchor-prompt"
-  | "follow-output";
-
-type ThreadMotionEvent =
-  | "navigate-latest"
-  | "navigate-history"
-  | "navigation-settled"
-  | "user-scroll"
-  | "boundary-scroll"
-  | "composer-input"
-  | "turn-completed"
-  | "resume-follow";
-
-type ThreadMotionTransition = ThreadMotionMode | "current-automatic-mode";
-
-const THREAD_MOTION_TRANSITIONS: Readonly<
-  Record<
-    ThreadMotionMode,
-    Readonly<Partial<Record<ThreadMotionEvent, ThreadMotionTransition>>>
-  >
-> = {
-  idle: {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "user-scroll": "browsing-history",
-    "resume-follow": "current-automatic-mode",
-  },
-  "follow-latest": {
-    "navigate-history": "navigating-history",
-    "user-scroll": "browsing-history",
-  },
-  "anchor-prompt": {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "user-scroll": "browsing-history",
-    "turn-completed": "follow-completion",
-  },
-  "follow-output": {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "user-scroll": "browsing-history",
-    "turn-completed": "follow-completion",
-  },
-  "follow-completion": {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "user-scroll": "browsing-history",
-    "composer-input": "idle",
-  },
-  "navigating-latest": {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "navigation-settled": "current-automatic-mode",
-    "user-scroll": "browsing-history",
-    "boundary-scroll": "browsing-history",
-    "resume-follow": "current-automatic-mode",
-  },
-  "navigating-history": {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "navigation-settled": "browsing-history",
-    "user-scroll": "browsing-history",
-    "boundary-scroll": "browsing-history",
-    "resume-follow": "current-automatic-mode",
-  },
-  "browsing-history": {
-    "navigate-latest": "navigating-latest",
-    "navigate-history": "navigating-history",
-    "resume-follow": "current-automatic-mode",
-  },
-};
-
-export interface ThreadMotionGeometry {
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-  maxScrollTop: number;
+export interface ThreadMotionGeometry extends Omit<ThreadCameraViewport, "scrollTo"> {
+  contentEndTop: number;
   composerHeight: number;
   promptTop: number | null;
 }
 
-interface ThreadMotionTurn {
-  id: string | null;
-  promptId: string | null;
-  hasOutput: boolean;
-  entry?: "submitted" | "restored";
-}
-
-interface ThreadMotionSnapshot {
-  mode: ThreadMotionMode;
-  turnId: string | null;
-  promptId: string | null;
-  promptPositioned: boolean;
-  measurementPending: boolean;
-}
-
-export interface ThreadMotionScheduler {
-  request: (callback: FrameRequestCallback) => number;
-  cancel: (id: number) => void;
-}
-
-type ThreadMotionCamera = Pick<
-  ThreadCameraController,
-  | "cancel"
-  | "dispose"
-  | "followTo"
-  | "isFollowing"
-  | "jumpTo"
-  | "navigateTo"
->;
+export type ThreadMotionScheduler = Pick<ThreadCameraScheduler, "request" | "cancel">;
+type ThreadMotionCamera = Omit<ThreadCameraController, "consumeNavigationScroll">
+  & Partial<Pick<ThreadCameraController, "consumeNavigationScroll">>;
 
 interface ThreadMotionCoordinatorOptions {
   camera: ThreadMotionCamera;
-  measure: (promptId: string | null) => ThreadMotionGeometry | null;
+  measure: (promptId: string | null, submitted?: boolean) => ThreadMotionGeometry | null;
   onGeometry?: (geometry: ThreadMotionGeometry) => void;
   onAutoFollow?: () => void;
+  onLatestNavigationSettled?: () => void;
   scheduler?: ThreadMotionScheduler;
 }
 
-const GEOMETRY_EPSILON_PX = 0.5;
-
-type ThreadScrollOwner = "automatic" | "navigation" | "user";
-
-function defaultScheduler(): ThreadMotionScheduler {
-  return {
-    request: (callback) => window.requestAnimationFrame(callback),
-    cancel: (id) => window.cancelAnimationFrame(id),
-  };
-}
-
-/**
- * Owns the policy that turns layout events into automatic tail pinning or
- * explicit camera navigation. Discrete notifications are coalesced into one
- * display frame. ResizeObserver deliveries reconcile immediately because they
- * already carry the browser's authoritative layout and run before paint.
- */
 export class ThreadMotionCoordinator {
   private readonly camera: ThreadMotionCamera;
-  private readonly measure: ThreadMotionCoordinatorOptions["measure"];
-  private readonly onGeometry?: ThreadMotionCoordinatorOptions["onGeometry"];
-  private readonly onAutoFollow?: ThreadMotionCoordinatorOptions["onAutoFollow"];
   private readonly scheduler: ThreadMotionScheduler;
-  private turn: ThreadMotionTurn = {
-    id: null,
-    promptId: null,
-    hasOutput: false,
-  };
+  private turnId: string | null = null;
+  private streaming = false;
   private mode: ThreadMotionMode = "idle";
-  private promptPositioned = false;
-  private measurementFrameId: number | null = null;
-  private geometryDirty = false;
-  private composerInputDuringTurn = false;
-  // A user leaving the live tail must first move beyond the near-bottom
-  // boundary, or explicitly reverse toward latest, before follow can resume.
+  private promptId: string | null = null;
+  private frame: number | null = null;
   private resumeFollowArmed = false;
 
-  constructor(options: ThreadMotionCoordinatorOptions) {
+  constructor(private readonly options: ThreadMotionCoordinatorOptions) {
     this.camera = options.camera;
-    this.measure = options.measure;
-    this.onGeometry = options.onGeometry;
-    this.onAutoFollow = options.onAutoFollow;
-    this.scheduler = options.scheduler ?? defaultScheduler();
+    this.scheduler = options.scheduler ?? frameScheduler;
   }
 
-  snapshot(): ThreadMotionSnapshot {
-    return {
-      mode: this.mode,
-      turnId: this.turn.id,
-      promptId: this.turn.promptId,
-      promptPositioned: this.promptPositioned,
-      measurementPending: this.measurementFrameId !== null,
-    };
-  }
+  snapshot() { return { mode: this.mode }; }
+  isNavigatingToBottom() { return this.mode === "navigating-latest" || this.mode === "follow-stream"; }
+  isBrowsingHistory() { return this.mode === "browsing-history"; }
 
-  updateTurn(turn: ThreadMotionTurn): void {
-    if (!turn.id) {
-      this.completeTurn();
-      return;
-    }
+  private automaticMode(): ThreadMotionMode { return this.turnId || this.streaming ? "idle" : "follow-latest"; }
+  private isPromptMode() { return this.mode === "anchor-prompt" || this.mode === "reading-prompt"; }
 
-    const isNewTurn = this.turn.id !== turn.id;
-    this.turn = turn;
-    if (isNewTurn) {
+  updateTurn(turnId: string | null, streaming = false) {
+    const changed = this.turnId !== turnId;
+    if (!changed && this.streaming === streaming) return;
+    this.turnId = turnId;
+    this.streaming = streaming;
+    if ((this.mode === "follow-latest" && (turnId || streaming))
+      || (this.mode === "follow-stream" && changed && turnId !== null)) {
       this.camera.cancel();
-      this.composerInputDuringTurn = false;
-      this.resumeFollowArmed = false;
-      this.promptPositioned = turn.entry === "restored";
-      this.mode = this.promptPositioned && turn.hasOutput
-        ? "follow-output"
-        : "anchor-prompt";
-    } else if (!this.isHistoryMode() && this.promptPositioned) {
-      this.mode = turn.hasOutput ? "follow-output" : "anchor-prompt";
+      this.mode = "idle";
     }
     this.invalidateGeometry();
   }
 
-  completeTurn(): void {
-    if (!this.turn.id) {
-      this.invalidateGeometry();
-      return;
-    }
-    // Protocol completion can share a React commit with the last large text
-    // batch and begins the run-drawer exit. Keep camera ownership through
-    // those final layout changes; only a new turn, explicit user navigation,
-    // or input for the next prompt may end completion follow.
-    this.transition("turn-completed");
-    if (
-      this.composerInputDuringTurn
-      && this.transition("composer-input")
-    ) {
-      this.camera.cancel();
-    }
-    this.turn = { id: null, promptId: null, hasOutput: false };
-    this.composerInputDuringTurn = false;
-    this.promptPositioned = false;
+  followOpeningLayout() {
+    if (this.mode !== "idle") return;
+    this.mode = "follow-latest";
     this.invalidateGeometry();
   }
 
-  invalidateGeometry(): void {
-    this.geometryDirty = true;
-    if (this.measurementFrameId !== null) return;
-    this.measurementFrameId = this.scheduler.request(this.flushGeometry);
-  }
-
-  reconcileObservedGeometry(): void {
-    if (this.measurementFrameId !== null) {
-      this.scheduler.cancel(this.measurementFrameId);
-      this.measurementFrameId = null;
-    }
-    this.geometryDirty = true;
-    this.flushGeometry();
-  }
-
-  handleComposerInput(): void {
-    // Input and protocol completion can arrive in either order. Remember
-    // editing that starts just before turn_end so the completion drawer
-    // cannot reacquire the camera a few milliseconds later.
-    if (this.turn.id) this.composerInputDuringTurn = true;
-    if (!this.transition("composer-input")) return;
+  finishOpeningLayout() {
+    if (this.mode !== "follow-latest") return;
     this.camera.cancel();
-  }
-
-  takeUserControl(): void {
-    this.handleUserScrollIntent(true);
-  }
-
-  handleUserScrollIntent(canScroll: boolean, towardLatest = false): void {
-    if (this.mode === "browsing-history" && towardLatest && !canScroll) {
-      this.transitionToAutoFollow(false);
-      return;
-    }
-    const event = canScroll ? "user-scroll" : "boundary-scroll";
-    const transitioned = this.transition(event);
-    if (this.mode === "browsing-history" && canScroll) {
-      this.resumeFollowArmed = towardLatest;
-    } else if (transitioned && this.mode === "browsing-history") {
-      this.resumeFollowArmed = false;
-    }
-    if (!transitioned) return;
-    this.camera.cancel();
-  }
-
-  resumeAutoFollow(): void {
-    this.transitionToAutoFollow(true);
-  }
-
-  private transitionToAutoFollow(cancelCamera: boolean): void {
-    if (!this.transition("resume-follow")) return;
-    this.resumeFollowArmed = false;
-    if (cancelCamera) this.camera.cancel();
-    this.onAutoFollow?.();
-    this.invalidateGeometry();
-  }
-
-  jumpTo(top: number): void {
-    this.camera.jumpTo(top);
-  }
-
-  /**
-   * Explicitly navigate to the live tail while allowing authoritative layout
-   * frames to retarget that destination as streamed output continues to grow.
-   */
-  navigateLatestTo(top: number): ThreadCameraFollowResult | null {
-    this.camera.cancel();
-    this.transition("navigate-latest");
-    const result = this.camera.navigateTo(top);
-    if (!result || result === "settled") {
-      this.settleLatestNavigation();
-    }
-    return result;
-  }
-
-  navigateHistoryTo(top: number): ThreadCameraFollowResult | null {
-    this.camera.cancel();
-    this.transition("navigate-history");
-    const result = this.camera.navigateTo(top);
-    if (!result || result === "settled") {
-      this.transition("navigation-settled");
-    }
-    return result;
-  }
-
-  isAutoFollowPaused(): boolean {
-    return this.isHistoryMode();
-  }
-
-  isBrowsingHistory(): boolean {
-    return this.mode === "browsing-history";
-  }
-
-  /**
-   * A scroll event reports geometry; it does not prove user intent. Explicit
-   * input handlers call takeUserControl() before the browser scrolls. Layout,
-   * sticky positioning, and camera writes therefore remain automatic even
-   * when the browser emits an intermediate scroll event for them.
-   */
-  observeScroll(nearBottom: boolean): ThreadScrollOwner {
-    switch (this.mode) {
-      case "navigating-latest":
-        if (!this.camera.isFollowing()) {
-          if (nearBottom) {
-            this.settleLatestNavigation();
-          } else {
-            this.invalidateGeometry();
-          }
-        }
-        return "navigation";
-      case "navigating-history":
-        if (!this.camera.isFollowing()) {
-          this.transition("navigation-settled");
-          if (nearBottom) {
-            this.resumeAutoFollow();
-          } else {
-            this.resumeFollowArmed = true;
-          }
-        }
-        return "navigation";
-      case "browsing-history":
-        if (!nearBottom) {
-          this.resumeFollowArmed = true;
-          return "user";
-        }
-        if (!this.resumeFollowArmed) return "user";
-        this.resumeAutoFollow();
-        return "automatic";
-      default:
-        if (!nearBottom) this.invalidateGeometry();
-        return "automatic";
-    }
-  }
-
-  reset(): void {
-    if (this.measurementFrameId !== null) {
-      this.scheduler.cancel(this.measurementFrameId);
-      this.measurementFrameId = null;
-    }
-    this.geometryDirty = false;
-    this.camera.cancel();
-    this.turn = { id: null, promptId: null, hasOutput: false };
-    this.composerInputDuringTurn = false;
-    this.resumeFollowArmed = false;
     this.mode = "idle";
-    this.promptPositioned = false;
   }
 
-  dispose(): void {
+  anchorSubmittedPrompt(promptId: string) {
+    this.camera.reset();
+    this.resumeFollowArmed = false;
+    this.promptId = promptId;
+    this.mode = "anchor-prompt";
+    this.invalidateGeometry();
+  }
+
+  updateSubmittedPromptId(promptId: string) {
+    if (!this.isPromptMode() || this.promptId === promptId) return;
+    this.promptId = promptId;
+    this.invalidateGeometry();
+  }
+
+  handleComposerInput() {
+    if (this.mode === "navigating-history") this.mode = "browsing-history";
+    else if (this.mode === "navigating-latest") this.mode = "idle";
+    else return;
+    this.camera.cancel();
+  }
+
+  takeUserControl() { this.handleUserScrollIntent(true); }
+
+  handleUserScrollIntent(canScroll: boolean, towardLatest = false) {
+    this.camera.consumeNavigationScroll?.();
+    if (this.mode === "follow-stream" && towardLatest) return;
+    if (this.isBrowsingHistory()) {
+      if (canScroll) this.resumeFollowArmed = towardLatest;
+      else if (towardLatest) this.resume(false);
+      return;
+    }
+    if (!canScroll && (this.mode === "idle" || this.mode === "follow-latest")) return;
+    this.resumeFollowArmed = canScroll && towardLatest;
+    this.mode = "browsing-history";
+    this.camera.cancel();
+  }
+
+  resumeAutoFollow() { this.resume(true); }
+
+  private resume(cancel: boolean) {
+    const next = this.automaticMode();
+    if (this.mode === next || this.mode === "follow-stream" || this.mode === "anchor-prompt" || this.mode === "follow-latest") return;
+    this.mode = next;
+    this.resumeFollowArmed = false;
+    if (cancel) this.camera.cancel();
+    this.options.onAutoFollow?.();
+    this.invalidateGeometry();
+  }
+
+  jumpTo(top: number) { this.camera.jumpTo(top); }
+
+  navigateLatestTo(top: number) {
+    if (!this.streaming || this.mode !== "follow-stream") this.camera.cancel();
+    this.mode = this.streaming ? "follow-stream" : "navigating-latest";
+    if (!this.streaming) return this.navigate(top);
+    const result = this.camera.followTo(top);
+    this.invalidateGeometry();
+    return result;
+  }
+
+  navigateHistoryToPrompt(promptId: string) {
+    const top = this.options.measure(promptId)?.promptTop;
+    if (top == null) return null;
+    if (this.mode !== "navigating-history") this.camera.cancel();
+    this.mode = "navigating-history";
+    this.promptId = promptId;
+    return this.navigate(top);
+  }
+
+  private navigate(top: number): ThreadCameraFollowResult | null {
+    const result = this.camera.navigateTo(top);
+    if (!result || result === "settled") this.settle(true);
+    return result;
+  }
+
+  cameraSettled() { this.settle(false); }
+
+  private settle(immediate: boolean) {
+    // Animated history jumps keep ownership until the final scroll event.
+    if (this.mode === "navigating-history" && immediate) this.mode = "browsing-history";
+    else if (this.mode === "anchor-prompt") this.mode = "reading-prompt";
+    else if (this.mode === "navigating-latest") {
+      this.mode = this.automaticMode();
+      this.invalidateGeometry();
+      if (!immediate) this.options.onLatestNavigationSettled?.();
+    } else if (this.mode === "follow-stream" && !this.streaming) this.invalidateGeometry();
+  }
+
+  private observeUserScroll() {
+    const delta = this.camera.observeScroll();
+    if (Math.abs(delta) > SETTLE_DISTANCE_PX) this.handleUserScrollIntent(true, delta > 0);
+  }
+
+  observeScroll(nearLiveTail: boolean): ThreadScrollOwner {
+    this.observeUserScroll();
+    const navigationScroll = this.camera.consumeNavigationScroll?.();
+    if (this.mode === "follow-stream") return "navigation";
+    if (this.mode === "navigating-history" || this.mode === "navigating-latest") {
+      if (this.camera.isFollowing()) return "navigation";
+      if (this.mode === "navigating-history") {
+        this.mode = "browsing-history";
+        if (nearLiveTail) this.resumeAutoFollow();
+        else this.resumeFollowArmed = false;
+      } else if (nearLiveTail) this.settle(true);
+      else this.invalidateGeometry();
+      return "navigation";
+    }
+    if (this.isBrowsingHistory()) {
+      if (navigationScroll) return "navigation";
+      if (!nearLiveTail) this.resumeFollowArmed = false;
+      if (!this.resumeFollowArmed) return "user";
+      this.resumeAutoFollow();
+    } else if (!nearLiveTail) this.invalidateGeometry();
+    return "automatic";
+  }
+
+  reset() {
+    this.cancelFrame();
+    this.camera.reset();
+    this.turnId = this.promptId = null;
+    this.streaming = this.resumeFollowArmed = false;
+    this.mode = "idle";
+  }
+
+  dispose() {
     this.reset();
     this.camera.dispose();
   }
 
-  private isHistoryMode(): boolean {
-    return (
-      this.mode === "navigating-latest"
-      || this.mode === "navigating-history"
-      || this.mode === "browsing-history"
-    );
+  private cancelFrame() {
+    if (this.frame !== null) this.scheduler.cancel(this.frame);
+    this.frame = null;
   }
 
-  private automaticMode(): AutomaticThreadMotionMode {
-    if (!this.turn.id) return "follow-latest";
-    return this.promptPositioned && this.turn.hasOutput
-      ? "follow-output"
-      : "anchor-prompt";
+  invalidateGeometry() {
+    this.frame ??= this.scheduler.request(this.flushGeometry);
   }
 
-  private transition(event: ThreadMotionEvent): boolean {
-    const transition = THREAD_MOTION_TRANSITIONS[this.mode][event];
-    if (!transition) return false;
-    const nextMode =
-      transition === "current-automatic-mode"
-        ? this.automaticMode()
-        : transition;
-    if (nextMode === this.mode) return false;
-    this.mode = nextMode;
-    return true;
+  reconcileObservedGeometry() {
+    this.cancelFrame();
+    this.measureLayout();
   }
 
-  private followGeometry(geometry: ThreadMotionGeometry): void {
-    const target = geometry.maxScrollTop;
-    const result = this.camera.followTo(target);
-    if (
-      result
-      && Math.abs(target - geometry.scrollTop) > GEOMETRY_EPSILON_PX
-    ) {
-      this.onAutoFollow?.();
-    }
+  layoutJump({ contentEndTop, scrollTop, promptTop }: ThreadMotionGeometry) {
+    if (this.mode === "follow-latest" && contentEndTop - scrollTop > SETTLE_DISTANCE_PX) return contentEndTop;
+    if (this.mode === "reading-prompt" && promptTop !== null && Math.abs(promptTop - scrollTop) > SETTLE_DISTANCE_PX) return promptTop;
+    return null;
   }
 
-  private settleLatestNavigation(): void {
-    if (!this.transition("navigation-settled")) return;
-    this.invalidateGeometry();
-  }
-
-  private readonly flushGeometry = (): void => {
-    this.measurementFrameId = null;
-    if (!this.geometryDirty) return;
-    this.geometryDirty = false;
-
-    const needsPromptGeometry =
-      !this.isHistoryMode()
-      && this.turn.id !== null
-      && !this.promptPositioned;
-    const geometry = this.measure(needsPromptGeometry ? this.turn.promptId : null);
-    if (!geometry) return;
-    this.onGeometry?.(geometry);
-
-    if (this.mode === "navigating-latest") {
-      const result = this.camera.navigateTo(geometry.maxScrollTop);
-      if (!result || result === "settled") {
-        this.settleLatestNavigation();
-      }
-      return;
-    }
-    if (this.mode === "follow-completion") {
-      this.followGeometry(geometry);
-      return;
-    }
-    if (this.mode === "follow-latest") {
-      if (geometry.maxScrollTop - geometry.scrollTop > GEOMETRY_EPSILON_PX) {
-        this.camera.jumpTo(geometry.maxScrollTop);
-      }
-      return;
-    }
-    if (this.isHistoryMode() || !this.turn.id) return;
-    if (!this.turn.promptId && this.turn.entry !== "restored") {
-      this.mode = "anchor-prompt";
-      return;
-    }
-
-    if (!this.promptPositioned) {
-      if (geometry.promptTop === null) {
-        this.mode = "anchor-prompt";
-        return;
-      }
-      // Before output exists, the real lower scroll boundary is the only
-      // position with zero hidden downward travel. Once output exists, first
-      // establish the prompt origin; automatic follow below then resolves the
-      // current tail in this same authoritative geometry frame.
-      this.camera.jumpTo(
-        this.turn.hasOutput ? geometry.promptTop : geometry.maxScrollTop,
-      );
-      this.promptPositioned = true;
-    } else if (
-      !this.turn.hasOutput
-      && Math.abs(geometry.maxScrollTop - geometry.scrollTop)
-        > GEOMETRY_EPSILON_PX
-    ) {
-      // Hero docking, the run drawer, fonts, and responsive chrome can all
-      // change document height while the model is still silent. Every
-      // authoritative geometry frame reasserts the real lower boundary so no
-      // stale downward scroll pocket survives a layout transition.
-      this.camera.jumpTo(geometry.maxScrollTop);
-    }
-
-    if (!this.turn.hasOutput) {
-      this.mode = "anchor-prompt";
-      return;
-    }
-
-    this.mode = "follow-output";
-    this.followGeometry(geometry);
+  private readonly flushGeometry = () => {
+    if (this.frame === null) return;
+    this.frame = null;
+    this.measureLayout();
   };
+
+  private measureLayout() {
+    const submitted = this.isPromptMode();
+    const prompt = submitted || this.mode === "navigating-history" ? this.promptId : null;
+    const geometry = this.options.measure(prompt, submitted);
+    if (!geometry) return;
+    this.observeUserScroll();
+    this.options.onGeometry?.(geometry);
+    const { contentEndTop, scrollTop, promptTop } = geometry;
+    if (this.mode === "follow-stream") {
+      if (contentEndTop - scrollTop > SETTLE_DISTANCE_PX || this.camera.isFollowing()) this.camera.followTo(contentEndTop);
+      // Turn end can precede the last Markdown reflow. Pin only after the glide finishes.
+      if (!this.streaming && !this.camera.isFollowing()) {
+        this.mode = this.automaticMode();
+        this.options.onLatestNavigationSettled?.();
+      }
+    } else if (this.mode === "navigating-latest") this.navigate(contentEndTop);
+    else if (this.mode === "anchor-prompt" || (this.mode === "navigating-history" && prompt !== null && !submitted)) {
+      if (promptTop !== null) this.navigate(promptTop);
+    } else {
+      const jump = this.layoutJump(geometry);
+      if (jump !== null) this.jumpTo(jump);
+    }
+  }
 }

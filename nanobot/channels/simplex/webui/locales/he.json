@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "מדריך להגדרת SimpleX",
+    "officialLabel": "המדריך ל־SimpleX CLI",
+    "fields": {
+      "wsUrl": {
+        "label": "כתובת WebSocket",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "אישור חיבור מרוחק לא מוצפן",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
+      },
+      "linkType": {
+        "label": "סוג קישור",
+        "choices": {
+          "one-time": "קישור חד־פעמי",
+          "address": "כתובת לשימוש חוזר"
+        }
+      },
+      "allowFrom": {
+        "label": "משתמשים מורשים",
+        "placeholder": "* או מזהי שולחים ב־SimpleX"
+      },
+      "groupPolicy": {
+        "label": "כללים לקבוצות",
+        "choices": {
+          "mention": "אזכורים בלבד",
+          "open": "כל ההודעות"
+        }
+      },
+      "streaming": {
+        "label": "הזרמה",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
+      },
+      "replyToMessage": {
+        "label": "מענה להודעה",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
+      },
+      "reactEmoji": {
+        "label": "אימוג׳י לתגובה"
+      }
+    }
+  }
+}

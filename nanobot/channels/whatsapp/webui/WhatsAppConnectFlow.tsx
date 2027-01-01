@@ -4,22 +4,21 @@ import { ChannelQrConnectFlow } from "@/components/settings/channels/ChannelQrCo
 import { WhatsAppConnectFlowView, useWhatsAppConnectLabels } from "./WhatsAppConnectFlowView";
 
 export function WhatsAppConnectFlow({
-  token,
   idleLabel,
   connectRequestId,
+  manualOpen = false,
   onFeaturesUpdate,
 }: ChannelPluginConnectFlowProps) {
   const labels = useWhatsAppConnectLabels();
 
   return (
     <ChannelQrConnectFlow
-      token={token}
       channelName="whatsapp"
       idleLabel={idleLabel}
       connectRequestId={connectRequestId}
       autoStart
-      minimalPending
       forceOnRepeat
+      cancelWhenHidden={manualOpen}
       labels={labels}
       renderView={(props) => <WhatsAppConnectFlowView {...props} />}
       onFeaturesUpdate={onFeaturesUpdate}

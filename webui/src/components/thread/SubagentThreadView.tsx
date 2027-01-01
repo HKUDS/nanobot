@@ -1,27 +1,15 @@
-import { LoaderCircle } from "lucide-react";
-import { useTranslation } from "react-i18next";
-
+import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
-import { Button } from "@/components/ui/button";
-import type { UIMessage } from "@/lib/types";
+import type { ComponentProps } from "react";
 
-export function SubagentThreadView({ messages, loading, failed, isStreaming, activeTurnId, runStartedAt, onRetry }: {
-  messages: UIMessage[];
-  loading: boolean;
-  failed: boolean;
-  isStreaming: boolean;
-  activeTurnId?: string | null;
-  runStartedAt: number;
-  onRetry: () => void;
-}) {
-  const { t } = useTranslation();
+type Props = Pick<ComponentProps<typeof ThreadMessages>,
+  "messages" | "activeTurnId" | "cliApps" | "mcpPresets" | "traceDetailScope" | "onLoadTraceDetails" | "onOpenFilePreview"
+> & Pick<ComponentProps<typeof ThreadHistoryStatus>, "loading" | "error" | "onRetry">
+  & { isStreaming: boolean; runStartedAt: number };
+
+export function SubagentThreadView({ loading, error, onRetry, ...messages }: Props) {
   return <>
-    {failed ? <div role="alert" className="mb-4 flex items-center gap-2 px-5 text-sm text-destructive">
-      <span>{t("thread.history.error")}</span>
-      <Button type="button" variant="ghost" size="sm" onClick={onRetry}>{t("thread.history.retry")}</Button>
-    </div> : loading ? <p role="status" className="flex items-center gap-2 px-5 text-sm text-muted-foreground">
-      <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />{t("chat.loading")}
-    </p> : null}
-    <ThreadMessages messages={messages} isStreaming={isStreaming} activeTurnId={activeTurnId} runStartedAt={runStartedAt} />
+    {(loading || error) && <ThreadHistoryStatus className="relative" loading={loading} error={error} onRetry={onRetry} />}
+    <ThreadMessages {...messages} />
   </>;
 }

@@ -1,6 +1,7 @@
 import { parseColor, type ColorInput, type BoxRenderable, type CliRenderer, type TextChunk } from "@opentui/core"
 
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 import type { SessionSummary } from "../client"
 
 type SessionMenuRow = SessionSummary & { active: boolean; unread: boolean }
@@ -23,7 +24,6 @@ function updatedLabel(value: string | null): string {
   return `${Math.floor(age / 86_400_000)}d`
 }
 
-/** Searchable session navigation over the gateway-owned session list. */
 export class SessionMenu {
   readonly root: BoxRenderable
   private readonly picker: PickerMenu<SessionMenuRow>
@@ -44,11 +44,13 @@ export class SessionMenu {
     private theme: PickerMenuTheme,
     onSelect?: (session: SessionSummary) => void,
   ) {
+    const copy = menuCopy(terminalLocale())
     this.picker = new PickerMenu<SessionMenuRow>(renderer, theme, {
       id: "nanobot-tui-session-menu",
       key: (session) => session.chatId,
       searchText: (session) => [
         sessionLabel(session),
+        session.handle ? `@${session.handle.name}` : "",
         session.modelPreset || "",
         session.preview,
         session.chatId,
@@ -60,6 +62,7 @@ export class SessionMenu {
       render: (session, selected) => {
         const age = updatedLabel(session.updatedAt)
         const detail = [
+          session.handle ? `@${session.handle.name}` : "",
           this.showWorkspaces ? this.workspaceLabel(session) : "",
           this.modelOverride(session),
         ]
@@ -76,7 +79,8 @@ export class SessionMenu {
           ...(age ? [chunk(`  ${age}`, this.theme.muted)] : []),
         ]
       },
-      emptyText: "No matching sessions",
+      emptyText: copy.noMatchingSessions,
+      pageText: copy.page,
       onSelect,
     })
     this.root = this.picker.root

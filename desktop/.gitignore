@@ -1,0 +1,34 @@
+bin/
+obj/
+artifacts/
+dist/
+*.user
+*.suo
+.vs/
+.vscode/
+.tools/
+.build/
+__pycache__/
+resources/uv/*.exe
+resources/uv/*.dll
+resources/uv/*.json
+resources/uv/LICENSE*
+resources/uv/README*
+resources/uv/*.zip
+!resources/uv/README.md
+resources/nanobot/*.whl
+*.log
+
+# Local signing and development credentials
+.env
+.env.*
+!.env.example
+.git-credentials
+*.key
+*.p8
+*.p12
+*.pfx
+*.keychain-db
+
+# The repository ignores generated manifests; this is a source file.
+!/windows/app.manifest

@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "Abrir guía de SimpleX",
+    "officialLabel": "Abrir guía de SimpleX CLI",
+    "fields": {
+      "wsUrl": {
+        "label": "URL WebSocket",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "Permitir conexión remota sin cifrar",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "linkType": {
+        "label": "Tipo de enlace",
+        "choices": {
+          "one-time": "Enlace de un solo uso",
+          "address": "Dirección reutilizable"
+        }
+      },
+      "allowFrom": {
+        "label": "Usuarios permitidos",
+        "placeholder": "* o ID de remitente de SimpleX"
+      },
+      "groupPolicy": {
+        "label": "Reglas de grupo",
+        "choices": {
+          "mention": "Solo menciones",
+          "open": "Todos los mensajes"
+        }
+      },
+      "streaming": {
+        "label": "Transmisión",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "replyToMessage": {
+        "label": "Responder al mensaje",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "reactEmoji": {
+        "label": "Emoji de reacción"
+      }
+    }
+  }
+}

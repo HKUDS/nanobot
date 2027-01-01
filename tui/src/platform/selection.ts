@@ -19,7 +19,6 @@ export function applySelectionColors(selection: Selection, colors: SelectionColo
       renderable.selectionFg = colors.foreground
     } else if (renderable instanceof TextTableRenderable) {
       // OpenTUI 0.5.11 exposes table selection colors only at construction.
-      // Update its retained palette without replacing streaming table cells.
       const table = renderable as unknown as { _selectionBg?: RGBA; _selectionFg?: RGBA }
       if (table._selectionBg === colors.background && table._selectionFg === colors.foreground) continue
       table._selectionBg = colors.background

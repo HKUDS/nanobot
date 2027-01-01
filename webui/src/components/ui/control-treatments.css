@@ -1,0 +1,328 @@
+@layer components {
+  :root {
+    --control-fill: hsl(var(--foreground) / 0.052);
+    --control-hover-fill: hsl(var(--foreground) / 0.08);
+    --control-active-fill: hsl(var(--foreground) / 0.105);
+  }
+
+  .dark {
+    --control-fill: hsl(var(--foreground) / 0.068);
+    --control-hover-fill: hsl(var(--foreground) / 0.098);
+    --control-active-fill: hsl(var(--foreground) / 0.125);
+  }
+
+  .glass-control {
+    background-color: var(--control-fill);
+    border-color: transparent;
+  }
+
+  .glass-field:focus-visible {
+    outline: none;
+    background-color: var(--control-active-fill);
+    --tw-ring-color: hsl(var(--ring) / 0.8);
+  }
+
+  :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
+    @apply ring-2 ring-inset;
+  }
+
+  @media (prefers-contrast: more) {
+    .glass-field:focus-visible { outline: 2px solid Highlight; }
+  }
+
+  @media (hover: hover) {
+    .hover-action:enabled:hover .hover-chevron {
+      opacity: 1;
+    }
+
+    :where(.quiet-control, .icon-action, .glass-item, .settings-hover):hover:not(
+      :where(:disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule)
+    ) {
+      background-color: var(--control-fill);
+    }
+
+    .glass-control:where(button:enabled):hover {
+      background-color: var(--control-hover-fill);
+    }
+  }
+
+  :where(.quiet-control, .icon-action, .glass-item, .settings-hover):not(
+    :where(:disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule)
+  ):is(:active, [data-highlighted], [data-state="open"], [data-state="checked"],
+    [aria-expanded="true"], [aria-pressed="true"], [aria-current="page"]),
+  .glass-control:where(button:enabled):is(:active, [aria-expanded="true"]) {
+    background-color: var(--control-active-fill);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .glass-control {
+      --control-fill: hsl(var(--background));
+      --control-hover-fill: hsl(var(--accent));
+      --control-active-fill: hsl(var(--accent));
+      border-color: hsl(var(--muted-foreground));
+    }
+  }
+
+  @media (forced-colors: active) {
+    :is(.glass-control, .glass-tint) { outline: 1px solid ButtonText; }
+    :is(.glass-control, .glass-tint, .glass-item):focus-visible { outline: 2px solid Highlight; }
+  }
+
+  .control-layout {
+    display: flex;
+    height: 2.25rem;
+    align-items: center;
+    gap: 0.5rem;
+    border-width: 1px;
+    padding-inline: 0.75rem;
+  }
+
+  .control-layout.rounded-full {
+    padding-inline: 1rem 0.75rem;
+  }
+
+  :where(.glass-item, .control-layout) > svg:first-child {
+    translate: 0 -0.5px;
+  }
+
+  .icon-action:is([aria-pressed="true"], [data-state="open"], [aria-current="page"]) {
+    color: hsl(var(--foreground));
+  }
+
+  @keyframes icon-action-indicator-in {
+    from {
+      opacity: 0;
+      transform: scaleX(0.35);
+    }
+    to {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+
+  .icon-action:is([aria-pressed="true"], [data-state="open"], [aria-current="page"])::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    left: calc(50% - 4px);
+    width: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background-color: currentColor;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .icon-action:is([aria-pressed="true"], [data-state="open"], [aria-current="page"])::after {
+      transform-origin: center;
+      animation: icon-action-indicator-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .icon-action {
+      transition: 150ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition-property: color, background-color, border-color, opacity, scale;
+    }
+
+    .icon-action:not(:disabled, [aria-haspopup="menu"]):active {
+      scale: 0.94;
+    }
+  }
+
+  .icon-action svg {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  @media (pointer: coarse) {
+    :where(.icon-action:not(.thread-composer-round-action)) {
+      position: relative;
+    }
+
+    /* A bare .absolute lets Tailwind generate a 44px flex item for after:absolute. */
+    :where(.icon-action:not(.thread-composer-round-action):not([class~="absolute"])) {
+      min-width: 2.75rem;
+    }
+
+    .segmented-control > button::before,
+    .icon-action:not(.thread-composer-round-action)::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 100%;
+      height: max(100%, 2.75rem);
+      transform: translate(-50%, -50%);
+    }
+
+    .icon-action[class~="absolute"]:not(.thread-composer-round-action)::before {
+      width: max(100%, 2.75rem);
+    }
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .icon-action svg[data-icon]:not(.theme-toggle-icon),
+    .icon-action svg[data-icon]:not(.theme-toggle-icon) > :is(path, circle) {
+      transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .icon-action [data-product-icon="settings"] > path {
+      transform-box: view-box;
+      transform-origin: center;
+      transform: rotate(0deg);
+      transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .icon-action:not(:disabled):hover [data-product-icon="settings"] > path {
+      transform: rotate(90deg);
+    }
+
+    .icon-action [data-icon="compose"] > path:nth-of-type(2) {
+      transform-box: view-box;
+      transform-origin: 7px 9px;
+    }
+    .icon-action:not(:disabled):hover [data-icon="compose"] > path:nth-of-type(2) {
+      transform: translate(0.45px, -0.45px) rotate(-6deg);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="search"] {
+      transform: scale(1.06) rotate(-7deg);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="apps"] > path:nth-of-type(1) {
+      transform: translate(-0.35px, -0.35px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="apps"] > path:nth-of-type(2) {
+      transform: translate(0.35px, -0.35px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="apps"] > path:nth-of-type(3) {
+      transform: translate(-0.35px, 0.35px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="apps"] > path:nth-of-type(4) {
+      transform: translate(0.35px, 0.35px);
+    }
+
+    .icon-action [data-icon="automations"] > path:nth-of-type(2) {
+      transform-box: view-box;
+      transform-origin: 8px 8.25px;
+    }
+    .icon-action [data-icon="calendar-clock"] > path:last-of-type {
+      transform-box: view-box;
+      transform-origin: 11px 10.85px;
+    }
+    .icon-action:not(:disabled):hover [data-icon="automations"] > path:nth-of-type(2),
+    .icon-action:not(:disabled):hover [data-icon="calendar-clock"] > path:last-of-type {
+      transform: rotate(35deg);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="laptop"] > path:first-of-type {
+      transform: translateY(-0.55px);
+    }
+
+    .icon-action:not(:disabled):hover :is([data-icon="plus"], [data-icon="x"]) {
+      transform: rotate(90deg);
+    }
+
+    .icon-action:not(:disabled):hover :is([data-icon="archive"], [data-icon="archive-restore"]) > path:first-of-type {
+      transform: translateY(-0.65px);
+    }
+
+    .icon-action [data-icon="trash"] > path:first-of-type {
+      transform-box: view-box;
+      transform-origin: 3.5px 4.5px;
+    }
+    .icon-action:not(:disabled):hover [data-icon="trash"] > path:first-of-type {
+      transform: rotate(-10deg) translateY(-0.35px);
+    }
+
+    .icon-action:not(:disabled):hover :is([data-icon="refresh"], [data-icon="rotate-cw"], [data-icon="restart"]) {
+      transform: rotate(45deg);
+    }
+    .icon-action:not(:disabled):hover :is([data-icon="rotate-ccw"], [data-icon="history"]) {
+      transform: rotate(-35deg);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="download"] > path:first-of-type {
+      transform: translateY(0.75px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="update"] > path:first-of-type {
+      transform: translateY(-0.75px);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="external-link"] > path:nth-of-type(2),
+    .icon-action:not(:disabled):hover [data-icon="arrow-up-right"] {
+      transform: translate(0.5px, -0.5px);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="copy"] > path:first-of-type {
+      transform: translate(0.45px, 0.45px);
+    }
+
+    .icon-action :is([data-icon="bell"], [data-icon="bell-ring"]) {
+      transform-box: view-box;
+      transform-origin: 8px 2.5px;
+    }
+    .icon-action:not(:disabled):hover :is([data-icon="bell"], [data-icon="bell-ring"]) {
+      transform: rotate(-10deg);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="pin"] {
+      transform: rotate(-10deg) translateY(-0.35px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="edit"] {
+      transform: rotate(-8deg) translate(0.25px, -0.25px);
+    }
+
+    .icon-action:not(:disabled):hover :is([data-icon="arrow-left"], [data-icon="chevron-left"]) {
+      transform: translateX(-0.75px);
+    }
+    .icon-action:not(:disabled):hover :is([data-icon="arrow-right"], [data-icon="chevron-right"]) {
+      transform: translateX(0.75px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="chevron-up"] {
+      transform: translateY(-0.75px);
+    }
+    .icon-action:not(:disabled):hover :is([data-icon="arrow-down"], [data-icon="chevron-down"]) {
+      transform: translateY(0.75px);
+    }
+
+    .icon-action:not(:disabled):hover :is(
+      [data-icon="more-horizontal"], [data-icon="panel-left"], [data-icon="panel-right-close"], [data-icon="panels-top-left"],
+      [data-icon="columns"], [data-icon="rows"], [data-icon="grid-2x2"], [data-icon="maximize"], [data-icon="minimize"],
+      [data-icon="temporary-chat"], [data-icon="attach"], [data-icon="voice"], [data-icon="prompt-navigation"]
+    ) {
+      transform: scale(1.07);
+    }
+
+    .icon-action [data-icon="window-minimize"] > path:first-of-type {
+      transform-box: view-box;
+      transform-origin: 8px 12.25px;
+    }
+    .icon-action [data-icon="window-minimize"] > path:nth-of-type(2) {
+      transform-box: view-box;
+      transform-origin: 8px 12.25px;
+    }
+    .icon-action:not(:disabled):hover [data-icon="window-minimize"] > path:first-of-type {
+      transform: translateY(1.6px) scaleY(0.82) scaleX(0.92);
+    }
+    .icon-action:not(:disabled):hover [data-icon="window-minimize"] > path:nth-of-type(2) {
+      transform: translateY(0.4px) scaleX(1.06);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="window-maximize"] > path:nth-of-type(1) {
+      transform: translate(-0.9px, 0.9px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="window-maximize"] > path:nth-of-type(2) {
+      transform: translate(0.9px, -0.9px);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="window-restore"] > path:nth-of-type(1) {
+      transform: translate(-0.75px, 0.75px);
+    }
+    .icon-action:not(:disabled):hover [data-icon="window-restore"] > path:nth-of-type(2) {
+      transform: translate(0.75px, -0.75px);
+    }
+
+    .icon-action:not(:disabled):hover [data-icon="window-close"] {
+      transform: rotate(90deg) scale(1.06);
+    }
+  }
+}

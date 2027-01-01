@@ -120,6 +120,7 @@
       "postAction": {
         "label": "Setelah diproses",
         "choices": {
+          "": "Simpan di kotak masuk",
           "delete": "Hapus",
           "move": "Pindah"
         }
@@ -159,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Layanan autentikasi tepercaya",
         "placeholder": "mx.google.com, pisahkan dengan koma",
-        "help": "Masukkan nilai authserv-id tepercaya.\n\nNilai authserv-id persis yang ditambahkan layanan penerima. Wajib saat verifikasi SPF atau DKIM aktif."
+        "description": "Wajib saat verifikasi DKIM atau SPF aktif\n\nMatikan Verifikasi DKIM dan Verifikasi SPF di Lanjutan jika penyedia tidak menambahkan Authentication-Results."
       }
     }
   }

@@ -1,14 +1,3 @@
-"""JSON Schema fragment types: all subclass :class:`~nanobot.agent.tools.base.Schema` for descriptions and constraints on tool parameters.
-
-- ``to_json_schema()``: returns a dict compatible with :meth:`~nanobot.agent.tools.base.Schema.validate_json_schema_value` /
-  :class:`~nanobot.agent.tools.base.Tool`.
-- ``validate_value(value, path)``: validates a single value against this schema; returns a list of error messages (empty means valid).
-
-Shared validation and fragment normalization are on the class methods of :class:`~nanobot.agent.tools.base.Schema`.
-
-Note: Python does not allow subclassing ``bool``, so booleans use :class:`BooleanSchema`.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -17,9 +6,15 @@ from typing import Any
 from nanobot.agent.tools.base import Schema
 
 
-class StringSchema(Schema):
-    """String parameter: ``description`` documents the field; optional length bounds and enum."""
+def _scalar_schema(kind: str, nullable: bool, description: str, **constraints: Any) -> dict[str, Any]:
+    schema: dict[str, Any] = {"type": [kind, "null"] if nullable else kind}
+    if description:
+        schema["description"] = description
+    schema.update((key, value) for key, value in constraints.items() if value is not None)
+    return schema
 
+
+class StringSchema(Schema):
     def __init__(
         self,
         description: str = "",
@@ -36,24 +31,14 @@ class StringSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "string"
-        if self._nullable:
-            t = ["string", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._min_length is not None:
-            d["minLength"] = self._min_length
-        if self._max_length is not None:
-            d["maxLength"] = self._max_length
-        if self._enum is not None:
-            d["enum"] = list(self._enum)
-        return d
+        return _scalar_schema(
+            "string", self._nullable, self._description,
+            minLength=self._min_length, maxLength=self._max_length,
+            enum=list(self._enum) if self._enum is not None else None,
+        )
 
 
 class IntegerSchema(Schema):
-    """Integer parameter with a description and optional bounds."""
-
     def __init__(
         self,
         *,
@@ -70,24 +55,14 @@ class IntegerSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "integer"
-        if self._nullable:
-            t = ["integer", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._minimum is not None:
-            d["minimum"] = self._minimum
-        if self._maximum is not None:
-            d["maximum"] = self._maximum
-        if self._enum is not None:
-            d["enum"] = list(self._enum)
-        return d
+        return _scalar_schema(
+            "integer", self._nullable, self._description,
+            minimum=self._minimum, maximum=self._maximum,
+            enum=list(self._enum) if self._enum is not None else None,
+        )
 
 
 class NumberSchema(Schema):
-    """Numeric parameter (JSON number): description and optional bounds."""
-
     def __init__(
         self,
         *,
@@ -104,24 +79,14 @@ class NumberSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "number"
-        if self._nullable:
-            t = ["number", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._minimum is not None:
-            d["minimum"] = self._minimum
-        if self._maximum is not None:
-            d["maximum"] = self._maximum
-        if self._enum is not None:
-            d["enum"] = list(self._enum)
-        return d
+        return _scalar_schema(
+            "number", self._nullable, self._description,
+            minimum=self._minimum, maximum=self._maximum,
+            enum=list(self._enum) if self._enum is not None else None,
+        )
 
 
 class BooleanSchema(Schema):
-    """Boolean parameter (standalone class because Python forbids subclassing ``bool``)."""
-
     def __init__(
         self,
         *,
@@ -134,20 +99,10 @@ class BooleanSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "boolean"
-        if self._nullable:
-            t = ["boolean", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._default is not None:
-            d["default"] = self._default
-        return d
+        return _scalar_schema("boolean", self._nullable, self._description, default=self._default)
 
 
 class ArraySchema(Schema):
-    """Array parameter: element schema is given by ``items``."""
-
     def __init__(
         self,
         items: Any | None = None,
@@ -181,8 +136,6 @@ class ArraySchema(Schema):
 
 
 class ObjectSchema(Schema):
-    """Object parameter: ``properties`` or keyword args are field names; values are child Schema or JSON Schema dicts."""
-
     def __init__(
         self,
         properties: Mapping[str, Any] | None = None,
@@ -221,12 +174,6 @@ def tool_parameters_schema(
     additional_properties: bool | dict[str, Any] | None = False,
     **properties: Any,
 ) -> dict[str, Any]:
-    """Build root tool parameters ``{"type": "object", "properties": ...}`` for :meth:`Tool.parameters`.
-
-    Built-in tools default to strict parameter objects so misspelled tool-call
-    arguments are reported before execution instead of being silently ignored.
-    Pass ``additional_properties=None`` to omit the JSON Schema keyword.
-    """
     return ObjectSchema(
         required=required,
         description=description,

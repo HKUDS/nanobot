@@ -1,14 +1,9 @@
-"""Bounded staging for binary uploads, independent of WebSocket frame limits.
-
-The HTTP adapter must authenticate before calling ``upload``. ``owner`` must be
-server-authenticated identity, never a client-selected ID. References are only
-transport state; callers persist the paths returned by ``resolve`` as before.
-"""
-
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
+import stat
 import time
 from collections.abc import AsyncIterable
 from dataclasses import dataclass
@@ -16,23 +11,26 @@ from pathlib import Path
 
 from nanobot.channels.websocket.attachment_policy import (
     DOCUMENT_MIME_ALLOWED,
-    MAX_VIDEO_BYTES,
+    IMAGE_MIME_ALLOWED,
     MAX_VIDEOS_PER_MESSAGE,
     UPLOAD_IDLE_TIMEOUT_SECONDS,
     UPLOAD_MIME_ALLOWED,
     UPLOAD_TIMEOUT_SECONDS,
     VIDEO_MIME_ALLOWED,
     AttachmentIngressLimits,
+    validate_upload_batch,
+    validate_upload_size,
 )
 from nanobot.utils.media_decode import media_destination
+from nanobot.utils.media_metadata import record_media_dimensions
 
 
 class AttachmentUploadError(ValueError):
-    """An upload or reference failed validation without consuming the draft."""
+    pass
 
 
 @dataclass(frozen=True)
-class _Attachment:
+class StagedAttachment:
     owner: str
     path: Path
     mime: str
@@ -41,14 +39,6 @@ class _Attachment:
 
 
 class AttachmentStore:
-    """Single-event-loop staging store with disk, count, and lifetime bounds.
-
-    A whole file's declared size is reserved before awaiting its first chunk,
-    so concurrent slow uploads cannot bypass the global disk quota. ``prune``
-    should also be called periodically by the owning gateway. Committed files
-    leave this store and are managed by the existing session media lifecycle.
-    """
-
     def __init__(
         self,
         media_dir: Path,
@@ -69,7 +59,7 @@ class AttachmentStore:
         self.ttl_seconds = ttl_seconds
         self.upload_timeout = upload_timeout
         self.upload_idle_timeout = upload_idle_timeout
-        self._entries: dict[str, _Attachment] = {}
+        self._entries: dict[str, StagedAttachment] = {}
         self._reserved_bytes = 0
         self._active = 0
         self._journal = media_dir / ".pending-attachments"
@@ -83,20 +73,15 @@ class AttachmentStore:
         size: int,
         filename: str | None = None,
     ) -> str:
-        """Stream a declared-length binary body and return an opaque reference.
-
-        No body bytes are requested until metadata and capacity are validated.
-        The adapter must disable automatic request decompression and reject
-        ambiguous framing, and must not buffer the complete body beforehand.
-        """
         self.prune()
         if not owner:
             raise AttachmentUploadError("Missing authenticated owner")
         if mime not in UPLOAD_MIME_ALLOWED:
             raise AttachmentUploadError("Unsupported attachment MIME")
-        limit = MAX_VIDEO_BYTES if mime in VIDEO_MIME_ALLOWED else self.limits.max_file_bytes
-        if isinstance(size, bool) or not 0 < size <= limit:
-            raise AttachmentUploadError("Invalid attachment size")
+        try:
+            validate_upload_size(mime, size, limits=self.limits)
+        except ValueError as exc:
+            raise AttachmentUploadError(str(exc)) from exc
         if self._active + len(self._entries) >= self.max_pending:
             raise AttachmentUploadError("Too many pending attachments")
         if self._reserved_bytes + size > self.max_pending_bytes:
@@ -117,7 +102,6 @@ class AttachmentStore:
             (self._journal / path.name).touch(exist_ok=False)
             marker_created = True
             received = 0
-            # Exclusive creation prevents accidental overwrite or symlink following.
             with path.open("xb") as output:
                 created = True
                 async with asyncio.timeout(self.upload_timeout):
@@ -134,8 +118,10 @@ class AttachmentStore:
                         output.write(chunk)
             if received != size:
                 raise AttachmentUploadError("Incomplete attachment body")
+            if mime in IMAGE_MIME_ALLOWED or mime in VIDEO_MIME_ALLOWED:
+                await asyncio.to_thread(record_media_dimensions, path)
             reference = secrets.token_urlsafe(32)
-            self._entries[reference] = _Attachment(
+            self._entries[reference] = StagedAttachment(
                 owner, path, mime, size, time.monotonic() + self.ttl_seconds,
             )
             stored = True
@@ -150,40 +136,52 @@ class AttachmentStore:
                     if marker_created:
                         (self._journal / path.name).unlink(missing_ok=True)
 
-    def resolve(self, references: list[str], *, owner: str) -> list[str]:
-        """Validate a complete batch without consuming it, allowing send retries."""
+    def inspect(self, references: list[str], *, owner: str) -> list[StagedAttachment]:
         self.prune()
         if len(references) > self.limits.max_count + MAX_VIDEOS_PER_MESSAGE:
             raise AttachmentUploadError("Too many attachments")
         if len(set(references)) != len(references):
             raise AttachmentUploadError("Duplicate attachment reference")
-        entries: list[_Attachment] = []
+        entries: list[StagedAttachment] = []
         for reference in references:
             entry = self._entries.get(reference)
             if entry is None or not owner or entry.owner != owner:
                 raise AttachmentUploadError("Invalid attachment reference")
             entries.append(entry)
-        videos = sum(entry.mime in VIDEO_MIME_ALLOWED for entry in entries)
-        if videos > MAX_VIDEOS_PER_MESSAGE:
-            raise AttachmentUploadError("Too many attachments")
-        if len(entries) - videos > self.limits.max_count:
-            raise AttachmentUploadError("Too many attachments")
-        if sum(e.size for e in entries if e.mime not in VIDEO_MIME_ALLOWED) > self.limits.max_total_bytes:
-            raise AttachmentUploadError("Attachment total exceeds limit")
-        return [str(entry.path) for entry in entries]
+        try:
+            validate_upload_batch([(e.mime, e.size) for e in entries], limits=self.limits)
+        except ValueError as exc:
+            raise AttachmentUploadError(str(exc)) from exc
+        return entries
+
+    def resolve(self, references: list[str], *, owner: str) -> list[str]:
+        return [str(entry.path) for entry in self.inspect(references, owner=owner)]
 
     def commit(self, references: list[str], *, owner: str) -> list[str]:
-        """Transfer validated files to session ownership after message acceptance.
-
-        The caller must not await between resolve, synchronous acceptance, and
-        commit. A rejected message must leave references staged for retry.
-        """
         paths = self.resolve(references, owner=owner)
         for reference in references:
             entry = self._entries[reference]
             (self._journal / entry.path.name).unlink(missing_ok=True)
             self._reserved_bytes -= self._entries.pop(reference).size
         return paths
+
+    def check_committed_paths(self, paths: list[str]) -> None:
+        for raw in paths:
+            path = Path(raw)
+            try:
+                if (not path.is_absolute() or path.parent != self.media_dir
+                        or path.resolve(strict=True) != self.media_dir.parent.resolve() / self.media_dir.name / path.name
+                        or (self._journal / path.name).exists()):
+                    raise AttachmentUploadError("Unavailable committed upload")
+                fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+                try:
+                    info = os.fstat(fd)
+                    if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                        raise AttachmentUploadError("Unavailable committed upload")
+                finally:
+                    os.close(fd)
+            except OSError as exc:
+                raise AttachmentUploadError("Unavailable committed upload") from exc
 
     def discard_owner(self, owner: str) -> None:
         self.discard([ref for ref, entry in self._entries.items() if entry.owner == owner], owner=owner)
@@ -198,9 +196,7 @@ class AttachmentStore:
                 del self._entries[reference]
 
     def prune(self) -> None:
-        """Remove abandoned uploads; never delete committed session media."""
         now = time.monotonic()
-        # Crash remnants retain a marker; committed historical files never do.
         cutoff = time.time() - self.ttl_seconds - self.upload_timeout
         for marker in self._journal.glob("*"):
             if marker.is_file() and marker.stat().st_mtime < cutoff:
@@ -214,7 +210,6 @@ class AttachmentStore:
                 del self._entries[reference]
 
     def clear(self) -> None:
-        """Clean staging after the gateway has stopped accepting uploads."""
         if self._active:
             raise RuntimeError("Stop active uploads before clearing attachment storage")
         for reference, entry in list(self._entries.items()):

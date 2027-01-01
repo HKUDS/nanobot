@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1320" height="840" viewBox="0 0 660 420">
+  <title>Follow the paw prints to Applications</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#151626"/>
+      <stop offset=".32" stop-color="#313963"/>
+      <stop offset=".43" stop-color="#576196"/>
+      <!-- Finder draws dark filenames just below the icons. -->
+      <stop offset=".6" stop-color="#bba9cf"/>
+      <stop offset=".72" stop-color="#f4b3a1"/>
+      <stop offset=".86" stop-color="#ffce89"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#ffc377" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ffc377" stop-opacity="0"/>
+    </radialGradient>
+    <g id="paw">
+      <path d="M0-2C2-1 3 3 4 4Q5 8 0 7Q-5 8-4 4C-3 3-2-1 0-2Z"/>
+      <ellipse cx="-5.3" cy="-.9" rx="1.6" ry="2.2" transform="rotate(-24 -5.3 -.9)"/>
+      <ellipse cx="-2" cy="-4.1" rx="1.7" ry="2.5"/>
+      <ellipse cx="2" cy="-4.1" rx="1.7" ry="2.5"/>
+      <ellipse cx="5.3" cy="-.9" rx="1.6" ry="2.2" transform="rotate(24 5.3 -.9)"/>
+    </g>
+  </defs>
+  <rect width="660" height="420" fill="url(#sky)"/>
+  <circle cx="526" cy="63" r="78" fill="url(#halo)"/>
+  <path fill="#ffe4a6" d="M528 45a18 18 0 1 0 15 24 16 16 0 0 1-15-24Z"/>
+  <g fill="#ffeac5">
+    <path d="M98 59q1 5 5 5-4 1-5 6-1-5-6-6 5 0 6-5M397 37q1 4 4 4-3 1-4 4-1-3-4-4 3 0 4-4M588 214q1 4 5 5-4 1-5 5-1-4-5-5 4-1 5-5"/>
+    <path opacity=".7" stroke="#ffeac5" stroke-width="2" stroke-linecap="round"
+      d="M46 157h.1 M117 47h.1 M182 84h.1 M226 30h.1 M300 86h.1 M357 55h.1 M463 76h.1 M593 40h.1 M622 149h.1 M269 250h.1 M387 214h.1"/>
+    <path opacity=".48" stroke="#ffeac5" stroke-linecap="round"
+      d="M35 43h.1 M75 101h.1 M60 212h.1 M149 21h.1 M237 102h.1 M263 63h.1 M312 34h.1 M413 103h.1 M464 30h.1 M576 109h.1 M625 63h.1 M612 238h.1 M309 221h.1 M408 261h.1 M371 270h.1"/>
+  </g>
+  <path fill="#494460" d="M0 264 45 273 82 288 103 286 166 315 186 311 272 342 368 350 492 311 515 314 587 278 613 282 660 256V420H0Z"/>
+  <path fill="#292a44" d="M0 297 70 287 124 304 174 332 214 328 311 367 443 345 511 319 570 316 660 283V420H0Z"/>
+  <path fill="#171929" d="M0 317Q88 329 170 365L262 387 423 382Q531 335 586 340L660 320V420H0Z"/>
+  <g fill="#f59933">
+    <use xlink:href="#paw" transform="translate(252 174) rotate(63)" opacity=".55"/>
+    <use xlink:href="#paw" transform="translate(273 154) rotate(58)" opacity=".7"/>
+    <use xlink:href="#paw" transform="translate(301 155) rotate(80)" opacity=".82"/>
+    <use xlink:href="#paw" transform="translate(327 141) rotate(92)" opacity=".9"/>
+    <use xlink:href="#paw" transform="translate(353 155) rotate(107)"/>
+  </g>
+  <path d="M373 152Q390 155 405 170M390 171L407 171 402 154" fill="none" stroke="#f59933" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="#171929" d="M0 403Q150 386 214 367Q310 335 441 365Q501 379 660 397V420H0Z"/>
+  <!-- An orange tabby, seen from behind. -->
+  <g transform="translate(326 351)">
+    <path d="M9-6Q24 0 31 1C51 5 43 24 70 13" fill="none" stroke="#ed902f" stroke-width="8" stroke-linecap="round"/>
+    <path d="M28-4L26 4 22 3 24-5M44 1L47 4 41 10 38 6M53 10L57 12 55 19 49 17" fill="#c0601a"/>
+    <path fill="#f19a32" d="M-16 1Q-22-3-16-18L-10-40H10L16-18Q22-3 16 1Q0 4-16 1"/>
+    <path fill="#d2701c" d="M-14-28L0-24-15-22M-17-17L-5-13-18-12M14-28L3-25 15-23M17-17L6-13 18-12"/>
+    <g transform="translate(1 -47) rotate(9)">
+      <path fill="#ffb544" d="M-19-21Q-19-24-16-22L-7-15Q0-17 7-15L16-22Q19-24 19-21L20 5Q20 11 7 15H-7Q-20 11-20 5Z"/>
+      <path fill="#d7791e" d="M-7-15L-5-7-4-15.6M-2-15.9Q0 9 2-15.9M4-15.6L5-7 7-15M-20 5L-9 3-19.7 0M20 5L9 3 19.7 0"/>
+    </g>
+  </g>
+</svg>

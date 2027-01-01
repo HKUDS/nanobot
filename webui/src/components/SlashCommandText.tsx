@@ -1,21 +1,8 @@
-import {
-  INLINE_TOKEN_HIGHLIGHT_COLOR,
-  InlineTokenHighlight,
-} from "@/components/InlineTokenHighlight";
+import { InlineReference } from "@/components/InlineTokenHighlight";
 
-interface SlashCommandTextProps {
+export function SlashCommandText({ command, testId = "message-slash-command" }: {
   command: string;
-}
-
-export function SlashCommandText({
-  command,
-}: SlashCommandTextProps) {
-  return (
-    <InlineTokenHighlight
-      testId="message-slash-command"
-      color={INLINE_TOKEN_HIGHLIGHT_COLOR}
-    >
-      {command}
-    </InlineTokenHighlight>
-  );
+  testId?: string;
+}) {
+  return <InlineReference prefix="/" testId={testId}>{command.slice(1)}</InlineReference>;
 }

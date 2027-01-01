@@ -1,5 +1,3 @@
-"""Shared provider for OpenAI-compatible Chat Completions and Responses APIs."""
-
 # pyright: reportPrivateImportUsage=false
 
 from __future__ import annotations
@@ -9,20 +7,23 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import secrets
 import string
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from ipaddress import ip_address
-from typing import TYPE_CHECKING, Any, cast
+from types import MethodType
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from urllib.parse import urlparse
 
 from loguru import logger
 
+from nanobot.providers import langfuse as tracing
 from nanobot.providers.base import (
+    SYNTHETIC_USER_CONTENT,
     LLMProvider,
     LLMResponse,
     LLMUsage,
@@ -42,22 +43,25 @@ from nanobot.providers.model_api import (
     is_hosted_web_search_tool,
 )
 from nanobot.providers.openai_responses import ResponsesBackend, responses_state_matches
+from nanobot.providers.openai_responses.errors import (
+    RESPONSES_FEATURES,
+    is_unsupported_feature_error,
+    response_error_details,
+)
+from nanobot.providers.registry import KIMI_K3_MODELS, MINIMAX_EFFORT_MODELS
+from nanobot.providers.request_body import merge_request_body as _deep_merge
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI as AsyncOpenAIType
 
     from nanobot.providers.registry import ProviderSpec
 
-# Module-level placeholder — set lazily by _ensure_client on first real
-# use, or replaced by tests via ``patch(...)``.  Kept as a plain name so
-# that ``unittest.mock.patch`` can find and replace it.
 AsyncOpenAI: Any = None
 
 _GEMINI_SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
 
 
 def _is_named_function_tool(tool: object, name: str) -> bool:
-    """Return whether a Responses tool is a function with the given name."""
     if not isinstance(tool, dict):
         return False
     record = cast(dict[object, object], tool)
@@ -72,6 +76,7 @@ _ALLOWED_MSG_KEYS = frozenset({
     "role", "content", "tool_calls", "tool_call_id", "name",
     "reasoning_content", "extra_content",
 })
+_TOOL_RESULT_KEYS = frozenset({"role", "tool_call_id", "content"})
 _ALNUM = string.ascii_letters + string.digits
 
 _STANDARD_TC_KEYS = frozenset({"id", "type", "index", "function"})
@@ -81,7 +86,6 @@ _DEFAULT_OPENROUTER_HEADERS = {
     "X-OpenRouter-Title": "nanobot",
     "X-OpenRouter-Categories": "cli-agent,personal-agent",
 }
-_KIMI_K3_MODEL = "kimi-k3"
 _KIMI_THINKING_MODELS: frozenset[str] = frozenset({
     "kimi-k2.5",
     "kimi-k2.6",
@@ -98,25 +102,59 @@ _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS: frozenset[str] = frozenset({
     "kimi-k2.5",
     "kimi-k2.6",
 })
-_DEEPSEEK_MULTIMODAL_MODELS: frozenset[str] = frozenset({
-    "deepseek-flash",
-    "deepseek-v4-flash-vision-exp",
-})
-_TEXT_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
-# Thinking-capable MiMo models per Xiaomi docs (see
-# tests/providers/test_xiaomi_mimo_thinking.py). mimo-v2-flash is omitted
-# because it does not support thinking.
+_MIMO_V26_MODELS = frozenset({"mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"})
+# mimo-v2-flash lacks the v2.6 thinking toggle (tests/providers/test_xiaomi_mimo_thinking.py).
 _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
+    *_MIMO_V26_MODELS,
     "mimo-v2.5-pro",
     "mimo-v2.5",
     "mimo-v2-pro",
     "mimo-v2-omni",
 })
 _OPENAI_COMPAT_REQUEST_TIMEOUT_S = 120.0
+_PERSISTENT_REASONING_TIMEOUT_S = 24 * 60 * 60.0
 
-# Maps ProviderSpec.thinking_style → extra_body builder.
-# Each builder takes a bool (thinking_enabled) and returns the dict to
-# merge into extra_body, keeping the style→wire-format mapping in one place.
+
+class _ChatStreamCloseError(Exception):
+    pass
+
+
+class _ChatStreamCallbackError(Exception):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
+_Delta = TypeVar("_Delta")
+
+
+async def _emit_chat_delta(callback: Callable[[_Delta], Awaitable[None]], delta: _Delta) -> None:
+    try:
+        await callback(delta)
+    except Exception as error:
+        raise _ChatStreamCallbackError(error) from error
+
+
+@asynccontextmanager
+async def _managed_chat_stream(chat_stream: Any) -> AsyncGenerator[Any, None]:
+    try:
+        yield chat_stream
+    except BaseException as primary_error:
+        try:
+            await chat_stream.close()
+        except Exception as close_error:
+            logger.warning(
+                "OpenAI chat stream cleanup failed after {}: {}",
+                type(primary_error).__name__, close_error,
+            )
+        raise
+    else:
+        try:
+            await chat_stream.close()
+        except Exception as close_error:
+            raise _ChatStreamCloseError(str(close_error)) from close_error
+
+
 _THINKING_STYLE_MAP: dict[
     str,
     Callable[[bool], dict[str, Any]],
@@ -153,9 +191,8 @@ def _model_slug(model_name: str) -> str:
 
 
 def _requires_max_completion_tokens(model_name: str) -> bool:
-    """Return True for models that require ``max_completion_tokens``."""
     slug = _model_slug(model_name)
-    return slug == _KIMI_K3_MODEL or "gpt-5" in slug or any(
+    return slug in KIMI_K3_MODELS or "gpt-5" in slug or any(
         slug == p or slug.startswith((p + "-", p + ".")) for p in ("o1", "o3", "o4")
     )
 
@@ -169,9 +206,9 @@ def _thinking_styles_for(spec: ProviderSpec | None, model_name: str) -> list[str
     if spec and spec.thinking_style:
         styles.append(spec.thinking_style)
     elif spec and spec.name == "zhipu" and _model_slug(model_name) in {
+        # GLM-5.3 cannot disable thinking, so a GLM-5 prefix match would be too broad.
         "glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2",
     }:
-        # Keep this model-specific: GLM-5.3 requires thinking and cannot disable it.
         styles.append("thinking_type")
     model_style = _model_thinking_style(model_name)
     if model_style and model_style not in styles:
@@ -192,7 +229,6 @@ def _gateway_reasoning_extra_body(style: str, effort: str | None) -> dict[str, A
 
 
 def _openai_compat_timeout_s() -> float:
-    """Return the bounded request timeout used for OpenAI-compatible providers."""
     return _float_env("NANOBOT_OPENAI_COMPAT_TIMEOUT_S", _OPENAI_COMPAT_REQUEST_TIMEOUT_S)
 
 
@@ -212,82 +248,17 @@ def _float_env(name: str, default: float) -> float:
 
 
 def _short_tool_id() -> str:
-    """9-char alphanumeric ID compatible with all providers (incl. Mistral)."""
+    # Mistral requires exactly nine alphanumeric characters in a tool call ID.
     return "".join(secrets.choice(_ALNUM) for _ in range(9))
 
 
-def _strip_json_fence(text: str) -> str:
-    stripped = text.strip()
-    if not stripped.startswith("```") or not stripped.endswith("```"):
-        return stripped
-    lines = stripped.splitlines()
-    if len(lines) < 2:
-        return stripped
-    return "\n".join(lines[1:-1]).strip()
-
-
-def _extract_text_tool_calls(content: str | None) -> tuple[str | None, list[ToolCallRequest]]:
-    """Normalize common text-format tool call blocks into structured calls."""
-    if not content or "<tool_call>" not in content:
-        return content, []
-
-    tool_calls: list[ToolCallRequest] = []
-    spans: list[tuple[int, int]] = []
-    for match in _TEXT_TOOL_CALL_RE.finditer(content):
-        try:
-            raw_payload: object = json.loads(
-                _strip_json_fence(match.group(1))
-            )
-        except Exception:
-            continue
-        if not isinstance(raw_payload, dict):
-            continue
-        payload = cast(dict[str, Any], raw_payload)
-
-        nested = cast(object, payload.get("tool_call"))
-        if isinstance(nested, dict):
-            payload = cast(dict[str, Any], nested)
-        function = cast(object, payload.get("function"))
-        if not isinstance(function, dict):
-            function = payload
-        function_data = cast(dict[str, Any], function)
-        name = cast(object, function_data.get("name"))
-        if not isinstance(name, str) or not name:
-            continue
-
-        arguments = function_data.get(
-            "arguments",
-            payload.get("arguments", {}),
-        )
-        tool_calls.append(ToolCallRequest(
-            id=str(payload.get("id") or _short_tool_id()),
-            name=name,
-            arguments=parse_tool_arguments(arguments),
-        ))
-        spans.append(match.span())
-
-    if not tool_calls:
-        return content, []
-
-    visible_parts: list[str] = []
-    last = 0
-    for start, end in spans:
-        visible_parts.append(content[last:start])
-        last = end
-    visible_parts.append(content[last:])
-    visible_content = "".join(visible_parts).strip() or None
-    return visible_content, tool_calls
-
-
 def _get(obj: object, key: str) -> Any:
-    """Get a value from dict or object attribute, returning None if absent."""
     if isinstance(obj, dict):
         return cast(dict[str, Any], obj).get(key)
     return getattr(obj, key, None)
 
 
 def _coerce_dict(value: object) -> dict[str, Any] | None:
-    """Try to coerce *value* to a dict; return None if not possible or empty."""
     if value is None:
         return None
     if isinstance(value, dict):
@@ -305,11 +276,6 @@ def _extract_tc_extras(tc: Any) -> tuple[
     dict[str, Any] | None,
     dict[str, Any] | None,
 ]:
-    """Extract (extra_content, provider_specific_fields, fn_provider_specific_fields).
-
-    Works for both SDK objects and dicts.  Captures Gemini ``extra_content``
-    verbatim and any non-standard keys on the tool-call / function.
-    """
     extra_content = _coerce_dict(_get(tc, "extra_content"))
 
     tc_dict = _coerce_dict(tc)
@@ -336,7 +302,6 @@ def _extract_tc_extras(tc: Any) -> tuple[
 
 
 def _uses_openrouter_attribution(spec: "ProviderSpec | None", api_base: str | None) -> bool:
-    """Apply Nanobot attribution headers to OpenRouter requests by default."""
     if spec and spec.name == "openrouter":
         return True
     return bool(api_base and "openrouter" in api_base.lower())
@@ -350,19 +315,13 @@ def _uses_opencode_affinity(spec: ProviderSpec | None, api_base: str | None) -> 
 
 
 _RESPONSES_FAILURE_THRESHOLD = 3
-_RESPONSES_PROBE_INTERVAL_S = 300  # 5 minutes
+_RESPONSES_PROBE_INTERVAL_S = 300
 
 
 def _is_local_endpoint(
     spec: "ProviderSpec | None",
     api_base: str | None,
 ) -> bool:
-    """Return True when the endpoint is a local or LAN model server.
-
-    Matches either the provider spec's ``is_local`` flag or common private-
-    network patterns in the base URL (localhost, 127.x, 192.168.x, 10.x,
-    172.16-31.x, Docker ``host.docker.internal``).
-    """
     if spec and spec.is_local:
         return True
     if not api_base:
@@ -394,30 +353,16 @@ def _responses_circuit_key(
     return f"{model_name}:{effort}"
 
 
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Recursively merge *override* into *base*, returning a new dict.
-
-    Nested dicts are merged key-by-key; all other types in *override*
-    replace the corresponding key in *base*.
-    """
-    merged = dict(base)
-    for key, value in override.items():
-        if (
-            key in merged
-            and isinstance(merged[key], dict)
-            and isinstance(value, dict)
-        ):
-            merged[key] = _deep_merge(
-                cast(dict[str, Any], merged[key]),
-                cast(dict[str, Any], value),
-            )
-        else:
-            merged[key] = value
-    return merged
+def _apply_extra_tools(merged: dict[str, Any], extra_body: dict[str, Any]) -> None:
+    if "tools" not in extra_body:
+        return
+    # The OpenAI SDK lets extra_body.tools replace the entire top-level function list.
+    current = merged.get("tools")
+    configured = extra_body["tools"]
+    merged["tools"] = [*current, *configured] if isinstance(current, list) and isinstance(configured, list) else configured
 
 
 def _merge_unique_list(base: object, override: object) -> object:
-    """Append list values while preserving order and removing duplicates."""
     if not isinstance(base, list) or not isinstance(override, list):
         return override
     result: list[object] = []
@@ -441,20 +386,13 @@ def _merge_chat_extra_body(
     kwargs: dict[str, Any],
     extra_body: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge configured Chat Completions fields without clobbering tools."""
     regular_extra = {key: value for key, value in extra_body.items() if key != "tools"}
     merged = dict(kwargs)
     if regular_extra:
         existing = kwargs.get("extra_body", {})
         merged["extra_body"] = _deep_merge(existing, regular_extra)
 
-    if "tools" in extra_body:
-        current_tools = kwargs.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
@@ -463,7 +401,6 @@ def _merge_responses_extra_body(
     body: dict[str, Any],
     extra_body: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge configured Responses API body fields without clobbering tools."""
     reserved = {"include", "tools"}
     regular_extra = {key: value for key, value in extra_body.items() if key not in reserved}
     merged = _deep_merge(body, regular_extra)
@@ -471,23 +408,37 @@ def _merge_responses_extra_body(
     if "include" in extra_body:
         merged["include"] = _merge_unique_list(body.get("include"), extra_body["include"])
 
-    if "tools" in extra_body:
-        current_tools = body.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
 
-class OpenAICompatProvider(LLMProvider):
-    """Provider for OpenAI-compatible Chat Completions and Responses endpoints.
+async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
+    from openai import AsyncOpenAI as StandardClient
+    from openai import AsyncStream, RequestOptions
+    from openai.types.chat import ChatCompletion
 
-    Receives a resolved ``ProviderSpec`` from the caller — no internal
-    registry lookups needed.
-    """
+    create = client.chat.completions.create
+    # Langfuse can wrap create process-wide without changing the client class or failing isinstance.
+    if type(client) is not StandardClient or type(create) is not MethodType or tracing.requested():
+        return cast(object, await create(**body))
+
+    options: RequestOptions = {"security": {"bearer_auth": True}}
+    if "extra_headers" in body:
+        options["headers"] = body.pop("extra_headers")
+    if "extra_body" in body:
+        options["extra_json"] = body.pop("extra_body")
+    if "timeout" in body:
+        options["timeout"] = body.pop("timeout")
+    stream = body.get("stream", False)
+    return await client.post(
+        "/chat/completions", body=body, options=options, cast_to=object if stream else ChatCompletion,
+        stream=stream, stream_cls=AsyncStream[object],
+    )
+
+
+class OpenAICompatProvider(LLMProvider):
+    _chat_accepts_provider_context = True
 
     def __init__(
         self,
@@ -511,6 +462,8 @@ class OpenAICompatProvider(LLMProvider):
             spec.responses.request_extra_body(extra_body)
             if spec and spec.responses is not None else dict(extra_body or {})
         )
+        experimental = _get(self._extra_body.get("reasoning"), "experimental")
+        self._persistent_requested = isinstance(experimental, dict) and "persistent" in experimental
         self._extra_query = extra_query or {}
         self._proxy = proxy or None
         self._responses = ResponsesBackend()
@@ -526,23 +479,17 @@ class OpenAICompatProvider(LLMProvider):
             name.lower() == "x-opencode-session" for name in self.extra_headers
         )
         if self._opencode_session_affinity:
-            # Calls without conversation context still need a stable routing header.
             self._default_headers["x-opencode-session"] = uuid.uuid4().hex
         self._api_key_for_client = api_key or "no-key"
         self._is_local = _is_local_endpoint(spec, effective_base)
 
-        # Lazy-init: the OpenAI client and its httpx transport are expensive
-        # to create (~700 ms on Windows). Defer until first use.
         self._client: AsyncOpenAIType | None = None
         self._client_lock = asyncio.Lock()
 
-        # Responses API circuit breaker: skip after repeated failures,
-        # probe again after _RESPONSES_PROBE_INTERVAL_S seconds.
         self._responses_failures: dict[str, int] = {}
         self._responses_tripped_at: dict[str, float] = {}
 
     def _build_client(self) -> None:
-        """Create the OpenAI client using the current module-level AsyncOpenAI."""
         import httpx
 
         timeout_s = _openai_compat_timeout_s()
@@ -555,28 +502,14 @@ class OpenAICompatProvider(LLMProvider):
                 follow_redirects=True,
             )
         elif self._is_local:
-            # Local model servers (Ollama, llama.cpp, vLLM) often close idle
-            # HTTP connections before the client-side keepalive expires. When
-            # two LLM calls happen seconds apart, the second may grab a dead
-            # pooled connection, causing a transient APIConnectionError on every first
-            # attempt. Disabling keepalive for local endpoints avoids this by
-            # opening a fresh connection for each request, which is cheap on a
-            # LAN. Cloud providers benefit from keepalive, so we leave the
-            # default pool settings for them.
-            #
-            # Also disable proxy for local endpoints: when the host has
-            # HTTP_PROXY / HTTPS_PROXY / ALL_PROXY set, httpx would try to
-            # route local traffic through the proxy, which typically cannot
-            # reach localhost or LAN addresses.
+            # Local servers such as Ollama can close idle sockets before httpx expires them,
+            # causing APIConnectionError on the first request after a pause.
             _local_limits = httpx.Limits(keepalive_expiry=0)
             http_client = httpx.AsyncClient(
                 limits=_local_limits,
                 timeout=timeout_s,
                 transport=httpx.AsyncHTTPTransport(proxy=None, limits=_local_limits),
             )
-        # else: http_client stays None → SDK creates DefaultAsyncHttpxClient
-        # which already reads proxy env vars via trust_env=True, has proper
-        # connection limits, and follows redirects.
         self._client = AsyncOpenAI(
             api_key=self._api_key_for_client,
             base_url=self._effective_base,
@@ -588,7 +521,6 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     async def _ensure_client(self) -> AsyncOpenAIType:
-        """Return the shared OpenAI client, creating it on first call."""
         if self._client is not None:
             return self._client
         async with self._client_lock:
@@ -596,10 +528,11 @@ class OpenAICompatProvider(LLMProvider):
                 return self._client
             global AsyncOpenAI
             if AsyncOpenAI is None:
-                if os.environ.get("LANGFUSE_SECRET_KEY") and importlib.util.find_spec("langfuse"):
+                trace = tracing.requested()
+                if trace and importlib.util.find_spec("langfuse"):
                     from langfuse.openai import AsyncOpenAI as _AsyncOpenAI
                 else:
-                    if os.environ.get("LANGFUSE_SECRET_KEY"):
+                    if trace:
                         logger.warning(
                             "LANGFUSE_SECRET_KEY is set but langfuse is not installed; "
                             "run `nanobot plugins enable langfuse` to enable tracing"
@@ -626,7 +559,6 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
-        """Inject cache_control markers for prompt caching."""
         cache_marker = {"type": "ephemeral"}
         new_messages = list(messages)
 
@@ -645,7 +577,9 @@ class OpenAICompatProvider(LLMProvider):
         if new_messages and new_messages[0].get("role") == "system":
             new_messages[0] = _mark(new_messages[0])
         if len(new_messages) >= 3:
-            new_messages[-2] = _mark(new_messages[-2])
+            use_result = new_messages[-1].get("role") == "tool" and not new_messages[-2].get("content")
+            index = -1 if use_result else -2
+            new_messages[index] = _mark(new_messages[index])
 
         new_tools = tools
         if tools:
@@ -655,21 +589,16 @@ class OpenAICompatProvider(LLMProvider):
         return new_messages, new_tools
 
     @staticmethod
-    def _normalize_tool_call_id(tool_call_id: Any) -> Any:
-        """Normalize to a provider-safe 9-char alphanumeric form."""
-        if not isinstance(tool_call_id, str):
-            return tool_call_id
+    def _normalize_tool_call_id(tool_call_id: str) -> str:
         if len(tool_call_id) == 9 and tool_call_id.isalnum():
             return tool_call_id
         return hashlib.sha1(tool_call_id.encode()).hexdigest()[:9]
 
     def _should_normalize_tool_call_ids(self) -> bool:
-        """Return True for providers that reject normal OpenAI tool call IDs."""
         return bool(self._spec and self._spec.name == "mistral")
 
     @staticmethod
     def _coerce_content_to_string(content: Any) -> str | None:
-        """Coerce block/list content into plain text for strict string-only APIs."""
         if content is None or isinstance(content, str):
             return content
         text = OpenAICompatProvider._extract_text_content(content)
@@ -686,29 +615,32 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         model: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Strip non-standard keys, normalize tool_call IDs."""
-        sanitized = LLMProvider._sanitize_request_messages(messages, _ALLOWED_MSG_KEYS)
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        # Gemini's OpenAI endpoint can reject a function response without a name.
+        tool_keys = _TOOL_RESULT_KEYS | {"name"} if is_gemini else _TOOL_RESULT_KEYS
+        sanitized: list[dict[str, Any]] = []
+        for msg in messages:
+            role = msg.get("role")
+            keys = tool_keys if role == "tool" else _ALLOWED_MSG_KEYS
+            clean = {k: v for k, v in msg.items() if k in keys}
+            if role == "assistant":
+                clean.setdefault("content", None)
+            sanitized.append(clean)
+
         id_map: dict[str, str] = {}
         pending_tool_ids: dict[str, deque[str]] = {}
-        is_deepseek = bool(self._spec and self._spec.name == "deepseek")
-        model_name = model or self.default_model
-        force_string_content = (
-            is_deepseek and _model_slug(model_name) not in _DEEPSEEK_MULTIMODAL_MODELS
-        )
+        force_string_content = False
+        if self._spec and self._spec.name == "deepseek":
+            metadata = self._spec.model_metadata(model or self.default_model)
+            force_string_content = metadata is None or "image" not in metadata.input_modalities
         normalize_tool_ids = self._should_normalize_tool_call_ids()
-        strip_reasoning = bool(
-            self._spec
-            and getattr(self._spec, "strip_history_reasoning_content", False)
-        )
-        if strip_reasoning:
+        if self._spec and self._spec.strip_history_reasoning_content:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        if self._spec and self._spec.name == "gemini":
+        if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
-        def map_id(value: Any) -> Any:
-            if not isinstance(value, str):
-                return value
+        def map_id(value: str) -> str:
             if not normalize_tool_ids:
                 return value
             return id_map.setdefault(value, self._normalize_tool_call_id(value))
@@ -718,15 +650,13 @@ class OpenAICompatProvider(LLMProvider):
                 base = map_id(value)
             else:
                 base = _short_tool_id()
-            if not isinstance(base, str) or not base:
-                base = _short_tool_id()
             if base not in used_ids:
                 return base
             seed = value if isinstance(value, str) and value else base
             salt = 1
             while True:
                 candidate = self._normalize_tool_call_id(f"{seed}:{idx}:{salt}")
-                if isinstance(candidate, str) and candidate not in used_ids:
+                if candidate not in used_ids:
                     return candidate
                 salt += 1
 
@@ -773,21 +703,21 @@ class OpenAICompatProvider(LLMProvider):
                 clean["tool_call_id"] = map_tool_result_id(clean["tool_call_id"])
             if (
                 force_string_content
+                and not self._contains_image_content(clean.get("content"))
                 and not (clean.get("role") == "assistant" and clean.get("tool_calls"))
             ):
                 clean["content"] = self._coerce_content_to_string(clean.get("content"))
-        return self._enforce_role_alternation(sanitized)
+        messages = self._enforce_role_alternation(sanitized)
+        if is_gemini:
+            for i, msg in enumerate(messages):
+                if msg.get("role") != "system":
+                    if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                        messages.insert(i, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
+                    break
+        return messages
 
     @staticmethod
     def _gemini_thought_signature(tool_call: dict[str, Any]) -> str | None:
-        """Return Gemini's thought signature attached to a tool call, if any.
-
-        Gemini's OpenAI-compatible endpoint returns tool calls with an
-        ``extra_content`` field: ``{"google": {"thought_signature": "..."}}``.
-        nanobot preserves it through the parse -> serialize round-trip so
-        replayed calls stay valid. Calls produced by other providers (e.g.
-        after a mid-conversation model switch) carry no signature.
-        """
         extra = tool_call.get("extra_content")
         if not isinstance(extra, dict):
             return None
@@ -802,14 +732,6 @@ class OpenAICompatProvider(LLMProvider):
     def _ensure_gemini_thought_signatures(
         self, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Keep migrated tool history wire-valid without losing tool context.
-
-        Gemini requires the first call in each function-call step to carry a
-        thought signature. Native parallel calls intentionally leave later
-        calls unsigned, so they must remain in their original order. For a
-        fully unsigned step imported from another provider, Google documents
-        ``skip_thought_signature_validator`` as a last-resort migration value.
-        """
         kept: list[dict[str, Any]] = []
         for msg in messages:
             role = msg.get("role")
@@ -832,6 +754,8 @@ class OpenAICompatProvider(LLMProvider):
                 continue
 
             clean_calls = typed_calls
+            # Gemini signs only the first parallel call. Reordering breaks validation;
+            # Google documents the skip marker for imported history without a signature.
             if self._gemini_thought_signature(typed_calls[0]) is None:
                 first = dict(typed_calls[0])
                 extra_value = first.get("extra_content")
@@ -853,28 +777,26 @@ class OpenAICompatProvider(LLMProvider):
             kept.append(msg)
         return kept
 
-    # ------------------------------------------------------------------
-    # Build kwargs
-    # ------------------------------------------------------------------
 
     def _request_model_name(self, model_name: str) -> str:
         return self._spec.request_model_name(model_name) if self._spec else model_name
+
+    def _supports_openai_reasoning_none(self, model_name: str) -> bool:
+        return (
+            self._spec is not None and self._spec.name == "openai"
+            and _model_slug(model_name) in {"gpt-6-sol", "gpt-6-luna"}
+        )
 
     @staticmethod
     def _supports_temperature(
         model_name: str,
         reasoning_effort: str | None = None,
     ) -> bool:
-        """Return True when the model accepts a temperature parameter.
-
-        Temperature is omitted for fixed-temperature Kimi K3, GPT-5, and
-        o-series models. GPT-6 requires explicit ``"none"`` effort; its
-        default enables reasoning.
-        """
-        if _model_slug(model_name) == _KIMI_K3_MODEL:
+        if _model_slug(model_name) in KIMI_K3_MODELS:
             return False
         name = model_name.lower()
         if "gpt-6" in name:
+            # GPT-6 defaults to reasoning, so omitting effort doesn't allow temperature.
             return bool(reasoning_effort and reasoning_effort.lower() == "none")
         return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
 
@@ -882,7 +804,6 @@ class OpenAICompatProvider(LLMProvider):
         self,
         provider_context: "ProviderCallContext | None",
     ) -> dict[str, str] | None:
-        """Override the instance fallback with an opaque, ASCII-safe conversation key."""
         if (
             not self._opencode_session_affinity
             or provider_context is None
@@ -906,27 +827,21 @@ class OpenAICompatProvider(LLMProvider):
         model_name = model or self.default_model
         spec = self._spec
 
-        if spec and spec.supports_prompt_caching:
-            model_name = model or self.default_model
-            if any(model_name.lower().startswith(k) for k in ("anthropic/", "claude")):
-                messages, tools = self._apply_cache_control(messages, tools)
+        messages = self._sanitize_empty_content(messages)
+        if spec and spec.supports_prompt_caching and model_name.lower().startswith(("anthropic/", "claude")):
+            messages, tools = self._apply_cache_control(messages, tools)
 
         model_name = self._request_model_name(model_name)
 
         kwargs: dict[str, Any] = {
             "model": model_name,
-            "messages": self._sanitize_messages(
-                self._sanitize_empty_content(messages),
-                model_name,
-            ),
+            "messages": self._sanitize_messages(messages, model_name),
         }
 
         if self._supports_temperature(model_name, reasoning_effort):
             kwargs["temperature"] = temperature
 
-        if (
-            spec and getattr(spec, "supports_max_completion_tokens", False)
-        ) or _requires_max_completion_tokens(model_name):
+        if (spec and spec.supports_max_completion_tokens) or _requires_max_completion_tokens(model_name):
             kwargs["max_completion_tokens"] = max(1, max_tokens)
         else:
             kwargs["max_tokens"] = max(1, max_tokens)
@@ -938,19 +853,14 @@ class OpenAICompatProvider(LLMProvider):
                     kwargs.update(overrides)
                     break
 
-        # Moonshot selects the only valid temperature from the K2.5/K2.6 thinking mode:
-        # 1.0 when enabled and 0.6 when disabled. Omitting the parameter lets the API
-        # apply the matching value for both its default and explicit thinking controls.
         if (
             spec
             and spec.name == "moonshot"
             and _model_slug(model_name) in _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS
         ):
+            # Moonshot accepts only 1.0 with thinking and 0.6 without it on K2.5/K2.6.
             kwargs.pop("temperature", None)
 
-        # Normalize reasoning_effort into a semantic form (OpenAI vocab)
-        # used for internal decisions, and a wire form actually sent out.
-        # "minimum" is accepted as a DashScope-native alias for "minimal".
         semantic_effort: str | None = None
         if isinstance(reasoning_effort, str):
             semantic_effort = reasoning_effort.lower()
@@ -959,10 +869,13 @@ class OpenAICompatProvider(LLMProvider):
 
         wire_effort = reasoning_effort
         slug = _model_slug(model_name)
-        if slug == _KIMI_K3_MODEL and semantic_effort is not None:
-            # K3 always reasons and accepts top-level low/high/max effort.
-            # Keep disabled presets on the default and normalize other legacy
-            # enabled values to "max".
+        if (
+            spec and spec.name == "xiaomi_mimo" and slug in _MIMO_V26_MODELS
+            and semantic_effort not in ("none", "minimal")
+        ):
+            kwargs.pop("temperature", None)
+        # Kimi K3 always reasons and accepts only low, high or max effort.
+        if slug in KIMI_K3_MODELS and semantic_effort is not None:
             if semantic_effort in ("none", "minimal"):
                 wire_effort = None
             else:
@@ -970,29 +883,22 @@ class OpenAICompatProvider(LLMProvider):
                     semantic_effort = "max"
                 wire_effort = semantic_effort
         if spec and spec.name == "dashscope" and semantic_effort == "minimal":
-            # DashScope accepts none/minimum/low/medium/high/xhigh; "minimal" 400s.
+            # DashScope returns HTTP 400 for OpenAI's spelling "minimal".
             wire_effort = "minimum"
         elif spec and spec.name == "deepseek" and semantic_effort == "minimal":
-            # DeepSeek's minimal alias enables low-effort thinking.
             semantic_effort = wire_effort = "low"
 
-        # Magistral and other providers where reasoning is implicit reject the
-        # reasoning_effort kwarg entirely. Strip it before the remap so we don't
-        # accidentally send "none"/"high" to a model that always reasons.
         strip_effort = False
-        if spec and getattr(spec, "implicit_reasoning_models", ()):
+        if spec and spec.implicit_reasoning_models:
             model_lower = model_name.lower()
             strip_effort = any(
                 pat in model_lower for pat in spec.implicit_reasoning_models
             )
 
-        # Some providers accept a constrained reasoning_effort vocabulary
-        # (Mistral: only "high"/"none"). Remap from OpenAI vocab to the
-        # provider's accepted set; an empty mapped value means "omit".
         if (
             not strip_effort
             and spec
-            and getattr(spec, "reasoning_effort_remap", ())
+            and spec.reasoning_effort_remap
             and isinstance(semantic_effort, str)
         ):
             remap = dict(spec.reasoning_effort_remap)
@@ -1001,16 +907,11 @@ class OpenAICompatProvider(LLMProvider):
                 wire_effort = mapped or None
                 semantic_effort = mapped or "none"
 
-        if strip_effort:
-            wire_effort = None
-        elif wire_effort and (
-            semantic_effort != "none"
-            or (spec and spec.name == "openai" and slug in {"gpt-6-sol", "gpt-6-luna"})
+        if not strip_effort and wire_effort and (
+            semantic_effort != "none" or self._supports_openai_reasoning_none(model_name)
         ):
             kwargs["reasoning_effort"] = wire_effort
 
-        # Only send thinking controls when reasoning_effort is explicit so
-        # omitting the config preserves each provider's default.
         if reasoning_effort is not None:
             thinking_enabled = semantic_effort not in ("none", "minimal")
             for thinking_style in _thinking_styles_for(spec, model_name):
@@ -1019,21 +920,16 @@ class OpenAICompatProvider(LLMProvider):
                 extra = _thinking_extra_body(thinking_style, thinking_enabled)
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
-            gateway_style = getattr(spec, "gateway_reasoning_style", "") if spec else ""
             if (
-                gateway_style
+                spec and spec.gateway_reasoning_style
                 and _model_thinking_style(model_name)
                 and (thinking_enabled or slug not in _KIMI_ALWAYS_THINKING_MODELS)
             ):
-                extra = _gateway_reasoning_extra_body(gateway_style, semantic_effort)
+                extra = _gateway_reasoning_extra_body(spec.gateway_reasoning_style, semantic_effort)
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
 
-            # Moonshot rejects requests that carry both 'reasoning_effort'
-            # and the native 'thinking' param.  We already expressed the
-            # user's intent via the provider-native shape, so drop the
-            # redundant wire-level kwarg.  Only kimi models need this —
-            # Xiaomi's API accepts both params.
+            # Moonshot rejects requests with both thinking and reasoning_effort.
             if slug in _KIMI_THINKING_MODELS:
                 kwargs.pop("reasoning_effort", None)
 
@@ -1041,10 +937,6 @@ class OpenAICompatProvider(LLMProvider):
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice or "auto"
 
-        # Backfill reasoning_content="" on assistants missing it: DeepSeek
-        # thinking mode rejects history otherwise (#3554, #3584); "" reads
-        # as "no thinking that turn". DeepSeek Flash/V4/reasoner reason natively,
-        # so backfill even without explicit reasoning_effort.
         explicit_thinking = (
             reasoning_effort is not None
             and semantic_effort not in ("none", "minimal")
@@ -1062,14 +954,13 @@ class OpenAICompatProvider(LLMProvider):
                 or any(t in model_name.lower() for t in ("deepseek-v4", "deepseek-reasoner"))
             )
         )
+        # DeepSeek thinking mode rejects assistant history missing reasoning_content;
+        # an empty string means the turn had no reasoning (#3554, #3584).
         if explicit_thinking or implicit_deepseek_thinking:
             for msg in kwargs["messages"]:
                 if msg.get("role") == "assistant" and "reasoning_content" not in msg:
                     msg["reasoning_content"] = ""
 
-        # Merge user-configured extra_body last so ordinary fields can override
-        # provider defaults. Keep configured tools at the top level: the SDK
-        # otherwise lets extra_body.tools replace nanobot's generated functions.
         if self._extra_body:
             kwargs = _merge_chat_extra_body(kwargs, self._extra_body)
         if extra_headers:
@@ -1082,8 +973,10 @@ class OpenAICompatProvider(LLMProvider):
         model: str | None,
         reasoning_effort: str | None,
     ) -> bool:
-        """Choose Responses for providers/models that explicitly support it."""
         api = self._model_api_capabilities(model, reasoning_effort)
+        if self._persistent_requested:
+            self._validate_persistent_request(model, reasoning_effort, api)
+            return True
         if self._hosted_web_search_enabled() and "responses" in api.supported_apis:
             return True
         if api.preferred_api != "responses":
@@ -1092,10 +985,36 @@ class OpenAICompatProvider(LLMProvider):
             return True
         return self._responses_circuit_allows_probe(model, reasoning_effort)
 
+    def _validate_persistent_request(
+        self, model: str | None, reasoning_effort: str | None, api: ModelAPICapabilities,
+    ) -> None:
+        # OPENAI_BASE_URL can change the SDK's destination even without a configured endpoint.
+        base = str(self._client.base_url) if self._client else self._effective_base
+        if (
+            not self._spec or self._spec.name != "openai"
+            or (base or "https://api.openai.com/v1").rstrip("/") != "https://api.openai.com/v1"
+            or api.preferred_api != "responses"
+        ):
+            raise ValueError("Persistent reasoning requires direct OpenAI Responses.")
+        name = self._request_model_name(model or self.default_model)
+        metadata = self._spec.wire_model_metadata(name)
+        if not metadata or not metadata.supports_persistent_reasoning:
+            raise ValueError(f"Model {name!r} does not support persistent reasoning.")
+        if self._extra_body.get("model", name) != name:
+            raise ValueError("Persistent reasoning does not allow a model override in extraBody.")
+        reasoning = self._extra_body["reasoning"]
+        if _get(reasoning["experimental"]["persistent"], "deadline") != "24h":
+            raise ValueError('Persistent reasoning requires deadline "24h".')
+        if reasoning_effort is not None or "effort" in reasoning or "reasoning_effort" in self._extra_body:
+            raise ValueError("Leave reasoning effort unset when using persistent reasoning.")
+        if "extra_body" in self._extra_body:
+            raise ValueError("Put persistent request fields directly in extraBody, not in a nested extra_body.")
+        if self._extra_body.get("background", False) is not False:
+            raise ValueError("Persistent reasoning runs in the foreground; omit background or set it to false.")
+
     def _model_api_capabilities(
         self, model: str | None = None, reasoning_effort: str | None = None,
     ) -> ModelAPICapabilities:
-        """Apply a preset's declaration before the provider's curated defaults."""
         if self._preset_model_api is not None:
             return self._preset_model_api
         if self._spec is None:
@@ -1109,7 +1028,9 @@ class OpenAICompatProvider(LLMProvider):
         self, model: str | None = None, reasoning_effort: str | None = None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
-        return "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        return (
+            self._persistent_requested or "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        )
 
     def _hosted_web_search_enabled(self) -> bool:
         return hosted_web_search_enabled(self._extra_body)
@@ -1142,7 +1063,6 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
-        """Enable server compaction only on direct OpenAI Responses endpoints."""
         capabilities = self._responses_capabilities()
         if (
             not self._responses.native_compaction_available
@@ -1167,14 +1087,12 @@ class OpenAICompatProvider(LLMProvider):
         model: str | None,
         reasoning_effort: str | None,
     ) -> bool:
-        """Return False when the Responses API circuit breaker is open."""
         key = _responses_circuit_key(model, self.default_model, reasoning_effort)
         failures = self._responses_failures.get(key, 0)
         if failures >= _RESPONSES_FAILURE_THRESHOLD:
             tripped = self._responses_tripped_at.get(key, 0.0)
             if (time.monotonic() - tripped) < _RESPONSES_PROBE_INTERVAL_S:
                 return False
-            # Half-open: allow one probe attempt
         return True
 
     def _record_responses_failure(self, model: str | None, reasoning_effort: str | None) -> None:
@@ -1195,32 +1113,8 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _should_fallback_from_responses_error(e: Exception) -> bool:
-        """Fallback only for likely Responses API compatibility errors."""
-        response = getattr(e, "response", None)
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-        if status_code not in {400, 404, 422}:
-            return False
-
-        body = (
-            getattr(e, "body", None)
-            or getattr(e, "doc", None)
-            or getattr(response, "text", None)
-        )
-        body_text = str(body).lower() if body is not None else ""
-        compatibility_markers = (
-            "responses",
-            "response api",
-            "max_output_tokens",
-            "instructions",
-            "previous_response",
-            "unsupported",
-            "not supported",
-            "unknown parameter",
-            "unrecognized request argument",
-        )
-        return any(marker in body_text for marker in compatibility_markers)
+        status, body = response_error_details(e)
+        return is_unsupported_feature_error(status, body, RESPONSES_FEATURES)
 
     def _build_responses_body(
         self,
@@ -1233,7 +1127,6 @@ class OpenAICompatProvider(LLMProvider):
         tool_choice: str | dict[str, Any] | None,
         provider_context: ProviderCallContext | None = None,
     ) -> dict[str, Any]:
-        """Build a Responses API body for direct OpenAI requests."""
         model_name = model or self.default_model
         model_name = self._request_model_name(model_name)
         sanitized_messages = self._sanitize_messages(
@@ -1252,13 +1145,17 @@ class OpenAICompatProvider(LLMProvider):
                     model_name,
                 )
             )
-        supports_reasoning_none = bool(
-            self._spec and (
-                self._spec.name in {"deepseek", "xiaomi_mimo"}
-                or (self._spec.name == "openai"
-                    and _model_slug(model_name) in {"gpt-6-sol", "gpt-6-luna"})
-            )
+        supports_reasoning_none = self._supports_openai_reasoning_none(model_name) or (
+            self._spec is not None and self._spec.name in {"deepseek", "xiaomi_mimo"}
         )
+        if (
+            self._spec and self._spec.name == "minimax"
+            and model_name.lower() in MINIMAX_EFFORT_MODELS
+            and reasoning_effort
+        ):
+            reasoning_effort = dict(self._spec.reasoning_effort_remap).get(
+                reasoning_effort.lower(), reasoning_effort,
+            )
         capabilities = self._responses_capabilities()
         preserve_reasoning = (
             capabilities is not None and capabilities.reasoning_replay == "plaintext"
@@ -1273,7 +1170,7 @@ class OpenAICompatProvider(LLMProvider):
         if self.supports_native_compaction(model_name):
             self._responses.add_compaction(
                 body, provider_context.context_window_tokens if provider_context else None,
-                max_tokens,
+                (provider_context.output_reserve if provider_context else None) or max_tokens,
             )
 
         supports_temperature = self._supports_temperature(model_name, reasoning_effort)
@@ -1292,9 +1189,18 @@ class OpenAICompatProvider(LLMProvider):
         if prepared.replayed and "gpt-5.6" in model_name.lower():
             body.setdefault("reasoning", {})["context"] = "all_turns"
 
-        extra_body = getattr(self, "_extra_body", {})
-        if extra_body:
-            body = _merge_responses_extra_body(body, extra_body)
+        if self._extra_body:
+            body = _merge_responses_extra_body(body, self._extra_body)
+
+        if self._persistent_requested:
+            configured = body.get("tools", [])
+            if not isinstance(configured, list):
+                raise ValueError("Persistent reasoning requires tools to be a list.")
+            body["tools"] = [
+                tool for tool in cast(list[object], configured)
+                if _get(tool, "type") != "clock" and not _is_named_function_tool(tool, "clock")
+            ]
+            body["tools"].append({"type": "clock"})
 
         if self._hosted_web_search_enabled():
             configured_tools = body.get("tools")
@@ -1321,9 +1227,6 @@ class OpenAICompatProvider(LLMProvider):
 
         return body
 
-    # ------------------------------------------------------------------
-    # Response parsing
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _maybe_mapping(value: object) -> dict[str, Any] | None:
@@ -1347,8 +1250,6 @@ class OpenAICompatProvider(LLMProvider):
             for item in cast(list[object], value):
                 item_map = cls._maybe_mapping(item)
                 if item_map:
-                    # Skip Mistral-style {"type":"thinking","thinking":[...]}
-                    # blocks: their text belongs in reasoning_content.
                     if item_map.get("type") == "thinking":
                         continue
                     text = item_map.get("text")
@@ -1366,14 +1267,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @classmethod
     def _extract_thinking_content(cls, value: object) -> str | None:
-        """Extract reasoning text from Mistral-style thinking blocks.
-
-        Mistral returns content as a list mixing
-        ``{"type":"thinking","thinking":[{"type":"text","text":...}]}`` and
-        ``{"type":"text","text":...}``. The thinking text belongs in
-        ``reasoning_content`` so the agent can surface it as a reasoning
-        trace rather than as the assistant's reply.
-        """
         if not isinstance(value, list):
             return None
         parts: list[str] = []
@@ -1391,13 +1284,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @classmethod
     def _extract_usage(cls, response: Any) -> LLMUsage | None:
-        """Extract token usage from an OpenAI-compatible response.
-
-        Handles both dict-based (raw JSON) and object-based (SDK Pydantic)
-        responses. Provider-specific cache fields are normalized once at
-        this Chat Completions wire boundary.
-        """
-        # --- resolve usage object ---
         usage_obj = None
         response_map = cls._maybe_mapping(response)
         if response_map is not None:
@@ -1418,13 +1304,10 @@ class OpenAICompatProvider(LLMProvider):
         wire_total = cls._get_nested_int(usage_obj, ("total_tokens",))
 
         cache_read: int | None = None
-        # --- cached_tokens (normalised across Chat-compatible providers) ---
-        # Try nested paths first (dict), fall back to attribute (SDK object).
-        # Priority order ensures the most specific field wins.
         for path in (
-            ("prompt_tokens_details", "cached_tokens"),  # OpenAI/Zhipu/MiniMax/Qwen/Mistral/xAI
-            ("cached_tokens",),                          # StepFun/Moonshot (top-level)
-            ("prompt_cache_hit_tokens",),                # DeepSeek/SiliconFlow
+            ("prompt_tokens_details", "cached_tokens"),
+            ("cached_tokens",),
+            ("prompt_cache_hit_tokens",),
         ):
             cached = cls._get_nested_int(usage_map, path)
             if cached is None and usage_obj:
@@ -1437,6 +1320,8 @@ class OpenAICompatProvider(LLMProvider):
             usage_obj,
             ("prompt_tokens_details", "cache_write_tokens"),
         )
+        if (cache_read or 0) + (cache_write or 0) > input_tokens:
+            cache_read = cache_write = None
 
         return LLMUsage.reported(
             input_tokens=input_tokens,
@@ -1448,11 +1333,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _get_nested_int(obj: object, path: tuple[str, ...]) -> int | None:
-        """Return a present usage count while preserving explicit zero.
-
-        Supports both dict-key access and attribute access so it works
-        uniformly with raw JSON dicts **and** SDK Pydantic models.
-        """
         current: object = obj
         for segment in path:
             if current is None:
@@ -1467,6 +1347,22 @@ class OpenAICompatProvider(LLMProvider):
             return int(cast(Any, current))
         except (TypeError, ValueError):
             return None
+
+    def _chat_interruption(
+        self, reason: str, usage: LLMUsage | None, *, streamed_output: bool = False,
+    ) -> LLMResponse | None:
+        if not (self._spec and self._spec.name == "deepseek") or reason not in {
+            "insufficient_system_resource", "aborted",
+        }:
+            return None
+        overloaded = reason == "insufficient_system_resource"
+        return LLMResponse(
+            content=f"DeepSeek generation was interrupted ({reason}).",
+            finish_reason="error", usage=usage, error_code=reason,
+            error_kind="overloaded" if overloaded else "server_error",
+            error_should_retry=overloaded and not streamed_output,
+            preserve_provider_state_on_error=True,
+        )
 
     def _parse(self, response: Any) -> LLMResponse:
         if isinstance(response, str):
@@ -1503,19 +1399,20 @@ class OpenAICompatProvider(LLMProvider):
         msg0 = self._maybe_mapping(choice0.get("message")) or {}
         content = self._extract_text_content(msg0.get("content"))
         finish_reason = str(choice0.get("finish_reason") or "stop")
+        usage = self._extract_usage(response_map)
+        if interrupted := self._chat_interruption(finish_reason, usage):
+            return interrupted
 
+        refusal = self._extract_text_content(msg0.get("refusal"))
+        if refusal:
+            content = (content or "") + refusal
         raw_tool_calls: list[object] = []
-        # StepFun: fallback to reasoning field when content is empty
         if not content and msg0.get("reasoning") and self._spec and self._spec.reasoning_as_content:
             content = self._extract_text_content(msg0.get("reasoning"))
         reasoning_content = msg0.get("reasoning_content")
         if reasoning_content is None and msg0.get("reasoning"):
             reasoning_content = self._extract_text_content(msg0.get("reasoning"))
-        # Mistral reasoning models return thinking text inside the content
-        # array; lift it into reasoning_content so the runner records it
-        # under the reasoning trace.
-        spec = getattr(self, "_spec", None)
-        if reasoning_content is None and getattr(spec, "extract_thinking_blocks", False):
+        if reasoning_content is None and self._spec is not None and self._spec.extract_thinking_blocks:
             reasoning_content = self._extract_thinking_content(msg0.get("content"))
         for ch in choices:
             ch_map = self._maybe_mapping(ch) or {}
@@ -1532,8 +1429,6 @@ class OpenAICompatProvider(LLMProvider):
             if reasoning_content is None:
                 reasoning_content = m.get("reasoning_content")
 
-        # Deduplicate tool call IDs (same pattern as streaming path)
-        # Some providers reuse the same ID for parallel tool calls.
         _seen_tc_ids: set[str] = set()
         parsed_tool_calls: list[ToolCallRequest] = []
         for tc in raw_tool_calls:
@@ -1553,192 +1448,14 @@ class OpenAICompatProvider(LLMProvider):
                 provider_specific_fields=prov,
                 function_provider_specific_fields=fn_prov,
             ))
-        if not parsed_tool_calls:
-            content, parsed_tool_calls = _extract_text_tool_calls(content)
 
         return LLMResponse(
             content=content,
             tool_calls=parsed_tool_calls,
-            finish_reason=finish_reason,
-            usage=self._extract_usage(response_map),
+            finish_reason="refusal" if refusal else finish_reason,
+            usage=usage,
             reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
         )
-
-    @classmethod
-    def _parse_chunks(cls, chunks: list[Any]) -> LLMResponse:
-        content_parts: list[str] = []
-        reasoning_parts: list[str] = []
-        tc_bufs: dict[int, dict[str, Any]] = {}
-        finish_reason = "stop"
-        usage: LLMUsage | None = None
-
-        def _accum_tc(tc: Any, idx_hint: int) -> None:
-            """Accumulate one streaming tool-call delta into *tc_bufs*."""
-            tc_index: int = _get(tc, "index") if _get(tc, "index") is not None else idx_hint
-            buf = tc_bufs.setdefault(tc_index, {
-                "id": "", "name": "", "arguments": "",
-                "extra_content": None, "prov": None, "fn_prov": None,
-            })
-            tc_id = _get(tc, "id")
-            if tc_id:
-                buf["id"] = str(tc_id)
-            fn = _get(tc, "function")
-            if fn is not None:
-                fn_name = _get(fn, "name")
-                if fn_name:
-                    buf["name"] = str(fn_name)
-                fn_args = _get(fn, "arguments")
-                if fn_args:
-                    buf["arguments"] += str(fn_args)
-            ec, prov, fn_prov = _extract_tc_extras(tc)
-            if ec:
-                buf["extra_content"] = ec
-            if prov:
-                buf["prov"] = prov
-            if fn_prov:
-                buf["fn_prov"] = fn_prov
-
-        def _accum_legacy_function_call(function_call: Any) -> None:
-            """Accumulate legacy ``delta.function_call`` streaming chunks."""
-            if not function_call:
-                return
-            buf = tc_bufs.setdefault(0, {
-                "id": "", "name": "", "arguments": "",
-                "extra_content": None, "prov": None, "fn_prov": None,
-            })
-            fn_name = _get(function_call, "name")
-            if fn_name:
-                buf["name"] = str(fn_name)
-            fn_args = _get(function_call, "arguments")
-            if fn_args:
-                buf["arguments"] += str(fn_args)
-
-        for chunk in chunks:
-            if isinstance(chunk, str):
-                content_parts.append(chunk)
-                continue
-
-            chunk_map = cls._maybe_mapping(chunk)
-            if chunk_map is None:
-                raise TypeError(f"Unsupported chat chunk type: {type(chunk).__name__}")
-            choices = cast(
-                list[object],
-                chunk_map.get("choices") or [],
-            )
-            if not choices:
-                usage = cls._extract_usage(chunk_map) or usage
-                text = cls._extract_text_content(
-                    chunk_map.get("content") or chunk_map.get("output_text")
-                )
-                if text:
-                    content_parts.append(text)
-                continue
-            choice = cls._maybe_mapping(choices[0]) or {}
-            if choice.get("finish_reason"):
-                finish_reason = str(choice["finish_reason"])
-            delta = cls._maybe_mapping(choice.get("delta")) or {}
-            raw_delta_content = delta.get("content")
-            text = cls._extract_text_content(raw_delta_content)
-            if text:
-                content_parts.append(text)
-            text = cls._extract_text_content(delta.get("reasoning_content"))
-            if not text:
-                text = cls._extract_text_content(delta.get("reasoning"))
-            if not text:
-                # Mistral streams thinking inside the content array as
-                # {"type":"thinking", thinking:[{"type":"text", ...}]}.
-                text = cls._extract_thinking_content(raw_delta_content)
-            if text:
-                reasoning_parts.append(text)
-            for idx, tc in enumerate(
-                cast(
-                    Iterable[object],
-                    delta.get("tool_calls") or [],
-                )
-            ):
-                _accum_tc(tc, idx)
-            _accum_legacy_function_call(delta.get("function_call"))
-            usage = cls._extract_usage(chunk_map) or usage
-
-        # Some providers (e.g. Zhipu/GLM) reuse the same tool_call id for
-        # parallel tool calls in streaming mode. Deduplicate before building
-        # the response so downstream tool messages don't collide.
-        _seen_tc_ids: set[str] = set()
-        for b in tc_bufs.values():
-            if not b["id"] or b["id"] in _seen_tc_ids:
-                b["id"] = _short_tool_id()
-            _seen_tc_ids.add(b["id"])
-
-        content = "".join(content_parts) or None
-        tool_calls = [
-            ToolCallRequest(
-                id=b["id"] or _short_tool_id(),
-                name=b["name"],
-                arguments=parse_tool_arguments(b["arguments"]),
-                extra_content=b.get("extra_content"),
-                provider_specific_fields=b.get("prov"),
-                function_provider_specific_fields=b.get("fn_prov"),
-            )
-            for b in tc_bufs.values()
-        ]
-        if not tool_calls:
-            content, tool_calls = _extract_text_tool_calls(content)
-
-        return LLMResponse(
-            content=content,
-            tool_calls=tool_calls,
-            finish_reason=finish_reason,
-            usage=usage,
-            reasoning_content="".join(reasoning_parts) or None,
-        )
-
-    @classmethod
-    def _extract_error_metadata(cls, e: Exception) -> dict[str, Any]:
-        response = getattr(e, "response", None)
-        headers = getattr(response, "headers", None)
-        payload = (
-            getattr(e, "body", None)
-            or getattr(e, "doc", None)
-            or getattr(response, "text", None)
-        )
-        if payload is None and response is not None:
-            response_json = getattr(response, "json", None)
-            if callable(response_json):
-                try:
-                    payload = response_json()
-                except Exception:
-                    payload = None
-        error_type, error_code = LLMProvider._extract_error_type_code(payload)
-
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-
-        should_retry: bool | None = None
-        if headers is not None:
-            raw = headers.get("x-should-retry")
-            if isinstance(raw, str):
-                lowered = raw.strip().lower()
-                if lowered == "true":
-                    should_retry = True
-                elif lowered == "false":
-                    should_retry = False
-
-        error_kind: str | None = None
-        error_name = e.__class__.__name__.lower()
-        if "timeout" in error_name:
-            error_kind = "timeout"
-        elif "connection" in error_name:
-            error_kind = "connection"
-
-        return {
-            "error_status_code": int(status_code) if status_code is not None else None,
-            "error_kind": error_kind,
-            "error_type": error_type,
-            "error_code": error_code,
-            "error_retry_after_s": cls._extract_retry_after_from_headers(headers),
-            "error_should_retry": should_retry,
-        }
 
     @staticmethod
     def _handle_error(
@@ -1763,42 +1480,52 @@ class OpenAICompatProvider(LLMProvider):
                 "can reach your local Ollama/vLLM service instead of routing localhost through the remote host."
             )
 
-        response = getattr(e, "response", None)
-        retry_after = LLMProvider._extract_retry_after_from_headers(getattr(response, "headers", None))
-        if retry_after is None:
-            retry_after = LLMProvider._extract_retry_after(msg)
-        return LLMResponse(
-            content=msg,
-            finish_reason="error",
-            retry_after=retry_after,
-            **OpenAICompatProvider._extract_error_metadata(e),
+        return OpenAICompatProvider._sdk_error_response(
+            e, msg, OpenAICompatProvider._sdk_error_payload(e), header_delay_only=True,
         )
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
-    async def chat_with_context(
+    async def _try_responses(
         self,
+        client: AsyncOpenAIType,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        model: str | None,
+        max_tokens: int,
+        temperature: float,
+        reasoning_effort: str | None,
+        tool_choice: str | dict[str, Any] | None,
+        provider_context: ProviderCallContext | None,
+        affinity: dict[str, str] | None,
         *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
-            provider_context=provider_context,
-        )
+        stream: bool,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> LLMResponse | None:
+        if not self._should_use_responses_api(model, reasoning_effort):
+            return None
+        try:
+            body = self._build_responses_body(
+                messages, tools, model, max_tokens, temperature, reasoning_effort, tool_choice, provider_context,
+            )
+            if stream:
+                body["stream"] = True
+            result = await self._responses.sdk_request(
+                client, body, provider=self._responses_state_provider(), extra_headers=affinity,
+                timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
+                on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+            )
+        except Exception as exc:
+            if self._responses_is_required(model, reasoning_effort):
+                raise
+            if not self._should_fallback_from_responses_error(exc):
+                raise
+            self._record_responses_failure(model, reasoning_effort)
+            return None
+        self._record_responses_success(model, reasoning_effort)
+        return result
 
     async def chat(
         self,
@@ -1814,25 +1541,12 @@ class OpenAICompatProvider(LLMProvider):
         client = await self._ensure_client()
         affinity = self._opencode_affinity_headers(provider_context)
         try:
-            if self._should_use_responses_api(model, reasoning_effort):
-                try:
-                    body = self._build_responses_body(
-                        messages, tools, model, max_tokens, temperature,
-                        reasoning_effort, tool_choice,
-                        provider_context,
-                    )
-                    result = await self._responses.sdk_request(
-                        client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity,
-                    )
-                    self._record_responses_success(model, reasoning_effort)
-                    return result
-                except Exception as responses_error:
-                    if self._responses_is_required(model, reasoning_effort):
-                        raise
-                    if not self._should_fallback_from_responses_error(responses_error):
-                        raise
-                    self._record_responses_failure(model, reasoning_effort)
+            result = await self._try_responses(
+                client, messages, tools, model, max_tokens, temperature, reasoning_effort,
+                tool_choice, provider_context, affinity, stream=False,
+            )
+            if result is not None:
+                return result
 
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
@@ -1842,11 +1556,14 @@ class OpenAICompatProvider(LLMProvider):
             kwargs = await prepare_inline_images(kwargs)
             chat_raw = cast(
                 Any,
-                await client.chat.completions.create(**kwargs),
+                await _chat_completion(client, **kwargs),
             )
             return self._parse(chat_raw)
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     async def chat_stream(
         self,
@@ -1866,27 +1583,15 @@ class OpenAICompatProvider(LLMProvider):
         idle_timeout_s = resolve_stream_idle_timeout_s()
         affinity = self._opencode_affinity_headers(provider_context)
         try:
-            if self._should_use_responses_api(model, reasoning_effort):
-                try:
-                    body = self._build_responses_body(
-                        messages, tools, model, max_tokens, temperature,
-                        reasoning_effort, tool_choice,
-                        provider_context,
-                    )
-                    body["stream"] = True
-                    result = await self._responses.sdk_request(
-                        client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity, on_content_delta=on_content_delta,
-                        on_thinking_delta=on_thinking_delta, on_tool_call_delta=on_tool_call_delta,
-                    )
-                    self._record_responses_success(model, reasoning_effort)
-                    return result
-                except Exception as responses_error:
-                    if self._responses_is_required(model, reasoning_effort):
-                        raise
-                    if not self._should_fallback_from_responses_error(responses_error):
-                        raise
-                    self._record_responses_failure(model, reasoning_effort)
+            result = await self._try_responses(
+                client, messages, tools, model, max_tokens, temperature, reasoning_effort,
+                tool_choice, provider_context, affinity, stream=True,
+                on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+            )
+            if result is not None:
+                return result
 
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
@@ -1895,89 +1600,248 @@ class OpenAICompatProvider(LLMProvider):
             )
             kwargs = await prepare_inline_images(kwargs)
             if self._spec and self._spec.name == "zhipu" and tools and on_tool_call_delta:
-                # Z.AI/GLM keeps streaming tool-call arguments behind an
-                # explicit provider flag.  Pass it through the OpenAI SDK's
-                # extra_body escape hatch so the usual delta.tool_calls path
-                # can surface live file-edit progress.
+                # GLM withholds argument deltas by default, even with stream=True.
                 kwargs.setdefault("extra_body", {})["tool_stream"] = True
             kwargs["stream"] = True
             kwargs["timeout"] = idle_timeout_s
             kwargs["stream_options"] = {"include_usage": True}
             chat_stream = cast(
                 Any,
-                await client.chat.completions.create(**kwargs),
+                await _chat_completion(client, **kwargs),
             )
-            chunks: list[Any] = []
-            completed = False
-            stream_iter: AsyncIterator[Any] = chat_stream.__aiter__()
-            while True:
-                try:
-                    chunk: Any = await asyncio.wait_for(
-                        stream_iter.__anext__(),
-                        timeout=idle_timeout_s,
-                    )
-                except StopAsyncIteration:
-                    break
-                chunks.append(chunk)
-                if chunk.choices:
-                    completed |= bool(chunk.choices[0].finish_reason)
-                    delta_obj = chunk.choices[0].delta
-                    raw_delta_content = getattr(delta_obj, "content", None)
-                    if on_content_delta:
-                        # Mistral streams content as a list of {"type":"thinking",
-                        # ...} + {"type":"text",...} blocks. Extract just the
-                        # text portion before invoking the callback so callers
-                        # never see non-string content.
-                        text = self._extract_text_content(raw_delta_content)
-                        if text:
-                            await on_content_delta(text)
-                    if on_thinking_delta:
-                        reasoning = getattr(delta_obj, "reasoning_content", None) or getattr(
-                            delta_obj, "reasoning", None,
+            async with _managed_chat_stream(chat_stream) as stream:
+                accumulator = self._ChatStreamAccumulator(type(self))
+                parse_error: Exception | None = None
+                completed = False
+                stream_iter: AsyncIterator[Any] = stream.__aiter__()
+                while True:
+                    try:
+                        chunk: Any = await asyncio.wait_for(
+                            stream_iter.__anext__(),
+                            timeout=idle_timeout_s,
                         )
-                        r_text = self._extract_text_content(reasoning)
-                        if not r_text:
-                            # Mistral keeps the thinking trace inside the
-                            # content array rather than a separate field.
-                            r_text = self._extract_thinking_content(raw_delta_content)
-                        if r_text:
-                            await on_thinking_delta(r_text)
-                    if on_tool_call_delta:
-                        for idx, tool_delta in enumerate(
-                            getattr(delta_obj, "tool_calls", None) or []
-                        ):
-                            fn = _get(tool_delta, "function")
-                            tool_index = _get(tool_delta, "index")
-                            await on_tool_call_delta({
-                                "index": tool_index if tool_index is not None else idx,
-                                "call_id": str(_get(tool_delta, "id") or ""),
-                                "name": str(_get(fn, "name") or "") if fn is not None else "",
-                                "arguments_delta": (
-                                    str(_get(fn, "arguments") or "") if fn is not None else ""
-                                ),
-                            })
-                        function_call = getattr(delta_obj, "function_call", None)
-                        if function_call:
-                            await on_tool_call_delta({
-                                "index": 0,
-                                "call_id": "",
-                                "name": str(_get(function_call, "name") or ""),
-                                "arguments_delta": str(_get(function_call, "arguments") or ""),
-                            })
-            if not completed:
-                raise ConnectionError("Model stream ended before a finish reason was received")
-            return self._parse_chunks(chunks)
+                    except StopAsyncIteration:
+                        break
+                    indexed_calls = None
+                    if choices := _get(chunk, "choices"):
+                        completed |= bool(_get(choices[0], "finish_reason"))
+                        delta_obj = _get(choices[0], "delta")
+                        raw_delta_content = _get(delta_obj, "content")
+                        if on_thinking_delta:
+                            reasoning = _get(delta_obj, "reasoning_content") or _get(delta_obj, "reasoning")
+                            r_text = self._extract_text_content(reasoning)
+                            if not r_text:
+                                r_text = self._extract_thinking_content(raw_delta_content)
+                            if r_text:
+                                await _emit_chat_delta(on_thinking_delta, r_text)
+                        if on_content_delta:
+                            text = self._extract_text_content(raw_delta_content)
+                            if text:
+                                await _emit_chat_delta(on_content_delta, text)
+                            if refusal := self._extract_text_content(_get(delta_obj, "refusal")):
+                                await _emit_chat_delta(on_content_delta, refusal)
+                        if on_tool_call_delta:
+                            indexed_calls = accumulator.indexed_calls(_get(delta_obj, "tool_calls") or [])
+                            for tool_index, tool_delta in indexed_calls:
+                                fn = _get(tool_delta, "function")
+                                await _emit_chat_delta(on_tool_call_delta, {
+                                    "index": tool_index,
+                                    "call_id": str(_get(tool_delta, "id") or ""),
+                                    "name": str(_get(fn, "name") or "") if fn is not None else "",
+                                    "arguments_delta": (
+                                        str(_get(fn, "arguments") or "") if fn is not None else ""
+                                    ),
+                                })
+                            function_call = _get(delta_obj, "function_call")
+                            if function_call:
+                                await _emit_chat_delta(on_tool_call_delta, {
+                                    "index": 0,
+                                    "call_id": "",
+                                    "name": str(_get(function_call, "name") or ""),
+                                    "arguments_delta": str(_get(function_call, "arguments") or ""),
+                                })
+                    if parse_error is None:
+                        try:
+                            accumulator.add(chunk, indexed_calls)
+                        except Exception as e:
+                            parse_error = e.with_traceback(None)
+                if not completed:
+                    raise ConnectionError("Model stream ended before a finish reason was received")
+                if parse_error is not None:
+                    raise parse_error
+                result = accumulator.finish()
+                # The shared retry guard tracks text, but reasoning and tool deltas can also be visible.
+                return self._chat_interruption(
+                    result.finish_reason, result.usage,
+                    streamed_output=bool(result.content or result.reasoning_content or result.tool_calls),
+                ) or result
+        except _ChatStreamCallbackError as e:
+            response = self._handle_error(e.error, spec=self._spec, api_base=self.api_base)
+            response.error_kind = "callback"
+            response.error_should_retry = False
+            return response
+        except _ChatStreamCloseError as e:
+            return LLMResponse(
+                content=f"Error closing LLM stream: {e}",
+                finish_reason="error",
+                error_kind="cleanup",
+                error_should_retry=False,
+            )
         except asyncio.TimeoutError:
+            stalled_s = _PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else idle_timeout_s
             return LLMResponse(
                 content=(
                     f"Error calling LLM: stream stalled for more than "
-                    f"{idle_timeout_s:g} seconds"
+                    f"{stalled_s:g} seconds"
                 ),
                 finish_reason="error",
                 error_kind="timeout",
+                error_should_retry=False if self._persistent_requested else None,
             )
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     def get_default_model(self) -> str:
         return self.default_model
+
+
+    class _ChatStreamAccumulator:
+        def __init__(self, parser: type[OpenAICompatProvider]) -> None:
+            self._parser = parser
+            self._content_parts: list[str] = []
+            self._reasoning_parts: list[str] = []
+            self._tool_calls: dict[int, dict[str, Any]] = {}
+            self._ids: dict[int, str] = {}
+            self._last_index = 0
+            self._finish_reason = "stop"
+            self._usage: LLMUsage | None = None
+
+        def _tool_call(self, index: int) -> dict[str, Any]:
+            return self._tool_calls.setdefault(index, {
+                "id": "", "name": "", "arguments": "",
+                "extra_content": None, "prov": None, "fn_prov": None,
+            })
+
+        def indexed_calls(self, calls: list[object]) -> list[tuple[int, object]]:
+            taken = {i for tc in calls if isinstance(i := _get(tc, "index"), int)}
+            resolved: list[tuple[int, object]] = []
+            for pos, tc in enumerate(calls):
+                index = _get(tc, "index")
+                call_id = _get(tc, "id")
+                if index is None:
+                    index = pos if len(calls) > 1 else self._last_index
+                    if call_id and self._ids.get(index) != call_id:
+                        index = next((i for i, value in self._ids.items() if value == call_id and i not in taken), index)
+                    if index in taken or (call_id and self._ids.get(index) not in (None, call_id)):
+                        index = max(self._ids.keys() | taken) + 1
+                if isinstance(index, int):
+                    taken.add(index)
+                    self._last_index = index
+                    if call_id:
+                        self._ids[index] = call_id
+                resolved.append((index, tc))
+            return resolved
+
+        def _accum_tc(self, tc: Any, index: int) -> None:
+            buf = self._tool_call(index)
+            tc_id = _get(tc, "id")
+            if tc_id:
+                buf["id"] = str(tc_id)
+            fn = _get(tc, "function")
+            if fn is not None:
+                fn_name = _get(fn, "name")
+                if fn_name:
+                    buf["name"] = str(fn_name)
+                fn_args = _get(fn, "arguments")
+                if fn_args:
+                    buf["arguments"] += str(fn_args)
+            ec, prov, fn_prov = _extract_tc_extras(tc)
+            if ec:
+                buf["extra_content"] = ec
+            if prov:
+                buf["prov"] = prov
+            if fn_prov:
+                buf["fn_prov"] = fn_prov
+
+        def _accum_legacy_function_call(self, function_call: Any) -> None:
+            if not function_call:
+                return
+            buf = self._tool_call(0)
+            fn_name = _get(function_call, "name")
+            if fn_name:
+                buf["name"] = str(fn_name)
+            fn_args = _get(function_call, "arguments")
+            if fn_args:
+                buf["arguments"] += str(fn_args)
+
+        def add(self, chunk: Any, indexed_calls: list[tuple[int, object]] | None = None) -> None:
+            if isinstance(chunk, str):
+                self._content_parts.append(chunk)
+                return
+
+            cls = self._parser
+            chunk_map = cls._maybe_mapping(chunk)
+            if chunk_map is None:
+                raise TypeError(f"Unsupported chat chunk type: {type(chunk).__name__}")
+            choices = cast(list[object], chunk_map.get("choices") or [])
+            if not choices:
+                self._usage = cls._extract_usage(chunk_map) or self._usage
+                text = cls._extract_text_content(
+                    chunk_map.get("content") or chunk_map.get("output_text")
+                )
+                if text:
+                    self._content_parts.append(text)
+                return
+            choice = cls._maybe_mapping(choices[0]) or {}
+            # A refusal can be followed by a separate stop or tool_calls chunk.
+            if choice.get("finish_reason") and self._finish_reason != "refusal":
+                self._finish_reason = str(choice["finish_reason"])
+            delta = cls._maybe_mapping(choice.get("delta")) or {}
+            raw_delta_content = delta.get("content")
+            text = cls._extract_text_content(raw_delta_content)
+            if text:
+                self._content_parts.append(text)
+            if refusal := cls._extract_text_content(delta.get("refusal")):
+                self._content_parts.append(refusal)
+                self._finish_reason = "refusal"
+            text = cls._extract_text_content(delta.get("reasoning_content"))
+            if not text:
+                text = cls._extract_text_content(delta.get("reasoning"))
+            if not text:
+                text = cls._extract_thinking_content(raw_delta_content)
+            if text:
+                self._reasoning_parts.append(text)
+            if indexed_calls is None:
+                indexed_calls = self.indexed_calls(delta.get("tool_calls") or [])
+            for index, tc in indexed_calls:
+                self._accum_tc(tc, index)
+            self._accum_legacy_function_call(delta.get("function_call"))
+            self._usage = cls._extract_usage(chunk_map) or self._usage
+
+        def finish(self) -> LLMResponse:
+            seen_ids: set[str] = set()
+            for buf in self._tool_calls.values():
+                if not buf["id"] or buf["id"] in seen_ids:
+                    buf["id"] = _short_tool_id()
+                seen_ids.add(buf["id"])
+            tool_calls = [
+                ToolCallRequest(
+                    id=buf["id"] or _short_tool_id(),
+                    name=buf["name"],
+                    arguments=parse_tool_arguments(buf["arguments"]),
+                    extra_content=buf.get("extra_content"),
+                    provider_specific_fields=buf.get("prov"),
+                    function_provider_specific_fields=buf.get("fn_prov"),
+                )
+                for buf in self._tool_calls.values()
+            ]
+            return LLMResponse(
+                content="".join(self._content_parts) or None,
+                tool_calls=tool_calls,
+                finish_reason=self._finish_reason,
+                usage=self._usage,
+                reasoning_content="".join(self._reasoning_parts) or None,
+            )
