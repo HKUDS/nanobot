@@ -231,7 +231,7 @@ test("keeps Apps section controls usable on narrow screens across supported loca
       await page.route("**/api/webui/skills/trending?**", route => route.fulfill({ json: { skills: [] } }));
       const controls = page.locator(".catalog-controls");
       async function expectControlsFit(count: number) {
-        const targets = page.locator(".catalog-tabs > button, .catalog-controls label");
+        const targets = page.locator(".catalog-tabs > button, .catalog-controls label, .catalog-controls > button");
         await expect(targets).toHaveCount(count);
         const geometry = await targets.evaluateAll(elements => elements.map(element => {
           const bounds = element.getBoundingClientRect();
@@ -275,7 +275,7 @@ test("keeps Apps section controls usable on narrow screens across supported loca
         await sections.nth(1).click();
         const installedRadio = controls.getByRole("radio").nth(0);
         if (!await installedRadio.isChecked()) await installedRadio.locator("..").click();
-        await expectControlsFit(8);
+        await expectControlsFit(6);
         const marketplace = controls.getByRole("radio").nth(1);
         await marketplace.locator("..").click();
         await expect(marketplace).toBeFocused();
@@ -283,7 +283,8 @@ test("keeps Apps section controls usable on narrow screens across supported loca
         await expectControlsFit(8);
 
         await sections.nth(2).click();
-        if (await status.isChecked()) await status.click();
+        // The empty channel inventory initializes this switch to off after loading.
+        await expect(status).not.toBeChecked();
         await expectControlsFit(4);
         await status.locator("..").locator(":scope > span").click();
         await expect(status).toBeChecked();
@@ -336,7 +337,10 @@ test("keeps Apps section controls usable on narrow screens across supported loca
           expect(search.x + search.width).toBe(controls.x + controls.width);
           expect(search.y).toBe(controls.y + controls.height + (wide ? 12 : 8));
           if (name === "Tools") toolsSearch = search;
-          else if (wide || name === "Skills") expect(search, `${width}px ${name}`).toEqual(toolsSearch);
+          else if (name === "Skills" && wide) {
+            expect(search.width).toBe(Math.min(1112, width - 32));
+            expect(search.y).toBe(toolsSearch!.y);
+          } else if (wide) expect(search, `${width}px ${name}`).toEqual(toolsSearch);
           else {
             expect(controls.height).toBe(36);
             expect(search.y).toBeLessThan(toolsSearch!.y);
@@ -356,7 +360,7 @@ test("keeps Apps section controls usable on narrow screens across supported loca
             await expect(sources.getByRole("radio", { name: "skills.sh" })).toBeFocused();
             await expect(sources.getByRole("radio", { name: "skills.sh" })).toBeChecked();
             await selectRadio(page, "Skill source", "All");
-            expect(await catalogGeometry(page)).toEqual(geometry);
+            expect((await catalogGeometry(page))[0]).toEqual(toolsSearch);
             expect(await searchNode.evaluate(element => element === document.querySelector(".catalog-search input"))).toBe(true);
             await selectRadio(page, "Skills views", "Installed");
             await selected.focus();

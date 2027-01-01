@@ -254,9 +254,19 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("dialog").getByRole("switch")).toBeEnabled();
       const loadedSkill = await measureByLocale(page, async () => ({
         toggle: await boxes(page.getByRole("dialog").getByRole("switch").locator("..")),
-        instructions: await boxes(page.getByRole("dialog").getByRole("button", { name: /SKILL.md/ }).locator("..")),
+        instructions: await boxes(page.getByRole("dialog").locator("button[aria-expanded]")),
         title: await boxes(page.getByRole("dialog").getByRole("heading", { name: "project-review" })),
       }));
+      if (width === 1440) {
+        // Give the same catalog enough space for the inline reader while a drawer is open.
+        await page.locator("main.settings-grid").evaluate(element => { element.style.maxInlineSize = "1112px"; });
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        const reader = page.getByRole("article", { name: "project-review" });
+        await expect(reader.getByRole("heading", { name: "Project review" })).toBeVisible();
+        await expect(reader.getByRole("switch")).toBeEnabled();
+        await expect(page.locator("[data-skill-row]")).toHaveAttribute("aria-current", "true");
+        await expect(reader.locator("[data-scrollbar=y]").first()).toBeAttached();
+      }
       await openSkill("loading");
       await measureByLocale(page, async (locale) => {
         await expect(page.getByRole("dialog").getByText("Review the repository and summarize actionable changes.")).toBeVisible();

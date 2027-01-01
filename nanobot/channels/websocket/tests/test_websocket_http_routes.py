@@ -11,6 +11,7 @@ from threading import Event, Timer
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -1331,8 +1332,22 @@ async def test_webui_skills_read_management_and_marketplace_routes(
         ]),
         encoding="utf-8",
     )
+    project = tmp_path / "project"
+    monkeypatch.setattr("nanobot.config.paths.get_shared_skills_dir", lambda: tmp_path / "shared")
+    for root, name, body in (
+        (tmp_path / "shared", "review", "Shared review"),
+        (project / ".agents" / "skills", "workspace-skill", "Project override"),
+    ):
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {body}\n---\n{body}", encoding="utf-8")
+    sessions = _seed_session(d1)
+    saved = Session(key="websocket:review")
+    saved.metadata["workspace_scope"] = {"project_path": str(project), "access_mode": "restricted"}
+    saved.add_message("user", "review")
+    sessions.save(saved)
     port1 = _free_port()
-    ch1 = _ch(bus, session_manager=_seed_session(d1), workspace_path=d1, port=port1)
+    ch1 = _ch(bus, session_manager=sessions, workspace_path=d1, port=port1)
     t1 = asyncio.create_task(ch1.start())
     try:
         assert (await _http_get(f"http://127.0.0.1:{port1}/api/webui/skills")).status_code == 401
@@ -1351,6 +1366,23 @@ async def test_webui_skills_read_management_and_marketplace_routes(
         assert u_skill["available"] is False
         assert u_skill["unavailable_reason"] == "CLI: definitely-missing-nanobot-skill-cli, ENV: DEFINITELY_MISSING_NANOBOT_SKILL_ENV"
 
+        shared_url = f"http://127.0.0.1:{port1}/api/webui/shared-skills"
+        assert (await _http_get(shared_url)).status_code == 401
+        shared = (await _http_get(shared_url, headers=auth1)).json()["skills"]
+        assert [(s["name"], s["source"]) for s in shared] == [("review", "shared")]
+        query = "?" + urlencode({"project_path": str(project.resolve())})
+        assert (await _http_get(shared_url + query, headers=auth1)).status_code == 403
+        session_query = query + "&session_key=websocket:review"
+        assert (await _http_get(shared_url + session_query, headers=auth1)).status_code == 200
+        ch1.gateway.workspaces.resolve_project(str(project))
+        assert (await _http_get(shared_url + query + "&session_key=websocket:test", headers=auth1)).status_code == 403
+        catalog = (await _http_get(shared_url + query, headers=auth1)).json()["skills"]
+        assert {(s["name"], s["source"], s["deletable"]) for s in catalog} == {
+            ("review", "shared", False), ("workspace-skill", "project", False),
+        }
+        override = shared_url + "/project/workspace-skill" + session_query
+        assert (await _http_get(override, headers=auth1)).json()["raw_markdown"].endswith("Project override")
+        assert (await _http_get(shared_url + "/shared/review", headers=auth1)).json()["description"] == "Shared review"
         detail = await _http_get(f"http://127.0.0.1:{port1}/api/webui/skills/zz-unavailable-skill", headers=auth1)
         assert detail.status_code == 200
         db = detail.json()

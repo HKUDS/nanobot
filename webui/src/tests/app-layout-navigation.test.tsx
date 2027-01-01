@@ -874,7 +874,7 @@ describe("App layout", () => {
       expect(screen.getByText("brew install gh")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
       fireEvent.click(screen.getByText("Skill instructions"));
-      expect(screen.getByText(/Use GitHub CLI/)).toBeInTheDocument();
+      expect(await screen.findByText(/Use GitHub CLI/)).toBeInTheDocument();
       const enabledSwitch = screen.getByRole("switch", { name: "Disable github" });
       expect(enabledSwitch).toHaveAttribute("aria-checked", "true");
       expect(enabledSwitch).toHaveClass("h-5", "w-9", "bg-foreground");
@@ -932,38 +932,23 @@ describe("App layout", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Open details for custom-skill" }, { timeout: 10_000 }));
       expect(await screen.findByRole("heading", { name: "custom-skill" })).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-      const dialog = screen.getByRole("alertdialog", { name: "Delete custom-skill?" });
-      expect(within(dialog).getByRole("heading", { name: "Delete custom-skill?" })).toHaveTextContent("Delete skill");
-      const confirmation = () => screen.getByRole("textbox", { name: "Type custom-skill to confirm deletion." });
-      const submit = () => screen.getByRole("button", { name: "Delete skill" });
-      expect(confirmation()).toHaveFocus();
-      for (const value of ["", "Custom-skill", "custom-skill "]) {
-        fireEvent.change(confirmation(), { target: { value } });
-        expect(submit()).toBeDisabled();
-        fireEvent.click(submit());
-      }
-      fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
-      expect(submit()).toBeEnabled();
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      const deleteButton = await screen.findByRole("button", { name: "Delete" });
-      await waitFor(() => expect(deleteButton).toHaveFocus());
-      fireEvent.click(deleteButton);
-      expect(confirmation()).toHaveValue("");
-      expect(submit()).toBeDisabled();
-      expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toHaveLength(0);
-      fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
-      fireEvent.click(submit());
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete skill" }));
+      const dialog = screen.getByRole("dialog", { name: "Delete custom-skill?" });
+      expect(within(dialog).getByRole("heading")).toHaveTextContent("Delete custom-skill?");
+      const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+      expect(cancel).toHaveFocus();
+      fireEvent.click(cancel);
+      const more = await screen.findByRole("button", { name: "More actions" });
+      await waitFor(() => expect(more).toHaveFocus());
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole("button", { name: "Delete skill" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
       expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toEqual([
         ["skill.delete", { name: "custom-skill" }, 20_000],
       ]);
 
-      await waitFor(() => {
-        expect(
-          screen.queryByRole("button", { name: "Open details for custom-skill" }),
-        ).not.toBeInTheDocument();
-      });
-      expect(screen.getByText("No skills are available")).toBeInTheDocument();
+      expect(await screen.findByText("No skills are available")).toBeVisible();
     }
 
     await resetAppScenario();

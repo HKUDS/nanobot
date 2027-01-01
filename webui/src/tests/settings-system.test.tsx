@@ -509,6 +509,45 @@ describe("Settings system domains", () => {
     expect(screen.queryByRole("heading", { name: "Other" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Built-in" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Open details for cron" })).toBeVisible();
+    resetScenario();
+
+    const project = { ...skill, source: "project", available: true, description: "Project review" };
+    const shared = { ...project, name: "deploy", source: "shared", description: "Shared deployment" };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/webui/shared-skills?project_path=%2Fteam&session_key=websocket%3Ateam") {
+        return jsonResponse({ skills: [project, shared] });
+      }
+      if (url === "/api/webui/shared-skills/project/pr-review?project_path=%2Fteam&session_key=websocket%3Ateam") {
+        return jsonResponse({ ...project, raw_markdown: "---\nname: pr-review\n---\n## Review team changes.\n\n![Sample](https://example.org/image.png)",
+          requirements: { bins: [], env: [], missing_bins: [], missing_env: [] } });
+      }
+      if (url === "/api/webui/shared-skills?project_path=%2Fdocs&session_key=websocket%3Adocs") {
+        return jsonResponse({ skills: [{ ...project, description: "Documentation review" }, shared] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const catalog = (project: string) => <ClientProvider client={{} as never} token="tok">
+      <SkillsCatalogSettings skills={[skill]} projectPath={`/${project}`} sessionKey={`websocket:${project}`} />
+    </ClientProvider>;
+    const view = render(catalog("team"));
+    expect(await screen.findByRole("heading", { name: "Project" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Shared" })).toBeVisible();
+    expect(screen.getByText("Review pull requests")).toBeVisible();
+    fireEvent.click(screen.getByText("Project review"));
+    const drawer = screen.getByRole("dialog");
+    expect(drawer).toHaveClass("rounded-t-modal");
+    const sheet = within(drawer);
+    expect(sheet.getByText("Read-only")).toBeVisible();
+    fireEvent.click(await sheet.findByRole("button", { name: "Skill instructions" }));
+    expect(await sheet.findByRole("heading", { name: "Review team changes." })).toBeVisible();
+    expect(drawer.querySelector("img")).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "More actions" }));
+    expect(sheet.queryByRole("button", { name: "Delete skill" })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "View SKILL.md" }));
+    expect(sheet.getByText(/name: pr-review/)).toHaveTextContent("## Review team changes.");
+    view.rerender(catalog("docs"));
+    expect(await screen.findByText("Documentation review")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open details for deploy" })).toBeVisible();
   });
 
   it("reuses the automation list after a chat action but always rechecks editable settings", async () => {

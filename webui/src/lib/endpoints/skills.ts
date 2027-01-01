@@ -8,8 +8,16 @@ const skills = "/api/webui/skills";
 
 export const fetchSkills = /*#__PURE__*/ readEndpoint<SkillsPayload>(skills);
 
-export const fetchSkillDetail = /*#__PURE__*/ resourceEndpoint<SkillDetail, [name: string]>(
-  (name) => `${skills}/${encodeURIComponent(name)}`,
+const sharedSkills = "/api/webui/shared-skills";
+
+export const fetchSharedSkills = /*#__PURE__*/ resourceEndpoint<SkillsPayload, [scope: string]>(
+  scope => `${sharedSkills}?${scope}`,
+);
+
+export const fetchSkillDetail = /*#__PURE__*/ resourceEndpoint<SkillDetail, [name: string, source?: string, scope?: string]>(
+  (name, source, scope = "") => source === "project" || source === "shared"
+    ? `${sharedSkills}/${source}/${encodeURIComponent(name)}?${scope}`
+    : `${skills}/${encodeURIComponent(name)}`,
 );
 
 export const updateSkillEnabled = /*#__PURE__*/ mutationEndpoint<SkillActionPayload, [name: string, enabled: boolean]>(
