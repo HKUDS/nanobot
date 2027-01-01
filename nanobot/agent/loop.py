@@ -2102,6 +2102,7 @@ class AgentLoop:
             workspace_scope=scope,
             log_content=ctx.session.policy.log_content and not ctx.ephemeral,
             persist_session=ctx.session.policy.persist and not ctx.ephemeral,
+            disabled_tools=ctx.session.policy.disabled_tools,
             can_receive_background_results=self._running,
         )
 
