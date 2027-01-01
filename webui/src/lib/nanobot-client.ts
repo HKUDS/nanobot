@@ -572,10 +572,6 @@ export class NanobotClient {
     return this.requests.createChat({ type: "new_temporary_chat" }, timeoutMs);
   }
 
-  transcribeAudio(...args: Parameters<GatewayRequests["transcribeAudio"]>) {
-    return this.requests.transcribeAudio(...args);
-  }
-
   requestMutation<T>(...args: Parameters<GatewayRequests["requestMutation"]>) {
     return this.requests.requestMutation<T>(...args);
   }
@@ -754,7 +750,7 @@ export class NanobotClient {
       return;
     }
 
-    if (parsed.event === "webui_response" || parsed.event === "transcription_result" || parsed.event === "transcription_error") {
+    if (parsed.event === "webui_response") {
       this.requests.reply(parsed);
       return;
     }

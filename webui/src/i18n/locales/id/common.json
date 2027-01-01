@@ -461,7 +461,6 @@
     "nextPane": "Panel berikutnya",
     "browse": "Telusuri topik di Beranda",
     "newline": "Baris baru",
-    "voice": "Tahan untuk bicara",
     "notices": "Fokus ke notifikasi",
     "theme": "Beralih mode terang atau gelap",
     "run": "Jalankan"
@@ -918,8 +917,6 @@
       "transcriptionProviderStatus": "Status konfigurasi",
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Bahasa",
-      "voiceDuration": "Durasi maksimum (detik)",
-      "voiceUpload": "Ukuran unggahan maksimum (MB)",
       "streamingText": "Teks streaming"
     },
     "help": {
@@ -933,7 +930,7 @@
       "notificationSound": "Putar nada saat balasan selesai, termasuk di latar belakang.",
       "localServiceAccessNative": "Perintah Shell dengan akses penuh dapat menjangkau layanan di Mac ini.\n\nIzinkan perintah shell dengan akses penuh mengakses layanan di Mac ini.",
       "webuiDefaultAccessNative": "Default untuk chat desktop tanpa izin proyek.\n\nDigunakan untuk percakapan di aplikasi desktop tanpa izin khusus proyek.",
-      "transcription": "Transkripsikan audio dulu; platform chat berbagi pengaturan ini.\n\nTranskripsikan input mikrofon sebelum dikirim. Pesan suara kanal memakai pengaturan yang sama.",
+      "transcription": "Hanya pesan suara yang diterima melalui kanal obrolan yang ditranskripsikan.",
       "transcriptionProviderStatus": "Kunci API disimpan di Penyedia.\n\nKunci API tetap berada di bagian penyedia, bukan di pengaturan transkripsi.",
       "transcriptionModel": "Gunakan default, atau masukkan ID model yang diperlukan.\n\nGunakan model bawaan, kecuali penyedia memerlukan ID model tertentu.",
       "transcriptionLanguage": "Kode bahasa, seperti zh atau en.\n\nKode bahasa ISO-639 opsional, seperti en, zh, ja, atau ko. Kosongkan untuk mendeteksi bahasa secara otomatis."
@@ -2199,25 +2196,6 @@
         "edit": "Ubah pesan"
       },
       "attachImage": "Lampirkan file",
-      "tools": {
-        "voice": "Input suara"
-      },
-      "voice": {
-        "hint": "Pilih untuk mendikte, atau tahan untuk merekam.",
-        "stop": "Hentikan rekaman",
-        "transcribing": "Mentranskripsi",
-        "recordingStatus": "Merekam {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Demi keamanan, Chrome dan browser lain memblokir akses mikrofon pada halaman HTTP jarak jauh. Buka WebUI ini melalui HTTPS untuk menggunakan input suara.",
-        "unsupported": "Input suara tidak didukung di browser ini.",
-        "permission": "Izinkan mikrofon di bilah alamat, lalu coba lagi.",
-        "notConfigured": "Konfigurasikan penyedia transkripsi terlebih dahulu.",
-        "tooLong": "Rekaman terlalu panjang.",
-        "tooShort": "Tahan sedikit lebih lama untuk merekam suara.",
-        "noDevice": "Hubungkan mikrofon untuk merekam.",
-        "failed": "Tidak dapat mentranskripsi audio."
-      },
       "slash": {
         "ariaLabel": "Perintah slash",
         "navigateHint": "↑↓ Pilih",

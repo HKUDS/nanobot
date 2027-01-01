@@ -401,7 +401,7 @@ describe("Settings capabilities", () => {
     await user.type(field, "zh");
     await user.tab();
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.transcription.update", expect.objectContaining({ language: "zh" }), 20_000,
+      "settings.transcription.update", { enabled: true, provider: "groq", model: "whisper-large-v3", language: "zh" }, 20_000,
     ));
     expect(field).not.toHaveAttribute("aria-invalid", "true");
     await user.click(screen.getByRole("button", { name: "Close" }));
@@ -424,7 +424,7 @@ describe("Settings capabilities", () => {
     await resetScenario();
     const voicePayload: SettingsPayload = { ...settingsPayload(), transcription: {
       enabled: false, provider: "groq", provider_configured: true, model: "whisper-large-v3",
-      language: null, max_duration_sec: 120, max_upload_mb: 25,
+      language: null,
       providers: [{ name: "groq", label: "Groq", configured: true }],
     } };
     renderSettingsView({ initialSection: "voice", initialSettings: voicePayload });

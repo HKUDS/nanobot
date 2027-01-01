@@ -461,7 +461,6 @@
     "nextPane": "Próximo painel",
     "browse": "Navegar pelos tópicos no início",
     "newline": "Quebra de linha",
-    "voice": "Segurar para falar",
     "notices": "Ir para a notificação",
     "theme": "Alternar entre os modos claro e escuro",
     "run": "Executar"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "Status da configuração",
       "transcriptionModel": "Modelo",
       "transcriptionLanguage": "Idioma",
-      "voiceDuration": "Duração máxima (segundos)",
-      "voiceUpload": "Tamanho máximo de upload (MB)",
       "streamingText": "Texto em streaming"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "Usado quando o projeto não tem permissão específica.\n\nUsado por chats web sem permissão específica de projeto.",
       "localServiceAccessNative": "Comandos Shell com acesso total podem acessar serviços neste Mac.\n\nPermite que comandos shell com acesso completo alcancem serviços neste Mac.",
       "webuiDefaultAccessNative": "Padrão para conversas de desktop sem permissões de projeto.\n\nUsado por chats nativos sem permissão específica de projeto.",
-      "transcription": "Transcreva o áudio primeiro; plataformas de conversa compartilham estes ajustes.\n\nTranscreve a entrada do microfone antes de enviá-la. Mensagens de voz dos canais de chat usam as mesmas configurações.",
+      "transcription": "Transcreva apenas as mensagens de voz recebidas nos canais de chat.",
       "transcriptionProviderStatus": "As chaves API são salvas em Provedores.\n\nAs chaves de API ficam em provedores, não nas configurações de transcrição.",
       "transcriptionModel": "Use o padrão ou informe o ID de modelo necessário.\n\nUse o modelo padrão, a menos que o provedor exija um ID de modelo específico.",
       "transcriptionLanguage": "Código de idioma, como zh ou en.\n\nCódigo de idioma ISO-639 opcional, como en, zh, ja ou ko. Deixe em branco para detectar o idioma automaticamente."
@@ -2199,25 +2196,6 @@
         "edit": "Editar mensagem"
       },
       "attachImage": "Anexar imagem",
-      "tools": {
-        "voice": "Entrada de voz"
-      },
-      "voice": {
-        "hint": "Selecione para ditar ou mantenha pressionado para gravar.",
-        "stop": "Parar gravação",
-        "transcribing": "Transcrevendo",
-        "recordingStatus": "Gravando {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Por segurança, o Chrome e outros navegadores bloqueiam o acesso ao microfone em páginas HTTP remotas. Abra esta WebUI por HTTPS para usar a entrada de voz.",
-        "unsupported": "A entrada de voz não é compatível com este navegador.",
-        "permission": "Permita o microfone na barra de endereço e tente novamente.",
-        "notConfigured": "Configure primeiro um provedor de transcrição.",
-        "tooLong": "A gravação é longa demais.",
-        "tooShort": "Segure um pouco mais para gravar voz.",
-        "noDevice": "Conecte um microfone para gravar.",
-        "failed": "Não foi possível transcrever o áudio."
-      },
       "slash": {
         "ariaLabel": "Comandos de barra",
         "navigateHint": "↑↓ Navegar",

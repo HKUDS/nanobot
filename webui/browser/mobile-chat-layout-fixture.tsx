@@ -41,7 +41,7 @@ export function MobileChatLayoutFixture({ parameters }: { parameters: URLSearchP
           hasMoreBefore={false} showScrollToBottomButton
           composer={<ThreadComposer variant="thread" onSend={() => {}}
             footerGoal={goal ? <button onClick={() => setGoal(false)}>Finish goal</button> : null}
-            modelLabel={parameters.has("goal") ? "Local multilingual reasoning model" : "6.1-max"} modelProvider="openai-codex" onTranscribeAudio={async () => ""}
+            modelLabel={parameters.has("goal") ? "Local multilingual reasoning model" : "6.1-max"} modelProvider="openai-codex"
             renderContextUsage={renderContextUsage}
             workspaceScope={scope} workspaceDefaultScope={initialScope} workspaceControls={catalog.controls}
             workspaceProjectLocked={!parameters.has("project")}

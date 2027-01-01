@@ -9,8 +9,6 @@ import { providerJsonValue } from "./requests";
 
 export const limits = {
   maxImagesPerTurn: 8,
-  maxDurationSec: 600,
-  maxUploadMb: 100,
   maxResults: 10,
   timeout: 120,
 };
@@ -53,8 +51,6 @@ export const DEFAULT_TRANSCRIPTION_SETTINGS: NonNullable<SettingsPayload["transc
   provider_configured: false,
   model: "whisper-large-v3",
   language: null,
-  max_duration_sec: 120,
-  max_upload_mb: 25,
   providers: [],
 };
 
@@ -65,13 +61,7 @@ export function transcriptionFormFromPayload(payload?: SettingsPayload | null): 
     provider: voice.provider,
     model: payload ? voice.model : "",
     language: voice.language ?? "",
-    maxDurationSec: voice.max_duration_sec,
-    maxUploadMb: voice.max_upload_mb,
   };
-}
-
-export function transcriptionNumbersValid(form: TranscriptionSettingsUpdate) {
-  return within(form.maxDurationSec, limits.maxDurationSec) && within(form.maxUploadMb, limits.maxUploadMb);
 }
 
 export function webSearchFormFromPayload(payload?: SettingsPayload | null): WebSearchSettingsUpdate {

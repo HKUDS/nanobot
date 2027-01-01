@@ -461,7 +461,6 @@
     "nextPane": "Next pane",
     "browse": "Browse topics on Home",
     "newline": "New line",
-    "voice": "Hold to speak",
     "notices": "Focus notification",
     "theme": "Toggle light or dark mode",
     "run": "Run"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "Setup status",
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Language",
-      "voiceDuration": "Maximum duration (seconds)",
-      "voiceUpload": "Maximum upload size (MB)",
       "streamingText": "Streaming text"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "Used when the project has no custom permission.\n\nUsed by web chats without a project-specific permission.",
       "localServiceAccessNative": "Full Access Shell commands can reach services on this Mac.\n\nAllow Full Access shell commands to reach services on this Mac.",
       "webuiDefaultAccessNative": "Default for desktop chats without project permissions.\n\nUsed by native chats without a project-specific permission.",
-      "transcription": "Transcribe audio first; chat platforms share these settings.\n\nTranscribe microphone input before sending it. Chat channel voice messages use the same settings.",
+      "transcription": "Transcribe only voice messages received through chat channels.",
       "transcriptionProviderStatus": "API keys are saved in Providers.\n\nAPI keys stay under providers, not in transcription settings.",
       "transcriptionModel": "Use the default, or enter the required model ID.\n\nKeep the default model unless your provider requires a specific model ID.",
       "transcriptionLanguage": "Language code, such as zh or en.\n\nOptional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean."
@@ -2199,25 +2196,6 @@
         "edit": "Edit message"
       },
       "attachImage": "Attach files",
-      "tools": {
-        "voice": "Voice input"
-      },
-      "voice": {
-        "hint": "Select to dictate, or hold to record.",
-        "stop": "Stop recording",
-        "transcribing": "Transcribing",
-        "recordingStatus": "Recording {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Chrome and other browsers block microphone access on remote HTTP pages for security. Open this WebUI over HTTPS to use voice input.",
-        "unsupported": "Voice input is not supported in this browser.",
-        "permission": "Allow microphone access in the address bar, then retry.",
-        "notConfigured": "Configure a transcription provider first.",
-        "tooLong": "Recording is too long.",
-        "tooShort": "Hold a little longer to record voice.",
-        "noDevice": "Connect a microphone to record.",
-        "failed": "Could not transcribe audio."
-      },
       "slash": {
         "ariaLabel": "Slash commands",
         "navigateHint": "↑↓ Navigate",

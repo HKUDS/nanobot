@@ -181,8 +181,6 @@ export function buildSettingsSearchItems({
     providers: settings.transcription?.providers,
   });
   row("voice", "language", "settings.rows.transcriptionLanguage", { help: ["settings.help.transcriptionLanguage"] });
-  row("voice", "duration", "settings.rows.voiceDuration", { openAdvanced: true });
-  row("voice", "upload", "settings.rows.voiceUpload", { openAdvanced: true });
 
   row("browser", "provider", "settings.byok.webSearch.provider", {
     help: ["settings.sections.webSearch", "settings.byok.apiKey", "settings.byok.webSearch.baseUrl"],

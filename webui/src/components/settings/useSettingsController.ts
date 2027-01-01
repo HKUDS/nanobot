@@ -5,7 +5,7 @@ import { createSettingsModel, initialSettingsState } from "@/application/setting
 import { visitEdits, type SettingsSectionKey } from "@/application/settings/visit/navigation";
 import {
   imageGenerationFormFromPayload, imageGenerationNumbersValid, networkSafetyFormFromPayload,
-  transcriptionFormFromPayload, transcriptionNumbersValid, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
+  transcriptionFormFromPayload, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
 } from "@/application/settings/editors/capabilities";
 import { useCapabilitySettingsActions } from "./capabilities/useCapabilitySettingsActions";
 import { useCapabilitySettingsState } from "./capabilities/useCapabilitySettingsState";
@@ -162,13 +162,12 @@ export function useSettingsController({
     provider => provider.name === imageGenerationForm.provider,
   )?.configured;
   const imageValid = imageGenerationNumbersValid(imageGenerationForm);
-  const voiceValid = transcriptionNumbersValid(transcriptionForm);
   const safety = useCapabilityDraft(settings, networkSafetyFormFromPayload, networkSafetyForm, setNetworkSafetyForm,
     actions.saveNetworkSafetySettings, capabilities.networkSafetySaving, capabilityErrors.safety);
   const image = useCapabilityDraft(settings, imageGenerationFormFromPayload, imageGenerationForm, setImageGenerationForm,
     actions.saveImageGenerationSettings, capabilities.imageGenerationSaving, capabilityErrors.image, !missingImageKey && imageValid);
   const voice = useCapabilityDraft(settings, transcriptionFormFromPayload, transcriptionForm, setTranscriptionForm,
-    actions.saveTranscriptionSettings, capabilities.transcriptionSaving, capabilityErrors.voice, voiceValid);
+    actions.saveTranscriptionSettings, capabilities.transcriptionSaving, capabilityErrors.voice);
   const webDraft = settings && webSearchDraftState(settings, webSearchForm);
   const webValid = !settings || webSearchNumbersValid(settings, webSearchForm);
   const webEdits = useEditCompletion(webSearchForm, webDraft?.dirty ?? false, actions.saveWebSearch,
@@ -193,7 +192,7 @@ export function useSettingsController({
   const numberError = t("settings.runtimeConfig.numberError");
   const featureErrors = {
     image: missingImageKey ? t("settings.image.missingCredential") : imageValid ? image.error : numberError,
-    voice: voiceValid ? voice.error : numberError,
+    voice: voice.error,
     browser: webValid ? runtimeConfigState.errors.web || capabilityErrors.web : numberError,
   };
 

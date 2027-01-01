@@ -461,7 +461,6 @@
     "nextPane": "次のペイン",
     "browse": "ホームでトピックを移動",
     "newline": "改行",
-    "voice": "長押しで話す",
     "notices": "通知にフォーカス",
     "theme": "ライトモードとダークモードを切り替え",
     "run": "実行"
@@ -918,8 +917,6 @@
       "transcriptionProviderStatus": "設定状況",
       "transcriptionModel": "モデル",
       "transcriptionLanguage": "言語",
-      "voiceDuration": "最大時間（秒）",
-      "voiceUpload": "最大アップロードサイズ（MB）",
       "streamingText": "ストリーミング表示"
     },
     "help": {
@@ -933,7 +930,7 @@
       "notificationSound": "返信の終了時に、バックグラウンドでも通知音を鳴らします。",
       "localServiceAccessNative": "フルアクセスの Shell コマンドでこの Mac のサービスに接続できます。\n\nフルアクセスの shell コマンドがこの Mac 上のサービスにアクセスできるようにします。",
       "webuiDefaultAccessNative": "プロジェクト権限がないデスクトップチャットの既定値です。\n\nプロジェクト固有の権限がないネイティブチャットで使用します。",
-      "transcription": "先に音声を文字起こしします。チャットプラットフォームも同じ設定を使います。\n\nマイク入力を送信前に文字起こしします。チャンネルの音声メッセージにも同じ設定を使います。",
+      "transcription": "チャットチャンネルで受信した音声メッセージのみを文字起こしします。",
       "transcriptionProviderStatus": "API キーは「プロバイダー」に保存されます。\n\nAPIキーは文字起こし設定ではなくプロバイダー側に保存されます。",
       "transcriptionModel": "通常は既定値を使い、必要ならモデル ID を入力します。\n\n通常は既定のモデルを使用します。プロバイダーから別のモデル ID を指定されている場合は変更してください。",
       "transcriptionLanguage": "zh や en などの言語コードです。\n\nen、zh、ja、ko などの ISO-639 言語コードを指定できます。空欄の場合は自動判定します。"
@@ -2199,25 +2196,6 @@
         "edit": "メッセージを編集"
       },
       "attachImage": "ファイルを添付",
-      "tools": {
-        "voice": "音声入力"
-      },
-      "voice": {
-        "hint": "選択して音声入力、長押しで録音します。",
-        "stop": "録音を停止",
-        "transcribing": "文字起こし中",
-        "recordingStatus": "録音中 {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "セキュリティ上、Chrome などのブラウザーはリモートの HTTP ページからのマイクアクセスをブロックします。音声入力を使用するには、この WebUI を HTTPS で開いてください。",
-        "unsupported": "このブラウザーは音声入力に対応していません。",
-        "permission": "アドレスバーでマイクを許可してから再試行してください。",
-        "notConfigured": "先に文字起こしプロバイダーを設定してください。",
-        "tooLong": "録音が長すぎます。",
-        "tooShort": "もう少し長く録音してください。",
-        "noDevice": "録音するにはマイクを接続してください。",
-        "failed": "音声を文字起こしできませんでした。"
-      },
       "slash": {
         "ariaLabel": "スラッシュコマンド",
         "navigateHint": "↑↓ 選択",

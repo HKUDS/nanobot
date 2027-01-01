@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Pengaturan transkripsi",
-    "description": "Aktifkan transkripsi, edit model, bahasa, batas durasi, dan ukuran unggahan; coba penyimpanan otomatis.",
+    "description": "Aktifkan transkripsi pesan suara dari kanal obrolan. Pilih penyedia, model, dan bahasa, lalu coba penyimpanan otomatis.",
     "options": "settings menyediakan informasi penyedia; induk mengelola form dan callback penyimpanan."
   },
   "safety": {
