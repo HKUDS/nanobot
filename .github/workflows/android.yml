@@ -18,6 +18,9 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -31,11 +34,26 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run unit & protocol contract tests
-        run: ./gradlew :core:protocol:test :core:model:test :core:design:testDebugUnitTest :app:testDebugUnitTest --stacktrace
+      - name: Run JVM tests and Android Lint
+        run: >-
+          ./gradlew :core:protocol:test :core:model:test
+          :core:design:testDebugUnitTest :app:testDebugUnitTest
+          :app:lintDebug :core:design:lintDebug :core:gateway:lintDebug
+          --continue --stacktrace
+      - name: Upload JVM and Lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nanobot-android-gradle-reports
+          path: |
+            android/**/build/test-results/**/*.xml
+            android/**/build/reports/lint-results-*.html
+            android/**/build/reports/lint-results-*.xml
+          retention-days: 7
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: nanobot-android-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
