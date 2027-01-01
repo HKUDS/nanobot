@@ -340,8 +340,6 @@ describe("merged waiting messages", () => {
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter", repeat: true });
     expect(onRetrySend).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
-    expect(onRetrySend).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onRetrySend).toHaveBeenCalledTimes(2);
     expect(onRetrySend).toHaveBeenLastCalledWith("1\n2");
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
