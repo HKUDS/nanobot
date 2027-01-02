@@ -168,7 +168,7 @@ include = [
     "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
 ]
-exclude = ["nanobot/channels/*/tests/**", "docs/plans/**", "docs/superpowers/**", "/desktop/**"]
+exclude = ["nanobot/channels/*/tests/**", "docs/plans/**", "docs/superpowers/**", "/desktop/**", "/android/**"]
 
 [tool.ruff]
 line-length = 100
