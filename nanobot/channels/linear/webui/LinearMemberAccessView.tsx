@@ -157,7 +157,7 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
                   </div>
                 </div>}>
                   <ToggleButton checked={member.allowed}
-                    disabled={disabled || save?.status === "saving" || save?.status === "error"}
+                    disabled={disabled || save?.status === "saving"}
                     aria-describedby={save ? statusId : undefined} aria-invalid={save?.status === "error" || undefined}
                     label={tx("members.allow", "Allow {{name}} to use nanobot", { name: member.name })}
                     onChange={(allowed) => onSetAllowed(member.id, allowed,

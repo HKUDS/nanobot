@@ -7,6 +7,13 @@ import { HISTORY_HOLD_PX, ThreadHistorySpring, type HistoryRevealPhase } from ".
 import type { ThreadMotionGeometry } from "./thread-motion";
 
 const UNIT = "[data-thread-display-unit]";
+const SEARCH_LINE = '[data-ink="search"] rect';
+type ReadingAnchor = HistoryRowIdentity & { lineOffset?: number };
+
+function scrollInset(el: HTMLElement) {
+  const padding = Number.parseFloat(el.style.scrollPaddingTop || getComputedStyle(el).scrollPaddingTop);
+  return Number.isFinite(padding) ? padding : 0;
+}
 
 function visibleUnit(content: HTMLElement, viewport: DOMRect) {
   if (typeof document.elementsFromPoint === "function" && viewport.height > 0) {
@@ -71,24 +78,34 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     return hit?.dataset.searchHitId === id ? hit : findPromptElement(el, id);
   }
 
-  function visibleRow(preferred?: HTMLElement | null) {
+  function visibleRow(preferred?: HTMLElement | string | null) {
     const el = scrollRef.current;
     const content = messageContentRef.current;
     if (!el || !content) return null;
     const viewport = el.getBoundingClientRect();
-    const element = preferred && content.contains(preferred) ? preferred : visibleUnit(content, viewport);
+    const target = typeof preferred === "string" ? findPrompt(preferred) : preferred;
+    const element = target && content.contains(target) ? target : visibleUnit(content, viewport);
     const identity = element && historyRows.get(element);
     if (!element || !identity || (!identity.sources.length && !identity.fallback)) return null;
-    const offsetTop = element.getBoundingClientRect().top - viewport.top - (slot ? HISTORY_HOLD_PX : 0);
-    return { identity, scrollTop: el.scrollTop, offsetTop };
+    const top = element.getBoundingClientRect().top;
+    const line = typeof preferred === "string" && target?.querySelector(SEARCH_LINE);
+    // Markdown may already have moved the match by the final scroll event. Keep its intended inset.
+    const anchor = line ? { ...identity, lineOffset: line.getBoundingClientRect().top - top } : identity;
+    const offsetTop = line ? scrollInset(el) : top - viewport.top - (slot ? HISTORY_HOLD_PX : 0);
+    return { identity: anchor, scrollTop: el.scrollTop, offsetTop };
   }
 
-  function offsetTop(identity: HistoryRowIdentity) {
+  function offsetTop(identity: ReadingAnchor) {
     const el = scrollRef.current;
     const content = messageContentRef.current;
     if (!el || !content) return null;
     const unit = matchHistoryRow(identity, content.querySelectorAll<HTMLElement>(UNIT), historyRows);
-    return unit ? unit.getBoundingClientRect().top - el.getBoundingClientRect().top - (slot ? HISTORY_HOLD_PX : 0) : null;
+    if (!unit) return null;
+    const top = unit.getBoundingClientRect().top;
+    // Preserve the last line offset after the highlight fades.
+    const line = identity.lineOffset !== undefined && unit.querySelector(SEARCH_LINE);
+    if (line) identity.lineOffset = line.getBoundingClientRect().top - top;
+    return top + (identity.lineOffset ?? 0) - el.getBoundingClientRect().top - (slot ? HISTORY_HOLD_PX : 0);
   }
 
   function endHeight(el: HTMLElement) {
@@ -101,12 +118,11 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     if (!el) return null;
     const dock = composerDockRef.current;
     const composerHeight = dock ? dock.getBoundingClientRect().height || dock.offsetHeight : 0;
-    const padding = Number.parseFloat(el.style.scrollPaddingTop || getComputedStyle(el).scrollPaddingTop);
-    const inset = Number.isFinite(padding) ? padding : 0;
+    const inset = scrollInset(el);
     const latestTop = latest ? Math.floor(Math.max(0, promptTop(el, latest) - inset)) : null;
     const row = id && (submitted ? findPromptElement(el, id) : findPrompt(id));
     // Scroll to the words, but keep the message row as the stable history anchor.
-    const target = row && !submitted ? row.querySelector('[data-ink="search"] rect') ?? row : row;
+    const target = row && !submitted ? row.querySelector(SEARCH_LINE) ?? row : row;
     const targetTop = target === latest ? latestTop : target ? promptTop(el, target) - inset : null;
     const { scrollTop, clientHeight } = el;
     const inFlow = endHeight(el);

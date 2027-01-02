@@ -25,7 +25,7 @@ from nanobot.session.manager import (
 )
 from nanobot.session.snapshot_capacity import snapshot_capacity
 from nanobot.session.sqlite_store import SessionConflictError, SqliteSessionStore
-from nanobot.session.summary import session_summary_from_metadata
+from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
 from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
 
@@ -519,6 +519,13 @@ class SessionState:
         )
         return await self._submit(key, get, operation_name=operation_name)
 
+    def _publish_created(self, session: Session) -> None:
+        # Persistent session headers do not include runtime policy.
+        if session.policy.persist and (not session.policy.log_content or session.policy.disabled_tools):
+            with self._cache_lock:
+                self._policies[session.key] = session.policy
+        self._publish(session)
+
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
         policy: SessionPolicy,
@@ -550,10 +557,7 @@ class SessionState:
                 return child
 
             child = self._store.run_write(write)
-            if child.policy.persist and (not child.policy.log_content or child.policy.disabled_tools):
-                with self._cache_lock:
-                    self._policies[key] = child.policy
-            self._publish(child)
+            self._publish_created(child)
             return self._draft(child)
 
         return await self._execute((parent_key, key), create, operation_name="create_child")
@@ -1222,7 +1226,11 @@ class SessionState:
                     return None
                 if title:
                     target.metadata["title"] = title
+                if self._load(target_key, history=False) is not None:
+                    raise SessionConflictError("fork target already exists")
                 self._commit(target)
+                if not target.policy.persist:
+                    return target
                 copied = self._store.copy_history_prefix(source_key, target, before_user_index)
                 if not copied and history_projection is not None:
                     facts = history_projection(target)
@@ -1233,7 +1241,7 @@ class SessionState:
             target = self._store.run_write(write)
             if target is None:
                 return None
-            self._publish(target)
+            self._publish_created(target)
             return self._draft(target)
         return await self._execute(
             (source_key, target_key),
@@ -1372,23 +1380,28 @@ class SessionState:
         messages: Sequence[Mapping[str, Any]],
         *,
         metadata: Mapping[str, Any] | None = None,
-        require_empty: bool = False,
+        restore: bool = False,
     ) -> Session:
         records = deepcopy([dict(message) for message in messages])
         values = deepcopy(dict(metadata or {}))
         if _RESERVED_KEYS.intersection(values):
             raise ValueError("cannot import active turn state as metadata")
-        for record in records:
+        last_archived = 0
+        for index, record in enumerate(records):
             if record.get("role") not in {"user", "assistant", "tool", "system"}:
                 raise ValueError("unsupported message role")
             if "content" not in record:
                 raise ValueError("messages must include content")
+            if restore and "_last_summary" in values and is_summary_checkpoint(record):
+                last_archived = index
 
         def change(session: Session) -> Session:
             if session.metadata.get(_PENDING_KEY):
                 raise SessionConflictError("cannot import into an active or interrupted session")
-            if require_empty and session.messages:
-                raise SessionConflictError("restore target is not empty")
+            if restore:
+                if session.messages:
+                    raise SessionConflictError("restore target is not empty")
+                session.last_archived = last_archived
             if records:
                 session.messages.extend(records)
                 session.invalidate_model_context()

@@ -213,17 +213,15 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
 
   const composerScope = session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope;
   const { workspaceDefaultScope = null, workspaceControls = null } = props;
-  const { transcribeAudio } = stream;
   const composerEnvironment = useMemo(() => ({
     draftStore: activeDraftStore, slashCommands: availableSlashCommands, onMentionSearch: requestMentionCatalogs,
     cliApps, mcpPresets, sessions: mentionSessions, skills, userShellEnabled: !channelSession,
-    onInspectAttachment: inspectAttachment, onTranscribeAudio: transcribeAudio, hostOnline: online, connectionOffline,
+    onInspectAttachment: inspectAttachment, hostOnline: online, connectionOffline, ingressLimits,
     workspaceScope: composerScope, workspaceControlsHidden: temporary, workspaceDefaultScope, workspaceControls,
-    transcriptionProvider: settingsSnapshot?.transcription?.provider, ingressLimits,
   }), [
     activeDraftStore, availableSlashCommands, requestMentionCatalogs, cliApps, mcpPresets, mentionSessions, skills,
-    channelSession, inspectAttachment, transcribeAudio, online, connectionOffline, composerScope, temporary,
-    workspaceDefaultScope, workspaceControls, settingsSnapshot?.transcription?.provider, ingressLimits,
+    channelSession, inspectAttachment, online, connectionOffline, ingressLimits, composerScope, temporary,
+    workspaceDefaultScope, workspaceControls,
   ]);
   const renderSubagentComposer = useCallback(({ task, ...slot }: SubagentComposerSlotProps) => (
     <ThreadComposer key={task.session_key} draftKey={`subagent:${task.session_key}`}

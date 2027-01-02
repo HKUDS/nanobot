@@ -9,8 +9,6 @@ import { providerJsonValue } from "./requests";
 
 export const limits = {
   maxImagesPerTurn: 8,
-  maxDurationSec: 600,
-  maxUploadMb: 100,
   maxResults: 10,
   timeout: 120,
 };
@@ -53,8 +51,6 @@ export const DEFAULT_TRANSCRIPTION_SETTINGS: NonNullable<SettingsPayload["transc
   provider_configured: false,
   model: "whisper-large-v3",
   language: null,
-  max_duration_sec: 120,
-  max_upload_mb: 25,
   providers: [],
 };
 
@@ -65,20 +61,13 @@ export function transcriptionFormFromPayload(payload?: SettingsPayload | null): 
     provider: voice.provider,
     model: payload ? voice.model : "",
     language: voice.language ?? "",
-    maxDurationSec: voice.max_duration_sec,
-    maxUploadMb: voice.max_upload_mb,
   };
 }
 
-export function transcriptionNumbersValid(form: TranscriptionSettingsUpdate) {
-  return within(form.maxDurationSec, limits.maxDurationSec) && within(form.maxUploadMb, limits.maxUploadMb);
-}
-
-export function webSearchFormFromPayload(payload?: SettingsPayload | null, previous?: WebSearchSettingsUpdate): WebSearchSettingsUpdate {
+export function webSearchFormFromPayload(payload?: SettingsPayload | null): WebSearchSettingsUpdate {
   const search = payload?.web_search;
   return {
     provider: search?.provider ?? "duckduckgo",
-    apiKey: previous && previous.provider === search?.provider ? previous.apiKey ?? "" : "",
     baseUrl: search?.base_url ?? "",
     maxResults: search?.max_results ?? 5,
     timeout: search?.timeout ?? 30,
@@ -91,28 +80,24 @@ export function webSearchNumbersValid({ web_search }: SettingsPayload, form: Web
     && within(form.timeout ?? web_search.timeout, limits.timeout);
 }
 
-export function webSearchDraftState(settings: SettingsPayload, form: WebSearchSettingsUpdate, keyEditing = false) {
+export function webSearchDraftState(settings: SettingsPayload, form: WebSearchSettingsUpdate) {
   const { web_search: search, web } = settings;
   const provider = search.providers.find((row) => row.name === form.provider);
-  const apiKey = form.apiKey?.trim() ?? "";
   const baseUrl = form.baseUrl?.trim() ?? "";
   const optionalKey = provider?.credential === "optional_api_key";
   const requiresKey = provider?.credential === "api_key";
   const hasExistingSecret = (requiresKey || optionalKey) && form.provider === search.provider && !!search.api_key_hint;
-  const clearingOptionalKey = keyEditing && optionalKey && hasExistingSecret && !apiKey;
   const jinaReaderDirty = (form.useJinaReader ?? web.fetch.use_jina_reader) !== web.fetch.use_jina_reader;
   const { maxResults, timeout, useJinaReader } = form;
   const update: WebSearchSettingsUpdate = { provider: form.provider, maxResults, timeout, useJinaReader };
-  if ((requiresKey || optionalKey) && (apiKey || (optionalKey && keyEditing))) update.apiKey = apiKey;
   if (provider?.credential === "base_url") update.baseUrl = baseUrl;
   return {
     provider,
     update,
     hasExistingSecret,
-    clearingOptionalKey,
     jinaReaderDirty,
-    dirty: form.provider !== search.provider || !!apiKey || clearingOptionalKey || baseUrl !== (search.base_url ?? "")
+    dirty: form.provider !== search.provider || baseUrl !== (search.base_url ?? "")
       || maxResults !== search.max_results || timeout !== search.timeout || jinaReaderDirty,
-    missingCredential: requiresKey ? !apiKey && !hasExistingSecret : provider?.credential === "base_url" && !baseUrl,
+    missingCredential: requiresKey ? !hasExistingSecret : provider?.credential === "base_url" && !baseUrl,
   };
 }

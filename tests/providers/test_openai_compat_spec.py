@@ -13,7 +13,13 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from nanobot.providers.base import ProviderCallContext
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
-from nanobot.providers.registry import ModelAPICapabilities, ProviderModelSpec, find_by_name
+from nanobot.providers.registry import (
+    ModelAPICapabilities,
+    ProviderModelSpec,
+    ProviderSpec,
+    create_dynamic_spec,
+    find_by_name,
+)
 
 
 def _fake_chat_response(content: str = "ok") -> ChatCompletion:
@@ -860,52 +866,65 @@ def test_temperature_and_max_completion_tokens_rules() -> None:
         assert other_key not in kwargs, f"model={model_name}"
 
 
-@pytest.mark.asyncio
-async def test_gpt6_temperature_requires_explicit_none_effort() -> None:
-    cases = (
-        ("gpt-6.1-sol", "high", False),
-        ("gpt-6-sol", "high", False),
-        ("gpt-6-sol", None, False),
-        ("gpt-6-sol", "none", True),
-    )
-    for api_type in ("chat_completions", "responses"):
-        for model, effort, supports_temperature in cases:
-            mock_chat = AsyncMock(return_value=_fake_chat_response())
-            mock_responses = AsyncMock(return_value=_fake_responses_response())
-            with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client:
-                mock_client.return_value.chat.completions.create = mock_chat
-                mock_client.return_value.responses.create = mock_responses
-                provider = OpenAICompatProvider(
-                    api_key="sk-test-key",
-                    default_model=model,
-                    spec=find_by_name("openai"),
-                    model_api=ModelAPICapabilities((api_type,), api_type),
-                )
-                result = await provider.chat(
-                    messages=[{"role": "user", "content": "hello"}],
-                    temperature=0.2,
-                    reasoning_effort=effort,
-                )
+@pytest.mark.parametrize("api_type", ["chat_completions", "responses"])
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "sse"])
+@pytest.mark.parametrize(("model", "effort"), [
+    ("gpt-6.1-sol", "high"),
+    ("gpt-6-sol", "high"), ("gpt-6-sol", None), ("gpt-6-sol", "none"),
+    ("gpt-6-luna", "high"), ("gpt-6-luna", None), ("gpt-6-luna", "none"),
+])
+async def test_gpt6_temperature_requires_explicit_none_effort(api_type, stream, model, effort) -> None:
+    responses = api_type == "responses"
+    requests = []
 
-            ctx = f"api_type={api_type}, model={model}, effort={effort!r}"
-            assert result.content == "ok", ctx
-            request_mock = mock_responses if api_type == "responses" else mock_chat
-            other_mock = mock_chat if api_type == "responses" else mock_responses
-            request_mock.assert_awaited_once()
-            other_mock.assert_not_awaited()
-            request = request_mock.call_args.kwargs
-            if supports_temperature:
-                assert request["temperature"] == 0.2, ctx
-            else:
-                assert "temperature" not in request, ctx
-                if api_type == "responses":
-                    assert request["include"] == ["reasoning.encrypted_content"], ctx
+    def handler(request):
+        requests.append(request)
+        if not stream:
+            reply = _fake_responses_response() if responses else _fake_chat_response()
+            return httpx.Response(200, json=reply.model_dump())
+        if responses:
+            events = [
+                {"type": "response.output_text.delta", "delta": "ok"},
+                {"type": "response.completed", "response": _fake_responses_response().model_dump()},
+            ]
+        else:
+            events = [_chat_chunk({"content": "ok"}, "stop").model_dump()]
+        sse = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=sse + "data: [DONE]\n\n")
+
+    provider = OpenAICompatProvider(
+        api_key="fixture", default_model=model, spec=find_by_name("openai"),
+        model_api=ModelAPICapabilities((api_type,), api_type),
+    )
+    async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
+                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
+        provider._client = client
+        invoke = provider.chat_stream if stream else provider.chat
+        result = await invoke([{"role": "user", "content": "hello"}], temperature=0.2, reasoning_effort=effort)
+
+    assert result.content == "ok"
+    request, = requests
+    assert request.url.path == ("/v1/responses" if responses else "/v1/chat/completions")
+    body = json.loads(request.content)
+    assert body["model"] == model
+    assert body.get("stream", False) is stream
+    key = "reasoning" if responses else "reasoning_effort"
+    if effort is None:
+        assert key not in body
+    else:
+        assert body[key] == ({"effort": effort} if responses else effort)
+    if effort == "none":
+        assert body["temperature"] == 0.2
+    else:
+        assert "temperature" not in body
+        if responses:
+            assert body["include"] == ["reasoning.encrypted_content"]
 
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_chat_wire_preserves_tools_and_options(stream):
     requests = []
-    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"id":7}'}}
+    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": json.dumps({"id": 7})}}
     tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
 
     def handler(request):
@@ -921,9 +940,17 @@ async def test_chat_wire_preserves_tools_and_options(stream):
             "choices": [{"message": message, "finish_reason": "tool_calls"}], "usage": usage,
         })
 
-    provider = OpenAICompatProvider(api_key="fixture", default_model="example", extra_body={"vendor": {"flag": True}})
-    messages = [{"role": "user", "content": "查一下"}]
-    async with AsyncOpenAI(api_key="fixture", base_url="https://example.invalid/v1", default_query={"v": "2"},
+    provider = OpenAICompatProvider(
+        api_key="fixture", api_base="https://example.invalid/v1", spec=find_by_name("openai"),
+        default_model="example", extra_body={"vendor": {"flag": True}},
+    )
+    history = [
+        {"role": "user", "name": "alice", "content": "查一下"},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+    ]
+    tool = {"role": "tool", "tool_call_id": call["id"], "content": "ok"}
+    messages = [*history, {**tool, "name": "lookup"}]
+    async with AsyncOpenAI(api_key="fixture", base_url=provider.api_base, default_query={"v": "2"},
                            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
         provider._client = client
         result = await (provider.chat_stream if stream else provider.chat)(messages, tools=tools)
@@ -932,7 +959,9 @@ async def test_chat_wire_preserves_tools_and_options(stream):
     assert request.url.params["v"] == "2"
     assert request.headers["authorization"] == "Bearer fixture"
     body = json.loads(request.content)
-    assert (body["messages"], body["tools"], body["vendor"]) == (messages, tools, {"flag": True})
+    assert body["messages"] == [*history, tool]
+    assert messages[-1]["name"] == "lookup"
+    assert (body["tools"], body["vendor"]) == (tools, {"flag": True})
     if stream:
         assert body["stream_options"] == {"include_usage": True}
         assert "timeout" not in body
@@ -1205,6 +1234,22 @@ def test_message_sanitization_preserves_reasoning_commentary_and_tool_call_ids()
     assert tool_call_ids[0] == "ab1b45c2a"
     assert len(tool_call_ids) == len(set(tool_call_ids)) == 2
     assert tool_result_ids == tool_call_ids
+
+
+@pytest.mark.parametrize(("spec", "keep_name"), [
+    (None, False),
+    (find_by_name("custom"), False),
+    (create_dynamic_spec("my-gateway"), False),
+    (find_by_name("mistral"), False),
+    (find_by_name("moonshot"), False),
+    (find_by_name("gemini"), True),
+])
+def test_tool_result_fields(spec: ProviderSpec | None, keep_name: bool) -> None:
+    tool = {"role": "tool", "tool_call_id": "call12345", "content": "ok"}
+    history = {**tool, "name": "exec", "reasoning_content": "private", "extra_content": {}}
+    [result] = OpenAICompatProvider(spec=spec)._sanitize_messages([history])
+    assert result == ({**tool, "name": "exec"} if keep_name else tool)
+    assert history["name"] == "exec"
 
 
 def test_message_sanitization_normalizes_history_tool_arguments() -> None:

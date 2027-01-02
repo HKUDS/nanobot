@@ -107,7 +107,7 @@ export function OverviewSettings({
             settings.web_search.provider, status(settings.web.enable))}
           {row("image", ImageGenerationIcon, tx("settings.overview.imageGeneration", "Image generation"),
             image.provider, status(image.enabled))}
-          {row("voice", VoiceIcon, tx("settings.overview.voiceInput", "Voice input"),
+          {row("voice", VoiceIcon, tx("settings.overview.voiceInput", "Transcription"),
             transcription.provider, status(transcription.enabled))}
         </SettingsGroup>
       </section>

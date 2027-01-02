@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import {
   imageGenerationFormFromPayload, imageGenerationNumbersValid, networkSafetyFormFromPayload,
-  transcriptionFormFromPayload, transcriptionNumbersValid, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
+  transcriptionFormFromPayload, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
 } from "@/application/settings/editors/capabilities";
 import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import {
@@ -55,39 +55,35 @@ export function useCapabilitySettingsActions(options: CapabilitySettingsActionsO
       (payload) => state.setImageGenerationForm((current) => current === image ? imageGenerationFormFromPayload(payload) : current),
       !!overrides);
   }
-  async function saveWebSearch() {
+  async function saveWebSearch(apiKey?: string) {
     if (!settings || !webSearchNumbersValid(settings, web)) return false;
-    const { provider, missingCredential, update } = webSearchDraftState(settings, web, state.webSearchKeyEditing);
-    if (!provider || missingCredential) return false;
+    const { provider, missingCredential, update } = webSearchDraftState(settings, web);
+    if (!provider || (missingCredential && !apiKey)) return false;
+    // Ordinary saves omit the key. Only a confirmed removal supplies an empty string.
+    if (apiKey !== undefined) update.apiKey = apiKey;
     return save("web", async () => {
       if (provider.name === "olostep" && !(await installCapabilities(["olostep"]))) return null;
       return updateWebSearchSettings(client, update);
-    }, (payload) => state.setWeb((current) => current.form !== web ? current : {
-      form: { ...webSearchFormFromPayload(payload), baseUrl: payload.web_search.base_url ?? web.baseUrl ?? "" },
-      visible: false,
-      editing: false,
+    }, (payload) => state.setWebSearchForm((current) => current !== web ? current : {
+      ...webSearchFormFromPayload(payload), baseUrl: payload.web_search.base_url ?? web.baseUrl ?? "",
     }));
   }
 
   return {
-    saveWebSearch,
+    saveWebSearch: () => saveWebSearch(),
+    saveWebSearchKey: saveWebSearch,
     resetWebSearchDraft() {
-      if (settings) state.setWeb({ form: webSearchFormFromPayload(settings), visible: false, editing: false });
+      if (settings) state.setWebSearchForm(webSearchFormFromPayload(settings));
     },
     handleWebSearchProviderChange(provider: string) {
       if (!settings) return;
       const saved = webSearchFormFromPayload(settings);
-      state.setWeb(({ form }) => ({
-        form: {
-          provider,
-          apiKey: "",
-          baseUrl: provider === saved.provider ? saved.baseUrl : "",
-          maxResults: form.maxResults ?? saved.maxResults,
-          timeout: form.timeout ?? saved.timeout,
-          useJinaReader: form.useJinaReader ?? saved.useJinaReader,
-        },
-        visible: false,
-        editing: false,
+      state.setWebSearchForm((form) => ({
+        provider,
+        baseUrl: provider === saved.provider ? saved.baseUrl : "",
+        maxResults: form.maxResults ?? saved.maxResults,
+        timeout: form.timeout ?? saved.timeout,
+        useJinaReader: form.useJinaReader ?? saved.useJinaReader,
       }));
     },
     async saveImageRequestSettings(overrides: Pick<ImageGenerationSettingsUpdate, "extraHeaders" | "extraBody">) {
@@ -99,7 +95,7 @@ export function useCapabilitySettingsActions(options: CapabilitySettingsActionsO
       return persistImage();
     },
     async saveTranscriptionSettings() {
-      if (!settings || !transcriptionNumbersValid(voice)) return false;
+      if (!settings) return false;
       return save("voice", () => updateTranscriptionSettings(client, voice), (payload) =>
         state.setTranscriptionForm((current) => current === voice ? transcriptionFormFromPayload(payload) : current));
     },

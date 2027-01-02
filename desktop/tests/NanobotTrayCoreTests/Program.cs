@@ -10,29 +10,32 @@ internal static class Program
     {
         if (args is ["--browser-handoff-test-child", var mode, var marker])
             return BrowserHandoffTests.RunChildAsync(mode, marker).GetAwaiter().GetResult();
-        var buttons = new System.Drawing.Rectangle(1134, 8, 138, 32);
-        var client = new System.Drawing.Size(800, 560);
-        var caption = TitlebarLayout.Measure(buttons, client, 8, 96, 1);
-        Require(caption.Cutout == new System.Drawing.Rectangle(662, 0, 138, 32) && caption.Inset == 32,
-            "the WebUI toolbar starts below the native buttons, aligned with the right edge");
-        Require(caption.FrameHeight == 40 && caption.Top == 8 && default(TitlebarLayout).FrameHeight == 0,
-            "the first frame must expose the full caption, not just its top pixel");
-        var win11 = TitlebarLayout.Measure(new(747, 0, 146, 30), new(884, 624), 8, 96, 1);
-        Require(win11.FrameHeight == 30 && win11.Top == 8 && win11.Cutout.Height == 22 && win11.Inset == 22,
-            "the top border belongs inside the DWM frame and outside the WebView");
-        Require(TitlebarLayout.Measure(default, client, 8, 96, 1) == default,
-            "missing DWM metrics should keep the standard frame");
-        foreach (var dpi in new[] { 96, 120, 144, 192 })
-        foreach (var zoom in new[] { 0.8, 1.0, 1.25, 1.5 })
-        {
-            var physical = new System.Drawing.Rectangle(0, 0, (int)Math.Ceiling(138.0 * dpi / 96), 32 * dpi / 96);
-            var layout = TitlebarLayout.Measure(physical, client, 0, dpi, zoom);
-            var reserved = physical.Height * 96.0 / dpi / zoom;
-            Require(layout.Cutout.Width == physical.Width && layout.Cutout.Right == client.Width
-                && layout.FrameHeight == physical.Height
-                && layout.Inset >= reserved && layout.Inset < reserved + 1,
-                "zoom scales only the CSS inset; fractional pixels round away from native controls");
-        }
+
+        Require(TitlebarLayout.ComputeClientTop(isMaximized: false, outerTop: 120, outerLeft: 80, clientLeft: 88, workAreaTop: 0) == 120,
+            "an unmaximized borderless window should start WebView2 at the top edge without a top strip");
+        Require(TitlebarLayout.ComputeClientTop(isMaximized: true, outerTop: -8, outerLeft: -8, clientLeft: 0, workAreaTop: 0) == 0,
+            "a maximized window should cancel the 96-DPI DWM frame overhang");
+        Require(TitlebarLayout.ComputeClientTop(isMaximized: true, outerTop: -12, outerLeft: 1908, clientLeft: 1920, workAreaTop: 0) == 0,
+            "a maximized window on a high-DPI secondary monitor should cancel its frame overhang");
+        Require(TitlebarLayout.ComputeClientTop(isMaximized: true, outerTop: -8, outerLeft: -8, clientLeft: 0, workAreaTop: 48) == 48,
+            "a maximized window must not cover a top-docked taskbar");
+
+        Require(TitlebarLayout.ReadWindowAction("""{"nanobotWindowControl":"minimize"}""") == DesktopWindowAction.Minimize,
+            "minimize control message should parse");
+        Require(TitlebarLayout.ReadWindowAction("""{"nanobotWindowControl":"toggleMaximize"}""") == DesktopWindowAction.ToggleMaximize,
+            "toggleMaximize control message should parse");
+        Require(TitlebarLayout.ReadWindowAction("""{"nanobotWindowControl":"close"}""") == DesktopWindowAction.Close,
+            "close control message should parse");
+        Require(TitlebarLayout.ReadWindowAction("""{"nanobotWindowControl":"queryState"}""") == DesktopWindowAction.QueryState,
+            "queryState control message should parse");
+        Require(TitlebarLayout.ReadWindowAction("""{"nanobotWindowTheme":"dark"}""") == DesktopWindowAction.DarkTheme,
+            "dark theme message should parse");
+        Require(TitlebarLayout.ReadWindowAction("""{"nanobotWindowTheme":"light"}""") == DesktopWindowAction.LightTheme,
+            "light theme message should parse");
+        foreach (var invalid in new[] { null, "", "{}", "null", "not-json", """{"nanobotWindowControl":"quit"}""",
+                     """{"nanobotWindowControl":1}""", """{"nanobotWindowTheme":"system"}""",
+                     """{"nanobotWindowTheme":true}""", """{"nanobotWindowControl":"close"}""" + new string(' ', 256) })
+            Require(TitlebarLayout.ReadWindowAction(invalid) == null, "ignore malformed or unknown window messages");
 
         var origin = new Uri("http://127.0.0.1:8765");
         Require(DesktopDocument.ReadTicket("""{"nanobotDocument":"Abc-123_="}""") == "Abc-123_=",
@@ -107,6 +110,9 @@ internal static class Program
                 """{"GatewayWasRunning":true,"LastError":"legacy"}""");
             var legacyState = NanobotState.Load();
             Require(legacyState.GatewayWasRunning, "existing desktop state must still load");
+            legacyState.Locale = "fr";
+            legacyState.SaveOrThrow();
+            Require(TrayStrings.For(NanobotState.Load().Locale).Code == "fr", "tray language must survive restart");
             Require(
                 !legacyState.WindowCloseTipShown,
                 "the additive close-tip flag must default to false for existing state");
@@ -117,12 +123,41 @@ internal static class Program
         }
 
         GatewayIndependenceTests.RunAsync().GetAwaiter().GetResult();
+        VerifyTrayLocales();
         VerifySingleInstance();
         VerifyAbandonedInstance();
         TerminalAccessTests.RunAsync().GetAwaiter().GetResult();
         BrowserHandoffTests.RunAsync().GetAwaiter().GetResult();
         Console.WriteLine("Nanobot tray core tests passed.");
         return 0;
+    }
+
+    private static void VerifyTrayLocales()
+    {
+        Require(TrayStrings.For("zh-Hans-SG").Code == "zh-CN" && TrayStrings.For("zh-HK").Code == "zh-TW"
+            && TrayStrings.For("pt-PT").Code == "pt-BR" && TrayStrings.For("iw-IL").IsRtl
+            && TrayStrings.For("unknown").Code == "en", "Windows language fallback");
+        foreach (var invalid in new[] { "", "null", "{}", "{\"nanobotLocale\":1}", "{\"nanobotLocale\":\"unknown\"}" })
+            Require(TrayStrings.ReadLocale(invalid) == null, "invalid locale must not replace the saved language");
+
+        var english = TrayStrings.For("en");
+        foreach (var code in "en zh-CN zh-TW fr ja ko es pt-BR vi id he ru sv lv pl".Split())
+        {
+            var strings = TrayStrings.For(code);
+            Require(TrayStrings.ReadLocale($$"""{"nanobotLocale":"{{code}}"}""") == code, $"locale message {code}");
+            Require(strings.Code == code && strings.IsRtl == (code == "he"), $"offline locale {code}");
+            Require(code == "en" || (strings.OpenNanobot != english.OpenNanobot
+                && strings.GatewayRunning != english.GatewayRunning && strings.QuitNanobot != english.QuitNanobot),
+                $"untranslated menu in {code}");
+            foreach (var property in typeof(TrayStrings).GetProperties().Where(p => p.PropertyType == typeof(string)))
+            {
+                var value = (string)property.GetValue(strings)!;
+                Require(!string.IsNullOrWhiteSpace(value), $"empty {code} {property.Name}");
+                if (property.Name.EndsWith("Format"))
+                    Require(string.Format(value, "sample").Contains("sample"), $"missing placeholder {code} {property.Name}");
+            }
+        }
+        Require(TrayStrings.ClampNotifyIconText(new string('x', 80)).Length == 63, "NotifyIcon tooltip length");
     }
 
     private static void VerifySingleInstance()

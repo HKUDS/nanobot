@@ -755,7 +755,7 @@ class ExecTool(Tool):
         win_paths = re.findall(
             r"(?<![A-Za-z])(?:[A-Za-z]:[^\s\"'|><;]*|\\\\[^\s\"'|><;]+(?:\\[^\s\"'|><;]+)*)",
             command
-        )
+        ) if _IS_WINDOWS else []
         try:
             lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&")
             lexer.whitespace_split = True

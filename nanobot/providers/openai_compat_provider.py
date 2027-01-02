@@ -76,6 +76,7 @@ _ALLOWED_MSG_KEYS = frozenset({
     "role", "content", "tool_calls", "tool_call_id", "name",
     "reasoning_content", "extra_content",
 })
+_TOOL_RESULT_KEYS = frozenset({"role", "tool_call_id", "content"})
 _ALNUM = string.ascii_letters + string.digits
 
 _STANDARD_TC_KEYS = frozenset({"id", "type", "index", "function"})
@@ -614,7 +615,18 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         model: str | None = None,
     ) -> list[dict[str, Any]]:
-        sanitized = LLMProvider._sanitize_request_messages(messages, _ALLOWED_MSG_KEYS)
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        # Gemini's OpenAI endpoint can reject a function response without a name.
+        tool_keys = _TOOL_RESULT_KEYS | {"name"} if is_gemini else _TOOL_RESULT_KEYS
+        sanitized: list[dict[str, Any]] = []
+        for msg in messages:
+            role = msg.get("role")
+            keys = tool_keys if role == "tool" else _ALLOWED_MSG_KEYS
+            clean = {k: v for k, v in msg.items() if k in keys}
+            if role == "assistant":
+                clean.setdefault("content", None)
+            sanitized.append(clean)
+
         id_map: dict[str, str] = {}
         pending_tool_ids: dict[str, deque[str]] = {}
         force_string_content = False
@@ -625,7 +637,6 @@ class OpenAICompatProvider(LLMProvider):
         if self._spec and self._spec.strip_history_reasoning_content:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        is_gemini = self._spec is not None and self._spec.name == "gemini"
         if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
@@ -770,6 +781,12 @@ class OpenAICompatProvider(LLMProvider):
     def _request_model_name(self, model_name: str) -> str:
         return self._spec.request_model_name(model_name) if self._spec else model_name
 
+    def _supports_openai_reasoning_none(self, model_name: str) -> bool:
+        return (
+            self._spec is not None and self._spec.name == "openai"
+            and _model_slug(model_name) in {"gpt-6-sol", "gpt-6-luna"}
+        )
+
     @staticmethod
     def _supports_temperature(
         model_name: str,
@@ -890,7 +907,9 @@ class OpenAICompatProvider(LLMProvider):
                 wire_effort = mapped or None
                 semantic_effort = mapped or "none"
 
-        if not strip_effort and wire_effort and semantic_effort != "none":
+        if not strip_effort and wire_effort and (
+            semantic_effort != "none" or self._supports_openai_reasoning_none(model_name)
+        ):
             kwargs["reasoning_effort"] = wire_effort
 
         if reasoning_effort is not None:
@@ -1126,8 +1145,8 @@ class OpenAICompatProvider(LLMProvider):
                     model_name,
                 )
             )
-        supports_reasoning_none = bool(
-            self._spec and self._spec.name in {"deepseek", "xiaomi_mimo"}
+        supports_reasoning_none = self._supports_openai_reasoning_none(model_name) or (
+            self._spec is not None and self._spec.name in {"deepseek", "xiaomi_mimo"}
         )
         if (
             self._spec and self._spec.name == "minimax"
@@ -1384,6 +1403,9 @@ class OpenAICompatProvider(LLMProvider):
         if interrupted := self._chat_interruption(finish_reason, usage):
             return interrupted
 
+        refusal = self._extract_text_content(msg0.get("refusal"))
+        if refusal:
+            content = (content or "") + refusal
         raw_tool_calls: list[object] = []
         if not content and msg0.get("reasoning") and self._spec and self._spec.reasoning_as_content:
             content = self._extract_text_content(msg0.get("reasoning"))
@@ -1430,7 +1452,7 @@ class OpenAICompatProvider(LLMProvider):
         return LLMResponse(
             content=content,
             tool_calls=parsed_tool_calls,
-            finish_reason=finish_reason,
+            finish_reason="refusal" if refusal else finish_reason,
             usage=usage,
             reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
         )
@@ -1616,6 +1638,8 @@ class OpenAICompatProvider(LLMProvider):
                             text = self._extract_text_content(raw_delta_content)
                             if text:
                                 await _emit_chat_delta(on_content_delta, text)
+                            if refusal := self._extract_text_content(_get(delta_obj, "refusal")):
+                                await _emit_chat_delta(on_content_delta, refusal)
                         if on_tool_call_delta:
                             indexed_calls = accumulator.indexed_calls(_get(delta_obj, "tool_calls") or [])
                             for tool_index, tool_delta in indexed_calls:
@@ -1772,13 +1796,17 @@ class OpenAICompatProvider(LLMProvider):
                     self._content_parts.append(text)
                 return
             choice = cls._maybe_mapping(choices[0]) or {}
-            if choice.get("finish_reason"):
+            # A refusal can be followed by a separate stop or tool_calls chunk.
+            if choice.get("finish_reason") and self._finish_reason != "refusal":
                 self._finish_reason = str(choice["finish_reason"])
             delta = cls._maybe_mapping(choice.get("delta")) or {}
             raw_delta_content = delta.get("content")
             text = cls._extract_text_content(raw_delta_content)
             if text:
                 self._content_parts.append(text)
+            if refusal := cls._extract_text_content(delta.get("refusal")):
+                self._content_parts.append(refusal)
+                self._finish_reason = "refusal"
             text = cls._extract_text_content(delta.get("reasoning_content"))
             if not text:
                 text = cls._extract_text_content(delta.get("reasoning"))

@@ -1,6 +1,6 @@
-import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
-import { AttachIcon, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
+import { AttachIcon, Maximize2, Minimize2, ToolRunIcon } from "@/icons";
 import {
   memo,
   useCallback,
@@ -51,10 +51,8 @@ import { ACCEPT_ATTR } from "@/hooks/useAttachedImages";
 import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComposerMentionInput";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendMessage } from "@/application/composer/message";
-import { useComposerVoiceInput } from "@/hooks/useComposerVoiceInput";
 import { useWorkspaceCommand, useWorkspaceGuard } from "@/hooks/useWorkspaceCommand";
 import { shortcutAria } from "@/lib/shortcuts";
-import { type VoiceRecording, useVoiceRecordingMeter } from "@/hooks/useVoiceRecorder";
 import type {
   WorkspaceScopePayload,
   WorkspacesPayload,
@@ -103,7 +101,6 @@ interface ThreadComposerProps extends ComposerValidationProps, MentionSources, C
   stopPending?: boolean;
   stopHint?: string;
   surfaceRef?: Ref<HTMLDivElement>;
-  onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
   onInspectAttachment?: (path: string) => Promise<LocalAttachment>;
   workspaceScope?: WorkspaceScopePayload | null;
   workspaceControlsHidden?: boolean;
@@ -123,7 +120,6 @@ interface ThreadComposerProps extends ComposerValidationProps, MentionSources, C
   temporaryQueueChatId?: string;
   draftStore?: ComposerDraftStore;
   persistDraft?: boolean;
-  transcriptionProvider?: string | null;
   quotedContext?: DraftQuotes;
   onRevealQuote?: (quote: DraftQuote) => void;
   focusRequest?: number;
@@ -136,41 +132,13 @@ const toolButton = {
   className: `${actionClass} shrink-0 rounded-xl text-muted-foreground hover:text-foreground h-[var(--composer-action-size)] w-[var(--composer-action-size)]`,
 } as const;
 
-function ActionHint({ children, content }: { children: React.ReactElement; content: ReactNode }) {
+function ActionHint({ children, content }: { children: React.ReactElement; content: string | null }) {
   return <TooltipProvider>
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      {typeof content === "string" ? <TooltipContent>{content}</TooltipContent> : content}
+      {content && <TooltipContent>{content}</TooltipContent>}
     </Tooltip>
   </TooltipProvider>;
-}
-
-function VoiceRecordingMeter({ isHero, recording }: { isHero: boolean; recording: VoiceRecording }) {
-  const { t } = useTranslation();
-  const { levels, elapsedLabel } = useVoiceRecordingMeter(recording);
-  return (
-    <div
-      className={cn(
-        "mx-1 flex min-w-0 flex-1 items-center gap-2 text-neutral-700 dark:text-white",
-        isHero ? "h-8" : "h-9",
-      )}
-      aria-live="polite"
-      aria-label={t("thread.composer.voice.recordingStatus", { time: elapsedLabel, defaultValue: `Recording ${elapsedLabel}` })}
-    >
-      <span className="flex h-5 min-w-0 flex-1 items-center justify-between overflow-hidden" aria-hidden>
-        {levels.map((height, index) => (
-          <span
-            key={index}
-            className="w-[2px] rounded-full bg-current opacity-85 transition-[height] duration-100 ease-out motion-reduce:transition-none"
-            style={{ height }}
-          />
-        ))}
-      </span>
-      <span className="min-w-[2.1rem] text-right text-[12px] font-medium tabular-nums text-muted-foreground">
-        <RollingNumber value={elapsedLabel} />
-      </span>
-    </div>
-  );
 }
 
 export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposerProps) {
@@ -178,7 +146,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     draftKey, draftStore, persistDraft = false, quotedContext = null, onQuotedContextChange,
     onSend, disabled, isStreaming = false, activeTurnId = null, completedTurnIds,
     pendingQueueKey = null, temporaryQueueChatId, onCancelSend, onStop, stopHint, stopPending = false,
-    connectionOffline = false, ingressLimits = null, onInspectAttachment, onTranscribeAudio,
+    connectionOffline = false, ingressLimits = null, onInspectAttachment,
     modelLabel, modelNeedsSetup = false, onModelBadgeClick, onModelPresetChange,
     workspaceScope = null, workspaceDefaultScope = null, workspaceControls = null, workspaceControlsHidden,
     workspaceError, onWorkspaceScopeChange, onLoadWorkspaceProjects, onResolveWorkspaceProject,
@@ -215,8 +183,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   useEffect(() => () => { pendingPath.current = null; }, []);
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
   const [workspaceErrorAttempt, setWorkspaceErrorAttempt] = useState(0);
-  const connectionOfflineRef = useRef(connectionOffline);
-  connectionOfflineRef.current = connectionOffline;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
   const focusTextarea = useCallback(() => {
@@ -337,7 +303,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
   const ready = hasComposerContent && !sendDisabled && !requiresModelSetup && !attachmentsBlocked;
   const canSend = ready && !offlineBlocked;
-  const canQueueGuidance = ready && isStreaming && !isUserShell
+  const canQueueGuidance = canSend && isStreaming && !isUserShell
     && (slashCommands.length > 0
       ? !isRegisteredSlashCommand(value, slashCommands)
       : !value.trimStart().startsWith("/"));
@@ -448,35 +414,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   useLayoutEffect(() => syncDraft(mentionInput.value, mentionInput.isComposing),
     [syncDraft, mentionInput.value, mentionInput.isComposing]);
 
-  const appendTranscription = useCallback((text: string) => {
-    const transcript = text.trim();
-    if (!transcript) return;
-    setDraft((current) => {
-      if (!current.value.trim()) return { value: transcript, anchors: [] };
-      const end = current.value.length;
-      return replaceRange(current, { start: end, end }, /\s$/.test(current.value) ? transcript : " " + transcript);
-    });
-    setDismissed(null);
-    focusTextarea();
-  }, [focusTextarea]);
-
-  const transcribeAudio = useMemo<ThreadComposerProps["onTranscribeAudio"]>(() => onTranscribeAudio && (
-    (dataUrl, options) => connectionOfflineRef.current
-      ? Promise.reject(new Error("offline")) : onTranscribeAudio(dataUrl, options)
-  ), [onTranscribeAudio]);
-
-  const {
-    recorder: voiceRecorder,
-    shortcutLabel: voiceShortcutLabel, shortcutAria: voiceShortcutAria, canSendQueuedPrompt,
-  } = useComposerVoiceInput({
-    disabled: interactionDisabled || connectionOffline,
-    hostRef: formRef,
-    scopeKey: pendingQueueKey ?? draftKey,
-    onTranscribeAudio: transcribeAudio,
-    onTranscript: appendTranscription,
-    wantsWav: props.transcriptionProvider === "xiaomi_mimo",
-  });
-
   const { insertion: sessionDragPreview, segments: inlineSegments, handlers } = useComposerSessionDrop(
     draft, mentions, mentionInput, interactionDisabled, clipboard, insertMention,
   );
@@ -518,11 +455,17 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     }).finally(() => setPending(false));
   }
 
-  const submit = () => {
+  const lastQueueClick = useRef<{ scope: typeof queueScope; time: number } | null>(null);
+  const submit = (pointerClick = false) => {
     if (!hasComposerContent) return;
     if (blockedAction) return blockedAction();
     if (!canSend) return;
     cancelPathInspection();
+    if (canQueueGuidance) {
+      if (!queue.enqueue(queue.collect(prompt))) return;
+      lastQueueClick.current = pointerClick ? { scope: queueScope, time: performance.now() } : null;
+      return resetEditor(true);
+    }
     const plan = planSubmission(prompt, { isUserShell, isStreaming, canStop: !!onStop, slashCommands, maxTextBytes });
     if (plan.kind === "shellContext") return reportError(t("thread.composer.shell.removeContext"));
     if (plan.kind === "tooLarge") return reportError(textTooLargeMessage());
@@ -550,73 +493,56 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
     if (plain && hasCoarsePointer) return;
     e.preventDefault();
-    if (canQueueGuidance) {
-      if (e.repeat) return;
-      cancelPathInspection();
-      if (queue.enqueue(queue.collect(prompt))) resetEditor(true);
-    } else if (plain && queuedPrompt && !value && !images.length) {
-      if (!e.repeat && canSendQueuedPrompt()) queue.send(queuedPrompt);
-    } else if (!requiresModelSetup || !e.repeat) submit();
+    if (plain && queuedPrompt && !value && !images.length) {
+      if (!e.repeat) queue.send(queuedPrompt);
+      return;
+    }
+    if (e.repeat && (canQueueGuidance || requiresModelSetup)) return;
+    submit();
   };
 
-  const { cancelPress: cancelVoicePress, recording, state: voiceState } = voiceRecorder;
-  const isRecording = recording !== null;
-  const showVoiceButton = !onCancelSend && Boolean(onTranscribeAudio) && (
-    voiceState !== "idle"
-    || (!hasComposerContent && images.length === 0 && !isStreaming && !modelNeedsSetup)
-  );
-  useEffect(() => {
-    if (!showVoiceButton) cancelVoicePress();
-  }, [cancelVoicePress, showVoiceButton]);
   const showStopButton = !!onCancelSend || (isStreaming && !!onStop && !canSend);
   const actionSize = isHero ? "h-8 w-8" : "h-9 w-9";
-  const canStop = showStopButton && !onCancelSend && !interactionDisabled && !stopPending;
-  useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || queuedPrompt || voiceState !== "idle"));
+  const canStop = isStreaming && !!onStop && !onCancelSend && !interactionDisabled && !stopPending;
+  useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || queuedPrompt));
   useWorkspaceCommand("stop", canStop ? handleStop : undefined);
   useWorkspaceCommand("focus", !interactionDisabled ? () => textareaRef.current?.focus() : undefined);
-  const blocked = !showVoiceButton && !showStopButton && !!blockedAction;
-  const actionState: ComposerActionState = showVoiceButton
-    ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
-    : showStopButton ? stopPending ? "busy" : "stop" : canSend || !isStreaming ? "send" : "busy";
-  const actionLabel = showVoiceButton
-    ? t(isRecording ? "thread.composer.voice.stop" : voiceState === "transcribing" ? "thread.composer.voice.transcribing" : "thread.composer.tools.voice")
-    : showStopButton ? t(onCancelSend ? "common.cancel" : "thread.composer.stop")
-    : t(isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
-  const endPress = onTranscribeAudio && !blocked ? voiceRecorder.endPress : undefined;
+  const blocked = !showStopButton && !!blockedAction;
+  const actionState: ComposerActionState = showStopButton
+    ? stopPending ? "busy" : "stop"
+    : canQueueGuidance ? "queue" : canSend || !isStreaming ? "send" : "busy";
+  const actionLabel = showStopButton
+    ? t(onCancelSend ? "common.cancel" : "thread.composer.stop")
+    : t(canQueueGuidance ? "thread.composer.queue" : isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
   const primary = (
     <Button
-      type={showVoiceButton || showStopButton ? "button" : "submit"}
+      type={showStopButton ? "button" : "submit"}
       size="icon"
       aria-busy={(!blocked && stopPending) || undefined}
-      disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
+      disabled={showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
       aria-label={actionLabel}
-      aria-keyshortcuts={showVoiceButton ? voiceShortcutAria : canStop ? shortcutAria("stop") : undefined}
-      onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
-      onPointerUp={endPress}
-      onPointerCancel={endPress}
-      onClickCapture={blocked ? undefined : event => {
-        if (!voiceRecorder.consumeSuppressedClick()) return;
+      aria-keyshortcuts={showStopButton && canStop ? shortcutAria("stop") : undefined}
+      onClick={event => {
+        if (!showStopButton && !canQueueGuidance) return;
         event.preventDefault();
-        event.stopPropagation();
+        if (onCancelSend) return onCancelSend();
+        if (canQueueGuidance) return submit(event.detail > 0);
+        // The same target becomes Stop immediately after queuing. Ignore a second tap.
+        const last = lastQueueClick.current;
+        if (event.detail > 0 && last && last.scope === queueScope && performance.now() - last.time < 300) return;
+        handleStop();
       }}
-      onClick={onCancelSend ? event => {
-        event.preventDefault();
-        onCancelSend();
-      } : showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}
-      data-accent={!blocked && (actionState === "voice" || (actionState === "send" && !connectionOffline)) || undefined}
+      data-accent={!blocked && actionState === "send" && !connectionOffline || undefined}
       data-offline-degraded={!blocked && connectionOffline && actionState === "send" ? "true" : undefined}
       className={cn(
         "composer-primary-action rounded-full bg-clip-padding border", actionClass, actionSize,
         blocked && "pointer-events-none",
-        actionState === "stop"
+        actionState === "stop" || actionState === "queue"
           ? "border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
-          : actionState === "voice"
-            ? "border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
-            : connectionOffline && !blocked
-              ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
-              : "border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
+          : connectionOffline && !blocked
+            ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+            : "border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
         (blocked || actionState === "send") && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
-        showVoiceButton && isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
       )}
     >
       {isUserShell && actionState === "send" ? <ToolRunIcon className="h-4 w-4" /> : <ComposerActionIcon state={actionState} />}
@@ -624,19 +550,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   );
 
   function primaryHint() {
-    if (showVoiceButton) {
-      const shortcut = voiceState === "idle" && !connectionOffline;
-      const hint = t(connectionOffline ? "thread.composer.offlineBeforeSending" : "thread.composer.voice.hint");
-      return <TooltipContent side="top" align="center" className={cn(
-        "flex items-center gap-2 rounded-full border border-border/70 bg-popover py-1.5 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10",
-        shortcut ? "ps-3.5 pe-2" : "px-3.5",
-      )}>
-        <span>{voiceState === "idle" ? hint : actionLabel}</span>
-        {shortcut && <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10">
-          {voiceShortcutLabel}
-        </kbd>}
-      </TooltipContent>;
-    }
+    if (actionState === "queue") return actionLabel;
     if (showStopButton && stopHint) return stopHint;
     if (isUserShell) return t("thread.composer.shell.run");
     if (showStopButton) return null;
@@ -670,7 +584,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       onBrowseDirectories={onBrowseWorkspaceDirectories}
     />
   ) : null;
-  const modelControl = modelLabel && !isRecording ? (
+  const modelControl = modelLabel ? (
     <ModelPresetBadge
       label={modelLabel}
       modelDetail={props.modelDetail}
@@ -695,8 +609,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const metaWorkspace = mobileOverview ? null : workspaceControl;
   const metaAccess = mobileWorkspaceControls && !mobileOverview ? accessControl : null;
   const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
-  const usageControl = !isRecording
-    ? props.renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
+  const usageControl = props.renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls });
   const inputTextClasses = cn(
     "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
@@ -771,7 +684,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           data-expandable={expandable || undefined}
           data-expanded={draftExpanded || undefined}
           data-overflowing={draftOverflows || undefined}
-          data-recording={isRecording ? "true" : undefined}
         >
           {placeholder === undefined ? (
             <span className="pointer-events-none invisible absolute h-0 w-0 overflow-hidden">
@@ -865,9 +777,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             {mobileOverview ? workspaceControl : null}
             {mobileOverview || !mobileWorkspaceControls ? accessControl : null}
             {!mobileWorkspaceControls ? props.targetPaneControl : null}
-            {recording ? (
-              <VoiceRecordingMeter isHero={isHero} recording={recording} />
-            ) : inspectingPath && !mobileWorkspaceControls ? (
+            {inspectingPath && !mobileWorkspaceControls ? (
               <span
                 data-testid="composer-path-inspecting"
                 className="inline-flex min-w-0 items-center gap-1.5 px-1 text-[11.5px] text-muted-foreground"
@@ -883,13 +793,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
               isHero ? "gap-1.5" : "gap-2",
             )}
           >
-            {showVoiceButton && (isRecording || voiceState === "transcribing") && (
-              <Button {...toolButton} aria-label={t("common.cancel")} title={t("common.cancel")}
-                onClick={voiceRecorder.cancelRecording}
-                className={cn(actionClass, actionSize, "shrink-0 rounded-full text-muted-foreground hover:text-foreground")}>
-                <X className="h-3.5 w-3.5" aria-hidden />
-              </Button>
-            )}
             {expandable && (draftExpanded || draftOverflows) && (
               <ActionHint content={draftResizeLabel}>
                 <Button {...toolButton} disabled={interactionDisabled} aria-label={draftResizeLabel}

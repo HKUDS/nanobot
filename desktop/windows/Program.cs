@@ -66,7 +66,7 @@ internal static class Program
 #endif
         if (HasArg(args, "--bootstrap"))
         {
-            await new UvBootstrapper().BootstrapAsync(force: false, progress: Console.WriteLine);
+            await new UvBootstrapper().BootstrapAsync(force: false, progress: step => Console.WriteLine(step(TrayStrings.For("en"))));
             return 0;
         }
 

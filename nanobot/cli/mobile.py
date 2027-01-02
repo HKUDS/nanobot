@@ -123,7 +123,7 @@ def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: b
 @app.command("pair")
 def pair_mobile(
     host: Annotated[str, typer.Option("--host", help="HTTPS URL or direct HTTP URL with a private LAN IP.")] = "",
-    ttl: Annotated[int, typer.Option("--ttl", min=60, max=900, help="Pairing invitation lifetime in seconds.")] = 300,
+    ttl: Annotated[int, typer.Option("--ttl", ge=60, le=900, help="Pairing invitation lifetime in seconds.")] = 300,
     label: Annotated[str, typer.Option("--label", help="Optional label for this pairing invitation.")] = "",
     no_qr: Annotated[bool, typer.Option("--no-qr", help="Print a pairing code instead of a QR code.")] = False,
     no_wait: Annotated[bool, typer.Option("--no-wait", help="Print the invitation and exit, as when piping output.")] = False,

@@ -610,7 +610,11 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
+      setup.resize(80, 24)
+      editor.resize(80, 24)
+      await flush(setup)
       const modelsFrame = setup.captureCharFrame()
+      expect(modelsFrame).toContain("esc back")
       expect(modelsFrame).toContain("1. Primary   sonnet")
       expect(modelsFrame).toContain("2. Fallback   backup")
 
@@ -892,6 +896,117 @@ describe("ConfigEditor WebUI-parity flows", () => {
       )
       setup.mockInput.pressEscape()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"), "back to home")
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("confirms before discarding dirty drafts on Esc, keeps OAuth callback URLs visible, scrolls by actual viewport height, and destroys removed row nodes", async () => {
+    const callbackFlow = {
+      status: "authorization_required",
+      provider: "openai_codex",
+      flow_id: "flow-codex-1",
+      authorization_url: "https://auth.openai.com/authorize?state=abc",
+      completion_input: "callback_url",
+    }
+    const { setup, editor, mutations } = await mountEditor({
+      requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+        mutations.push({ action, payload })
+        if (action === "settings.provider.oauth_login") return callbackFlow as T
+        if (action === "settings.provider.oauth_complete") {
+          return (payload.cancel ? { status: "cancelled" } : { status: "pending" }) as T
+        }
+        return structuredClone(rawSettingsFixture()) as T
+      },
+    })
+    try {
+      await editor.open(false)
+      await flush(setup)
+
+      // 1. Dirty provider draft requires second Esc to discard (clean draft exits immediately)
+      editor.openProviderConnect("openai", { fromQuickStart: false, returnPage: "providers" })
+      await flush(setup)
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Providers"), "clean provider exits on single Esc")
+
+      editor.openProviderConnect("openai", { fromQuickStart: false, returnPage: "providers" })
+      await flush(setup)
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      await setup.mockInput.typeText("sk-unsaved-draft")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+
+      setup.mockInput.pressEscape()
+      const warnFrame = await waitForFrame(
+        setup,
+        (frame) => frame.includes("Unsaved · Esc discard  Ctrl+S save"),
+        "dirty provider Esc confirmation",
+      )
+      expect(warnFrame).toContain("Provider   OpenAI")
+      expect(editor.providerDraft?.apiKey).toBe("sk-unsaved-draft")
+
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Providers"), "second Esc discards dirty provider")
+      expect(editor.providerDraft).toBeNull()
+
+      // Dirty custom provider, preset, and channel drafts also guard against accidental Esc
+      editor.openCustomProviderForm({ fromQuickStart: false, returnPage: "providers" })
+      editor.providerDraft!.displayName = "Unsaved Gateway"
+      editor.handleEscape()
+      expect(editor.providerDraft?.displayName).toBe("Unsaved Gateway")
+      editor.handleEscape()
+      expect(editor.providerDraft).toBeNull()
+
+      editor.openEditPreset(editor.settings!.modelPresets.find((p) => p.name === "sonnet")!, "models")
+      editor.presetDraft!.temperature = 0.9
+      editor.handleEscape()
+      expect(editor.presetDraft?.temperature).toBe(0.9)
+      editor.handleEscape()
+      expect(editor.presetDraft).toBeNull()
+
+      await editor.loadChannels(true)
+      editor.openChannelDetail(editor.channels[0]!)
+      editor.channelDraft!.values["channels.telegram.token"] = "99999:DRAFT"
+      editor.channelDraft!.touched.add("channels.telegram.token")
+      editor.handleEscape()
+      expect(editor.channelDraft?.values["channels.telegram.token"]).toBe("99999:DRAFT")
+      editor.handleEscape()
+      expect(editor.channelDraft).toBeNull()
+
+      // 2. OAuth callback_url manual input is NOT masked so users can read/verify/copy it
+      editor.openProviderConnect("openai_codex", { fromQuickStart: false, returnPage: "providers" })
+      await editor.startOAuthLogin(editor.findProvider("openai_codex")!)
+      editor.openOAuthManualInput(editor.oauthFlow!)
+      await flush(setup)
+      const callbackUrl = "http://localhost:1455/auth/callback?code=visible-code&state=abc"
+      await setup.mockInput.typeText(callbackUrl)
+      await flush(setup)
+      const callbackFrame = setup.captureCharFrame()
+      expect(callbackFrame).toContain("http://localhost:1455/auth/callback?code=visible-code")
+      expect(callbackFrame).not.toContain("Masked input")
+      setup.mockInput.pressEscape()
+      editor.cancelOAuthFlow()
+
+      // 3. Dynamic viewport scrolling in a short terminal + destroyRecursively() cleanup on removed row nodes
+      setup.resize(80, 16)
+      editor.resize(80, 16)
+      editor.navigate("home")
+      await flush(setup)
+      const scroll = (editor as unknown as {
+        scroll: { getChildren(): Array<{ isDestroyed: boolean }>; scrollTop: number; viewport: { height: number } }
+      }).scroll
+      const initialChildren = [...scroll.getChildren()]
+      expect(initialChildren.length).toBeGreaterThan(8)
+      expect(scroll.viewport.height).toBeLessThan(12)
+
+      for (let i = 0; i < 8; i += 1) setup.mockInput.pressArrow("down")
+      await flush(setup)
+      expect(scroll.scrollTop).toBeGreaterThan(0)
+      expect(initialChildren.every((child) => child.isDestroyed)).toBe(true)
+      const selectedRowFrame = setup.captureCharFrame()
+      expect(selectedRowFrame).toContain("▸ ")
     } finally {
       editor.destroy()
       setup.renderer.destroy()

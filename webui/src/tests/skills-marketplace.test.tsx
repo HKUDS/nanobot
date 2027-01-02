@@ -83,7 +83,11 @@ describe("useSkills", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       await act(async () => { resolveRetry({ skills: [] }); });
       expect(screen.getByText("No skills are available")).toBeInTheDocument();
-      expect(screen.getByRole("radio", { name: "All 0" })).toBeChecked();
+      const openStatus = () => fireEvent.pointerDown(screen.getByRole("button", { name: "Status" }), { button: 0, ctrlKey: false });
+      openStatus();
+      const all = screen.getByRole("menuitemradio", { name: "All 0" });
+      expect(all).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(all);
 
       act(() => { requestSkillsRefresh(); });
       expect(screen.getByText("No skills are available")).toBeInTheDocument();
@@ -98,9 +102,11 @@ describe("useSkills", () => {
         target: { value: "" },
       });
       expect(screen.getByRole("button", { name: "Open details for weather" })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("radio", { name: "Disabled 0" }));
+      openStatus();
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Disabled 0" }));
       expect(screen.getByText("No matching skills")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("radio", { name: "Enabled 1" }));
+      openStatus();
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Enabled 1" }));
       expect(screen.getByRole("button", { name: "Open details for weather" })).toBeInTheDocument();
       expect(fetchSkills).toHaveBeenCalledTimes(3);
       cleanup();
@@ -569,7 +575,7 @@ describe("SkillsMarketplace", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await act(async () => {});
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(screen.getByText("Skill instructions")).toBeInTheDocument();
+      expect(screen.getByText("Use gh CLI.")).toBeVisible();
 
       const copyButton = screen.getByRole("button", { name: "Copy command" });
       fireEvent.click(copyButton);

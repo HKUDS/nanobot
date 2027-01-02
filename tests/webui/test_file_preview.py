@@ -118,13 +118,13 @@ def test_raster_preview_signatures_and_size_limit(
     scope = default_workspace_scope(large_dir, restrict_to_workspace=True)
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.file_preview.MAX_IMAGE_PREVIEW_BYTES", 32)
-        for read in (file_preview_payload, file_preview_availability_payload):
-            with pytest.raises(WebUIFilePreviewError) as error:
-                read("large.png", scope=scope)
-            assert error.value.status == 413
+        assert file_preview_availability_payload("large.png", scope=scope) == {"available": True}
+        large = file_preview_payload("large.png", scope=scope)
+        assert large["kind"] == "download"
+        assert "data_url" not in large
 
 
-def test_text_active_content_truncation_and_binary_rejection(
+def test_text_active_content_truncation_and_binary_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     active_dir = tmp_path / "active"
@@ -172,13 +172,10 @@ def test_text_active_content_truncation_and_binary_rejection(
         (case_dir / name).write_bytes(content)
         scope = default_workspace_scope(case_dir, restrict_to_workspace=True)
 
-        with pytest.raises(WebUIFilePreviewError) as preview_err:
-            file_preview_payload(name, scope=scope)
-        assert preview_err.value.status == 415, f"name={name}"
-
-        with pytest.raises(WebUIFilePreviewError) as probe_err:
-            file_preview_availability_payload(name, scope=scope)
-        assert probe_err.value.status == 415, f"name={name}"
+        assert file_preview_availability_payload(name, scope=scope) == {"available": True}
+        binary = file_preview_payload(name, scope=scope)
+        assert binary["kind"] == "download", name
+        assert "content" not in binary
 
     log_dir = tmp_path / "log"
     log_dir.mkdir()
