@@ -18,19 +18,17 @@ def workflow(name):
     return yaml.load((WORKFLOWS / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
 
-def test_auto_sync_only_updates_opted_in_heads_with_app_token(monkeypatch):
+def test_auto_sync_only_updates_opted_in_heads_with_github_token(monkeypatch):
     config = workflow("auto-sync.yml")
     assert set(config["on"]) == {"schedule", "workflow_dispatch"}
     job = config["jobs"]["sync"]
-    assert "github.ref == 'refs/heads/main'" in job["if"]
-    assert job["environment"]["name"] == "auto-sync"
-    token, step = job["steps"]
-    assert token["uses"].startswith("actions/create-github-app-token@")
-    assert step["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"
+    assert job["if"] == "github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main'"
+    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
+    step, = job["steps"]
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert step["shell"] == "python"
     repo = "HKUDS/nanobot"
     monkeypatch.setenv("GITHUB_REPOSITORY", repo)
-    monkeypatch.setenv("BOT", "sync[bot]")
     monkeypatch.setattr(time, "sleep", lambda delay: None)
     head = {"ref": "feat/mobile", "repo": {"full_name": repo}, "sha": "a" * 40}
     pr = {"number": 1, "draft": True, "state": "open", "user": {"login": "dev"}, "head": head,
@@ -62,7 +60,7 @@ def test_auto_sync_only_updates_opted_in_heads_with_app_token(monkeypatch):
     run([[pr]], 1, conflict, [[]])
     body = write.call_args.args[0][-2]
     assert body.startswith("body=@dev ") and f"repos/{repo}/issues/1/comments" in write.call_args.args[0]
-    run([[pr]], 1, conflict, [[], [{"body": body[5:], "user": {"login": "sync[bot]"}}]])
+    run([[pr]], 1, conflict, [[], [{"body": body[5:], "user": {"login": "github-actions[bot]"}}]])
     write.assert_not_called()
 
     write.side_effect = [subprocess.CalledProcessError(1, "gh"), None]

@@ -10,29 +10,17 @@ concurrency: auto-sync-main
 
 jobs:
   sync:
-    if: >-
-      github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main' &&
-      vars.AUTO_SYNC_APP_CLIENT_ID != ''
+    if: github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: auto-sync
-      deployment: false
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      # The App's synchronize event starts normal PR CI without a workflow approval.
-      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        id: app
-        with:
-          client-id: ${{ vars.AUTO_SYNC_APP_CLIENT_ID }}
-          private-key: ${{ secrets.AUTO_SYNC_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-
       - name: Update labeled branches without checking out PR code
         shell: python
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          GH_TOKEN: ${{ github.token }}
         run: |
           import json
           import os
@@ -56,7 +44,7 @@ jobs:
           def notify(pr):
               path = f"issues/{pr['number']}/comments"
               marker = f"<!-- auto-sync-conflict {pr['head']['sha']} -->"
-              if any((c['user'] or {}).get('login') == os.environ['BOT'] and marker in c['body']
+              if any((c['user'] or {}).get('login') == 'github-actions[bot]' and marker in c['body']
                      for c in pages(f'{path}?per_page=100')):
                   return
               author = (pr['user'] or {}).get('login')
