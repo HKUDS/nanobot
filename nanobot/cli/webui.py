@@ -77,33 +77,33 @@ def _wait_with_existing_foreground_gateway(
 
 def webui(
     ctx: typer.Context,
-    port: int | None = typer.Option(None, "--port", "-p", ge=1, le=65535, help="Require this WebUI port"),
+    port: int | None = typer.Option(None, "--port", "-p", ge=1, le=65535, description="Require this WebUI port"),
     gateway_port: int | None = typer.Option(
         None,
         "--gateway-port",
-        ge=1, le=65535, help="Require this gateway health port",
+        ge=1, le=65535, description="Require this gateway health port",
     ),
-    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
     background: bool = typer.Option(
         False,
         "--background",
-        help="Deprecated; use `nanobot gateway --background`",
+        description="Deprecated; use `nanobot gateway --background`",
     ),
     dev: bool = typer.Option(
         False,
         "--dev",
-        help="Run the Vite development server with live frontend updates",
+        description="Run the Vite development server with live frontend updates",
     ),
-    dev_port: int = typer.Option(5173, "--dev-port", ge=1, le=65535, help="Vite development port (with --dev)"),
-    no_open: bool = typer.Option(False, "--no-open", help="Do not open a browser"),
-    no_dock: bool = typer.Option(False, "--no-dock", help="Do not show the macOS Dock icon"),
-    detach: bool = typer.Option(False, "--detach", help="Keep the gateway running and return to the terminal"),
+    dev_port: int = typer.Option(5173, "--dev-port", ge=1, le=65535, description="Vite development port (with --dev)"),
+    no_open: bool = typer.Option(False, "--no-open", description="Do not open a browser"),
+    no_dock: bool = typer.Option(False, "--no-dock", description="Do not show the macOS Dock icon"),
+    detach: bool = typer.Option(False, "--detach", description="Keep the gateway running and return to the terminal"),
     yes: bool = typer.Option(
         False,
         "--yes",
         "-y",
-        help="Apply safe local WebUI defaults without prompting",
+        description="Apply safe local WebUI defaults without prompting",
     ),
 ) -> None:
     """Prepare the local WebUI, start the gateway, and open the browser workbench."""

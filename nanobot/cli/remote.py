@@ -15,7 +15,7 @@ import typer
 
 from nanobot.config.home import get_home_path
 
-app = typer.Typer(help="Pair this server with a local nanobot. No public WebUI or relay.")
+app = typer.Typer(description="Pair this server with a local nanobot. No public WebUI or relay.")
 
 
 def _default_host() -> str:
@@ -146,11 +146,11 @@ def _pair_as_administrator(request: str, config: Path, host: str, ssh_user: str,
 
 @app.command()
 def pair(
-    request: str = typer.Argument(help="Public pairing request copied from your local WebUI"),
-    host: str = typer.Option("", help="Public IP or hostname of this server, reachable from your computer"),
-    ssh_user: str = typer.Option("", help="Existing non-root SSH login account"),
-    port: int = typer.Option(22, ge=1, le=65535, help="Existing SSH port; not changed"),
-    config: Path | None = typer.Option(None, help="Existing nanobot config; discovered if omitted"),
+    request: str = typer.Argument(description="Public pairing request copied from your local WebUI"),
+    host: str = typer.Option("", description="Public IP or hostname of this server, reachable from your computer"),
+    ssh_user: str = typer.Option("", description="Existing non-root SSH login account"),
+    port: int = typer.Option(22, ge=1, le=65535, description="Existing SSH port; not changed"),
+    config: Path | None = typer.Option(None, description="Existing nanobot config; discovered if omitted"),
 ) -> None:
     """Run in your server terminal, then open the returned link on your computer."""
     from nanobot.webui.remote_pairing import fingerprint, read_request, return_link
@@ -233,7 +233,7 @@ def pair(
 
 
 @app.command()
-def revoke(device: str, ssh_user: str = typer.Option("", help="SSH account used when pairing")) -> None:
+def revoke(device: str, ssh_user: str = typer.Option("", description="SSH account used when pairing")) -> None:
     """Remove only this device's managed SSH authorization, preserving other keys."""
     import getpass
 

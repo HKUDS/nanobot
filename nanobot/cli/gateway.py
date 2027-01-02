@@ -66,7 +66,7 @@ def create_gateway_app(
     prepare_webui_bundle: WebUIBundlePreparer | None = None,
 ) -> typer.Typer:
     gateway_app = typer.Typer(
-        help="Start and manage the nanobot gateway.",
+        description="Start and manage the nanobot gateway.",
         invoke_without_command=True,
         no_args_is_help=False,
     )
@@ -210,12 +210,12 @@ def create_gateway_app(
     @gateway_app.callback(invoke_without_command=True)
     def gateway(  # pyright: ignore[reportUnusedFunction]
         ctx: typer.Context,
-        port: int | None = typer.Option(None, "--port", "-p", help="Gateway port"),
-        workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-        verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
-        config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-        foreground: bool = typer.Option(False, "--foreground", help="Run in the foreground"),
-        background: bool = typer.Option(False, "--background", help="Start as a background process"),
+        port: int | None = typer.Option(None, "--port", "-p", description="Gateway port"),
+        workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+        verbose: bool = typer.Option(False, "--verbose", "-v", description="Verbose output"),
+        config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+        foreground: bool = typer.Option(False, "--foreground", description="Run in the foreground"),
+        background: bool = typer.Option(False, "--background", description="Start as a background process"),
         webui_port: int | None = typer.Option(None, "--webui-port", ge=1, le=65535, hidden=True),
     ) -> None:
         """Start the nanobot gateway."""
@@ -325,18 +325,18 @@ def create_gateway_app(
 
     @gateway_app.command("status")
     def gateway_status(  # pyright: ignore[reportUnusedFunction]
-        workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-        config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+        workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+        config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
     ) -> None:
         """Show the background gateway status."""
         print_status(runtime_for_instance(workspace=workspace, config=config).status())
 
     @gateway_app.command("logs")
     def gateway_logs(  # pyright: ignore[reportUnusedFunction]
-        tail: int = typer.Option(200, "--tail", help="Number of recent lines to show"),
-        follow: bool = typer.Option(True, "--follow/--no-follow", help="Follow new log output"),
-        workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-        config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+        tail: int = typer.Option(200, "--tail", description="Number of recent lines to show"),
+        follow: bool = typer.Option(True, "--follow/--no-follow", description="Follow new log output"),
+        workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+        config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
     ) -> None:
         """Show background gateway logs."""
         runtime = runtime_for_instance(workspace=workspace, config=config)
@@ -351,9 +351,9 @@ def create_gateway_app(
 
     @gateway_app.command("stop")
     def gateway_stop(  # pyright: ignore[reportUnusedFunction]
-        timeout: int = typer.Option(20, "--timeout", help="Stop timeout in seconds"),
-        workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-        config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+        timeout: int = typer.Option(20, "--timeout", description="Stop timeout in seconds"),
+        workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+        config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
     ) -> None:
         """Stop the background gateway."""
         runtime = runtime_for_instance(workspace=workspace, config=config)
@@ -368,11 +368,11 @@ def create_gateway_app(
 
     @gateway_app.command("restart")
     def gateway_restart(  # pyright: ignore[reportUnusedFunction]
-        port: int | None = typer.Option(None, "--port", "-p", help="Gateway port"),
-        workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-        verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
-        config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-        timeout: int = typer.Option(20, "--timeout", help="Restart timeout in seconds"),
+        port: int | None = typer.Option(None, "--port", "-p", description="Gateway port"),
+        workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+        verbose: bool = typer.Option(False, "--verbose", "-v", description="Verbose output"),
+        config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+        timeout: int = typer.Option(20, "--timeout", description="Restart timeout in seconds"),
     ) -> None:
         """Restart the background gateway."""
         from nanobot.config.home import get_selected_home_path
@@ -435,15 +435,15 @@ def create_gateway_app(
 
     @gateway_app.command("install-service")
     def gateway_install_service(  # pyright: ignore[reportUnusedFunction]
-        port: int | None = typer.Option(None, "--port", "-p", help="Gateway port"),
-        workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-        verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
-        config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-        name: str = typer.Option("nanobot-gateway", "--name", help="Service name"),
-        manager: ServiceManagerKind = typer.Option("auto", "--manager", help="auto, systemd, or launchd"),
-        enable: bool = typer.Option(True, "--enable/--no-enable", help="Enable the service after writing it"),
-        start_now: bool = typer.Option(True, "--start/--no-start", help="Start the service after writing it"),
-        dry_run: bool = typer.Option(False, "--dry-run", help="Print generated service without installing"),
+        port: int | None = typer.Option(None, "--port", "-p", description="Gateway port"),
+        workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+        verbose: bool = typer.Option(False, "--verbose", "-v", description="Verbose output"),
+        config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+        name: str = typer.Option("nanobot-gateway", "--name", description="Service name"),
+        manager: ServiceManagerKind = typer.Option("auto", "--manager", description="auto, systemd, or launchd"),
+        enable: bool = typer.Option(True, "--enable/--no-enable", description="Enable the service after writing it"),
+        start_now: bool = typer.Option(True, "--start/--no-start", description="Start the service after writing it"),
+        dry_run: bool = typer.Option(False, "--dry-run", description="Print generated service without installing"),
     ) -> None:
         """Install a systemd user service or macOS LaunchAgent for the gateway."""
         config, workspace = resolve_launch_selectors(config, workspace)
@@ -472,9 +472,9 @@ def create_gateway_app(
 
     @gateway_app.command("uninstall-service")
     def gateway_uninstall_service(  # pyright: ignore[reportUnusedFunction]
-        name: str = typer.Option("nanobot-gateway", "--name", help="Service name"),
-        manager: ServiceManagerKind = typer.Option("auto", "--manager", help="auto, systemd, or launchd"),
-        dry_run: bool = typer.Option(False, "--dry-run", help="Print actions without uninstalling"),
+        name: str = typer.Option("nanobot-gateway", "--name", description="Service name"),
+        manager: ServiceManagerKind = typer.Option("auto", "--manager", description="auto, systemd, or launchd"),
+        dry_run: bool = typer.Option(False, "--dry-run", description="Print actions without uninstalling"),
     ) -> None:
         """Uninstall the system gateway service."""
         try:

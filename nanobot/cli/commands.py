@@ -96,7 +96,7 @@ app = typer.Typer(
     cls=_DesktopAwareGroup,
     name="nanobot",
     context_settings={"help_option_names": ["-h", "--help"]},
-    help=f"{__logo__} nanobot - Personal AI Assistant",
+    description=f"{__logo__} nanobot - Personal AI Assistant",
     epilog=(
         "Run `nanobot` without a subcommand to start the terminal agent. "
         "Use `nanobot agent --help` for agent options."
@@ -124,7 +124,7 @@ def version_callback(value: bool):
 def main(
     ctx: typer.Context,
     home: Path | None = typer.Option(
-        None, "--home", help="Instance root directory",
+        None, "--home", description="Instance root directory",
         file_okay=False,
     ),
     version: bool = typer.Option(
@@ -175,10 +175,10 @@ def _retired_serve() -> None:
 
 @app.command()
 def acp(
-    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-    acp_version: Literal["auto", "1", "2"] = typer.Option("auto", help="Negotiate ACP or require a specific version"),
-    allow_client_mcp: bool = typer.Option(False, "--allow-client-mcp", help="Trust this client to supply MCP servers for its sessions"),
+    workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+    acp_version: Literal["auto", "1", "2"] = typer.Option("auto", description="Negotiate ACP or require a specific version"),
+    allow_client_mcp: bool = typer.Option(False, "--allow-client-mcp", description="Trust this client to supply MCP servers for its sessions"),
 ) -> None:
     """Let a local Agent Client Protocol client drive nanobot over stdio."""
     from contextlib import redirect_stdout
@@ -210,10 +210,10 @@ def _interactive_terminal() -> bool:
 
 @app.command()
 def onboard(
-    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-    wizard: bool = typer.Option(False, "--wizard", help="Open guided configuration in the Agent TUI"),
-    non_interactive_refresh: bool = typer.Option(False, "--refresh", help="Refresh config, preserving existing settings without prompting"),
+    workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+    wizard: bool = typer.Option(False, "--wizard", description="Open guided configuration in the Agent TUI"),
+    non_interactive_refresh: bool = typer.Option(False, "--refresh", description="Refresh config, preserving existing settings without prompting"),
 ):
     """Initialize nanobot configuration and workspace."""
     from nanobot.config.home import get_selected_home_path
@@ -410,10 +410,10 @@ def _read_trigger_cli_message(message: str | None) -> str:
 
 @app.command()
 def trigger(
-    trigger_id: str = typer.Argument(..., help="Trigger ID returned by /trigger"),
-    message: str | None = typer.Argument(None, help="Message to deliver; stdin is used when omitted"),
-    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    trigger_id: str = typer.Argument(..., description="Trigger ID returned by /trigger"),
+    message: str | None = typer.Argument(None, description="Message to deliver; stdin is used when omitted"),
+    workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """Deliver a local trigger message to its bound chat session."""
     from nanobot.triggers.local_store import (
@@ -460,13 +460,13 @@ app.add_typer(
 app.command(name="agent")(agent)
 
 
-channels_app = typer.Typer(help="Manage channels")
+channels_app = typer.Typer(description="Manage channels")
 app.add_typer(channels_app, name="channels")
 
 
 @channels_app.command("status")
 def channels_status(
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """Show channel status."""
     from nanobot import optional_features as feature_support
@@ -490,9 +490,9 @@ def channels_status(
 
 @channels_app.command("login")
 def channels_login(
-    channel_name: str = typer.Argument(..., help="Channel name (e.g. weixin, whatsapp)"),
-    force: bool = typer.Option(False, "--force", "-f", help="Force re-authentication even if already logged in"),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    channel_name: str = typer.Argument(..., description="Channel name (e.g. weixin, whatsapp)"),
+    force: bool = typer.Option(False, "--force", "-f", description="Force re-authentication even if already logged in"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """Authenticate with a channel via QR code or other interactive login."""
     from nanobot.bus.queue import MessageBus
@@ -518,13 +518,13 @@ def channels_login(
         raise typer.Exit(1)
 
 
-plugins_app = typer.Typer(help="Manage optional nanobot features")
+plugins_app = typer.Typer(description="Manage optional nanobot features")
 app.add_typer(plugins_app, name="plugins")
 
 
 @plugins_app.command("list")
 def plugins_list(
-    config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    config_path: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """List optional nanobot features."""
     from nanobot import optional_features as feature_support
@@ -545,9 +545,9 @@ def plugins_list(
 
 @plugins_app.command("enable")
 def plugins_enable(
-    name: str = typer.Argument(..., help="Feature name (e.g. weixin, matrix, bedrock)"),
-    config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-    logs: bool = typer.Option(False, "--logs/--no-logs", help="Show optional package install logs"),
+    name: str = typer.Argument(..., description="Feature name (e.g. weixin, matrix, bedrock)"),
+    config_path: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+    logs: bool = typer.Option(False, "--logs/--no-logs", description="Show optional package install logs"),
 ):
     """Enable a nanobot feature."""
     from nanobot import optional_features as feature_support
@@ -576,8 +576,8 @@ def plugins_enable(
 
 @plugins_app.command("disable")
 def plugins_disable(
-    name: str = typer.Argument(..., help="Channel name (e.g. telegram, matrix, slack)"),
-    config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    name: str = typer.Argument(..., description="Channel name (e.g. telegram, matrix, slack)"),
+    config_path: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """Disable a nanobot channel feature."""
     from nanobot import optional_features as feature_support
@@ -601,8 +601,8 @@ def plugins_disable(
 
 @app.command()
 def status(
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
+    workspace: str | None = typer.Option(None, "--workspace", "-w", description="Workspace directory"),
 ):
     """Show nanobot status."""
     from nanobot.config.home import get_selected_home_path
