@@ -10,10 +10,6 @@ Unicode true
   !error "APP_VERSION must be supplied by scripts/build.ps1"
 !endif
 
-!ifndef CORE_WHEEL
-  !error "CORE_WHEEL must be supplied by scripts/build.ps1"
-!endif
-
 !ifdef BETA
   !define PROFILE "NanobotBeta"
   !define TITLE "nanobot (beta)"
@@ -254,9 +250,7 @@ Section "${TITLE}"
   File "..\resources\uv\uvx.exe"
   File "..\resources\uv\uvw.exe"
 
-  ; Old installers only look for a wheel directly under resources\nanobot.
   SetOutPath "$INSTDIR\resources\nanobot\webui"
-  File "..\resources\nanobot\${CORE_WHEEL}"
   File "..\artifacts\win-x64\constraints.txt"
   !ifdef BETA
     SetOutPath "$INSTDIR\resources\main-update"

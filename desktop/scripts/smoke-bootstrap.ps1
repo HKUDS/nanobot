@@ -12,7 +12,6 @@ $root = Split-Path -Parent $PSScriptRoot
 $paths = Get-DesktopPackagePaths $root (Get-ReleaseManifest -Root $root) $Channel
 $publishDir = $paths.Publish
 $uvDir = Join-Path $root "resources\uv"
-$wheelDir = Join-Path $root "resources\nanobot"
 $releaseManifest = $paths.Manifest
 
 $InstallDir = Get-SmokeInstallDir $InstallDir -New
@@ -32,11 +31,6 @@ foreach ($name in $uvFiles) {
     }
 }
 
-$wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter "nanobot_ai-*.whl" -File)
-if ($wheels.Count -ne 1) {
-    throw "Expected one bundled nanobot-ai wheel. Run scripts\build.ps1 without -SkipWheel."
-}
-
 New-Item -ItemType Directory -Path $InstallDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir "resources\uv") | Out-Null
 $installedWheelDir = Join-Path $InstallDir "resources\nanobot\webui"
@@ -47,7 +41,6 @@ Copy-Item -LiteralPath (Join-Path $publishDir "NanobotTray.exe") -Destination $I
 foreach ($name in $uvFiles) {
     Copy-Item -LiteralPath (Join-Path $uvDir $name) -Destination (Join-Path $InstallDir "resources\uv") -Force
 }
-Copy-Item -LiteralPath $wheels[0].FullName -Destination $installedWheelDir -Force
 Copy-Item -LiteralPath (Join-Path $root "artifacts\win-x64\constraints.txt") `
     -Destination $installedWheelDir -Force
 Copy-Item -LiteralPath $releaseManifest `
@@ -83,7 +76,7 @@ if (-not (Test-Path -LiteralPath $nanobotExe)) {
 }
 
 $layout = Get-InstalledRuntimeLayout -InstallDir $InstallDir
-$enginePython = Join-Path $layout "tools\nanobot-ai\Scripts\python.exe"
+$enginePython = Get-InstalledPythonExe $InstallDir
 & $enginePython -IB -c 'import sys; from nanobot.update_plan import inspect_installation; assert inspect_installation().owner == sys.argv[1]' application
 if ($LASTEXITCODE -ne 0) { throw "The bundled Python environment is not recognized as desktop-owned." }
 if (Test-Path -LiteralPath (Join-Path $layout "tools\nanobot-ai\Lib\site-packages\nanobot\tui\bin")) {
@@ -104,10 +97,8 @@ $logText = Get-Content -Raw -LiteralPath $trayLog
 if ($logText.Contains($dataDir) -or $logText -match '\[(OUT|ERR)\]|\.onboard\.tmp|file:/') {
     throw "Bootstrap recorded private arguments or raw subprocess output in the tray log."
 }
-if ($logText -notmatch '--offline python install .*--mirror file:' -or
-    $logText -notmatch '--offline tool install .*--no-index .*--find-links') {
-    throw "Bootstrap did not use the offline Python mirror and wheelhouse."
-}
+& $enginePython -IB -c 'import json, sys, zipimport; from pathlib import Path; assert isinstance(json.__loader__, zipimport.zipimporter); assert (Path(sys.prefix) / "factory.json").is_file()'
+if ($LASTEXITCODE -ne 0) { throw "Bootstrap did not activate the packed factory." }
 if (Test-Path -LiteralPath (Join-Path $layout "offline")) {
     throw "Runtime still contains temporary setup inputs."
 }

@@ -263,10 +263,9 @@ internal sealed class TrayAppContext : ApplicationContext
                 {
                     await _bootstrapper.UpgradeNanobotAsync(step => SetBusyText(step(_strings)));
                 }
-                var endpoints = await _gateway.EnsureRunningAsync();
                 try
                 {
-                    await _desktopWindow.OpenAsync(endpoints);
+                    await _desktopWindow.OpenAsync(_gateway.EnsureRunningAsync());
                 }
                 catch (DesktopWindowUnavailableException ex)
                 {

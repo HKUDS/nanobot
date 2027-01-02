@@ -52,28 +52,47 @@ internal sealed partial class DesktopWindow : Form
         _webView.NavigationCompleted += OnNavigationCompleted;
     }
 
-    public async Task OpenAsync(DesktopEndpoints endpoints)
-    {
-        var origin = new Uri(endpoints.WebUiUrl);
-        if (_webView.CoreWebView2 is null || _navigationFailed)
-        {
-            ShowStatus(_strings.WindowOpening);
-        }
-        ShowAndActivate();
+    private bool CanNavigate => !_allowClose && !IsDisposed && Visible;
 
+    private async Task PrewarmAsync()
+    {
+        ShowAndActivate();
+        var environment = await CoreWebView2Environment.CreateAsync(
+            userDataFolder: AppPaths.WebViewDataDir);
+        if (CanNavigate) await _webView.EnsureCoreWebView2Async(environment);
+    }
+
+    public async Task OpenAsync(Task<DesktopEndpoints> gateway)
+    {
+        var firstOpen = !_allowClose && !IsDisposed && _webView.CoreWebView2 is null;
+        var wasVisible = Visible;
+        var warm = firstOpen ? PrewarmAsync() : Task.CompletedTask;
+        DesktopEndpoints endpoints;
         try
         {
-            if (_webView.CoreWebView2 is null)
-            {
-                var environment = await CoreWebView2Environment.CreateAsync(
-                    userDataFolder: AppPaths.WebViewDataDir);
-                await _webView.EnsureCoreWebView2Async(environment);
-            }
+            endpoints = await gateway;
+        }
+        catch
+        {
+            // Join both operations, but report the gateway error even if WebView2 also failed.
+            try { await warm; } catch { }
+            if (firstOpen && !IsDisposed) Hide();
+            throw;
+        }
+
+        var origin = new Uri(endpoints.WebUiUrl);
+        try
+        {
+            await warm;
+            if (_allowClose || IsDisposed || ((firstOpen || wasVisible) && !Visible)) return;
+            if (!firstOpen) ShowAndActivate();
             await ConfigureWebViewAsync(origin);
+            if (!CanNavigate) return;
             GatewayManager.ConfirmRunning(endpoints);
         }
         catch (WebView2RuntimeNotFoundException ex)
         {
+            if (!CanNavigate) return;
             Hide();
             throw new DesktopWindowUnavailableException(
                 _strings.WebViewMissingMessage,
@@ -313,7 +332,7 @@ internal sealed partial class DesktopWindow : Form
         HiddenToTray?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ShowStatus(string text)
+    private void ShowStatus(string text, bool opening = false)
     {
         if (_navigationFailed)
         {
@@ -321,12 +340,17 @@ internal sealed partial class DesktopWindow : Form
         }
         _status.Text = text;
         _status.Visible = true;
+        // A hidden WebView2 can stall on first navigation. Keep it behind the opening label.
+        _webView.Visible = opening;
         _status.BringToFront();
-        _webView.Visible = false;
     }
 
     private void ShowAndActivate()
     {
+        if (_allowedOrigin is null || _navigationFailed)
+        {
+            ShowStatus(_strings.WindowOpening, opening: true);
+        }
         if (WindowState == FormWindowState.Minimized)
         {
             WindowState = FormWindowState.Normal;

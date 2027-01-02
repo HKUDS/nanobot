@@ -7,10 +7,13 @@ import mimetypes
 import re
 import threading
 import time
+import zipfile
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
+from stat import S_ISREG
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeGuard, TypeVar, cast
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
@@ -2041,6 +2044,18 @@ class GatewayHTTPHandler:
             return MutationResult.failure(500, "failed to save reminder preference")
         return MutationResult.success({"show": show})
 
+    @cached_property
+    def _static_archive(self) -> zipfile.Path | None:
+        assert self.static_dist_path is not None
+        path = self.static_dist_path / "assets.zip"
+        if not path.is_file() or path.is_symlink():
+            return None
+        try:
+            return zipfile.Path(path)
+        except (OSError, zipfile.BadZipFile) as e:
+            self._log.warning("static: failed to open {}: {}", path, e)
+            return None
+
     def _serve_static(
         self,
         request_path: str,
@@ -2049,22 +2064,25 @@ class GatewayHTTPHandler:
         if_none_match: str = "",
     ) -> Response | None:
         assert self.static_dist_path is not None
-        rel = request_path.lstrip("/")
-        if not rel:
-            rel = "index.html"
-        if ".." in rel.split("/") or rel.startswith("/"):
+        rel = request_path.lstrip("/") or "index.html"
+        if ".." in rel.split("/") or "\\" in rel or ":" in rel:
             return _http_error(403, "Forbidden")
-        candidate = (self.static_dist_path / rel).resolve()
-        try:
-            candidate.relative_to(self.static_dist_path)
-        except ValueError:
+        candidate: Path | zipfile.Path = (self.static_dist_path / rel).resolve()
+        if (
+            not candidate.is_relative_to(self.static_dist_path)
+            or candidate.name.rstrip(" .").casefold() == "assets.zip"
+        ):
             return _http_error(403, "Forbidden")
         if not candidate.is_file():
-            index = self.static_dist_path / "index.html"
-            if index.is_file():
-                candidate = index
+            # Concurrent first requests must share the installed archive's central directory.
+            with _STATIC_CACHE_LOCK:
+                archive = self._static_archive if "/" in rel else None
+            if archive is not None and (member := archive / rel).is_file():
+                candidate = member
             else:
-                return None
+                candidate = self.static_dist_path / "index.html"
+                if not candidate.is_file():
+                    return None
         ctype, _ = mimetypes.guess_type(candidate.name)
         if ctype is None:
             ctype = "application/octet-stream"
@@ -2077,13 +2095,24 @@ class GatewayHTTPHandler:
         extra_headers: list[tuple[str, str]] = []
         if compressible:
             extra_headers.append(("Vary", "Accept-Encoding"))
-            gzip_candidate = candidate.with_name(f"{candidate.name}.gz")
+            gzip_candidate = (
+                zipfile.Path(candidate.root, candidate.at + ".gz")
+                if isinstance(candidate, zipfile.Path)
+                else candidate.with_name(candidate.name + ".gz")
+            )
             if _accepts_gzip(accept_encoding) and gzip_candidate.is_file():
                 response_path = gzip_candidate
                 extra_headers.append(("Content-Encoding", "gzip"))
         try:
-            stat = response_path.stat()
-            etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+            if isinstance(response_path, zipfile.Path):
+                info = response_path.root.getinfo(response_path.at)
+                revision, size = info.CRC, info.file_size
+            else:
+                stat = response_path.lstat()
+                if not S_ISREG(stat.st_mode):
+                    return _http_error(403, "Forbidden")
+                revision, size = stat.st_mtime_ns, stat.st_size
+            etag = f'W/"{revision:x}-{size:x}"'
             if candidate.name == "index.html":
                 cache = "no-cache"
             else:
@@ -2096,8 +2125,8 @@ class GatewayHTTPHandler:
                     content_type=f"{ctype}; charset=utf-8" if utf8_text else ctype,
                     extra_headers=[("Cache-Control", cache), *extra_headers],
                 )
-            body = _read_static_bytes_cached(response_path, stat.st_mtime_ns, stat.st_size)
-        except OSError as e:
+            body = _read_static_bytes_cached(response_path, revision, size)
+        except (OSError, zipfile.BadZipFile) as e:
             self._log.warning("static: failed to read {}: {}", response_path, e)
             return _http_error(500, "Internal Server Error")
         if utf8_text:
@@ -2170,9 +2199,9 @@ _STATIC_CACHE: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
 _static_cache_bytes = 0
 
 
-def _read_static_bytes_cached(path: Path, mtime_ns: int, size: int) -> bytes:
+def _read_static_bytes_cached(path: Path | zipfile.Path, revision: int, size: int) -> bytes:
     global _static_cache_bytes
-    key = (str(path), mtime_ns, size)
+    key = (str(path), revision, size)
     with _STATIC_CACHE_LOCK:
         cached = _STATIC_CACHE.get(key)
         if cached is not None:

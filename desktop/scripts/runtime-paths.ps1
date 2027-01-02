@@ -20,5 +20,17 @@ function Get-InstalledRuntimeLayout {
 function Get-InstalledNanobotExe {
     param([Parameter(Mandatory = $true)][string]$InstallDir)
 
-    return Join-Path (Get-InstalledRuntimeLayout -InstallDir $InstallDir) "bin\nanobot.exe"
+    $layout = Get-InstalledRuntimeLayout -InstallDir $InstallDir
+    $legacy = Join-Path $layout "bin\nanobot.exe"
+    if (Test-Path -LiteralPath $legacy) { return $legacy }
+    return Join-Path $layout "tools\nanobot-ai\nanobot.exe"
+}
+
+function Get-InstalledPythonExe {
+    param([Parameter(Mandatory = $true)][string]$InstallDir)
+
+    $app = Join-Path (Get-InstalledRuntimeLayout $InstallDir) "tools\nanobot-ai"
+    $legacy = Join-Path $app "Scripts\python.exe"
+    if (Test-Path -LiteralPath $legacy) { return $legacy }
+    return Join-Path $app "python.exe"
 }

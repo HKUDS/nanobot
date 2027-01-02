@@ -70,8 +70,12 @@ function Assert-InstalledRuntime([string]$AppDir) {
         }
         $wheelDir = Join-Path $AppDir "resources\nanobot\webui"
         $wheels = @(Get-ChildItem -LiteralPath $wheelDir -File -Force -Filter "*.whl")
-        if ($wheels.Count -ne 1 -or $wheels[0].Name -ne $installed.nanobot.wheel) {
-            throw "A clean install must contain only the wheel selected by the release manifest."
+        if ($wheels.Count) { throw "A clean install should not duplicate the wheel." }
+        $receipt = Join-Path (Get-InstalledRuntimeLayout $AppDir) "tools\nanobot-ai\factory.json"
+        $factory = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+        if ($factory.wheelSha256 -ne $installed.nanobot.wheelSha256 -or
+            $factory.constraintsSha256 -ne $installed.nanobot.constraintsSha256) {
+            throw "The factory image does not match the release manifest."
         }
     }
     [void]$leaseIds.Add((Get-InstalledLeaseId $AppDir))
@@ -100,7 +104,7 @@ function Assert-InstalledGateway([string]$AppDir, [int]$Port, [string]$Workspace
     }
     # A stopped gateway retains its receipt. Bind it to this launch, then use
     # the installed core's store inventory to identify only its empty leases.
-    $python = Join-Path (Get-InstalledRuntimeLayout $AppDir) "tools\nanobot-ai\Scripts\python.exe"
+    $python = Get-InstalledPythonExe $AppDir
     $check = @'
 import hashlib, json, os, sys
 from pathlib import Path

@@ -60,7 +60,7 @@ if (-not (Test-Path -LiteralPath $constraints)) {
 Assert-FileSha256 -Path $constraints -Expected ([string]$manifest.nanobot.constraintsSha256)
 
 $offline = Join-Path (Split-Path $runtimeManifestPath) "offline.zip"
-python (Join-Path $PSScriptRoot "windows_runtime.py") --uv (Join-Path $uvDir "uv.exe") --output $offline
+python (Join-Path $PSScriptRoot "windows_runtime.py") --uv (Join-Path $uvDir "uv.exe") --output $offline --wheel $wheels[0].FullName
 if ($LASTEXITCODE -ne 0) { throw "Windows offline runtime preparation failed." }
 
 python (Join-Path $PSScriptRoot "release_manifest.py") runtime `
@@ -108,7 +108,7 @@ if (-not $SkipInstaller) {
 
     Push-Location (Join-Path $root "installer")
     try {
-        $makensisArgs = @("/DAPP_VERSION=$desktopVersion", "/DCORE_WHEEL=$($runtimeManifest.nanobot.wheel)")
+        $makensisArgs = @("/DAPP_VERSION=$desktopVersion")
         if ($Channel -eq "beta") { $makensisArgs += "/DBETA" }
         if (-not [string]::IsNullOrWhiteSpace($env:NANOBOT_SIGNING_THUMBPRINT)) {
             $makensisArgs += "/DSIGN_ARTIFACTS=1"

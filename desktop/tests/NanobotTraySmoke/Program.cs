@@ -81,7 +81,24 @@ internal static class Program
             loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        await window.OpenAsync(endpoints);
+        var gateway = new TaskCompletionSource<DesktopEndpoints>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var initialized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        view.CoreWebView2InitializationCompleted += (_, e) =>
+        {
+            if (e.IsSuccess) initialized.TrySetResult();
+            else initialized.TrySetException(e.InitializationException);
+        };
+        var opening = window.OpenAsync(gateway.Task);
+        await initialized.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (!view.Visible || view.Source?.AbsoluteUri is not (null or "about:blank") || server.Pending())
+            throw new Exception("Expected a visible, unnavigated WebView while the gateway starts.");
+        window.Hide();
+        gateway.SetResult(endpoints);
+        await opening;
+        if (window.Visible || view.Source?.AbsoluteUri is not (null or "about:blank") || server.Pending())
+            throw new Exception("Gateway readiness reopened or navigated a hidden window.");
+
+        await window.OpenAsync(gateway.Task);
         await ServePage();
         if (await language.Task.WaitAsync(TimeSpan.FromSeconds(5)) != "fr") throw new Exception("Initial language missed.");
         language = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,7 +109,7 @@ internal static class Program
         window.Hide();
         window.ReloadAfterUpdate();
         if (window.Visible) throw new Exception("Update reopened a hidden window.");
-        await window.OpenAsync(endpoints);
+        await window.OpenAsync(gateway.Task);
         await ServePage();
         window.CloseForExit();
         new NanobotState().SaveOrThrow();

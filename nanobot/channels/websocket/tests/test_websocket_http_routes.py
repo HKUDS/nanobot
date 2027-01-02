@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import json
 import random
 import shlex
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import urlencode
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
 import pytest
@@ -2276,6 +2278,12 @@ async def test_static_assets_404_recovery_and_star_prompt(
     dist.mkdir()
     (dist / "index.html").write_text("<!doctype html><title>nbweb</title>")
     (dist / "favicon.svg").write_text("<svg/>")
+    script = b"export const app = 'packed';"
+    with ZipFile(dist / "assets.zip", "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("assets/app-abc123.js", script)
+        archive.writestr("assets/app-abc123.js.gz", gzip.compress(script, mtime=0))
+        archive.writestr("brand/logo.svg", b"<svg>logo</svg>")
+        archive.writestr("fonts/ui.woff2", b"font")
     (tmp_path / "secret.txt").write_text("classified")
     port = _free_port()
     ch = _ch(bus, session_manager=_seed_session(tmp_path / "ws_state"), static_dist_path=dist, port=port)
@@ -2285,8 +2293,27 @@ async def test_static_assets_404_recovery_and_star_prompt(
         assert root.status_code == 200 and "nbweb" in root.text
         asset = await _http_get(f"http://127.0.0.1:{port}/favicon.svg")
         assert asset.status_code == 200 and "<svg" in asset.text
+        url = f"http://127.0.0.1:{port}/assets/app-abc123.js"
+        packed = await _http_get(url, headers={"Accept-Encoding": "gzip"})
+        assert packed.status_code == 200 and packed.content == script
+        assert packed.headers["Content-Type"] == "application/javascript; charset=utf-8"
+        assert packed.headers["Content-Encoding"] == "gzip"
+        assert packed.headers["Vary"] == "Accept-Encoding"
+        assert packed.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+        etag = packed.headers["ETag"]
+        cached = await _http_get(url, headers={"Accept-Encoding": "gzip", "If-None-Match": etag})
+        assert cached.status_code == 304 and not cached.content
+        plain = await _http_get(url, headers={"Accept-Encoding": "gzip;q=0", "If-None-Match": etag})
+        assert plain.status_code == 200 and plain.content == script
+        assert "Content-Encoding" not in plain.headers and plain.headers["ETag"] != etag
+        assert (await _http_get(f"http://127.0.0.1:{port}/brand/logo.svg")).content == b"<svg>logo</svg>"
+        assert (await _http_get(f"http://127.0.0.1:{port}/fonts/ui.woff2")).content == b"font"
+        for path in ("/assets.zip", "/ASSETS.ZIP", "/assets/../assets.zip", "/..\\secret.txt"):
+            denied = await ch.gateway.http.dispatch(_LOCAL, _FakeReq(path=path))
+            assert denied.status_code == 403
         spa = await _http_get(f"http://127.0.0.1:{port}/sessions/abc")
         assert spa.status_code == 200 and "nbweb" in spa.text
+        assert spa.headers["Cache-Control"] == "no-cache"
         trav = await _http_get(f"http://127.0.0.1:{port}/../secret.txt")
         assert "classified" not in trav.text
         assert (await _http_get(f"http://127.0.0.1:{port}/api/unknown")).status_code == 404

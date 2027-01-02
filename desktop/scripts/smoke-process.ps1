@@ -34,7 +34,7 @@ function Invoke-ProcessOnly([string]$FilePath, [string[]]$ArgumentList) {
 
 # Even --version takes an installation lease before dispatch.
 function Get-InstalledLeaseId([string]$InstallDir) {
-    $python = Join-Path (Get-InstalledRuntimeLayout $InstallDir) "tools\nanobot-ai\Scripts\python.exe"
+    $python = Get-InstalledPythonExe $InstallDir
     $id = & $python -IB -c 'from nanobot.installation_lock import installation_id; print(installation_id())'
     if ($LASTEXITCODE -ne 0 -or $id -cnotmatch '^[a-f0-9]{32}$') { throw "Invalid installed runtime ID." }
     return $id
