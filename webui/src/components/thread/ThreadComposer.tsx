@@ -602,12 +602,14 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       setupAttempt={modelSetupAttempt}
       isHero={isHero && !compactControls}
       compactMeta={mobileInlineThread}
-      iconOnly={mobileInlineThread && Boolean(footerGoal)}
+      compactLabel={mobileInlineThread && Boolean(footerGoal)}
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
   ) : null;
   const metaWorkspace = mobileOverview ? null : workspaceControl;
   const metaAccess = mobileWorkspaceControls && !mobileOverview ? accessControl : null;
+  // A goal alone can truncate in place. Only wrap to fit a project picker or the full access warning.
+  const wrapMobileMeta = Boolean(footerGoal && (metaWorkspace || workspaceScope?.access_mode === "full"));
   const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
   const usageControl = props.renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls });
   const inputTextClasses = cn(
@@ -823,17 +825,21 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       {metaWorkspace || metaAccess || footerGoal || (mobileInlineThread && modelControl) || (usageInMeta && usageControl) ? (
         <div ref={mobileInlineThread ? props.selectionToolbarRef : undefined} className={cn(
           "thread-composer-meta mx-auto flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
-          mobileWorkspaceControls ? "mt-0.5 flex-nowrap gap-x-1 pr-0" : "mt-1 flex-wrap gap-y-1",
+          mobileWorkspaceControls ? cn("mt-0.5 gap-x-1 pr-0", wrapMobileMeta && "flex-wrap") : "mt-1 flex-wrap gap-y-1",
           isHero ? "max-w-[58rem]" : "max-w-[49.5rem]",
           paletteBeside && "col-start-1 row-start-2",
         )}>
-          <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>
+          <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls && !wrapMobileMeta ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>
             {metaWorkspace}
             {!workspaceControl && !footerGoal && mobileInlineThread ? modelControl : null}
             {footerGoal}
           </div>
           {metaAccess || (usageInMeta && usageControl) || ((metaWorkspace || footerGoal) && mobileInlineThread && modelControl) ? (
-            <div className={cn("ml-auto flex shrink-0 items-center gap-1", mobileWorkspaceControls && "h-7 max-w-[calc(100%-3rem)]")}>
+            <div className={cn(
+              "ml-auto flex shrink-0 items-center gap-1",
+              mobileWorkspaceControls && "h-7",
+              mobileWorkspaceControls && (wrapMobileMeta ? "max-w-full" : footerGoal ? "max-w-[calc(100%-5rem)]" : "max-w-[calc(100%-3rem)]"),
+            )}>
               {(workspaceControl || footerGoal) && mobileInlineThread ? modelControl : null}
               {usageInMeta ? usageControl : null}
               {metaAccess}

@@ -770,7 +770,11 @@ describe("diff-syntax-highlight", () => {
       cleanup();
 
       render(<PlainDiffLines diff={headerlessDiff} lineLimit={160} />);
-      expect(screen.getByTestId("plain-diff-hunk")).toHaveClass("max-w-full", "overflow-x-auto");
+      const plainLines = screen.getByTestId("plain-diff-hunk");
+      expect(plainLines).toHaveClass("plain-diff-hunk", "max-w-full", "overflow-x-auto");
+      expect(plainLines.querySelectorAll(".diff-gutter-compact").length).toBeGreaterThan(0);
+      expect(plainLines.querySelectorAll(".diff-gutter-old").length).toBeGreaterThan(0);
+      expect(plainLines.querySelectorAll(".diff-gutter-new").length).toBeGreaterThan(0);
     });
   });
 

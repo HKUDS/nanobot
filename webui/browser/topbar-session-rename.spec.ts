@@ -166,7 +166,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
     }
   }
 
-  // Lone session tooltips, instant skip-delay, breadcrumb rename, Settings mouse focus, and mobile More reopen
+  // Lone session tooltips, instant skip-delay, breadcrumb rename, Settings mouse focus, and mobile title rename
   {
     const page = await context.newPage();
     try {
@@ -236,7 +236,14 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await page.reload();
       await page.setViewportSize({ width: 390, height: 844 });
       await more.click();
-      await page.getByRole("menuitem", { name: "Rename" }).click();
+      await expect(page.getByRole("menuitem", { name: /Settings/ })).toBeVisible();
+      const rename = page.getByRole("menuitem", { name: "Rename" });
+      await expect(rename).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(more).toBeFocused();
+
+      await savedTitle.click();
+      await rename.click();
       await expect(input).toBeFocused();
       loadThread();
       await expect(page.getByPlaceholder("Type a message")).toBeVisible();
@@ -245,8 +252,8 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await expect(input).toHaveValue("Reviewed release checklist");
       await input.fill("Discard this draft");
       await input.press("Escape");
-      await expect(more).toBeFocused();
-      await expect(page.getByRole("button", { name: "Reviewed release checklist" })).toBeVisible();
+      await expect(savedTitle).toBeFocused();
+      await expect(savedTitle).toBeVisible();
     } finally {
       await page.close();
     }
@@ -375,10 +382,11 @@ test.describe("mobile overflow menu", () => {
       try {
         await openReview(page);
         const more = page.getByTestId("topbar-global-menu");
-        await more.tap();
+        const topic = page.getByTestId("topbar-mobile-topic-trigger");
+        await topic.tap();
         await page.getByRole("menuitem", { name: "Rename" }).tap();
         await page.getByRole("textbox", { name: "Topic name" }).press("Enter");
-        await expect(more).toBeFocused();
+        await expect(topic).toBeFocused();
         await expect(page.getByRole("tooltip")).toHaveCount(0);
 
         await more.tap();

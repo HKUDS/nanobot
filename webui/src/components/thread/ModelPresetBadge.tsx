@@ -92,6 +92,7 @@ interface ModelPresetBadgeProps extends PillIdentity {
   needsSetup?: boolean;
   setupAttempt?: number;
   compactMeta?: boolean;
+  compactLabel?: boolean;
   iconOnly?: boolean;
   onClick?: () => void;
 }
@@ -100,7 +101,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   const {
     label, disabled, modelDetail, modelPreset, modelPresets = [], provider, providerLabel,
     modelOptionsControl, onPresetChange, onMenuOpenChange, onManageModels, onRequestComposerFocus,
-    needsSetup = false, setupAttempt = 0, isHero, compactMeta = false, onClick,
+    needsSetup = false, setupAttempt = 0, isHero, compactMeta = false, compactLabel = false, onClick,
   } = props;
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -252,7 +253,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
     "aria-label": label,
     className: cn(
       "thread-composer-model-badge group inline-flex w-fit min-w-0 max-w-[min(18rem,44vw)] appearance-none border-0 bg-transparent p-0 shadow-none focus-visible:outline-none",
-      compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
+      compactMeta ? cn("touch-target h-7", compactLabel ? "max-w-[5.5rem]" : "max-w-[9rem]") : isHero ? "h-8" : "h-9",
       (onClick || canOpen) && "cursor-pointer",
       canOpen && "relative",
       canOpen && (motion ? "z-10 cursor-grabbing" : canSwitch && "cursor-grab"),
@@ -462,7 +463,7 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
   );
 }
 
-function PresetPill({ label, modelDetail, provider, needsSetup = false, compactMeta = false, iconOnly, isHero, offset, scale }:
+function PresetPill({ label, modelDetail, provider, needsSetup = false, compactMeta = false, compactLabel = false, iconOnly, isHero, offset, scale }:
   ModelPresetBadgeProps & { offset?: number; scale?: number }) {
   const showLabel = !iconOnly || needsSetup;
   const providerName = needsSetup ? null : provider || inferProviderFromModelName(modelDetail || label);
@@ -489,7 +490,7 @@ function PresetPill({ label, modelDetail, provider, needsSetup = false, compactM
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [label, showLabel]);
+  }, [label, showLabel, compactLabel]);
 
   return (
     <span data-needs-setup={needsSetup || undefined} data-preset-offset={offset}

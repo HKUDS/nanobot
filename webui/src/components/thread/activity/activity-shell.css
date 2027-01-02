@@ -38,6 +38,11 @@ html[data-custom-background] .activity-shell {
   transition: color 140ms ease-out;
 }
 
+.trajectory-timeline {
+  container-name: trajectory-timeline;
+  container-type: inline-size;
+}
+
 .trajectory-rail-layer {
   overflow-x: visible;
   overflow-y: clip;
@@ -45,6 +50,15 @@ html[data-custom-background] .activity-shell {
 
 .trajectory-rows-column {
   transition: padding 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@container trajectory-timeline (max-width: 440px) {
+  .trajectory-timeline .trajectory-inline-diff,
+  .trajectory-timeline .trajectory-terminal-drawer {
+    position: relative;
+    z-index: 1;
+    margin-inline-start: calc(-1 * max(0px, var(--trajectory-rail-offset, 0px) - 20px));
+  }
 }
 
 .trajectory-shell-scrollport {

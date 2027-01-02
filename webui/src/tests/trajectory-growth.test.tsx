@@ -1,6 +1,6 @@
 import { act, render, cleanup, fireEvent, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TrajectoryGraphRail, type MeasuredTrajectoryGeometry } from "@/components/thread/activity/TrajectoryGraphRail";
+import { TrajectoryGraphRail, trajectoryRailWidth, type MeasuredTrajectoryGeometry } from "@/components/thread/activity/TrajectoryGraphRail";
 import { TrajectoryTimeline } from "@/components/thread/activity/TrajectoryTimeline";
 import type { TrajectoryBranchEdge, TrajectoryGraph, TrajectoryRow } from "@/components/thread/activity/trajectory-graph-model";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
@@ -215,6 +215,13 @@ describe("trajectory-growth", () => {
       const trunk = view.container.querySelector('path[data-trajectory-stroke="trunk"]');
       expect(trunk?.getAttribute("d")).toBe("M 9 2 L 9 88");
       expect(getTotalLengthSpy).not.toHaveBeenCalled();
+    });
+
+    it("compacts multi-lane trajectory rail width in tight panes while preserving standard widths", () => {
+      expect(trajectoryRailWidth(10, 304)).toBe(60);
+      expect(trajectoryRailWidth(10, 498)).toBeGreaterThan(60);
+      expect(trajectoryRailWidth(3, 240)).toBe(40);
+      expect(trajectoryRailWidth(10, 200)).toBe(36);
     });
 
     it("batches TrajectoryTimeline anchor measurements into a single shared rAF read phase before committing state", () => {

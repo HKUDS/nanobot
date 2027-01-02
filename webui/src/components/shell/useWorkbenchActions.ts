@@ -98,7 +98,11 @@ export function useWorkbenchActions(catalog: ShellCatalog, nav: ShellNavigation,
     onPaneOrderChange(keys: string[]) { if (tabKey) update(current => setWorkbenchPaneLayoutOrder(current, tabKey, keys)); },
     onSplitRatiosChange(ratios: number[]) { if (tabKey) update(current => setWorkbenchSplitRatios(current, tabKey, ratios)); },
   };
-  const overview = nav.mobile ? {} : {
+  const overviewManagement = {
+    onDetachPaneFromTab(group: string, key: string) { update(current => detachWorkbenchPane(current, group, key)); },
+    onDissolveTab(group: string) { update(current => dissolveWorkbenchTab(current, group)); },
+  };
+  const overview = nav.mobile ? overviewManagement : {
     onCreateTab(key: string) { void createBeside(sessionsByKey.get(key), null); },
     onCreateGroup(keys: string[]) {
       const valid = keys.filter(key => nativeSessionKeys.has(key)).slice(0, MAX_WORKBENCH_PANES);
@@ -109,8 +113,7 @@ export function useWorkbenchActions(catalog: ShellCatalog, nav: ShellNavigation,
     onAttachPanesToTab(group: string, keys: string[]) {
       update(current => keys.reduce((value, key) => nativeSessionKeys.has(key) ? attachWorkbenchPane(value, group, key) : value, current));
     },
-    onDetachPaneFromTab(group: string, key: string) { update(current => detachWorkbenchPane(current, group, key)); },
-    onDissolveTab(group: string) { update(current => dissolveWorkbenchTab(current, group)); },
+    ...overviewManagement,
   };
   return { creatingPaneKey, workbench, overview, onSelectWorkbenchGroup };
 }

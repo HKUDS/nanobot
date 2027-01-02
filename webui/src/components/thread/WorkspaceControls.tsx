@@ -884,7 +884,7 @@ export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef
         <Tooltip open={hintEnabled && hintOpen} onOpenChange={next => setHintOpen(hintEnabled && next)}>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild disabled={disabled || !onChange}>
-              <button ref={triggerRef} type="button" aria-label={`${accessLabel}: ${label}`} aria-describedby={descriptionId}
+              <button ref={triggerRef} type="button" data-access-mode={scope.access_mode} aria-label={`${accessLabel}: ${label}`} aria-describedby={descriptionId}
                 onPointerDown={pointer} onKeyDown={keyboard}
                 className={cn(
                   "thread-composer-access touch-target inline-flex h-7 min-w-0 max-w-full shrink items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55 sm:h-8",

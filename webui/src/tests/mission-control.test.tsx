@@ -883,4 +883,77 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       document.documentElement.dir = previousDir;
     }
   });
+
+  it("separates mobile back navigation from the topic title switcher, groups mobile overflow sections, and keeps existing split groups accessible", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const onOpenOverview = vi.fn();
+    const onSelectSession = vi.fn();
+    const intelligence = buildFixture();
+    const activeSession = intelligence.byKey.get("websocket:alpha-ready")!;
+
+    render(topBar({
+      intelligence,
+      activeSession,
+      mobile: true,
+      visibleSessionKeys: new Set([activeSession.session.key]),
+      onOpenOverview,
+      onSelectSession,
+    }));
+
+    const topicTrigger = screen.getByTestId("topbar-mobile-topic-trigger");
+    await user.click(topicTrigger);
+    expect(onOpenOverview).not.toHaveBeenCalled();
+    const topicMenu = within(screen.getByTestId("topbar-mobile-topic-popover"));
+    expect(topicMenu.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+    expect(topicMenu.getByRole("menuitem", { name: "New topic" })).toBeVisible();
+    await user.click(topicMenu.getByRole("menuitem", { name: /Deploy ingress controller/ }));
+    expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
+    expect(onOpenOverview).not.toHaveBeenCalled();
+
+    const backButton = screen.getByTestId("topbar-mobile-back");
+    expect(backButton).toHaveAccessibleName("Back: infra");
+    await user.click(backButton);
+    expect(onOpenOverview).toHaveBeenCalledWith({ projectId: "project:/code/infra" });
+
+    await user.click(screen.getByTestId("topbar-global-menu"));
+    const overflow = within(screen.getByRole("menu"));
+    expect(overflow.queryByRole("menuitem", { name: "Rename" })).not.toBeInTheDocument();
+    expect(overflow.queryByRole("menuitem", { name: "New topic" })).not.toBeInTheDocument();
+    expect(overflow.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
+    expect(overflow.queryByText("Current topic")).not.toBeInTheDocument();
+    expect(overflow.getByText("Navigation")).toBeVisible();
+    expect(overflow.getByText("System")).toBeVisible();
+    expect(overflow.getByRole("menuitem", { name: "Search" })).toBeVisible();
+    expect(overflow.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    cleanup();
+
+    const paneGroups = {
+      "tab:group-1": {
+        tabKey: "tab:group-1",
+        title: "Split pair",
+        visible: true,
+        panes: [{ key: "websocket:alpha-run" }, { key: "websocket:alpha-ready" }],
+      },
+    };
+    const onDissolveTab = vi.fn();
+    const onRequestRenameTab = vi.fn();
+    const onDetachPaneFromTab = vi.fn();
+    render(
+      <MissionControlView
+        {...missionProps()}
+        intelligence={buildFixture([], { paneGroups })}
+        onDissolveTab={onDissolveTab}
+        onRequestRenameTab={onRequestRenameTab}
+        onDetachPaneFromTab={onDetachPaneFromTab}
+      />,
+    );
+
+    const groupsRegion = screen.getByRole("region", { name: "Groups" });
+    expect(groupsRegion).not.toHaveClass("hidden");
+    await user.click(within(groupsRegion).getByRole("button", { name: "Topic actions for Split pair" }));
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Dissolve group" }));
+    expect(onDissolveTab).toHaveBeenCalledWith("tab:group-1");
+  });
 });

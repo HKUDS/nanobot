@@ -62,7 +62,7 @@ function DiffHunkGap({ lineCount }: { lineCount: number }) {
 
 export function PlainDiffLines({ diff, lineLimit }: { diff: RenderableFileDiff; lineLimit: number }) {
   let remaining = lineLimit;
-  return <div data-testid="plain-diff-hunk" className="max-w-full overflow-x-auto">{diff.hunks.map((hunk, index) => {
+  return <div data-testid="plain-diff-hunk" className="plain-diff-hunk max-w-full overflow-x-auto">{diff.hunks.map((hunk, index) => {
     const lines = hunk.lines.slice(0, Math.max(0, remaining));
     remaining -= lines.length;
     if (lines.length === 0) return null;
@@ -80,12 +80,14 @@ export function PlainDiffLines({ diff, lineLimit }: { diff: RenderableFileDiff; 
 function DiffLineRow({ line, children }: { line: RenderableFileDiffLine; children: ReactNode }) {
   const kind = line.kind === "add" || line.kind === "delete" ? line.kind : "context";
   const marker = kind === "add" ? "+" : kind === "delete" ? "-" : " ";
+  const compactNumber = line.new_lineno ?? line.old_lineno ?? "";
   return (
     <tr className={cn("border-0", kind === "add" && "bg-diff-added", kind === "delete" && "bg-diff-deleted")}>
-      <td className="w-10 select-none border-r border-border/35 px-1.5 text-right text-muted-foreground">{line.old_lineno ?? ""}</td>
-      <td className="w-10 select-none border-r border-border/35 px-1.5 text-right text-muted-foreground">{line.new_lineno ?? ""}</td>
-      <td className={cn("w-5 select-none px-1 text-center", kind === "add" && "text-diff-added-foreground", kind === "delete" && "text-diff-deleted-foreground", kind === "context" && "text-muted-foreground")}>{marker}</td>
-      <td className="min-w-[16rem] px-1.5 text-foreground/86"><span className="whitespace-pre">{children}</span></td>
+      <td className="diff-gutter-old w-10 select-none border-r border-border/35 px-1.5 text-right text-muted-foreground">{line.old_lineno ?? ""}</td>
+      <td className="diff-gutter-new w-10 select-none border-r border-border/35 px-1.5 text-right text-muted-foreground">{line.new_lineno ?? ""}</td>
+      <td aria-hidden="true" className="diff-gutter-compact select-none border-r border-border/35 text-right text-muted-foreground">{compactNumber}</td>
+      <td className={cn("diff-gutter-marker w-5 select-none px-1 text-center", kind === "add" && "text-diff-added-foreground", kind === "delete" && "text-diff-deleted-foreground", kind === "context" && "text-muted-foreground")}>{marker}</td>
+      <td className="diff-code-cell px-1.5 text-foreground/86"><span className="whitespace-pre">{children}</span></td>
     </tr>
   );
 }
