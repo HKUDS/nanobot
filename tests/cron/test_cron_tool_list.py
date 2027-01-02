@@ -13,7 +13,7 @@ import pytest
 from agent.session_helpers import run_cron_job
 
 from nanobot.agent.tools.context import RequestContext, request_context
-from nanobot.agent.tools.cron import CronTool
+from nanobot.agent.tools.cron import CRON_UNDELIVERABLE_WARNING, CronTool
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.cron import service as cron_service
 from nanobot.cron.service import CronJobSkippedError, CronService
@@ -287,6 +287,16 @@ def test_one_time_delay_uses_gateway_clock(tmp_path, monkeypatch) -> None:
         assert job.schedule.at_ms == 1_900_000_060_125
         tool._update_job(job.id, None, None, None, None, None, None, 90)
         assert tool._cron.get_job(job.id).schedule.at_ms == 1_900_000_090_125
+
+
+@pytest.mark.parametrize("channel", ["cli", "telegram"])
+def test_add_job_warns_when_result_cannot_reach_the_terminal(tmp_path, channel) -> None:
+    tool = _make_tool(tmp_path)
+    with request_context(RequestContext(channel=channel, chat_id="1", session_key=f"{channel}:1")):
+        result = tool._add_job(None, "Stretch break", None, None, None, None, 60)
+    assert result.startswith("Created job")
+    assert (CRON_UNDELIVERABLE_WARNING in result) == (channel == "cli")
+    assert len(tool._cron.list_jobs()) == 1
 
 
 def test_add_job_schedule_and_message_validation(tmp_path) -> None:
