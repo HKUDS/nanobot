@@ -467,20 +467,19 @@ async def test_declared_vision_does_not_hide_actual_upstream_rejection(stream):
     before = deepcopy(messages)
     call = chain.chat_stream_with_retry if stream else chain.chat_with_retry
     response = await call(messages=messages)
-    assert response.content == upstream.content
-    assert response.error_status_code == 400
-    assert LLMProvider.public_error_kind(response) == "image_request_rejected"
-    assert LLMProvider.public_error_kind(upstream) == "unknown"
+    assert response is upstream
+    assert LLMProvider.public_error_kind(response) == "unknown"
     assert len(primary.calls) == 1
     assert created == []
     assert messages == before
 
 
-async def test_text_request_rejected_with_400_keeps_generic_diagnosis():
+@pytest.mark.parametrize("history", [[], [{"role": "user", "content": [_IMAGE]}]])
+async def test_text_request_rejected_with_400_keeps_generic_diagnosis(history):
     provider = ImageProvider(response=LLMResponse(
         "invalid request", finish_reason="error", error_status_code=400,
     ))
-    response = await provider.chat_with_retry(messages=[{"role": "user", "content": "hi"}])
+    response = await provider.chat_with_retry(messages=[*history, {"role": "user", "content": "hi"}])
     assert LLMProvider.public_error_kind(response) == "unknown"
 
 
