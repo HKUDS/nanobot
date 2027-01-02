@@ -4,8 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { HostNavigationContext, HostSwitcher, type HostPicker } from "@/components/remote/HostSwitcher";
 import { RemoteHostMenu } from "@/components/remote/HostSwitcherView";
+import { preloadHostSwitcherViews } from "@/components/remote/LazyHostSwitcher";
+import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
+import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { readRecentRemotes, rememberRecentRemote } from "@/lib/remote-instances";
+import { workspaceTopBarProps } from "@/tests/fixtures/workspace-top-bar";
 
 vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client: {
   status: "open", onStatus: () => () => {},
@@ -343,6 +347,64 @@ describe("host switcher", () => {
       expect(dot?.className, `status=${status}`).not.toMatch(/\bhover:text-foreground\b/);
       cleanup();
     }
+  });
+
+  it("keeps remote host identity uncollapsed, full-opacity, and visible across chat, mobile, and settings", async () => {
+    await preloadHostSwitcherViews();
+    const localPicker = picker(1);
+    const { rerender } = render(
+      <HostNavigationContext.Provider value={localPicker}>
+        <WorkspaceTopBar {...workspaceTopBarProps()} view="chat" mobile={false} />
+      </HostNavigationContext.Provider>,
+    );
+    const localTrigger = await screen.findByRole("button", { name: "Switch host" });
+    expect(localTrigger).toHaveAccessibleDescription("Local, My-Mac, Connected");
+    expect(localTrigger).toHaveClass("hidden", "md:inline-flex");
+    expect(localTrigger.querySelector("[data-sidebar-host-label]")).toBeNull();
+
+    const embeddedRemote = {
+      kind: "embedded" as const,
+      name: "prod-server-01",
+      hostname: "prod-01.example.test",
+      open: vi.fn(),
+      manage: vi.fn(),
+    };
+    for (const [view, mobile] of [["chat", false], ["chat", true], ["settings", false], ["settings", true]] as const) {
+      rerender(
+        <HostNavigationContext.Provider value={embeddedRemote}>
+          <WorkspaceTopBar {...workspaceTopBarProps()} view={view} mobile={mobile} />
+        </HostNavigationContext.Provider>,
+      );
+      const trigger = await screen.findByRole("button", { name: "Switch host" });
+      expect(trigger, `${view}:${mobile}`).toHaveAccessibleDescription("prod-server-01, prod-01.example.test, Connected");
+      expect(trigger, `${view}:${mobile}`).not.toHaveClass("hidden");
+      expect(trigger.closest('[class*="opacity-75"]'), `${view}:${mobile}`).toBeNull();
+      expect(trigger.querySelector("[data-sidebar-host-label]"), `${view}:${mobile}`).toHaveTextContent("prod-server-01");
+    }
+
+    const offlineRemote: HostPicker = {
+      ...picker(1),
+      currentId: picker(1).profiles[0].id,
+      name: "prod-server-01",
+      hostname: "prod-01.example.test",
+      offline: true,
+    };
+    rerender(
+      <HostNavigationContext.Provider value={offlineRemote}>
+        <WorkspaceTopBar {...workspaceTopBarProps()} view="settings" mobile />
+      </HostNavigationContext.Provider>,
+    );
+    const offlineTrigger = await screen.findByRole("button", { name: "Switch host" });
+    expect(offlineTrigger).toHaveAccessibleDescription("prod-server-01, prod-01.example.test, Server connection lost");
+    cleanup();
+
+    render(
+      <HostNavigationContext.Provider value={embeddedRemote}>
+        <SettingsSidebar activeSection="models" onSelectSection={vi.fn()} onBackToChat={vi.fn()} hideHostSwitcher={false} />
+      </HostNavigationContext.Provider>,
+    );
+    const settingsTrigger = screen.getByRole("button", { name: "Switch host" });
+    expect(within(settingsTrigger).getByText("prod-server-01", { exact: true })).toBeVisible();
   });
 });
 

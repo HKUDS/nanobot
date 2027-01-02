@@ -366,7 +366,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
 });
 
 test.describe("mobile overflow menu", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: "block" });
 
   test("handles touch rename focus, Settings/Language menus, and overflow search/navigation/host actions", async ({ context }) => {
     // Page 1: touch rename Enter + More Settings focus & Language choices across portrait & landscape
@@ -441,7 +441,8 @@ test.describe("mobile overflow menu", () => {
           token: "test", api_token: "test", ws_path: "/mobile-menu-events", expires_in: 300,
           terminal: { webui: { capabilities: ["webui.core.v1"] } },
         } }));
-        await page.routeWebSocket("**/mobile-menu-events*", () => {});
+        let socket!: WebSocketRoute;
+        await page.routeWebSocket("**/mobile-menu-events*", ws => { socket = ws; });
         await page.route("**/api/**", route => {
           const url = new URL(route.request().url());
           if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
@@ -542,6 +543,43 @@ test.describe("mobile overflow menu", () => {
         await more.click();
         await page.getByRole("menuitem", { name: "Search" }).click();
         await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+
+        // The embedded app owns the only host switcher, including in Settings.
+        await page.route("**/host-shell", route => route.fulfill({ contentType: "text/html",
+          body: '<iframe width="390" height="844" src="/#/new"></iframe>' }));
+        await page.goto("/host-shell");
+        const embedded = page.frameLocator("iframe");
+        await expect(embedded.getByTestId("topbar-global-menu")).toBeVisible();
+        const nonce = await page.evaluate(() => crypto.randomUUID());
+        const setHost = (name: string) => page.evaluate(({ nonce, name }) => document.querySelector("iframe")!.contentWindow!.postMessage({
+          channel: "nanobot.host-navigation.v1", type: "init", nonce, name, hostname: `${name}.example`,
+        }, location.origin), { nonce, name });
+        await setHost("prod-01");
+        const host = embedded.locator("[data-workspace-topbar] [data-host-switcher]");
+        await expect(host).toBeVisible();
+        await host.evaluate(() => { location.hash = "#/settings?section=appearance"; });
+        await expect(embedded.getByText("Reading text size", { exact: true })).toBeVisible();
+        expect.soft(await embedded.locator("[data-host-switcher]:visible").count()).toBe(1);
+        const name = host.locator("span[data-sidebar-host-label]");
+        await expect(name).toHaveText("prod-01");
+        const connected = await name.boundingBox();
+        await socket.close({ code: 1011 });
+        await expect(host.getByRole("status")).toHaveText("prod-01, prod-01.example, Reconnecting");
+        expect.soft(await name.boundingBox()).toEqual(connected);
+        expect(await name.evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true);
+        const longName = "production-eu-west-database-primary-02";
+        await setHost(longName);
+        await expect(name).toHaveText(longName);
+        const settings = embedded.getByTestId("topbar-left-capsule").getByText("Settings", { exact: true });
+        expect(await settings.evaluate(el => el.clientWidth)).toBeGreaterThan(24);
+        // The distinguishing number must remain in the visible part of the label.
+        expect(await name.evaluate(el => {
+          const range = document.createRange();
+          const end = el.lastChild!;
+          range.selectNodeContents(end);
+          const suffix = range.getBoundingClientRect();
+          return suffix.width > 0 && suffix.right <= el.getBoundingClientRect().right + 1;
+        })).toBe(true);
       } finally {
         await page.close();
       }

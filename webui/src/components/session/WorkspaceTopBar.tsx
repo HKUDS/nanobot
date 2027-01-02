@@ -197,6 +197,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   } = props;
   const { t } = useTranslation();
   const hostPicker = useContext(HostNavigationContext);
+  const isRemoteHost = Boolean(hostPicker && (hostPicker.kind === "embedded" || hostPicker.currentId !== null));
   const apple = isApplePlatform();
   const rootMenu = useMenuState();
   const switcherMenu = useMenuState();
@@ -778,7 +779,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
 
           <div className={cn(
             "flex h-7 items-center gap-0.5 transition-opacity duration-200",
-            inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+            inChat && !isRemoteHost && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}>
             {newChat.button}
             {search.button}
@@ -786,9 +787,14 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               <UpdateNotice {...props.availableUpdate} onOpen={props.onOpenUpdates} collapsed placement="topbar" />
             )}
             <LazyHostSwitcher
-              collapsed
-              menuSide="bottom"
-              className="!min-h-0 !min-w-0 [@media(pointer:coarse)]:md:!min-w-11 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
+              collapsed={!isRemoteHost}
+              topbar
+              className={cn(
+                "!min-h-0 !min-w-0 h-7 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4",
+                isRemoteHost
+                  ? cn("touch-target-hit gap-1.5 px-1.5 text-ui font-medium max-md:h-8", hasSurfaceBreadcrumb && "max-sm:max-w-24")
+                  : "[@media(pointer:coarse)]:md:!min-w-11 hidden w-7 p-0 md:inline-flex",
+              )}
             />
             <DropdownMenu open={globalMenuOpen} onOpenChange={changeGlobalMenu}>
               <HoverHint content={t("common.more")} side="bottom" enabled={!globalMenuOpen}>

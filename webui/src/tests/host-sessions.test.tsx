@@ -419,4 +419,33 @@ describe("host session lifecycle", () => {
     expect(mocks.request).toHaveBeenCalledWith("remote.disconnect", { id: ids[1] }, 65_000);
     expect(mocks.request.mock.calls.some(([action]) => action.includes("stop"))).toBe(false);
   });
+
+  it("identifies least-recently-used views and replaces them cleanly on confirmed 4th-host switches", async () => {
+    const hook = renderHook(useHostSessions).result;
+    await ready(hook, 0);
+    await ready(hook, 1);
+    expect(hook.current.lruViewFor(ids[3])).toBeNull();
+
+    await ready(hook, 2);
+    expect(hook.current.lruViewFor(ids[0])).toBeNull();
+    expect(hook.current.lruViewFor(ids[3])).toEqual({ id: ids[0], name: "Server 0" });
+
+    await act(async () => { await hook.current.connect(ids[0]); });
+    expect(hook.current.selected?.id).toBe(ids[0]);
+    expect(hook.current.lruViewFor(ids[3])).toEqual({ id: ids[1], name: "Server 1" });
+
+    mocks.request.mockRejectedValueOnce(new Error("ssh_unreachable"));
+    await act(async () => {
+      await expect(hook.current.connect(ids[3], undefined, { replaceViewId: ids[1] })).rejects.toThrow("ssh_unreachable");
+    });
+    expect(hook.current.frames.map((item) => item.connection.id)).toEqual(ids.slice(0, 3));
+    expect(hook.current.selected?.id).toBe(ids[0]);
+
+    let completion!: Promise<void>;
+    await act(async () => { completion = hook.current.connect(ids[3], undefined, { replaceViewId: ids[1] }); });
+    await act(async () => { hook.current.loaded(ids[3]); await completion; });
+    expect(hook.current.selected?.id).toBe(ids[3]);
+    expect(hook.current.frames.map((item) => item.connection.id)).toEqual([ids[0], ids[2], ids[3]]);
+    expect(mocks.request.mock.calls.some(([action]) => action === "remote.disconnect")).toBe(false);
+  });
 });

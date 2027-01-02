@@ -11,6 +11,7 @@ export const RemoteContext = createContext<{
   activeHostId: string | null;
   hostStates: Record<string, HostConnectionState>;
   managing: boolean;
+  viewLimitOpen?: boolean;
   embeddedManagement?: boolean;
   reportManagementSurface?: (rect: HostAnchor, theme: "light" | "dark") => void;
   closeManagement: () => void;

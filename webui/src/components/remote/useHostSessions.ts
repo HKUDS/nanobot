@@ -13,6 +13,9 @@ export interface HostFrame {
   healthCheck?: number;
   error?: string;
 }
+export interface HostConnectOptions {
+  replaceViewId?: string;
+}
 interface PendingSwitch { id: string; name: string }
 interface SwitchFailure { id: string; code: string }
 
@@ -46,6 +49,8 @@ export function useHostSessions() {
   const [recentIds, setRecentIds, recentIdsRef] = useLiveValue(readRecentRemotes);
   const initial = useRef(selected);
   const cache = useRef(new Map<string, HostFrame>());
+  const frameLastUsed = useRef(new Map<string, number>());
+  const usageSeq = useRef(0);
   const [frames, setFrames] = useState<HostFrame[]>([]);
   const [pending, setPendingSwitch, pendingRef] = useLiveValue<PendingSwitch | null>(() => selected && { id: selected.id, name: selected.name });
   const [failure, setFailure] = useState<SwitchFailure | null>(null);
@@ -63,6 +68,9 @@ export function useHostSessions() {
     else pendingRef.current = null;
   }, [pendingRef, setPendingSwitch]);
   const select = useCallback((value: SelectedRemote | null) => {
+    if (value && cache.current.has(value.id)) {
+      frameLastUsed.current.set(value.id, ++usageSeq.current);
+    }
     setSelected(value);
     if (value) setRecentIds(rememberRecentRemote(value.id, recentIdsRef.current));
     clearError();
@@ -168,13 +176,36 @@ export function useHostSessions() {
     return mounted.current && document.visibilityState !== "hidden" && ids.length ? readDirectory(ids) : next;
   }, [healthTargets, readDirectory]);
 
-  const connect = useCallback(async (id: string, stillWanted: () => boolean = () => true) => {
+  const lruViewFor = useCallback((targetId: string): PendingSwitch | null => {
+    if (cache.current.has(targetId) || cache.current.size < MAX_HOST_VIEWS) return null;
+    const activeId = selectedRef.current?.id;
+    const rank = (frame: HostFrame) => frameLastUsed.current.get(frame.connection.id) ?? 0;
+    let candidate: HostFrame | null = null;
+    for (const frame of cache.current.values()) {
+      if (frame.connection.id === activeId) continue;
+      if (!candidate || rank(frame) < rank(candidate)) candidate = frame;
+    }
+    if (!candidate) {
+      for (const frame of cache.current.values()) {
+        if (!candidate || rank(frame) < rank(candidate)) candidate = frame;
+      }
+    }
+    if (!candidate) return null;
+    const profile = directoryRef.current?.profiles.find((item) => item.id === candidate.connection.id);
+    return { id: candidate.connection.id, name: profile?.name || candidate.connection.name };
+  }, [directoryRef, selectedRef]);
+
+  const connect = useCallback(async (id: string, stillWanted: () => boolean = () => true, options?: HostConnectOptions) => {
     cancel();
     const attempt = epoch.current;
     const wanted = () => mounted.current && attempt === epoch.current && stillWanted();
     const warm = cache.current.get(id);
+    const needsEviction = !warm && cache.current.size >= MAX_HOST_VIEWS;
+    const evictId = needsEviction && options?.replaceViewId && cache.current.has(options.replaceViewId)
+      ? options.replaceViewId
+      : null;
     // Let the user choose what to close. An idle view can still hold drafts and attachments.
-    if (!warm && cache.current.size >= MAX_HOST_VIEWS) {
+    if (needsEviction && !evictId) {
       setFailure({ id, code: "view_limit" });
       throw new Error("view_limit");
     }
@@ -199,6 +230,10 @@ export function useHostSessions() {
       const connection = validateRemoteConnection(await remoteAction<RemoteConnection>(client, "connect", { id }));
       directoryGeneration.current += 1;
       if (!wanted()) return;
+      if (evictId && !cache.current.has(id) && cache.current.size >= MAX_HOST_VIEWS) {
+        cache.current.delete(evictId);
+        frameLastUsed.current.delete(evictId);
+      }
       let frame = cache.current.get(id);
       if (!frame || frame.connection.url !== connection.url || frame.connection.gateway_id !== connection.gateway_id
         || frame.connection.view_id !== connection.view_id) {
@@ -208,6 +243,7 @@ export function useHostSessions() {
         frame.connection = connection;
         frame.offline = false; frame.failures = 0; frame.error = "";
       }
+      frameLastUsed.current.set(id, ++usageSeq.current);
       if (!frame.loaded) openingFrame = frame;
       publish();
       void readDirectory().catch(() => {});
@@ -232,6 +268,7 @@ export function useHostSessions() {
       if (openingFrame && !openingFrame.loaded && cache.current.get(id) === openingFrame
         && (attempt === epoch.current || pendingRef.current?.id !== id)) {
         cache.current.delete(id);
+        frameLastUsed.current.delete(id);
         publish();
       }
       if (attempt === epoch.current) setPendingSwitch(null);
@@ -253,6 +290,7 @@ export function useHostSessions() {
     if (!mounted.current) return;
     if (selectedRef.current?.id === id) local();
     cache.current.delete(id);
+    frameLastUsed.current.delete(id);
     applyDirectory(next);
     publish();
   }, [applyDirectory, cancel, client, local, pendingRef, publish, selectedRef]);
@@ -332,6 +370,6 @@ export function useHostSessions() {
       selected: selected && named(selected), pending: pending && named(pending),
       frames: frames.map(frame => ids.has(frame.connection.id) ? { ...frame, connection: named(frame.connection) } : frame) };
   }, [directory, frames, namePreview, pending, selected]);
-  return { ...display, directoryError, refresh, watchDirectory, rename, recentIds,
+  return { ...display, directoryError, refresh, watchDirectory, rename, recentIds, lruViewFor,
     error: failure?.code || "", errorId: failure?.id, clearError, connect, cancel, local, reveal, disconnect, remove, loaded };
 }

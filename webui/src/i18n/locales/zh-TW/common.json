@@ -274,6 +274,11 @@
     "forget": "移除連線",
     "forgetTitle": "要忘記 {{name}} 嗎？",
     "forgetDescription": "僅移除本機連線，伺服器資料和金鑰保留\n\n只移除本機儲存的連線。伺服器上的 nanobot、金鑰和會話都不會被刪除。",
+    "viewLimit": {
+      "title": "已開啟 {{limit}} 個遠端檢視",
+      "description": "切換至 {{target}} 將關閉最久未用的 {{evict}} 檢視，未儲存草稿可能會遺失。",
+      "confirm": "關閉並切換"
+    },
     "errors": {
       "webui_compatibility_unknown": "這台伺服器尚未提供受支援的 WebUI 通訊協定資訊。請更新伺服器上的 nanobot，然後重新連線。",
       "host_update_required": "這台伺服器不支援本機介面所需的能力。請更新這台伺服器上的 nanobot。",

@@ -274,6 +274,11 @@
     "forget": "연결 삭제",
     "forgetTitle": "{{name}} 연결을 삭제할까요?",
     "forgetDescription": "저장된 연결을 삭제합니다. 서버 데이터와 키는 유지됩니다.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
+    "viewLimit": {
+      "title": "원격 호스트 화면 {{limit}}개가 열려 있습니다",
+      "description": "{{target}}(으)로 전환하려면 가장 오래 사용하지 않은 화면({{evict}})을 닫습니다. 저장되지 않은 초안이 손실될 수 있습니다.",
+      "confirm": "닫고 전환"
+    },
     "errors": {
       "webui_compatibility_unknown": "이 서버가 지원되는 WebUI 프로토콜 정보를 제공하지 않았습니다. 서버의 nanobot을 업데이트한 후 다시 연결하세요.",
       "host_update_required": "이 서버는 클라이언트에 필요한 기능을 지원하지 않습니다. 이 서버의 nanobot을 업데이트하세요.",

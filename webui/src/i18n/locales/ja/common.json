@@ -274,6 +274,11 @@
     "forget": "接続を削除",
     "forgetTitle": "{{name}} を削除しますか？",
     "forgetDescription": "保存済み接続を削除します。サーバーのデータと鍵は残ります。\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
+    "viewLimit": {
+      "title": "{{limit}} 件のリモート画面が開いています",
+      "description": "{{target}} に切り替えるには、最も長く使われていない画面（{{evict}}）を閉じます。未保存の下書きは失われる可能性があります。",
+      "confirm": "閉じて切り替え"
+    },
     "errors": {
       "webui_compatibility_unknown": "このサーバーから対応する WebUI プロトコル情報が提供されていません。サーバー上の nanobot を更新して再接続してください。",
       "host_update_required": "このサーバーはクライアントが必要とする機能に対応していません。サーバー上の nanobot を更新してください。",
