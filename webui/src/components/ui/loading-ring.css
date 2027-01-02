@@ -11,5 +11,7 @@
 @media (prefers-reduced-motion: reduce) {
   .loading-ring-arc {
     animation: none;
+    stroke-dasharray: 3.472 7;
+    stroke-dashoffset: 1.736;
   }
 }

@@ -40,9 +40,37 @@
     animation: streaming-text-sheen-ltr var(--activity-animation);
   }
   @media (prefers-reduced-motion: reduce) {
+    .streaming-text-sheen {
+      color: hsl(var(--foreground));
+    }
+    .streaming-text-sheen::before {
+      content: "";
+      display: inline-block;
+      width: 0.375rem;
+      height: 0.375rem;
+      margin-inline-end: 0.375rem;
+      border-radius: 9999px;
+      background-color: var(--content-link);
+      vertical-align: 0.08em;
+    }
+    .file-reference-sheen {
+      color: inherit;
+    }
+    .file-reference-sheen::before {
+      content: none;
+    }
     .streaming-text-sheen::after {
       animation: none;
-      content: "";
+      content: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) and (forced-colors: active) {
+    .streaming-text-sheen::before {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+    .file-reference-sheen::before {
+      content: none;
     }
   }
 }

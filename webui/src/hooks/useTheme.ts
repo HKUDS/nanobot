@@ -32,6 +32,22 @@ function resolveTheme(preference: ThemePreference, systemDark: boolean): Theme {
   return preference === "system" ? (systemDark ? "dark" : "light") : preference;
 }
 
+function persistTheme(value: ThemePreference) {
+  try {
+    localStorage.setItem(STORAGE_KEY, value);
+  } catch {
+    // Browser-only preferences should never block the interface.
+  }
+}
+
+function applyThemeChrome(theme: Theme) {
+  const dark = theme === "dark";
+  document.documentElement.classList.toggle("dark", dark);
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const color = dark ? meta?.dataset.themeColorDark : meta?.dataset.themeColorLight;
+  if (meta && color) meta.content = color;
+}
+
 export function useTheme() {
   const [preference, setPreference] = useState(readStored);
   const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
@@ -53,11 +69,7 @@ export function useTheme() {
   }, []);
 
   useEffect(() => {
-    const dark = theme === "dark";
-    document.documentElement.classList.toggle("dark", dark);
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    const color = dark ? meta?.dataset.themeColorDark : meta?.dataset.themeColorLight;
-    if (meta && color) meta.content = color;
+    applyThemeChrome(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -79,6 +91,27 @@ export function useTheme() {
     const next = resolveTheme(value, systemDark);
     const changesPalette = next !== (pending ? resolveTheme(selected, systemDark) : theme);
     const { dataset } = document.documentElement;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reducedMotion && !pending) {
+      if (changesPalette) {
+        if (switchTimer.current !== null) {
+          clearTimeout(switchTimer.current);
+          switchTimer.current = null;
+        }
+        viewTransition.current?.skipTransition();
+        viewTransition.current = null;
+        finishSessionTransition();
+        delete dataset.themeFade;
+        delete dataset.themeSnapshot;
+        delete dataset.themeTransition;
+        applyThemeChrome(next);
+      }
+      setPreference(value);
+      persistTheme(value);
+      return;
+    }
+
     if (changesPalette) {
       if (switchTimer.current !== null || viewTransition.current !== null) return;
       finishSessionTransition();
@@ -92,8 +125,7 @@ export function useTheme() {
 
     if (pending) {
       pending.value = value;
-    } else if (changesPalette && document.startViewTransition
-      && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    } else if (changesPalette && document.startViewTransition) {
       const update = { value };
       pendingPreference.current = update;
       dataset.themeSnapshot = "";
@@ -116,11 +148,7 @@ export function useTheme() {
       if (changesPalette) dataset.themeFade = next;
       setPreference(value);
     }
-    try {
-      localStorage.setItem(STORAGE_KEY, value);
-    } catch {
-      // Browser-only preferences should never block the interface.
-    }
+    persistTheme(value);
   }, [preference, systemDark, theme]);
   const toggle = useCallback(
     () => setTheme(theme === "dark" ? "light" : "dark"),
