@@ -7,7 +7,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from nanobot.agent.goal_permission import (
-    current_goal_permission,
     goal_mutation_allowed,
     revoke_goal_mutation_permission,
 )
@@ -81,29 +80,30 @@ class _GoalToolsMixin:
         revoke_permission: bool = False,
     ) -> bool:
         expected = read_goal_state(sess.metadata)
-        permission = current_goal_permission()
+        saved = False
 
         def change(metadata: dict[str, Any]) -> None:
-            # A first /goal can be cancelled before there is any saved state to compare.
-            if permission is not None and not permission.allowed:
-                raise SessionConflictError("goal request revoked")
             if read_goal_state(metadata) != expected:
                 raise SessionConflictError("goal changed before save")
             metadata[GOAL_STATE_KEY] = deepcopy(blob)
 
-        async def save_and_publish() -> bool:
+        async def save_and_publish() -> None:
+            nonlocal saved
             try:
                 _, sess.metadata = await self._sessions.state.mutate_metadata(
                     sess.key, change, expected_generation=sess.generation,
                 )
             except SessionConflictError:
-                return False
-            if revoke_permission:
-                revoke_goal_mutation_permission()
+                return
+            saved = True
             await self._publish_goal_state_changed(sess.metadata)
-            return True
 
-        return await shield_and_drain(save_and_publish())
+        try:
+            await shield_and_drain(save_and_publish())
+        finally:
+            if revoke_permission and saved:
+                revoke_goal_mutation_permission()
+        return saved
 
     async def _publish_goal_state_changed(self, metadata: dict[str, Any]) -> None:
         bus = self._bus
@@ -209,8 +209,6 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
                 "Error: create_goal requires an active chat session (missing routing context)."
             )
         if not self._goal_mutation_allowed():
-            if current_goal_permission() is not None:
-                return ToolResult.error("Error: create_goal is unavailable for this turn. Do not retry.")
             return ToolResult.error(_CREATE_UNAVAILABLE_ERROR)
         prior = read_goal_state(sess.metadata)
         if prior is not None and prior.get("status") == "active":

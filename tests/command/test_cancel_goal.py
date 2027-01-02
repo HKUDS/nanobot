@@ -125,85 +125,11 @@ async def test_cancel_leaves_current_reply_running_without_goal_continuation(loo
     replies = []
     while not loop.bus.outbound.empty():
         replies.append(message_text(loop.bus.outbound.get_nowait()))
-    requested = content.startswith("/goal")
-    assert ("Goal cancelled." if status or requested else "No goal to cancel.") in replies
+    assert ("Goal cancelled." if status else "No goal to cancel.") in replies
     assert "Answer." in replies
     assert loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == 1
     goal = (await loop.sessions.state.read_header(session.key)).metadata.get(GOAL_STATE_KEY, {})
     assert goal.get("status") == ("cancelled" if status else None)
-
-
-@pytest.mark.asyncio(loop_scope="module")
-@pytest.mark.parametrize("case", ["merged", "finished", "closed", "elsewhere"])
-async def test_cancel_only_affects_the_current_sessions_pending_goal(loop, case):
-    msg, other = cancel_message("telegram"), cancel_message("telegram")
-    session = await loop.sessions.state.get(msg.session_key)
-    text = LLMResponse(content="Answer.")
-    create = LLMResponse(content=None, tool_calls=[ToolCallRequest(
-        id="create", name="create_goal", arguments={"objective": "Finish the task"},
-    )])
-    block = LLMResponse(content=None, tool_calls=[ToolCallRequest(
-        id="block", name="update_goal", arguments={"action": "block"},
-    )])
-    script = [text, text]
-    if case == "merged":
-        script = [text, create, text]
-    elif case == "closed":
-        script = [create, block, text]
-    entered, release = [asyncio.Event() for _ in script], [asyncio.Event() for _ in script]
-    chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
-
-    async def respond(**_kwargs):
-        index = chat.await_count - 1
-        entered[index].set()
-        await release[index].wait()
-        return script[index]
-
-    async def send(chat_id, content):
-        await loop._dispatch_inbound(InboundMessage(
-            channel=msg.channel, sender_id="user", chat_id=chat_id, content=content,
-        ))
-        return tuple(loop._active_tasks[f"{msg.channel}:{chat_id}"])
-
-    chat.side_effect = respond
-    goal, unrelated = "/goal Finish the task", "Continue chatting"
-    if case == "merged":
-        workers = await send(msg.chat_id, unrelated)
-        await asyncio.wait_for(entered[0].wait(), 3)
-        await send(msg.chat_id, goal)
-        release[0].set()
-    elif case == "finished":
-        release[0].set()
-        await asyncio.wait_for(asyncio.gather(*await send(msg.chat_id, goal)), 3)
-        workers = await send(msg.chat_id, unrelated)
-    elif case == "closed":
-        workers = await send(msg.chat_id, goal)
-        release[0].set()
-        release[1].set()
-    else:
-        workers = await send(other.chat_id, goal)
-        await asyncio.wait_for(entered[0].wait(), 3)
-        workers += await send(msg.chat_id, unrelated)
-    await asyncio.wait_for(entered[1 if case == "merged" else -1].wait(), 3)
-    await asyncio.wait_for(loop._dispatch_inbound(msg), 3)
-    for event in release:
-        event.set()
-    await asyncio.wait_for(asyncio.gather(*workers), 5)
-    replies = []
-    while not loop.bus.outbound.empty():
-        replies.append(message_text(loop.bus.outbound.get_nowait()))
-    assert ("Goal cancelled." if case in {"merged", "closed"} else "No goal to cancel.") in replies
-    assert chat.await_count == len(script)
-    goal_state = (await loop.sessions.state.read_header(session.key)).metadata.get(GOAL_STATE_KEY, {})
-    assert goal_state.get("status") == ("cancelled" if case == "closed" else None)
-
-    if case == "merged":
-        # An explicit new /goal can register the same objective again.
-        chat.side_effect = [create, block, text]
-        await asyncio.wait_for(asyncio.gather(*await send(msg.chat_id, goal)), 5)
-        fresh = (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]
-        assert fresh["objective"] == "Finish the task"
-        assert fresh["status"] == "blocked"
 
 
 @pytest.mark.asyncio(loop_scope="module")
@@ -267,34 +193,28 @@ async def test_direct_command_preserves_cancelled_goal_when_saving_command_histo
 
 
 @pytest.mark.asyncio(loop_scope="module")
-@pytest.mark.parametrize(("status", "action"), [
-    (None, "create"), ("blocked", "create"), ("active", "replace"),
-    ("active", "complete"), ("active", "block"),
+@pytest.mark.parametrize(("status", "name", "arguments"), [
+    ("blocked", "create_goal", {"objective": "Finish the task"}),
+    ("active", "update_goal", {"action": "replace", "objective": "Finish the task"}),
+    ("active", "update_goal", {"action": "complete"}),
+    ("active", "update_goal", {"action": "block"}),
 ])
-async def test_cancel_during_goal_save_is_not_overwritten(loop, monkeypatch, status, action):
+async def test_cancel_during_goal_save_is_not_overwritten(loop, monkeypatch, status, name, arguments):
     msg = cancel_message()
     state = loop.sessions.state
     session = await state.get(msg.session_key)
-    if status:
-        await state.update_metadata(session.key, {
-            GOAL_STATE_KEY: {"status": status, "objective": "Finish the task"},
-        })
-    name = "create_goal" if action == "create" else "update_goal"
-    arguments = {} if action == "create" else {"action": action}
-    content = "Continue chatting"
-    if action in {"create", "replace"}:
-        arguments["objective"] = "Finish the task"
-        content = "/goal Finish the task"
+    await state.update_metadata(session.key, {
+        GOAL_STATE_KEY: {"status": status, "objective": "Finish the task"},
+    })
     write = state.mutate_metadata
-    ready, resume = asyncio.Event(), asyncio.Event()
 
-    async def delayed_write(*args, **kwargs):
+    async def cancel_before_write(*args, **kwargs):
+        # Let the command commit after the tool reads its goal but before it saves.
         monkeypatch.setattr(state, "mutate_metadata", write)
-        ready.set()
-        await resume.wait()
+        await loop._dispatch_inbound(msg)
         return await write(*args, **kwargs)
 
-    monkeypatch.setattr(state, "mutate_metadata", delayed_write)
+    monkeypatch.setattr(state, "mutate_metadata", cancel_before_write)
     chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
     chat.side_effect = [
         LLMResponse(content=None, tool_calls=[ToolCallRequest(
@@ -304,28 +224,21 @@ async def test_cancel_during_goal_save_is_not_overwritten(loop, monkeypatch, sta
     ]
     await loop._dispatch_inbound(InboundMessage(
         channel=msg.channel, sender_id=msg.sender_id, chat_id=msg.chat_id,
-        content=content,
+        content="/goal Finish the task" if "objective" in arguments else "Continue chatting",
     ))
-    workers = tuple(loop._active_tasks[session.key])
-    try:
-        await asyncio.wait_for(ready.wait(), 3)
-        await asyncio.wait_for(loop._dispatch_inbound(msg), 3)
-        cancelled = (await state.read_header(session.key)).metadata.get(GOAL_STATE_KEY, {})
-        assert cancelled.get("status") == ("cancelled" if status else None)
-    finally:
-        resume.set()
-        await asyncio.wait_for(asyncio.gather(*workers), 5)
+    await asyncio.wait_for(asyncio.gather(*loop._active_tasks[session.key]), 5)
 
-    replies = []
+    outbound = []
     while not loop.bus.outbound.empty():
-        item = loop.bus.outbound.get_nowait()
-        if isinstance(item.event, GoalStateSyncEvent):
-            assert item.event.goal_state == {"active": False}
-        replies.append(message_text(item))
+        outbound.append(loop.bus.outbound.get_nowait())
+    replies = [message_text(item) for item in outbound]
     assert "Goal cancelled." in replies
     assert "End of turn." in replies
     assert chat.await_count == 2
-    assert (await state.read_header(session.key)).metadata.get(GOAL_STATE_KEY, {}) == cancelled
+    assert "goal changed or was cancelled" in str(chat.await_args.kwargs["messages"])
+    sync = [item.event for item in outbound if isinstance(item.event, GoalStateSyncEvent)]
+    assert [event.goal_state for event in sync] == [{"active": False}]
+    assert (await state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
 
 
 @pytest.fixture(scope="module")

@@ -8,7 +8,7 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 | `/compact` | Summarize the current conversation context while keeping saved chat history |
 | `/stop` | Stop the current task without cancelling its saved goal |
 | `/goal <task>` | Start a sustained goal for this conversation |
-| `/cancel_goal` | Cancel the goal without stopping the current task |
+| `/cancel_goal` | Cancel the active or blocked goal without stopping the current task |
 | `/restart` | Restart the bot |
 | `/status` | Show bot status |
 | `/model` | Show the current model and available model presets |
@@ -59,7 +59,9 @@ Switching persists for future turns in this conversation (even across restarts) 
 
 ## Goals
 
-Use `/goal <task>` to start a sustained goal. Only you can cancel it. Run `/cancel_goal` or expand the goal in the WebUI and click **Cancel goal**. The current reply and running tools can finish, but nanobot won’t automatically continue the goal. You can also cancel while nanobot is processing `/goal`, before the goal is saved.
+Use `/goal <task>` to start a sustained goal. Only you can cancel it. Run `/cancel_goal` or expand the goal in the WebUI and click **Cancel goal**. The current reply and running tools can finish, but nanobot won’t automatically continue the goal.
+
+If nanobot hasn’t saved a goal yet, `/cancel_goal` returns **No goal to cancel.** The pending `/goal` can still create it.
 
 Use `/stop` to interrupt the current task and keep the saved goal. To do both, run `/cancel_goal` and `/stop`.
 

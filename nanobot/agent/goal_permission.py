@@ -3,45 +3,32 @@ from __future__ import annotations
 from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from typing import Self
 
 from nanobot.bus.events import InboundMessage
 from nanobot.session.turn_continuation import internal_continuation_inbound
 
-
-@dataclass(slots=True)
-class GoalPermission:
-    """One /goal grant, shared with tool tasks so cancellation reaches copied contexts."""
-
-    allowed: bool = True
-
-
-_PERMISSION: ContextVar[GoalPermission | None] = ContextVar("nanobot_goal_permission", default=None)
-
-
-def current_goal_permission() -> GoalPermission | None:
-    return _PERMISSION.get()
+_GOAL_MUTATION_ALLOWED: ContextVar[bool] = ContextVar(
+    "nanobot_goal_mutation_allowed",
+    default=False,
+)
 
 
 def goal_mutation_allowed() -> bool:
-    permission = current_goal_permission()
-    return permission is not None and permission.allowed
+    return _GOAL_MUTATION_ALLOWED.get()
 
 
 def revoke_goal_mutation_permission() -> None:
-    permission = current_goal_permission()
-    if permission is not None:
-        permission.allowed = False
+    _GOAL_MUTATION_ALLOWED.set(False)
 
 
 @contextmanager
 def goal_mutation_permission(allowed: bool):
-    token = _PERMISSION.set(GoalPermission() if allowed else None)
+    token = _GOAL_MUTATION_ALLOWED.set(allowed)
     try:
         yield
     finally:
-        _PERMISSION.reset(token)
+        _GOAL_MUTATION_ALLOWED.reset(token)
 
 
 class GoalInputScope(ExitStack):
