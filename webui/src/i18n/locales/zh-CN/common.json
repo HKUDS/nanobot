@@ -2048,7 +2048,12 @@
       "running": "{{count}} 项进行中",
       "finished": "{{count}} 项已结束",
       "completed": "{{count}} 项已完成",
-      "needsReview": "{{count}} 项需检查"
+      "needsReview": "{{count}} 项需检查",
+      "dismissDock": "关闭子代理栏",
+      "replyAndPromotePlaceholder": "回复并转为独立话题",
+      "replyInTopicPlaceholder": "在此话题中回复",
+      "replyPromotesHint": "发送回复会转为独立话题并切换视图",
+      "replyOpensTopicHint": "发送回复将切换到此独立话题"
     },
     "responseStopped": "回复已停止",
     "compaction": {
@@ -2597,11 +2602,14 @@
     "fileEditDiffUnavailable": "暂无差异",
     "fileEditNoNetChanges": "无净变化",
     "fileEditUnchangedLinesHidden": "已隐藏 {{count}} 行未修改内容",
-    "fileEditShowMoreLines": "显示剩余 {{count}} 行",
+    "fileEditShowMoreLines": "再显示 {{count}} 行",
     "fileEditShowFewerLines": "收起部分行",
     "fileEditOpenFile": "打开文件",
     "fileEditDiffTruncated": "仅显示部分差异，打开文件可查看完整内容。",
-    "assistantAnswerReady": "助手回复已完成"
+    "assistantAnswerReady": "助手回复已完成",
+    "fileEditShowAllLines": "显示全部（{{count}} 行）",
+    "expandReasoning": "展开思考",
+    "collapseReasoning": "收起思考"
   },
   "recovery": {
     "details": "详情",
@@ -2650,7 +2658,9 @@
     "open": "查看图片",
     "prev": "上一张",
     "next": "下一张",
-    "close": "关闭预览"
+    "close": "关闭预览",
+    "download": "下载图片",
+    "lightboxGestures": "滚轮、双指缩放或双击放大，放大后可拖动，按 +、− 或 0 缩放或复位。"
   },
   "fileActions": {
     "menu": "{{name}} 的文件操作",
@@ -2670,7 +2680,9 @@
     "failed": "无法预览这个文件。",
     "routeMissing": "文件预览需要最新的网关。请重启 nanobot gateway 后再试。",
     "resize": "调整文件预览宽度",
-    "truncated": "文件较大，当前只显示前半部分预览。"
+    "truncated": "文件较大，当前只显示前半部分预览。",
+    "copy": "复制文件",
+    "viewMode": "查看模式"
   },
   "code": {
     "fallbackLanguage": "代码",

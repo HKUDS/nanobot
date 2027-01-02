@@ -486,7 +486,7 @@ describe("AgentActivityCluster", () => {
       expect(content).toHaveTextContent(`Reading${path}`);
       expect(content).toHaveTextContent("Running Blender --json --background scene.blend");
       expect(content).toHaveTextContent("Opening example.com Browserbase");
-      expect(within(content).getByRole("img", { name: "Created" })).toHaveTextContent("A");
+      expect(within(content).getByTestId("file-edit-status")).toHaveTextContent("Created");
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent(path);
 
       await act(async () => setAppLanguage("zh-CN"));
@@ -495,7 +495,7 @@ describe("AgentActivityCluster", () => {
       expect(content).toHaveTextContent(`读取${path}`);
       expect(content).toHaveTextContent("运行 Blender --json --background scene.blend");
       expect(content).toHaveTextContent("打开 example.com Browserbase");
-      expect(within(content).getByRole("img", { name: "新建" })).toHaveTextContent("A");
+      expect(within(content).getByTestId("file-edit-status")).toHaveTextContent("新建");
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent(path);
 
       await act(async () => setAppLanguage("ja"));
@@ -504,7 +504,7 @@ describe("AgentActivityCluster", () => {
       expect(content).toHaveTextContent(`読み込み中${path}`);
       expect(content).toHaveTextContent("Blender を実行中 --json --background scene.blend");
       expect(content).toHaveTextContent("アクセス中 example.com Browserbase");
-      expect(within(content).getByRole("img", { name: "作成済み" })).toHaveTextContent("A");
+      expect(within(content).getByTestId("file-edit-status")).toHaveTextContent("作成済み");
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent(path);
     } finally {
       await act(async () => setAppLanguage("en"));
@@ -1168,7 +1168,7 @@ describe("AgentActivityCluster", () => {
             hasBodyBelow={false}
           />,
         );
-        expect(screen.getByRole("img", { name: "Created" })).toHaveTextContent("A");
+        expect(screen.getByTestId("file-edit-status")).toHaveTextContent("Created");
         if (hasDiff) expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent(/^\+1$/);
         expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("tmp.txt");
         expect(!!screen.queryByTestId("file-edit-diff")).toBe(hasDiff);
@@ -1204,7 +1204,7 @@ describe("AgentActivityCluster", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
-    expect(screen.getByRole("img", { name: "Deleted" })).toHaveTextContent("D");
+    expect(screen.getByTestId("file-edit-status")).toHaveTextContent("Deleted");
     expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("angry-birds.html");
     expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent(/^-590$/);
   });
@@ -1243,6 +1243,9 @@ describe("AgentActivityCluster", () => {
         const visibleFileRefs = () => screen.getAllByTestId("activity-file-reference").filter(
           (node) => !node.closest('[aria-hidden="true"], [inert]'),
         );
+        const visibleEditStatuses = () => screen.getAllByTestId("file-edit-status").filter(
+          (node) => !node.closest('[aria-hidden="true"], [inert]'),
+        );
         const visibleDiffToggles = () => screen.getAllByTestId("file-edit-diff-toggle")
           .map((icon) => icon.closest<HTMLElement>('button, [role="button"]'))
           .filter((row): row is HTMLElement => row !== null && !row.closest('[aria-hidden="true"], [inert]'));
@@ -1256,7 +1259,9 @@ describe("AgentActivityCluster", () => {
           expect(diffs[0]).toBeVisible();
           expect(diffs[0].closest('[data-testid="agent-activity-content"]')).toBeNull();
           expect(visibleFileRefs()).toHaveLength(1);
-          expect(screen.getByRole("img", { name: "Edited" })).toHaveTextContent("M");
+          const editStatuses = visibleEditStatuses();
+          expect(editStatuses).toHaveLength(1);
+          expect(editStatuses[0]).toHaveTextContent("Edited");
         };
         assertPinnedDiff();
 
@@ -1267,7 +1272,7 @@ describe("AgentActivityCluster", () => {
         const inlineDiff = screen.getByTestId("file-edit-diff");
         expect(inlineDiff.closest('[data-testid="agent-activity-content"]')).not.toBeNull();
         expect(screen.getAllByTestId("activity-file-reference")).toHaveLength(1);
-        expect(screen.getByRole("img", { name: "Edited" })).toHaveTextContent("M");
+        expect(screen.getByTestId("file-edit-status")).toHaveTextContent("Edited");
         expect(screen.getByText("Before edit")).toBeVisible();
         expect(screen.getByText("After edit")).toBeVisible();
         expect(screen.getByText("Before edit").compareDocumentPosition(inlineDiff)
@@ -3046,7 +3051,7 @@ describe("AgentActivityCluster", () => {
     await user.click(thoughtToggle);
     const thoughtDrawer = screen.getByTestId("trajectory-thought-drawer");
     expect(thoughtToggle.contains(thoughtDrawer)).toBe(false);
-    expect(thoughtDrawer).toHaveClass("scrollbar-thin");
+    expect(thoughtDrawer).not.toHaveClass("overflow-y-auto");
     const thoughtLink = await within(thoughtDrawer).findByRole("link", { name: /gateway docs/i });
     thoughtLink.focus();
     fireEvent.keyDown(thoughtLink, { key: "Enter" });
@@ -3056,7 +3061,7 @@ describe("AgentActivityCluster", () => {
     const cmdRow = document.querySelector<HTMLElement>("[data-trajectory-command]")!;
     fireEvent.click(cmdRow);
     const terminalDrawer = screen.getByTestId("trajectory-terminal-drawer");
-    expect(terminalDrawer.querySelector("pre")).toHaveClass("scrollbar-thin");
+    expect(terminalDrawer.querySelector("pre")).not.toHaveClass("overflow-y-auto");
     const copyButton = screen.getByRole("button", { name: "Copy command" });
     expect(copyButton.closest('[role="button"]')).toBeNull();
     expect(copyButton.parentElement?.closest("button")).toBeNull();

@@ -1,5 +1,5 @@
 import {
-  Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type ReactElement, type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
@@ -21,10 +21,11 @@ import type { FileEditDisplayMode } from "@/lib/local-preferences";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import { cn } from "@/lib/utils";
 
-import { ActivityStep, toolLabel, ToolLine, TRAJECTORY_ROW_CLASS } from "./ActivityStep";
+import { ActivityStep, toolLabel, ToolLine, TRAJECTORY_ROW_CLASS, useRowDisclosure } from "./ActivityStep";
 import { compactActivityPath, redactShellCommand, safeActivityDetail } from "./activity-text";
 import { ClockActivityIcon, useClockPresentation } from "./ClockActivityIcon";
 import { CliAppLogoMark } from "./CliAppLogoMark";
+import { DiffViewportContext } from "./DiffViewportContext";
 import { ExecSessionCommandsContext } from "./exec-session-context";
 import { describeExecSession, extractTerminalOutput, toolEventArguments } from "./exec-session-model";
 import { FileDiffBody, useFileDiffDisclosure } from "./FileDiffDisclosure";
@@ -482,21 +483,6 @@ function useRowMeasure<E extends HTMLElement, T>(ref: RefObject<E>, enabled: boo
 
 const clipped = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
 
-function useRowDisclosure(onLayoutChange: () => void) {
-  const id = useId();
-  const [state, setState] = useState<"open" | "closing" | "closed">("closed");
-  const open = state === "open";
-  const change = useCallback((next: typeof state) => {
-    setState(next);
-    requestAnimationFrame(onLayoutChange);
-  }, [onLayoutChange]);
-  const release = useCallback(() => change("closed"), [change]);
-  return {
-    id, open, mounted: state !== "closed", toggle: () => change(open ? "closing" : "open"), release,
-    trigger: { "aria-expanded": open, "aria-controls": id },
-  };
-}
-
 function RowChevron({ open, kind }: { open: boolean; kind: "thought" | "terminal" | "file" }) {
   return (
     <ChevronRight
@@ -558,7 +544,7 @@ function ThoughtRow({ anchorIndex, text, streaming, onOpenFilePreview, onLayoutC
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return clear();
     el.style.transition = "none";
     if (open) el.style.height = "auto";
-    const target = open ? Math.min(240, el.scrollHeight) : collapsed.current;
+    const target = open ? el.scrollHeight : collapsed.current;
     if (!target || Math.abs(target - start) <= 1) return clear();
     el.style.height = `${start}px`;
     el.style.overflowY = "hidden";
@@ -603,7 +589,7 @@ function ThoughtRow({ anchorIndex, text, streaming, onOpenFilePreview, onLayoutC
     <div
       {...(inline ? { ref: box, id, "data-state": open ? "open" : "closed" } : {})}
       data-testid="trajectory-thought-drawer"
-      className={cn("trajectory-thought-prose scrollbar-thin max-h-60 overflow-y-auto", inline
+      className={cn("trajectory-thought-prose", inline
         ? "expandable-text order-1 min-w-0 flex-1 pt-px" : "px-1.5 pb-1 pt-0.5")}
     >
       <MarkdownText
@@ -656,13 +642,21 @@ type TerminalProps = Anchor & Layout & Pick<ReturnType<typeof describeExecSessio
   error: boolean;
 };
 
+const TERMINAL_OUTPUT_PREVIEW_LINES = 40;
+
 function TerminalRow({ anchorIndex, command, fullCommand, output, prefixVerb, statusChip, aside, active, error, onLayoutChange }: TerminalProps) {
   const { t } = useTranslation();
   const { id, open, mounted, toggle, release, trigger } = useRowDisclosure(onLayoutChange);
   const commandRef = useRef<HTMLSpanElement>(null);
   const [copied, setCopied] = useState(false);
+  const [showAllOutput, setShowAllOutput] = useState(false);
   const normalizedFull = (fullCommand || command).trim();
   const hasOutput = Boolean(output?.trim());
+  const outputLines = useMemo(() => (output ? output.split("\n") : []), [output]);
+  const hasMoreOutput = outputLines.length > TERMINAL_OUTPUT_PREVIEW_LINES;
+  const visibleOutput = hasMoreOutput && !showAllOutput
+    ? outputLines.slice(0, TERMINAL_OUTPUT_PREVIEW_LINES).join("\n")
+    : output;
   const truncated = normalizedFull.length > 72 || normalizedFull.includes("\n") || normalizedFull !== command.trim();
   const [commandClipped, setCommandClipped] = useRowMeasure(commandRef, !hasOutput && !truncated, clipped, false, command);
   const expandable = hasOutput || truncated || commandClipped || open;
@@ -752,9 +746,34 @@ function TerminalRow({ anchorIndex, command, fullCommand, output, prefixVerb, st
                 </div>
               )}
               {hasOutput && (
-                <pre className="scrollbar-thin max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11.5px] leading-[1.55] text-foreground/75">
-                  {output}
-                </pre>
+                <>
+                  <pre className="whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-[11.5px] leading-[1.55] text-foreground/75">
+                    {visibleOutput}
+                  </pre>
+                  {hasMoreOutput && (
+                    <div className="border-t border-border/45 bg-muted/25 px-2.5 py-1">
+                      <button
+                        type="button"
+                        data-testid="trajectory-terminal-toggle-lines"
+                        onClick={() => {
+                          setShowAllOutput(value => !value);
+                          requestAnimationFrame(onLayoutChange);
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-mark px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground",
+                          FOCUS,
+                        )}
+                      >
+                        {showAllOutput
+                          ? t("message.fileEditShowFewerLines")
+                          : t("message.fileEditShowMoreLines", {
+                            count: outputLines.length - TERMINAL_OUTPUT_PREVIEW_LINES,
+                            defaultValue: "Show {{count}} more lines",
+                          })}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -964,9 +983,35 @@ type EditProps = Partial<Anchor & Layout> & FilePreview & { edit: FileEditSummar
 export function TrajectoryFileEditRow({ anchorIndex = 0, edit, displayMode, onOpenFilePreview, onLayoutChange }: EditProps) {
   const { t, path, editing, stats, diff, preparing, action } = useFileEditDisplay(edit);
   const { id, available, open, closing, toggle, release } = useFileDiffDisclosure(diff, displayMode, onLayoutChange);
+  const viewport = useContext(DiffViewportContext);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const anchorRow = useCallback(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const scroller = viewport?.scroller.current;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduced ? "auto" : "smooth";
+    if (scroller) {
+      const scrollerTop = scroller.getBoundingClientRect().top;
+      const rowTop = row.getBoundingClientRect().top;
+      if (rowTop < scrollerTop + 8) {
+        scroller.scrollTo?.({
+          top: Math.max(0, scroller.scrollTop + rowTop - scrollerTop - 8),
+          behavior,
+        });
+      }
+    } else if (row.getBoundingClientRect().top < 8) {
+      row.scrollIntoView?.({ block: "nearest", behavior });
+    }
+  }, [viewport]);
+  const handleToggle = () => {
+    const wasOpen = open;
+    toggle();
+    if (wasOpen) requestAnimationFrame(anchorRow);
+  };
   const preview = onOpenFilePreview && edit.path ? () => onOpenFilePreview(path) : undefined;
   const openLabel = t("message.fileEditOpenFile", { defaultValue: "Open file" });
-  const click = available ? toggle : preview;
+  const click = available ? handleToggle : preview;
   const label = preparing !== undefined ? (
     <span className="text-muted-foreground">{preparing}</span>
   ) : <FileLabel {...splitFilePath(edit.path)} hover={click ? "edit" : "static"} />;
@@ -975,6 +1020,7 @@ export function TrajectoryFileEditRow({ anchorIndex = 0, edit, displayMode, onOp
   return (
     <div className="min-w-0">
       <div
+        ref={rowRef}
         data-trajectory-anchor={anchorIndex}
         data-thread-disclosure={available ? "" : undefined}
         onClick={rowClick(click)}
@@ -996,8 +1042,19 @@ export function TrajectoryFileEditRow({ anchorIndex = 0, edit, displayMode, onOp
         </HoverHint>
         {edit.status === "done" ? (
           <HoverHint content={action}>
-            <span role="img" aria-label={action} className="shrink-0 font-mono text-[11px] text-muted-foreground">
-              {edit.operation === "create" ? "A" : edit.operation === "delete" ? "D" : "M"}
+            <span
+              data-testid="file-edit-status"
+              data-operation={edit.operation ?? "edit"}
+              className={cn(
+                "shrink-0 rounded-full px-1.5 py-px text-[11px] font-medium leading-4",
+                edit.operation === "create"
+                  ? "bg-diff-added text-diff-added-foreground"
+                  : edit.operation === "delete"
+                    ? "bg-diff-deleted text-diff-deleted-foreground"
+                    : "bg-foreground/[0.06] text-muted-foreground",
+              )}
+            >
+              {action}
             </span>
           </HoverHint>
         ) : (
@@ -1025,7 +1082,13 @@ export function TrajectoryFileEditRow({ anchorIndex = 0, edit, displayMode, onOp
         <DisclosureContent id={id} open={open} onExitComplete={release}>
           {(open || closing) && (
             <div className="trajectory-inline-diff my-1.5">
-              <FileDiffBody text={diff.text!} truncated={diff.truncated} previewPath={path} onOpenFilePreview={onOpenFilePreview} />
+              <FileDiffBody
+                text={diff.text!}
+                truncated={diff.truncated}
+                previewPath={path}
+                onOpenFilePreview={onOpenFilePreview}
+                onCollapseLines={() => requestAnimationFrame(anchorRow)}
+              />
             </div>
           )}
         </DisclosureContent>

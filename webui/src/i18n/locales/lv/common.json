@@ -2049,7 +2049,12 @@
       "running": "Darbojas: {{count}}",
       "finished": "Pabeigti: {{count}}",
       "completed": "Izpildīti: {{count}}",
-      "needsReview": "Nepieciešama pārbaude: {{count}}"
+      "needsReview": "Nepieciešama pārbaude: {{count}}",
+      "dismissDock": "Paslēpt apakšuzdevumus",
+      "replyAndPromotePlaceholder": "Atbildēt un atvērt kā tēmu",
+      "replyInTopicPlaceholder": "Atbildēt šajā tēmā",
+      "replyPromotesHint": "Nosūtot atbildi, šis apakšuzdevums tiks atvērts kā atsevišķa tēma.",
+      "replyOpensTopicHint": "Nosūtot atbildi, skats pārslēgsies uz šo tēmu."
     },
     "responseStopped": "Atbilde apturēta",
     "compaction": {
@@ -2610,7 +2615,10 @@
     "fileEditShowFewerLines": "Rādīt mazāk rindu",
     "fileEditOpenFile": "Atvērt failu",
     "fileEditDiffTruncated": "Salīdzinājums saīsināts. Atveriet failu, lai redzētu visas izmaiņas.",
-    "assistantAnswerReady": "Asistents pabeidza atbildi"
+    "assistantAnswerReady": "Asistents pabeidza atbildi",
+    "fileEditShowAllLines": "Rādīt visas ({{count}})",
+    "expandReasoning": "Izvērst domāšanu",
+    "collapseReasoning": "Sakļaut domāšanu"
   },
   "recovery": {
     "details": "Detaļas",
@@ -2660,7 +2668,9 @@
     "open": "Skatīt attēlu",
     "prev": "Iepriekšējais attēls",
     "next": "Nākamais attēls",
-    "close": "Aizvērt attēla priekšskatījumu"
+    "close": "Aizvērt attēla priekšskatījumu",
+    "download": "Lejupielādēt attēlu",
+    "lightboxGestures": "Ritiniet, savelciet vai veiciet dubultklikšķi, lai tuvinātu. Velciet, lai pārvietotu palielinātu attēlu. Izmantojiet +, − vai 0 tuvināšanai vai atiestatīšanai."
   },
   "fileActions": {
     "menu": "Faila darbības: {{name}}",
@@ -2680,7 +2690,9 @@
     "failed": "Neizdevās parādīt šī faila priekšskatījumu.",
     "routeMissing": "Faila priekšskatījumam nepieciešama jaunākā vārteja. Restartējiet nanobot vārteju un mēģiniet vēlreiz.",
     "resize": "Mainīt faila priekšskatījuma izmēru",
-    "truncated": "Priekšskatījums ir saīsināts, jo šis fails ir liels."
+    "truncated": "Priekšskatījums ir saīsināts, jo šis fails ir liels.",
+    "copy": "Kopēt failu",
+    "viewMode": "Skatīšanas režīms"
   },
   "code": {
     "fallbackLanguage": "kods",

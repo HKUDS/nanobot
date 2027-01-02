@@ -2048,7 +2048,12 @@
       "running": "Đang chạy: {{count}}",
       "finished": "Đã kết thúc: {{count}}",
       "completed": "Đã hoàn thành: {{count}}",
-      "needsReview": "Cần kiểm tra: {{count}}"
+      "needsReview": "Cần kiểm tra: {{count}}",
+      "dismissDock": "Ẩn tác vụ con",
+      "replyAndPromotePlaceholder": "Trả lời và mở thành chủ đề riêng",
+      "replyInTopicPlaceholder": "Trả lời trong chủ đề này",
+      "replyPromotesHint": "Gửi phản hồi sẽ mở tác vụ con này thành một chủ đề riêng.",
+      "replyOpensTopicHint": "Gửi phản hồi sẽ chuyển sang chủ đề này."
     },
     "responseStopped": "Đã dừng phản hồi",
     "compaction": {
@@ -2601,7 +2606,10 @@
     "activitySummaryEdits_other": "{{count}} tệp",
     "activitySummarySubagents_one": "{{count}} tác vụ con",
     "activitySummarySubagents_other": "{{count}} tác vụ con",
-    "assistantAnswerReady": "Trợ lý đã trả lời xong"
+    "assistantAnswerReady": "Trợ lý đã trả lời xong",
+    "fileEditShowAllLines": "Hiển thị tất cả ({{count}})",
+    "expandReasoning": "Mở rộng suy nghĩ",
+    "collapseReasoning": "Thu gọn suy nghĩ"
   },
   "recovery": {
     "details": "Chi tiết",
@@ -2650,7 +2658,9 @@
     "open": "Xem ảnh",
     "prev": "Ảnh trước",
     "next": "Ảnh tiếp theo",
-    "close": "Đóng xem trước"
+    "close": "Đóng xem trước",
+    "download": "Tải ảnh xuống",
+    "lightboxGestures": "Cuộn, chụm hoặc nhấp đúp để thu phóng. Kéo để di chuyển khi đã phóng to. Dùng +, − hoặc 0 để thu phóng hoặc đặt lại."
   },
   "fileActions": {
     "menu": "Thao tác tệp {{name}}",
@@ -2670,7 +2680,9 @@
     "failed": "Không thể xem trước tệp này.",
     "routeMissing": "Xem trước tệp cần gateway mới nhất. Hãy khởi động lại nanobot gateway rồi thử lại.",
     "resize": "Đổi kích thước bản xem trước tệp",
-    "truncated": "Bản xem trước bị cắt vì tệp này lớn."
+    "truncated": "Bản xem trước bị cắt vì tệp này lớn.",
+    "copy": "Sao chép tệp",
+    "viewMode": "Chế độ xem"
   },
   "code": {
     "fallbackLanguage": "mã",

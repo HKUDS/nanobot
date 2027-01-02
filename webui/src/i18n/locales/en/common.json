@@ -2048,7 +2048,12 @@
       "running": "Running: {{count}}",
       "finished": "Finished: {{count}}",
       "completed": "Completed: {{count}}",
-      "needsReview": "Review needed: {{count}}"
+      "needsReview": "Review needed: {{count}}",
+      "dismissDock": "Dismiss subtasks",
+      "replyAndPromotePlaceholder": "Reply and open as topic",
+      "replyInTopicPlaceholder": "Reply in this topic",
+      "replyPromotesHint": "Sending a reply opens this subtask as its own topic.",
+      "replyOpensTopicHint": "Sending a reply switches to this topic."
     },
     "responseStopped": "Response stopped",
     "compaction": {
@@ -2601,7 +2606,10 @@
     "fileEditShowFewerLines": "Show fewer lines",
     "fileEditOpenFile": "Open file",
     "fileEditDiffTruncated": "Diff truncated. Open the file for the full change.",
-    "assistantAnswerReady": "Assistant finished replying"
+    "assistantAnswerReady": "Assistant finished replying",
+    "fileEditShowAllLines": "Show all ({{count}})",
+    "expandReasoning": "Expand thinking",
+    "collapseReasoning": "Collapse thinking"
   },
   "recovery": {
     "details": "Details",
@@ -2650,7 +2658,9 @@
     "open": "View image",
     "prev": "Previous image",
     "next": "Next image",
-    "close": "Close image preview"
+    "close": "Close image preview",
+    "download": "Download image",
+    "lightboxGestures": "Scroll, pinch, or double-click to zoom. Drag to move when zoomed. Use +, − or 0 to zoom or reset."
   },
   "fileActions": {
     "menu": "File actions for {{name}}",
@@ -2670,7 +2680,9 @@
     "failed": "Could not preview this file.",
     "routeMissing": "File preview needs the latest gateway. Restart nanobot gateway and try again.",
     "resize": "Resize file preview",
-    "truncated": "Preview is truncated because this file is large."
+    "truncated": "Preview is truncated because this file is large.",
+    "copy": "Copy file",
+    "viewMode": "View mode"
   },
   "code": {
     "fallbackLanguage": "code",

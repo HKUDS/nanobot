@@ -116,6 +116,7 @@ export function MediaViewport({
   }), [apply, zoom]);
 
   const trackLoad = Boolean(lightbox);
+  const wheelZoom = trackLoad;
   useLayoutEffect(() => {
     const element = image.current;
     if (trackLoad) setStatus(element?.complete && element.naturalWidth > 0 ? "loaded" : "loading");
@@ -127,7 +128,19 @@ export function MediaViewport({
     if (!element) return;
     const activePointers = pointers.current;
     const onWheel = (event: WheelEvent) => {
-      if (commands.isErrored() || (!event.ctrlKey && !commands.isZoomed())) return;
+      if (commands.isErrored()) return;
+      if (wheelZoom) {
+        if (event.deltaY === 0) return;
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+        const delta = event.ctrlKey
+          ? clamp(event.deltaY, -50, 50)
+          : clamp(event.deltaY * unit, -120, 120);
+        const factor = event.ctrlKey ? 0.01 : 0.004;
+        zoom(viewRef.current.scale * Math.exp(-delta * factor), point(event));
+        return;
+      }
+      if (!event.ctrlKey && !commands.isZoomed()) return;
       event.preventDefault();
       if (event.ctrlKey) {
         zoom(viewRef.current.scale * Math.exp(-clamp(event.deltaY, -50, 50) * 0.01), point(event));
@@ -148,7 +161,7 @@ export function MediaViewport({
       }
       activePointers.clear();
     };
-  }, [apply, commands, zoom]);
+  }, [apply, commands, wheelZoom, zoom]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const active = pointers.current;
@@ -205,7 +218,10 @@ export function MediaViewport({
   };
 
   return <>
-    <div ref={viewport} data-testid={testId} tabIndex={0} role="group" aria-label={t("lightbox.gestures")}
+    <div ref={viewport} data-testid={testId} tabIndex={0} role="group"
+      aria-label={wheelZoom
+        ? t("lightbox.lightboxGestures", { defaultValue: "Scroll, pinch, or double-click to zoom. Drag to move when zoomed. Use +, − or 0 to zoom or reset." })
+        : t("lightbox.gestures")}
       className={cn("flex min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-ring", cursor, className)}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer}
       onDoubleClick={event => zoom(commands.isZoomed() ? 1 : 2, point(event))}

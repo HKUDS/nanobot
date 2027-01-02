@@ -9,21 +9,25 @@ import { FilePreviewStore, useFilePreviewState } from "@/hooks/useFilePreviewSta
 import { setAppLanguage } from "@/i18n";
 import { fetchFilePreview } from "@/lib/api";
 import { createFilePreviewResource } from "@/lib/file-preview-resource";
+import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } from "@/lib/local-preferences";
 
 vi.mock("@/components/CodeBlock", () => ({
   CodeBlock: vi.fn(({
     code,
     language,
     highlight,
+    wrapLongLines,
   }: {
     code: string;
     language?: string;
     highlight?: boolean;
+    wrapLongLines?: boolean;
   }) => (
     <pre
       data-testid="mock-code-block"
       data-language={language}
       data-highlight={String(highlight)}
+      data-wrap={String(wrapLongLines)}
     >
       {code}
     </pre>
@@ -43,6 +47,7 @@ describe("FilePreviewPanel", () => {
 
   async function resetScenario() {
     cleanup();
+    localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
     await setAppLanguage("en");
     vi.mocked(fetchFilePreview).mockReset();
     vi.mocked(CodeBlock).mockClear();
@@ -240,19 +245,38 @@ describe("FilePreviewPanel", () => {
     expect(screen.getByRole("table")).toHaveTextContent("CopyOK");
     const notice = "Preview is truncated because this file is large.";
     expect(screen.getByText(notice)).toBeInTheDocument();
+    const previewBtn = screen.getByRole("button", { name: "Preview" });
     const source = screen.getByRole("button", { name: "Source" });
+    expect(previewBtn).toHaveAttribute("aria-pressed", "true");
+    expect(source).toHaveAttribute("aria-pressed", "false");
     source.focus();
     fireEvent.click(source);
     expect(source).toHaveFocus();
-    expect(source).toHaveAccessibleName("Preview");
+    expect(source).toHaveAttribute("aria-pressed", "true");
+    expect(previewBtn).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("mock-code-block").textContent).toBe(content);
     expect(CodeBlock).toHaveBeenLastCalledWith(expect.objectContaining({
-      code: content, chrome: "none", showLineNumbers: true, wrapLongLines: false, viewportHighlight: true,
+      code: content, chrome: "none", showLineNumbers: true, wrapLongLines: true, viewportHighlight: true,
     }), expect.anything());
+    act(() => { writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, codeWrap: false }); });
+    expect(screen.getByTestId("mock-code-block")).toHaveAttribute("data-wrap", "false");
     expect(screen.getByText(notice)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    fireEvent.click(previewBtn);
     await screen.findByRole("heading", { name: "Report" });
+    expect(previewBtn).toHaveAttribute("aria-pressed", "true");
     expect(fetchFilePreview).toHaveBeenCalledTimes(1);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const copyButton = screen.getByTestId("file-preview-copy");
+      expect(copyButton).toHaveAccessibleName("Copy file");
+      fireEvent.click(copyButton);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(content));
+      expect(copyButton).toHaveAccessibleName("Copied");
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
 
     await resetScenario();
 

@@ -2048,7 +2048,12 @@
       "running": "Berjalan: {{count}}",
       "finished": "Berakhir: {{count}}",
       "completed": "Selesai: {{count}}",
-      "needsReview": "Perlu diperiksa: {{count}}"
+      "needsReview": "Perlu diperiksa: {{count}}",
+      "dismissDock": "Tutup subtugas",
+      "replyAndPromotePlaceholder": "Balas dan buka sebagai topik",
+      "replyInTopicPlaceholder": "Balas di topik ini",
+      "replyPromotesHint": "Mengirim balasan akan membuka subtugas ini sebagai topik tersendiri.",
+      "replyOpensTopicHint": "Mengirim balasan akan beralih ke topik ini."
     },
     "responseStopped": "Respons dihentikan",
     "compaction": {
@@ -2601,7 +2606,10 @@
     "activitySummaryEdits_other": "{{count}} file",
     "activitySummarySubagents_one": "{{count}} subtugas",
     "activitySummarySubagents_other": "{{count}} subtugas",
-    "assistantAnswerReady": "Balasan asisten selesai"
+    "assistantAnswerReady": "Balasan asisten selesai",
+    "fileEditShowAllLines": "Tampilkan semua ({{count}})",
+    "expandReasoning": "Perluas pemikiran",
+    "collapseReasoning": "Ciutkan pemikiran"
   },
   "recovery": {
     "details": "Detail",
@@ -2650,7 +2658,9 @@
     "open": "Lihat gambar",
     "prev": "Gambar sebelumnya",
     "next": "Gambar berikutnya",
-    "close": "Tutup pratinjau"
+    "close": "Tutup pratinjau",
+    "download": "Unduh gambar",
+    "lightboxGestures": "Gulir, cubit, atau klik ganda untuk memperbesar. Seret untuk menggeser saat diperbesar. Gunakan +, −, atau 0 untuk memperbesar atau mengatur ulang."
   },
   "fileActions": {
     "menu": "Tindakan file untuk {{name}}",
@@ -2670,7 +2680,9 @@
     "failed": "Tidak dapat mempratinjau file ini.",
     "routeMissing": "Pratinjau file memerlukan gateway terbaru. Mulai ulang nanobot gateway lalu coba lagi.",
     "resize": "Ubah ukuran pratinjau file",
-    "truncated": "Pratinjau dipotong karena file ini besar."
+    "truncated": "Pratinjau dipotong karena file ini besar.",
+    "copy": "Salin berkas",
+    "viewMode": "Mode tampilan"
   },
   "code": {
     "fallbackLanguage": "kode",

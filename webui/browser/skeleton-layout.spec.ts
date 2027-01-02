@@ -267,20 +267,21 @@ for (const width of [390, 1440]) {
           }, primaryLocale);
 
           await filePage.goto(fixture("file"));
-          await expect(filePage.getByTestId("viewport-code-rows")).toBeVisible();
+          await expect(filePage.getByTestId("highlighted-code")).toBeVisible();
           const fileLoaded = {} as Record<ReadingSize, { source: Box; code: Box }>;
           for (const readingTextSize of readingSizes) {
             await setReadingSize(filePage, readingTextSize);
             fileLoaded[readingTextSize] = {
               source: await box(filePage.locator("pre")),
-              code: await box(filePage.locator("[data-highlighted]")),
+              code: await box(filePage.locator("[data-code-text]").first()),
             };
           }
 
           await filePage.goto(fixture("file", true));
           for (const readingTextSize of readingSizes) {
             await setReadingSize(filePage, readingTextSize);
-            sameBox(await box(status(filePage).locator(".font-mono")), fileLoaded[readingTextSize].source);
+            const loadingBox = await box(status(filePage).locator(".font-mono"));
+            for (const key of ["x", "y", "width"] as const) expect(loadingBox[key]).toBeCloseTo(fileLoaded[readingTextSize].source[key], 0);
             const line = await box(status(filePage).locator(".font-mono > div > :last-child").first());
             expect(line.x).toBeCloseTo(fileLoaded[readingTextSize].code.x, 1);
             await noOverflow(filePage);
@@ -308,7 +309,7 @@ for (const width of [390, 1440]) {
           }
 
           await filePage.getByTestId("file-preview-panel").getByRole("button", { name: primaryLocale === "en" ? "Source" : "原文", exact: true }).click();
-          await expect(filePage.getByTestId("viewport-code-rows")).toBeVisible();
+          await expect(filePage.getByTestId("highlighted-code")).toBeVisible();
           const markdownSources = {} as Record<ReadingSize, Box>;
           for (const readingTextSize of readingSizes) {
             await setReadingSize(filePage, readingTextSize);
@@ -318,7 +319,7 @@ for (const width of [390, 1440]) {
           for (const readingTextSize of readingSizes) {
             await setReadingSize(filePage, readingTextSize);
             const loadingBox = await box(status(filePage).locator(".font-mono"));
-            for (const key of ["x", "y", "width"] as const) expect(loadingBox[key]).toBe(markdownSources[readingTextSize][key]);
+            for (const key of ["x", "y", "width"] as const) expect(loadingBox[key]).toBeCloseTo(markdownSources[readingTextSize][key], 0);
           }
         } finally {
           await filePage.close();

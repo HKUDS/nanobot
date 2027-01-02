@@ -232,7 +232,11 @@ describe("SubagentTaskDock and SubagentTasksHost", () => {
     expect(stop.querySelector('[data-action-icon="ring"][data-active] .loading-ring-arc')).toBeInTheDocument();
     expect(within(panel).getByText("Audit config").parentElement?.querySelector(".loading-ring-arc")).toBeNull();
 
-    const replyBox = within(panel).getByRole("textbox");
+    expect(within(panel).getByTestId("subagent-promote-hint")).toHaveTextContent(
+      "Sending a reply opens this subtask as its own topic.",
+    );
+    const replyBox = within(panel).getByRole("textbox", { name: "Reply and open as topic" });
+    expect(replyBox).toHaveAttribute("placeholder", "Reply and open as topic");
     fireEvent.change(replyBox, { target: { value: "Also check Osaka weather" } });
     fireEvent.keyDown(replyBox, { key: "Enter" });
 
@@ -252,7 +256,10 @@ describe("SubagentTaskDock and SubagentTasksHost", () => {
     const promotedPanel = await screen.findByRole("complementary", { name: "Audit config" });
     expect(within(promotedPanel).queryByRole("button", { name: "Stop Audit config" })).toBeNull();
     expect(within(promotedPanel).getByText("Audit config").parentElement?.querySelector(".loading-ring-arc")).toBeInTheDocument();
-    const replyBox2 = within(promotedPanel).getByRole("textbox");
+    expect(within(promotedPanel).getByTestId("subagent-promote-hint")).toHaveTextContent(
+      "Sending a reply switches to this topic.",
+    );
+    const replyBox2 = within(promotedPanel).getByRole("textbox", { name: "Reply in this topic" });
     fireEvent.change(replyBox2, { target: { value: "And Kyoto too" } });
     fireEvent.keyDown(replyBox2, { key: "Enter" });
     await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledTimes(2));
@@ -805,5 +812,55 @@ describe("SubagentTaskDock and SubagentTasksHost", () => {
     } finally {
       vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
     }
+  });
+
+  it("keeps completed subagent dock accessible past 4 seconds until explicitly dismissed", async () => {
+    const runningTask = makeTask({ task_id: "task-keep", session_key: "websocket:task-keep", title: "Summarize logs", state: "running" });
+    const doneTask = makeTask({
+      task_id: "task-keep",
+      session_key: "websocket:task-keep",
+      title: "Summarize logs",
+      state: "done",
+      completed_at: 109,
+      elapsed_seconds: 9,
+      result: "All checks passed.",
+    });
+    let currentTasks: SubagentTaskSnapshot[] = [runningTask];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith("/subagents")) return jsonResponse({ tasks: currentTasks });
+      return jsonResponse({ events: [], page: { has_more_before: false, user_message_offset: 0 } });
+    });
+
+    renderDock();
+    expect(await screen.findByTestId("subagent-dock-live")).toHaveTextContent("Running: 1");
+    expect(screen.queryByTestId("subagent-dock-dismiss")).not.toBeInTheDocument();
+
+    vi.useFakeTimers();
+    try {
+      currentTasks = [doneTask];
+      act(() => {
+        for (const listener of sessionListeners) listener("parent-1", "subagents");
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      expect(screen.getByTestId("subagent-dock-completed")).toHaveTextContent("Completed: 1");
+      expect(screen.getByTestId("subagent-dock-dismiss")).toBeInTheDocument();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(screen.getByTestId("subagent-task-dock")).toBeInTheDocument();
+      expect(screen.getByTestId("subagent-dock-completed")).toHaveTextContent("Completed: 1");
+    } finally {
+      vi.useRealTimers();
+    }
+
+    fireEvent.click(screen.getByTestId("subagent-task-dock-trigger"));
+    expect(screen.getByTestId("subagent-task-tree")).toBeVisible();
+    fireEvent.click(screen.getByTestId("subagent-task-dock-trigger"));
+    expect(screen.getByTestId("subagent-task-dock")).toBeInTheDocument();
+
+    const dismissButton = screen.getByTestId("subagent-dock-dismiss");
+    dismissButton.focus();
+    fireEvent.click(dismissButton);
+    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
   });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { m } from "motion/react";
-import { ChevronLeft, ChevronRight, X } from "@/icons";
+import { ChevronLeft, ChevronRight, Download, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { imageCommand } from "@/components/ui/image-viewport";
@@ -45,6 +45,17 @@ function focusedElement() {
   return document.activeElement instanceof HTMLElement ? document.activeElement : null;
 }
 
+function downloadNameForImage(url: string, name?: string): string {
+  const cleaned = name?.trim();
+  if (cleaned) return cleaned;
+  const cleanUrl = url.split(/[?#]/, 1)[0];
+  const segment = cleanUrl.split("/").pop()?.trim();
+  if (segment && !url.startsWith("data:") && !url.startsWith("blob:")) return segment;
+  const mimeMatch = /^data:image\/([a-z0-9+.-]+)[;,]/i.exec(url);
+  const ext = mimeMatch ? mimeMatch[1].replace("jpeg", "jpg").replace("svg+xml", "svg") : "png";
+  return `image.${ext}`;
+}
+
 export function ImageLightbox({ images, index, onIndexChange, onOpenChange, returnFocusTo }: ImageLightboxProps) {
   const { t } = useTranslation();
   const total = images.length;
@@ -78,14 +89,13 @@ export function ImageLightbox({ images, index, onIndexChange, onOpenChange, retu
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const { key } = event;
       const view = zoom.current;
-      let run = imageCommand(key, view);
+      let run: (() => void) | undefined;
       if (total > 1) {
         if (key === "Home") run = () => go(-1, 0);
-        if (key === "End") run = () => go(1, total - 1);
-        if ((!view?.isZoomed() || view.isErrored()) && (key === "ArrowLeft" || key === "ArrowRight")) {
-          run = () => go(key === "ArrowLeft" ? -1 : 1);
-        }
+        else if (key === "End") run = () => go(1, total - 1);
+        else if (key === "ArrowLeft" || key === "ArrowRight") run = () => go(key === "ArrowLeft" ? -1 : 1);
       }
+      if (!run) run = imageCommand(key, view);
       if (!run) return;
       event.preventDefault();
       markKeyboardFocus(document);
@@ -144,11 +154,24 @@ export function ImageLightbox({ images, index, onIndexChange, onOpenChange, retu
             <RollingNumber value={`${current.index + 1} / ${current.total}`} numericValue={current.index + 1} />
           </div>
         </>}
-        <Dialog.Close aria-label={t("lightbox.close")}
-          className={cn("touch-target absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] grid h-9 w-9 place-items-center rounded-full",
-            action, "transition-colors motion-reduce:transition-none")}>
-          <X className="h-4 w-4" aria-hidden />
-        </Dialog.Close>
+        <div className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] flex items-center gap-2">
+          <a
+            href={current.url}
+            download={downloadNameForImage(current.url, current.name)}
+            aria-label={t("lightbox.download", { defaultValue: "Download image" })}
+            title={t("lightbox.download", { defaultValue: "Download image" })}
+            onClick={event => event.stopPropagation()}
+            className={cn("touch-target grid h-9 w-9 place-items-center rounded-full",
+              action, "transition-colors motion-reduce:transition-none")}
+          >
+            <Download className="h-4 w-4" aria-hidden />
+          </a>
+          <Dialog.Close aria-label={t("lightbox.close")}
+            className={cn("touch-target grid h-9 w-9 place-items-center rounded-full",
+              action, "transition-colors motion-reduce:transition-none")}>
+            <X className="h-4 w-4" aria-hidden />
+          </Dialog.Close>
+        </div>
         <div aria-hidden className="hidden">
           {preload.map((img, i) => <img key={`${img.url}-${i}`} src={img.url} alt="" />)}
         </div>

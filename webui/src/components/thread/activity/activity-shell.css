@@ -48,8 +48,8 @@ html[data-custom-background] .activity-shell {
 }
 
 .trajectory-shell-scrollport {
-  max-height: min(48vh, 34rem);
-  max-height: min(48dvh, 34rem);
+  max-height: min(55vh, 36rem);
+  max-height: min(55dvh, 36rem);
 }
 
 .trajectory-scrollport {

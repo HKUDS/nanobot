@@ -2050,7 +2050,12 @@
       "running": "W toku: {{count}}",
       "finished": "Zakończone: {{count}}",
       "completed": "Ukończone: {{count}}",
-      "needsReview": "Do sprawdzenia: {{count}}"
+      "needsReview": "Do sprawdzenia: {{count}}",
+      "dismissDock": "Ukryj podzadania",
+      "replyAndPromotePlaceholder": "Odpowiedz i otwórz jako temat",
+      "replyInTopicPlaceholder": "Odpowiedz w tym temacie",
+      "replyPromotesHint": "Wysłanie odpowiedzi otworzy to podzadanie jako osobny temat.",
+      "replyOpensTopicHint": "Wysłanie odpowiedzi przełączy widok na ten temat."
     },
     "responseStopped": "Zatrzymano generowanie odpowiedzi",
     "compaction": {
@@ -2619,7 +2624,10 @@
     "fileEditShowFewerLines": "Pokaż mniej wierszy",
     "fileEditOpenFile": "Otwórz plik",
     "fileEditDiffTruncated": "Widok różnic został skrócony. Otwórz plik, aby zobaczyć pełną zmianę.",
-    "assistantAnswerReady": "Asystent zakończył odpowiedź"
+    "assistantAnswerReady": "Asystent zakończył odpowiedź",
+    "fileEditShowAllLines": "Pokaż wszystkie ({{count}})",
+    "expandReasoning": "Rozwiń myślenie",
+    "collapseReasoning": "Zwiń myślenie"
   },
   "recovery": {
     "details": "Szczegóły",
@@ -2670,7 +2678,9 @@
     "open": "Pokaż obraz",
     "prev": "Poprzedni obraz",
     "next": "Następny obraz",
-    "close": "Zamknij podgląd obrazu"
+    "close": "Zamknij podgląd obrazu",
+    "download": "Pobierz obraz",
+    "lightboxGestures": "Przewiń, uszczypnij lub kliknij dwukrotnie, aby powiększyć. Przeciągnij, aby przesuwać po powiększeniu. Użyj +, − lub 0, aby zmienić skalę lub zresetować."
   },
   "fileActions": {
     "menu": "Działania na pliku {{name}}",
@@ -2690,7 +2700,9 @@
     "failed": "Nie udało się wyświetlić podglądu tego pliku.",
     "routeMissing": "Podgląd pliku wymaga najnowszej bramy. Uruchom ponownie bramę nanobota i spróbuj jeszcze raz.",
     "resize": "Zmień rozmiar podglądu pliku",
-    "truncated": "Podgląd został skrócony, ponieważ plik jest duży."
+    "truncated": "Podgląd został skrócony, ponieważ plik jest duży.",
+    "copy": "Kopiuj plik",
+    "viewMode": "Tryb widoku"
   },
   "code": {
     "fallbackLanguage": "kod",

@@ -661,6 +661,23 @@ describe("reasoning-row", () => {
     render(<ReasoningRow text={"x".repeat(511) + "🚀 tail"} streaming />);
     expect(screen.getByTestId("activity-line").textContent).toBe("x".repeat(511) + "…");
   });
+
+  it("expands and collapses full reasoning text beyond 512 characters on click", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const text = "Step detail. ".repeat(60) + "Final verification note.";
+    render(<ReasoningRow text={text} streaming={false} />);
+
+    const toggle = screen.getByTestId("reasoning-row-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("reasoning-row-content")).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("reasoning-row-content")).toHaveTextContent("Final verification note.");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
 });
 
 describe("thinking-reasoning-shell", () => {

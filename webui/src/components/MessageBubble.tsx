@@ -354,7 +354,7 @@ function AssistantMessageBody({ message, contextMenu, onOpenFilePreview }: Messa
     <div data-assistant-message aria-busy={streaming || undefined} className="group/assistant relative w-full text-reading">
       {contextMenu}
       {hasReasoning && (
-        <ReasoningRow text={reasoning} streaming={reasoningStreaming}
+        <ReasoningRow text={reasoning} streaming={reasoningStreaming} onOpenFilePreview={onOpenFilePreview}
           className={cn("motion-safe:animate-in fade-in-0 slide-in-from-top-1 duration-200", !empty && "mb-2")} />
       )}
       {empty && streaming ? !hasReasoning && (
