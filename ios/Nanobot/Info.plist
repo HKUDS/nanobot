@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Plain HTTP only for loopback and LAN development gateways; remote gateways need HTTPS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<!-- Asked before the first connection to a gateway on the same network. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connects to your nanobot gateway when it runs on this network.</string>
+	<!-- Only the system's own HTTPS, Keychain and hashing, which export rules exempt. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- The scanner on the sign-in screen, and "Take Photo" in the composer. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Scans the code that connects this device to your gateway, and takes photos to send in your topics.</string>
+	<!-- `nanobot://pair?code=…`, what the gateway's QR code says. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nanobot</string>
+			</array>
+		</dict>
+	</array>
+	<!-- "Save Image" in the share sheet. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves images from your topics to your photo library.</string>
+	<!-- One window: every window would share one gateway connection and one selection. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+</dict>
+</plist>

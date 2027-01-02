@@ -58,6 +58,7 @@ RULES = (
       "webui/README.md", "webui/COMPONENTS.md", "tui/README.md", "images/*",
       "desktop/README.md", "desktop/README.zh-CN.md", "desktop/docs/*"),
      frozenset(), "documentation only"),
+    (("ios/*",), frozenset(), "iOS app; its tests need Xcode and run locally"),
     (("desktop/macos/*.swift", "desktop/windows/*.cs", "desktop/windows/*.css",
       "desktop/linux/*.py", "desktop/tests/*"), PYTHON | WEBUI, "desktop host uses the gateway and WebUI"),
     (("scripts/check_client_import_boundaries.*",), WEBUI | TUI, "shared client import boundary checker"),
