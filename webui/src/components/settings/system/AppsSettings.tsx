@@ -6,7 +6,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   AppActionsIcon, Check, ChevronDown, ChevronRight, Clipboard, ExternalLink, ImportIcon,
-  McpIcon, PauseCircle, PlayCircle, Plus, RotateCcw, Trash2, TriangleAlert, UpdateIcon, X,
+  McpIcon, PauseCircle, PlayCircle, Plus, RotateCcw, SquarePen, Trash2, TriangleAlert, UpdateIcon, X,
   type IconComponent,
 } from "@/icons";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
@@ -778,6 +778,60 @@ function hasImportServers(source: string): boolean {
   } catch { return false; }
 }
 
+type McpJsonKind = "object" | "array" | "import";
+
+function validateMcpJson(raw: string, kind: McpJsonKind, t: TFunction): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return t("settings.mcp.jsonInvalid", "Enter valid JSON syntax.");
+  }
+  if (kind === "array") {
+    if (!Array.isArray(parsed)) {
+      return t("settings.mcp.jsonArrayRequired", 'Enter a JSON array, for example: ["-y", "docs-mcp"].');
+    }
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return t("settings.mcp.jsonObjectRequired", 'Enter a JSON object, for example: {"key":"value"}.');
+  }
+  return undefined;
+}
+
+function summarizeMcpJson(raw: string, kind: McpJsonKind, t: TFunction): { label: string; state: "empty" | "valid" | "invalid" } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { label: t("settings.mcp.jsonSummary.empty", "Empty"), state: "empty" };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { label: t("settings.mcp.jsonSummary.invalid", "Invalid JSON"), state: "invalid" };
+  }
+  if (kind === "array") {
+    if (!Array.isArray(parsed)) return { label: t("settings.mcp.jsonSummary.invalid", "Invalid JSON"), state: "invalid" };
+    if (!parsed.length) return { label: t("settings.mcp.jsonSummary.empty", "Empty"), state: "empty" };
+    return { label: t("settings.mcp.jsonSummary.entries", { count: parsed.length, defaultValue: "Entries: {{count}}" }), state: "valid" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { label: t("settings.mcp.jsonSummary.invalid", "Invalid JSON"), state: "invalid" };
+  }
+  if (kind === "import") {
+    const container = (parsed as { mcpServers?: unknown }).mcpServers ?? parsed;
+    if (!container || typeof container !== "object" || Array.isArray(container)) {
+      return { label: t("settings.mcp.jsonSummary.invalid", "Invalid JSON"), state: "invalid" };
+    }
+    const count = Object.keys(container).length;
+    if (!count) return { label: t("settings.mcp.jsonSummary.empty", "Empty"), state: "empty" };
+    return { label: t("settings.mcp.jsonSummary.servers", { count, defaultValue: "Servers: {{count}}" }), state: "valid" };
+  }
+  const count = Object.keys(parsed).length;
+  if (!count) return { label: t("settings.mcp.jsonSummary.empty", "Empty"), state: "empty" };
+  return { label: t("settings.mcp.jsonSummary.entries", { count, defaultValue: "Entries: {{count}}" }), state: "valid" };
+}
+
 function McpCustomServerPanel({
   customMcpForm: form, mcpConfigImport: configImport, mcpActionKey,
   onCustomMcpFormChange, onMcpConfigImportChange, onSaveCustomMcp, onImportMcpConfig, onConfigureProxy,
@@ -786,6 +840,9 @@ function McpCustomServerPanel({
   const oauthHelpId = useId();
   const headersInputId = useId();
   const headersHelpId = useId();
+  const argsInputId = useId();
+  const envInputId = useId();
+  const importInputId = useId();
   const [activeMode, setActiveMode] = useState<"custom" | "import" | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const remote = form.transport !== "stdio";
@@ -815,17 +872,59 @@ function McpCustomServerPanel({
       />
     </label>
   );
-  const editor = (key: "args" | "env" | "import", title: string, placeholder: string) => (
-    <label className={key === "import" ? "min-w-0 flex-1" : "min-w-0"}>
-      <span className={key === "import" ? labelClass : advancedLabel}>{title}</span>
-      <SettingsTextEditor
-        title={title}
-        value={key === "import" ? configImport : form[key]}
-        onSave={key === "import" ? onMcpConfigImportChange : value => update(key, value)}
-        placeholder={placeholder}
-      />
-    </label>
-  );
+  const jsonTrigger = (
+    title: string,
+    summaryId: string,
+    raw: string,
+    kind: McpJsonKind,
+    disabled = false,
+    describedBy?: string,
+  ) => {
+    const summary = summarizeMcpJson(raw, kind, t);
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        disabled={disabled}
+        aria-label={title}
+        aria-describedby={[summaryId, describedBy].filter(Boolean).join(" ")}
+        className="h-9 w-full justify-between gap-2 rounded-full bg-background/80 px-3.5 text-[12.5px] font-normal text-foreground"
+      >
+        <span
+          id={summaryId}
+          className={cn(
+            "min-w-0 truncate",
+            summary.state === "invalid" ? "text-destructive" : summary.state === "empty" ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {summary.label}
+        </span>
+        <SquarePen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </Button>
+    );
+  };
+  const editor = (key: "args" | "env" | "import", title: string, placeholder: string) => {
+    const kind: McpJsonKind = key === "args" ? "array" : key === "import" ? "import" : "object";
+    const fieldId = key === "args" ? argsInputId : key === "env" ? envInputId : importInputId;
+    const rawValue = key === "import" ? configImport : form[key];
+    const editorDisabled = key === "import" ? importBusy : busy;
+    return (
+      <div className={key === "import" ? "min-w-0 flex-1" : "min-w-0"}>
+        <label htmlFor={fieldId} className={key === "import" ? labelClass : advancedLabel}>{title}</label>
+        <SettingsTextEditor
+          id={fieldId}
+          title={title}
+          value={rawValue}
+          disabled={editorDisabled}
+          onSave={key === "import" ? onMcpConfigImportChange : value => update(key, value)}
+          placeholder={placeholder}
+          validateLive
+          validate={(draft, tr) => validateMcpJson(draft, kind, tr)}
+          trigger={jsonTrigger(title, `${fieldId}-summary`, rawValue, kind, editorDisabled)}
+        />
+      </div>
+    );
+  };
   const headers = t("settings.mcp.headers", "Headers (JSON)");
   const panelClass = "border-t border-border/35 bg-muted/18 px-3 py-3";
   return (
@@ -908,8 +1007,17 @@ function McpCustomServerPanel({
           <AnimatedPresencePanel open={remote && form.auth === "headers"}>
             <div className="mt-3 min-w-0">
               <label htmlFor={headersInputId} className={advancedLabel}>{headers}</label>
-              <SettingsTextEditor id={headersInputId} title={headers} value={form.headers}
-                onSave={value => update("headers", value)} placeholder={'{"Authorization":"Bearer ..."}'} />
+              <SettingsTextEditor
+                id={headersInputId}
+                title={headers}
+                value={form.headers}
+                disabled={busy}
+                onSave={value => update("headers", value)}
+                placeholder={'{"Authorization":"Bearer ..."}'}
+                validateLive
+                validate={(draft, tr) => validateMcpJson(draft, "object", tr)}
+                trigger={jsonTrigger(headers, `${headersInputId}-summary`, form.headers, "object", busy, headersHelpId)}
+              />
               <p id={headersHelpId} className="mt-1 text-[11.5px] leading-5 text-muted-foreground">
                 {t("settings.mcp.headersHelp", "Add the request headers used by this server.")}
               </p>

@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import time
+from bisect import bisect_right
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from math import prod
 from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from croniter import croniter
+from croniter import CroniterBadDateError, croniter
 from loguru import logger
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
 from nanobot.cron.binding import CronBindingError, binding_revision
+from nanobot.cron.service import cron_iterator, cron_timezone
 from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import CronJob, CronSchedule
 from nanobot.triggers.local_types import LocalTrigger
@@ -67,6 +70,7 @@ class WebUIAutomationRoutes:
         if path not in {
             "/api/webui/automations", "/api/webui/automations/counts",
             "/api/webui/automations/result", "/api/webui/automations/chats",
+            "/api/webui/automations/calendar",
         }:
             return None
         if not authorize(request):
@@ -78,7 +82,21 @@ class WebUIAutomationRoutes:
             return await self._handle_webui_automation_result(request)
         if path == "/api/webui/automations/chats":
             return await self._handle_webui_automation_chats(request)
-        payload = await asyncio.to_thread(self._automations_payload)
+        if path == "/api/webui/automations/calendar":
+            query = _parse_query(request.path)
+            try:
+                start = date.fromisoformat(_query_first(query, "start") or "")
+                days = int(_query_first(query, "days") or "")
+                zone = ZoneInfo(_query_first(query, "tz") or "")
+                if not 1 <= days <= 42:
+                    raise ValueError
+                first = datetime.combine(start, datetime.min.time(), zone)
+                midnights = [int((first + timedelta(days=i)).timestamp() * 1000) for i in range(days + 1)]
+            except (ValueError, OverflowError, ZoneInfoNotFoundError):
+                return _http_error(400, "invalid calendar window")
+            payload = await asyncio.to_thread(self._calendar_estimates, midnights)
+        else:
+            payload = await asyncio.to_thread(self._automations_payload)
         return _http_json_response(
             payload,
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
@@ -103,6 +121,22 @@ class WebUIAutomationRoutes:
                     await asyncio.to_thread(self.local_trigger_store.delete, job.id)
             elif self.cron_service is not None:
                 self.cron_service.remove_job(job.id)
+
+    def _calendar_estimates(self, midnights: list[int]) -> dict[str, list[int]]:
+        estimates: dict[str, list[int]] = {}
+        if self.cron_service is None:
+            return estimates
+        for job in self.cron_service.list_jobs():
+            if job.delete_after_run or job.payload.kind == "system_event":
+                continue
+            try:
+                runs = _project_runs(job, midnights)
+            except (ValueError, ZoneInfoNotFoundError, OverflowError):
+                # An unreadable legacy schedule must not hide other jobs.
+                continue
+            if runs:
+                estimates[job.id] = runs
+        return estimates
 
     def _automations_payload(self) -> dict[str, Any]:
         return all_automations_payload(
@@ -289,6 +323,55 @@ class WebUIAutomationRoutes:
         return MutationResult.success(self._automations_payload())
 
 
+def _project_runs(job: CronJob, midnights: list[int]) -> list[int]:
+    """Estimate runs strictly after the scheduler's planned run, never rearming the job."""
+    schedule = job.schedule
+    planned = job.state.next_run_at_ms
+    floor = planned if planned is not None else max(int(time.time() * 1000), job.state.last_run_at_ms or 0)
+    after = max(floor, midnights[0] - 1)
+    if after >= midnights[-1]:
+        return []
+
+    if schedule.kind == "cron":
+        cron = cron_iterator(schedule, after, max_years=1)
+        # Count croniter's expanded minutes, hours and optional seconds, not calendar fields.
+        clock = cron.expanded[:2] + cron.expanded[5:6]
+        collapse = any("*" in field for field in clock) or prod(map(len, clock)) > 3
+
+        def next_run(ms: int) -> int:
+            return int(cron.get_next(start_time=ms / 1000) * 1000)
+
+    elif schedule.kind == "every" and planned is not None:
+        interval = schedule.every_ms
+        if interval is None or interval < 1000:
+            return []
+        collapse = interval < 86_400_000
+
+        def next_run(ms: int) -> int:
+            return planned + ((ms - planned) // interval + 1) * interval
+
+    else:
+        return []
+
+    # Jump over dense days, including the one already represented by Planned.
+    if collapse and planned is not None and planned >= midnights[0]:
+        after = midnights[bisect_right(midnights, planned)] - 1
+    runs: list[int] = []
+    for _ in range(3 * len(midnights)):
+        if after >= midnights[-1] - 1:
+            break
+        try:
+            run = next_run(after)
+        except CroniterBadDateError:
+            # No more matches within the bounded search (e.g. after Feb 29).
+            break
+        if run <= after or run >= midnights[-1]:
+            break
+        runs.append(run)
+        after = midnights[bisect_right(midnights, run)] - 1 if collapse else run
+    return runs
+
+
 def _automation_values(payload: dict[str, Any]) -> dict[str, Any] | None:
     if "values" not in payload:
         return {}
@@ -395,7 +478,7 @@ def _validate_automation_schedule(schedule: CronSchedule) -> str | None:
         return None
 
     try:
-        tz = ZoneInfo(schedule.tz) if schedule.tz else datetime.now().astimezone().tzinfo
+        tz = cron_timezone(schedule.tz)
     except (ZoneInfoNotFoundError, ValueError):
         return "cron schedule timezone is invalid"
     try:

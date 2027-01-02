@@ -5,11 +5,13 @@ import time
 import uuid
 from copy import deepcopy
 from dataclasses import asdict, replace
-from datetime import datetime
+from datetime import datetime, tzinfo
 from pathlib import Path
 from types import EllipsisType
 from typing import Any, Callable, Coroutine, Literal, cast
+from zoneinfo import ZoneInfo
 
+from croniter import croniter
 from filelock import FileLock
 from loguru import logger
 
@@ -46,6 +48,17 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def cron_timezone(name: str | None) -> tzinfo | None:
+    return ZoneInfo(name) if name else datetime.now().astimezone().tzinfo
+
+
+def cron_iterator(schedule: CronSchedule, after_ms: int, *, max_years: int | None = None) -> croniter:
+    if not schedule.expr:
+        raise ValueError("cron schedule requires a non-empty 'expr'")
+    base = datetime.fromtimestamp(after_ms / 1000, tz=cron_timezone(schedule.tz))
+    return croniter(schedule.expr, base, max_years_between_matches=max_years)
+
+
 def _compute_next_run(schedule: CronSchedule, now_ms: int) -> int | None:
     if schedule.kind == "at":
         return schedule.at_ms if schedule.at_ms and schedule.at_ms > now_ms else None
@@ -55,16 +68,9 @@ def _compute_next_run(schedule: CronSchedule, now_ms: int) -> int | None:
             return None
         return now_ms + schedule.every_ms
 
-    if schedule.kind == "cron" and schedule.expr:
+    if schedule.kind == "cron":
         try:
-            from zoneinfo import ZoneInfo
-
-            from croniter import croniter
-            base_time = now_ms / 1000
-            tz = ZoneInfo(schedule.tz) if schedule.tz else datetime.now().astimezone().tzinfo
-            base_dt = datetime.fromtimestamp(base_time, tz=tz)
-            cron = croniter(schedule.expr, base_dt)
-            next_dt = cron.get_next(datetime)
+            next_dt = cron_iterator(schedule, now_ms).get_next(datetime)
             return int(next_dt.timestamp() * 1000)
         except Exception:
             return None
@@ -101,16 +107,12 @@ def _validate_schedule_for_add(schedule: CronSchedule) -> None:
         if not schedule.expr or not schedule.expr.strip():
             raise ValueError("cron schedule requires a non-empty 'expr'")
         try:
-            from croniter import croniter
-
             croniter(schedule.expr)
         except Exception as exc:
             raise ValueError(f"invalid cron expression '{schedule.expr}': {exc}") from None
         if schedule.tz:
             try:
-                from zoneinfo import ZoneInfo
-
-                ZoneInfo(schedule.tz)
+                cron_timezone(schedule.tz)
             except Exception:
                 raise ValueError(f"unknown timezone '{schedule.tz}'") from None
 

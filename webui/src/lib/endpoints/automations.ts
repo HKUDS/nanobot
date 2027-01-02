@@ -11,6 +11,11 @@ export const fetchSessionAutomations = /*#__PURE__*/ resourceEndpoint<SessionAut
 
 export const fetchAutomations = /*#__PURE__*/ readEndpoint<AutomationsPayload>("/api/webui/automations");
 
+export function fetchAutomationCalendar(token: string, start: string, days: number, tz: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ start, days: String(days), tz });
+  return request<Record<string, number[]>>(`/api/webui/automations/calendar?${query}`, token, { signal });
+}
+
 export async function fetchSessionAutomationCounts(token: string, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
   const { counts } = await request<{ counts: Record<string, number> }>(
     "/api/webui/automations/counts", token, { signal, cache: "no-store" },

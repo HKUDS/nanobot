@@ -9,8 +9,9 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { StartupSkeleton } from "@/components/StartupSkeleton";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { ToastProvider } from "@/components/ui/toast";
 import i18n, { loadAllLocaleResources, resources, setAppLanguage } from "@/i18n";
-import { LOCALE_STORAGE_KEY, normalizeLocale, resolveInitialLocale, supportedLocales } from "@/i18n/config";
+import { LOCALE_STORAGE_KEY, localeDirection, normalizeLocale, resolveInitialLocale, supportedLocales } from "@/i18n/config";
 import { fmtDateTime, formatMessageEndTime, formatMessageHoverTime, formatTurnLatency, relativeTime } from "@/lib/format-time";
 import { createInstance } from "i18next";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
@@ -511,8 +512,11 @@ describe("i18n", () => {
       expect(document.documentElement.lang).toBe("en");
 
       await user.click(screen.getByRole("combobox", { name: "Change language" }));
-      for (const { nativeLabel } of supportedLocales) {
-        expect(screen.getByRole("option", { name: nativeLabel })).toBeInTheDocument();
+      for (const { code, nativeLabel } of supportedLocales) {
+        const option = screen.getByRole("option", { name: nativeLabel });
+        expect(option).toBeInTheDocument();
+        expect(option).toHaveAttribute("lang", code);
+        expect(option).toHaveAttribute("dir", localeDirection(code));
       }
 
       await user.click(screen.getByRole("option", { name: /简体中文/i }));
@@ -533,6 +537,25 @@ describe("i18n", () => {
         await waitFor(() => {
           expect(document.documentElement.lang, expectedLang).toBe(expectedLang);
         });
+      }
+
+      // Surface an error toast via ToastProvider if async language switching fails.
+      cleanup();
+      await setAppLanguage("en");
+      const changeSpy = vi.spyOn(i18n, "changeLanguage").mockRejectedValueOnce(new Error("offline"));
+      try {
+        render(
+          <ToastProvider>
+            <LanguageSwitcher />
+          </ToastProvider>,
+        );
+        await user.click(screen.getByRole("combobox", { name: "Change language" }));
+        await user.click(screen.getByRole("option", { name: /Français/i }));
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "Could not load language resources. Check your connection and try again.",
+        );
+      } finally {
+        changeSpy.mockRestore();
       }
     });
 

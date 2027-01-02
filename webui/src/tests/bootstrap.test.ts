@@ -20,6 +20,10 @@ import { areFontsReady, onFontsReady, resetFontsReadyForTests } from "@/lib/font
 import { tmpdir } from "node:os";
 import { gunzipSync } from "node:zlib";
 import { rollup } from "rollup";
+import { SETTINGS_SECTION_KEYS } from "@/components/settings/contracts";
+import { firstDayOfWeek } from "@/components/settings/system/automation-schedule-projection";
+import { readStartupLayout } from "@/components/StartupSkeleton";
+import { supportedLocales } from "@/i18n/config";
 import webuiConfig, { entryForbiddenModules, entryLazyFeatureImports, guardFocusModalityCss, gzipWebuiAssets, threadShellForbiddenModules, webuiManualChunk } from "../../vite.config";
 
 describe("bootstrap", () => {
@@ -1081,6 +1085,49 @@ describe("vite-config", () => {
       await expect(runBuild(
         ".session-search-input:focus-within { box-shadow: inset 0 0 0 2px black; }",
       )).rejects.toThrow("Ungated pointer focus ring(s) detected in compiled CSS");
+    });
+
+    it("serializes readStartupLayout cleanly for index.html and matches locale week-start rules", () => {
+      const standalone = new Function(
+        "sections",
+        `return (${readStartupLayout.toString()})(sections);`,
+      ) as (sections: readonly string[]) => ReturnType<typeof readStartupLayout>;
+
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
+      const previousHash = window.location.hash;
+      const previousLocale = window.localStorage.getItem("nanobot.locale");
+      try {
+        window.location.hash = "#/automations";
+        for (const { code } of supportedLocales) {
+          window.localStorage.setItem("nanobot.locale", code);
+          const expectedWeeks = firstDayOfWeek(code) === 1 ? 6 : 5;
+          expect(standalone(SETTINGS_SECTION_KEYS), code).toMatchObject({
+            surface: "automations",
+            calendarWeeks: expectedWeeks,
+          });
+          expect(readStartupLayout(SETTINGS_SECTION_KEYS, code).calendarWeeks, code).toBe(expectedWeeks);
+        }
+
+        for (const [raw, expectedWeeks] of [
+          ["zh", 6],
+          ["zh-SG", 6],
+          ["zh-Hans-CN", 6],
+          ["zh-HK", 5],
+          ["zh-Hant", 5],
+          ["pt-PT", 5],
+          ["en-GB", 5],
+          ["de-DE", 5],
+        ] as const) {
+          window.localStorage.setItem("nanobot.locale", raw);
+          expect(standalone(SETTINGS_SECTION_KEYS).calendarWeeks, raw).toBe(expectedWeeks);
+        }
+      } finally {
+        vi.useRealTimers();
+        window.location.hash = previousHash;
+        if (previousLocale === null) window.localStorage.removeItem("nanobot.locale");
+        else window.localStorage.setItem("nanobot.locale", previousLocale);
+      }
     });
   });
 });

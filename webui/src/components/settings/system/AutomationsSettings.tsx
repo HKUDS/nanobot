@@ -14,13 +14,17 @@ import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelUiOwner, channelUiPresentation } from "@/channel-plugins/registry";
-import { AutomationCalendar } from "@/components/settings/system/AutomationCalendar";
+import { AutomationCalendar, calendarWindow } from "@/components/settings/system/AutomationCalendar";
+import { fetchAutomationCalendar } from "@/lib/api";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
 import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import { AutomationRunDialog } from "@/components/settings/system/AutomationRunDialog";
 import { AutomationChatBinding, type AutomationChatNames, type ChangeAutomationChat } from "@/components/settings/system/AutomationChatBinding";
 import { AutomationRunAtPicker, parseAutomationRunAt } from "@/components/settings/system/AutomationRunAtPicker";
+import {
+  formatDateTimeInputInTimeZone, getLocalTimeZone, resolveCalendarTimeZone, resolveValidTimeZone, wallClockParts,
+} from "@/components/settings/system/automation-schedule-projection";
 import {
   modelPresetOptionsFromSettings,
   toModelBadgeInfo,
@@ -103,9 +107,9 @@ export function AutomationsSettings(props: AutomationsSettingsProps) {
   );
 }
 
-function currentMonth() {
-  const today = new Date();
-  return new Date(today.getFullYear(), today.getMonth(), 1);
+function currentMonth(timeZone: string) {
+  const { year, month } = wallClockParts(Date.now(), timeZone);
+  return new Date(year, month - 1, 1);
 }
 
 type Translate = (key: string, fallback: string, values?: Record<string, unknown>) => string;
@@ -114,6 +118,28 @@ function useAutomationText() {
   const { t, i18n } = useTranslation();
   const tx: Translate = (key, defaultValue, values) => t(key, { defaultValue, ...values });
   return { t, tx, locale: i18n.resolvedLanguage || i18n.language };
+}
+
+function useCalendarEstimates(token: string, jobs: SessionAutomationJob[], month: Date, locale: string, zone: string) {
+  const { start, days } = calendarWindow(month, locale);
+  // The task list polls every five seconds. Only a changed schedule or window needs new estimates.
+  const schedules = jobs.filter(job => job.enabled && !job.delete_after_run && ["cron", "every"].includes(job.schedule.kind))
+    .map(job => [job.id, job.schedule, job.state.next_run_at_ms]);
+  const key = token && schedules.length ? JSON.stringify([token, start, days, zone, schedules]) : null;
+  const [result, setResult] = useState<{ key: string; runs?: Record<string, number[]>; error?: string }>();
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetchAutomationCalendar(token, start, days, zone, signal).then(
+      runs => { if (!signal.aborted) setResult({ key, runs }); },
+      error => { if (!signal.aborted) setResult({ key, error: error.message }); },
+    );
+    return () => controller.abort();
+  }, [key, start, days, zone, token]);
+  const current = result?.key === key ? result : undefined;
+  useSettingsError("automation-calendar", current?.error);
+  return current?.runs;
 }
 
 function AutomationsSettingsInner({
@@ -147,7 +173,7 @@ function AutomationsSettingsInner({
   const [detailOpen, setDetailOpen] = useState(false);
   const [localModelPreset, setLocalModelPreset] = useState<string | null>(null);
   const [view, setView] = useState<"tasks" | "calendar">("calendar");
-  const [month, setMonth] = useState(currentMonth);
+  const [browsedMonth, setMonth] = useState<Date | null>(null);
   const pageTitle = useRef<HTMLHeadingElement | null>(null);
   const selectedTrigger = useRef<HTMLElement | null>(null);
   const afterDetailClose = useRef<((job: SessionAutomationJob) => void) | null>(null);
@@ -179,6 +205,9 @@ function AutomationsSettingsInner({
     return grouped;
   }, [jobs, pending]);
   const filtered = groups[filter];
+  const calendarZone = resolveCalendarTimeZone(filtered, settingsSnapshot?.agent?.timezone);
+  const month = browsedMonth ?? currentMonth(calendarZone);
+  const estimates = useCalendarEstimates(view === "calendar" ? token : "", filtered, month, locale, calendarZone);
   const initialLoading = loading && !payload;
   const loadingLabel = initialLoading ? tx("settings.automations.loading", "Loading automations...") : undefined;
   const noEntries = filtered.length ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
@@ -284,7 +313,7 @@ function AutomationsSettingsInner({
   const monthLabel = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month);
   const monthButton = (offset: number, label: string) => (
     <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
-      aria-label={label} onClick={() => setMonth(value => new Date(value.getFullYear(), value.getMonth() + offset, 1))}>
+      aria-label={label} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1))}>
       <span className="text-lg leading-none" aria-hidden>{offset < 0 ? "‹" : "›"}</span>
     </Button>
   );
@@ -349,7 +378,7 @@ function AutomationsSettingsInner({
             {filters || initialLoading ? <div className="automation-panel-filters min-w-0">{filters ?? <div className="h-8 w-8" aria-hidden />}</div> : null}
             {calendarControl("div", "calendar-navigation", "automation-calendar-navigation flex shrink-0 items-center gap-1", <>
               <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
-                onClick={() => setMonth(currentMonth())}>
+                onClick={() => setMonth(null)}>
                 {tx("settings.automations.calendar.today", "Today")}
               </Button>
               {monthButton(-1, tx("settings.automations.calendar.previousMonth", "Previous month"))}
@@ -405,15 +434,19 @@ function AutomationsSettingsInner({
               <AutomationCalendar
                 renderRunDialog={(props) => <AutomationRunDialog token={token} {...props} />}
                 jobs={filtered}
+                estimates={estimates}
                 loadingLabel={loadingLabel}
                 month={month}
                 locale={locale}
+                timeZone={calendarZone}
                 copy={{
                   planned: tx("settings.automations.calendar.planned", "Planned"),
+                  projected: tx("settings.automations.calendar.projected", "Scheduled"),
                   recorded: tx("settings.automations.calendar.recorded", "Recorded"),
                   running: tx("settings.automations.status.running", "Running"),
                   failed: tx("settings.automations.status.failed", "Failed"),
                   more: (count) => tx("settings.automations.calendar.more", "+{{count}} more", { count }),
+                  timezone: (tz) => tx("settings.automations.calendar.timezone", "Timezone: {{timezone}}", { timezone: tz }),
                   close: tx("common.close", "Close"),
                   system: tx("settings.automations.filters.system", "System"),
                   noEntries,
@@ -747,6 +780,7 @@ export function AutomationEditDialog({
   job,
   saving,
   error,
+  timeZone,
   onOpenChange,
   onCancel,
   onSave,
@@ -754,30 +788,29 @@ export function AutomationEditDialog({
   job: SessionAutomationJob | null;
   saving: boolean;
   error?: string | null;
+  timeZone?: string;
   onOpenChange: (open: boolean) => void;
   onCancel?: (job: SessionAutomationJob) => void;
   onSave: (job: SessionAutomationJob, values: AutomationUpdatePayload) => void | Promise<void>;
 }) {
   const dialogFocus = useAutomationDialogFocus();
   const { t, tx, locale } = useAutomationText();
-  const localTimezone = useMemo(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    } catch {
-      return "UTC";
-    }
-  }, []);
-  const [initialDraft, setInitialDraft] = useState<AutomationEditDraft>(() => automationDraftFromJob(job));
+  const resolvedTimeZone = useMemo(
+    () => resolveValidTimeZone(timeZone) ?? getLocalTimeZone(),
+    [timeZone],
+  );
+  const runAtTimeZone = resolveValidTimeZone(timeZone);
+  const [initialDraft, setInitialDraft] = useState<AutomationEditDraft>(() => automationDraftFromJob(job, runAtTimeZone));
   const [draft, setDraft] = useState<AutomationEditDraft>(() => initialDraft);
   const id = useId();
   useEffect(() => {
-    const next = automationDraftFromJob(job);
+    const next = automationDraftFromJob(job, runAtTimeZone);
     setInitialDraft(next);
     setDraft(next);
-  }, [job]);
+  }, [job, runAtTimeZone]);
   const update = (changes: Partial<AutomationEditDraft>) => setDraft(prev => ({ ...prev, ...changes }));
   const localTrigger = isLocalTriggerAutomation(job);
-  const { errors, payload } = automationEdit(draft, job?.schedule, localTrigger, t);
+  const { errors, payload } = automationEdit(draft, job?.schedule, localTrigger, t, runAtTimeZone);
   const hasValidationError = Object.values(errors).some(Boolean);
   const preview = !localTrigger && draft.scheduleKind === "cron" && !errors.cron
     ? formatCronScheduleSummary(draft.cron, locale, tx)
@@ -903,7 +936,7 @@ export function AutomationEditDialog({
                         <TimezonePicker
                           id={`${id}-tz`}
                           aria-label={timezone}
-                          value={draft.tz || localTimezone}
+                          value={draft.tz || resolvedTimeZone}
                           disabled={saving}
                           onChange={tz => update({ tz })}
                         />
@@ -915,6 +948,7 @@ export function AutomationEditDialog({
                       onChange={at => update({ at })}
                       disabled={saving}
                       errorId={errorId("at")}
+                      timeZone={runAtTimeZone}
                     />
                   ))}
                 </BlurMorph>
@@ -960,7 +994,7 @@ function automationStatusKey(job: SessionAutomationJob) {
   return job.delete_after_run && last_status === "ok" ? "completed" : "idle";
 }
 
-function automationDraftFromJob(job: SessionAutomationJob | null): AutomationEditDraft {
+function automationDraftFromJob(job: SessionAutomationJob | null, timeZone?: string): AutomationEditDraft {
   const schedule = job?.schedule;
   const ms = schedule?.every_ms ?? 3_600_000;
   const exact = exactInterval(ms);
@@ -972,19 +1006,12 @@ function automationDraftFromJob(job: SessionAutomationJob | null): AutomationEdi
     everyUnit: exact?.value ?? "minute",
     cron: schedule?.expr ?? "0 9 * * *",
     tz: schedule?.tz ?? "",
-    at: formatLocalDateTimeInput(schedule?.at_ms ?? Date.now() + 3_600_000),
+    at: formatDateTimeInputInTimeZone(schedule?.at_ms ?? Date.now() + 3_600_000, timeZone),
   };
 }
 
 function exactInterval(ms: number) {
   return [...INTERVALS].reverse().find(unit => ms >= unit.ms && ms % unit.ms === 0);
-}
-
-function formatLocalDateTimeInput(ms: number): string {
-  const date = new Date(ms);
-  if (!Number.isFinite(date.getTime())) return "";
-  const local = new Date(ms - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
 }
 
 const CRON_WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -1019,6 +1046,7 @@ function automationEdit(
   saved: SessionAutomationJob["schedule"] | undefined,
   localTrigger: boolean,
   t: TFunction,
+  timeZone?: string,
 ) {
   const errors: Partial<Record<EditField, string>> = {};
   const payload: AutomationUpdatePayload = { name: draft.name.trim() };
@@ -1047,9 +1075,9 @@ function automationEdit(
       payload.schedule = { kind, expr, ...(tz ? { tz } : {}) };
     }
   } else {
-    const at = parseAutomationRunAt(draft.at);
+    const at = parseAutomationRunAt(draft.at, timeZone);
     if (!at) errors.at = t("settings.automations.validation.timeRequired", "Choose a run time.");
-    else if (saved?.kind !== kind || draft.at !== formatLocalDateTimeInput(saved.at_ms ?? NaN)) {
+    else if (saved?.kind !== kind || draft.at !== formatDateTimeInputInTimeZone(saved.at_ms ?? NaN, timeZone)) {
       if (at.getTime() <= Date.now()) errors.at = t("settings.automations.validation.futureRequired", "Choose a time in the future.");
       else payload.schedule = { kind, at_ms: at.getTime() };
     }

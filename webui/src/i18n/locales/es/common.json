@@ -473,7 +473,8 @@
     "noSearchResults": "No hay temas coincidentes",
     "settings": "Configuración",
     "language": {
-      "ariaLabel": "Cambiar idioma"
+      "ariaLabel": "Cambiar idioma",
+      "loadFailed": "No se pudieron cargar los recursos de idioma. Comprueba tu conexión e inténtalo de nuevo."
     },
     "apps": "Aplicaciones",
     "automations": "Automatizaciones",
@@ -697,7 +698,7 @@
         },
         "gateway_restart_mode": {
           "label": "Modo de reinicio",
-          "help": "Elige cómo reiniciar; Automático se adapta al entorno.\n\nMétodo de reinicio del proceso. El modo automático depende del entorno del host."
+          "help": "Elige un método de reinicio; exit requiere un gestor de servicios externo.\n\nElige cómo se reinicia la pasarela. Automático se adapta a tu entorno. Exit detiene el proceso y requiere un gestor de servicios externo (como systemd o Docker) para volver a iniciarlo."
         },
         "tools_image_generation_save_dir": {
           "label": "Directorio de guardado",
@@ -764,7 +765,20 @@
       "unavailable": "Actualiza la pasarela para editar estos ajustes.",
       "advancedOptions": "Opciones avanzadas",
       "numberMinError": "Introduce un número entero mayor o igual que {{min}}.",
-      "numberRangeError": "Introduce un número entero entre {{min}} y {{max}}."
+      "numberRangeError": "Introduce un número entero entre {{min}} y {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "car.",
+        "perMinute": "/min"
+      },
+      "minHint": "Mín.: {{min}}",
+      "rangeHint": "Rango: {{min}} a {{max}}",
+      "restartModes": {
+        "auto": "Automático",
+        "exec": "Reemplazar proceso actual (exec)",
+        "spawn": "Iniciar nuevo proceso (spawn)",
+        "exit": "Detener para supervisor externo (exit)"
+      }
     },
     "backToChat": "Volver al chat",
     "sidebar": {
@@ -1415,7 +1429,16 @@
       "removeConfirmDescription": "Esto desconectará {{name}} y eliminará su configuración MCP guardada.",
       "saveAndReconnect": "Guardar y reconectar",
       "unsavedToolsTitle": "Cambios de herramientas sin guardar",
-      "unsavedToolsDescription": "¿Quieres guardar o descartar los cambios antes de continuar?"
+      "unsavedToolsDescription": "¿Quieres guardar o descartar los cambios antes de continuar?",
+      "jsonSummary": {
+        "empty": "Vacío",
+        "entries": "Entradas: {{count}}",
+        "servers": "Servidores: {{count}}",
+        "invalid": "JSON no válido"
+      },
+      "jsonInvalid": "Introduce una sintaxis JSON válida.",
+      "jsonObjectRequired": "Introduce un objeto JSON, por ejemplo: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Introduce un arreglo JSON, por ejemplo: [\"-y\", \"docs-mcp\"]."
     },
     "observability": {
       "title": "Trazas de ejecución",
@@ -1687,7 +1710,9 @@
         "planned": "Planificado",
         "recorded": "Registrado",
         "more": "+{{count}} más",
-        "noEntries": "No hay ejecuciones este mes."
+        "noEntries": "No hay ejecuciones este mes.",
+        "projected": "Programado",
+        "timezone": "Zona horaria: {{timezone}}"
       },
       "views": {
         "label": "Vista de tareas",
@@ -1922,7 +1947,8 @@
     },
     "validation": {
       "numberRange": "Introduce un número entre {{min}} y {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Mostrando {{shown}} de {{total}} zonas horarias. Escribe para filtrar resultados."
   },
   "chat": {
     "forkTitle": "Bifurcación: {{title}}",

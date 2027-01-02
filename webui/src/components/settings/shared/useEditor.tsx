@@ -12,11 +12,14 @@ export type EditorOptions = {
   onSave: (value: string) => void | Promise<void>;
   saveLabel?: string;
   saveUnchanged?: boolean;
+  validate?: (value: string, t: TFunction) => string | undefined;
+  validateLive?: boolean;
 };
 
 export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
-  options: EditorOptions, close: () => void, errorId: string, validate?: (value: string, t: TFunction) => string | undefined,
+  options: EditorOptions, close: () => void, errorId: string, validateArg?: (value: string, t: TFunction) => string | undefined,
 ) {
+  const validate = validateArg ?? options.validate;
   const { t } = useTranslation();
   const [draft, setDraft] = useState(options.value);
   const [saving, setSaving] = useState(false);
@@ -25,6 +28,8 @@ export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
   useEffect(() => {
     if (error && !saving) input.current?.focus();
   }, [error, saving]);
+  const liveError = options.validateLive && validate ? (validate(draft, t) ?? "") : "";
+  const activeError = liveError || error;
   function change(value: string) {
     setDraft(value);
     setError("");
@@ -58,12 +63,12 @@ export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
     onPointerDownOutside: guard,
   };
   const field = { value: draft, disabled: saving, onChange: change };
-  const invalid = { "aria-invalid": Boolean(error), "aria-describedby": error ? errorId : undefined };
-  const alert = error && <p id={errorId} role="alert" className="break-words text-[13px] text-destructive">{error}</p>;
+  const invalid = { "aria-invalid": Boolean(activeError), "aria-describedby": activeError ? errorId : undefined };
+  const alert = activeError && <p id={errorId} role="alert" className="break-words text-xs text-destructive">{activeError}</p>;
   const footer = (submit = false) => (
     <DialogFooter className={compactModalFooter}>
       <Button type="button" variant="ghost" disabled={saving} onClick={close}>{t("settings.actions.cancel")}</Button>
-      <Button type={submit ? "submit" : "button"} disabled={saving || (submit && options.disabled)}
+      <Button type={submit ? "submit" : "button"} disabled={saving || Boolean(liveError) || (submit && options.disabled)}
         onClick={submit ? undefined : () => void save()}>
         {saving ? t("settings.actions.saving") : options.saveLabel ?? t("settings.actions.save")}
       </Button>

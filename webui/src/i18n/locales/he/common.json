@@ -473,7 +473,8 @@
     "noSearchResults": "לא נמצאו נושאים תואמים",
     "settings": "הגדרות",
     "language": {
-      "ariaLabel": "שינוי שפה"
+      "ariaLabel": "שינוי שפה",
+      "loadFailed": "לא ניתן היה לטעון את משאבי השפה. בדוק את החיבור ונסה שוב."
     },
     "apps": "יישומים",
     "automations": "אוטומציות",
@@ -697,7 +698,7 @@
         },
         "gateway_restart_mode": {
           "label": "מצב הפעלה מחדש",
-          "help": "בחר שיטת הפעלה מחדש; אוטומטי עוקב אחר הסביבה שלך.\n\nבחר כיצד שער החיבור יופעל מחדש. אוטומטי בוחר שיטה עבור הסביבה שלך."
+          "help": "בחר שיטת הפעלה מחדש; מצב exit מחייב מנהל שירותים חיצוני.\n\nבחר כיצד השער מופעל מחדש. אוטומטי מתאים לסביבה שלך. exit עוצר את התהליך ומחייב מנהל שירותים חיצוני (כגון systemd או Docker) להפעלתו מחדש."
         },
         "tools_image_generation_save_dir": {
           "label": "תיקיית שמירה",
@@ -764,7 +765,20 @@
       "unavailable": "כדי לערוך את ההגדרות האלה יש לעדכן את שער החיבור.",
       "advancedOptions": "אפשרויות מתקדמות",
       "numberMinError": "הזן מספר שלם של {{min}} לפחות.",
-      "numberRangeError": "הזן מספר שלם בין {{min}} ל-{{max}}."
+      "numberRangeError": "הזן מספר שלם בין {{min}} ל-{{max}}.",
+      "units": {
+        "seconds": "שנ׳",
+        "chars": "תווים",
+        "perMinute": "/דק׳"
+      },
+      "minHint": "מינימום: {{min}}",
+      "rangeHint": "טווח: {{min}} עד {{max}}",
+      "restartModes": {
+        "auto": "אוטומטי",
+        "exec": "החלפת התהליך הנוכחי (exec)",
+        "spawn": "הפעלת תהליך חדש (spawn)",
+        "exit": "יציאה למנהל שירות חיצוני (exit)"
+      }
     },
     "backToChat": "חזרה לשיחה",
     "sidebar": {
@@ -1142,7 +1156,16 @@
       "removeConfirmDescription": "פעולה זו תנתק את {{name}} ותסיר את תצורת ה-MCP השמורה שלו.",
       "saveAndReconnect": "שמור והתחבר מחדש",
       "unsavedToolsTitle": "שינויים שלא נשמרו בכלים",
-      "unsavedToolsDescription": "לשמור את השינויים או לוותר עליהם לפני ההמשך?"
+      "unsavedToolsDescription": "לשמור את השינויים או לוותר עליהם לפני ההמשך?",
+      "jsonSummary": {
+        "empty": "ריק",
+        "entries": "רשומות: {{count}}",
+        "servers": "שרתים: {{count}}",
+        "invalid": "JSON לא תקין"
+      },
+      "jsonInvalid": "הזן תחביר JSON תקין.",
+      "jsonObjectRequired": "הזן אובייקט JSON, לדוגמה: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "הזן מערך JSON, לדוגמה: [\"-y\", \"docs-mcp\"]."
     },
     "values": {
       "light": "בהיר",
@@ -1687,7 +1710,9 @@
         "planned": "מתוכנן",
         "recorded": "מתועד",
         "more": "+{{count}} עוד",
-        "noEntries": "אין הפעלות בחודש הזה."
+        "noEntries": "אין הפעלות בחודש הזה.",
+        "projected": "מתוזמן",
+        "timezone": "אזור זמן: {{timezone}}"
       },
       "views": {
         "label": "תצוגת משימות",
@@ -1922,7 +1947,8 @@
     },
     "validation": {
       "numberRange": "יש להזין מספר בין {{min}} ל-{{max}}."
-    }
+    },
+    "timezoneFilterHint": "מוצגים {{shown}} מתוך {{total}} אזורי זמן. הקלד כדי לצמצם את התוצאות."
   },
   "chat": {
     "forkTitle": "הסתעפות: {{title}}",

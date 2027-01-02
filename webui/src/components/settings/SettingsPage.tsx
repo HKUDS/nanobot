@@ -675,6 +675,7 @@ export function SettingsPage(props: SettingsPageProps) {
         job={automationPendingEdit}
         saving={systemState.automationAction === `update:${automationPendingEdit?.id ?? ""}`}
         error={automationPendingEdit ? systemState.automationDialogError : null}
+        timeZone={settings?.agent?.timezone}
         onOpenChange={open => { if (!open) update({ automationPendingEdit: null }); }}
         onCancel={setAutomationDetailReturn}
         onSave={systemActions.handleAutomationEdit}

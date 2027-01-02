@@ -6,6 +6,7 @@ import socket
 import sqlite3
 import time
 from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Timer
 from types import SimpleNamespace
@@ -1231,6 +1232,32 @@ async def test_webui_automations_list_actions_edit_and_result(
         assert by_id[external_job.id]["origin"]["channel"] == "weixin" and by_id[external_job.id]["origin"]["preview"] == ""
         assert "session_key" not in by_id[external_job.id]["origin"] and "chat_id" not in by_id[external_job.id]["origin"]
         assert by_id["dream"]["protected"] is True
+
+        # A job without tz follows the gateway clock, not the calendar's display zone.
+        monday = datetime(2030, 2, 4, 23, 30, tzinfo=timezone.utc)
+        local = monday.astimezone(datetime.now().astimezone().tzinfo)
+        planned = int(monday.timestamp() * 1000)
+        with monkeypatch.context() as clock:
+            clock.setattr("nanobot.cron.service._now_ms", lambda: planned - 1000)
+            weekly = cron_a.add_job("Weekly", CronSchedule(kind="cron", expr=local.strftime("%M %H * * %w")),
+                                    "review", session_key="websocket:abc", origin_channel="websocket", origin_chat_id="abc")
+            dense = cron_a.add_job("Frequent", CronSchedule(kind="cron", expr="* * * * *", tz="UTC"),
+                                   "poll", session_key="websocket:abc", origin_channel="websocket", origin_chat_id="abc")
+            leap = cron_a.add_job("Leap", CronSchedule(kind="cron", expr="0 0 29 2 *", tz="UTC"),
+                                  "leap", session_key="websocket:abc", origin_channel="websocket", origin_chat_id="abc")
+        assert weekly.state.next_run_at_ms == planned
+        calendar = f"{base_a}/api/webui/automations/calendar?start=2030-02-05&tz=Asia/Shanghai"
+        assert (await _http_get(f"{calendar}&days=8")).status_code == 401
+        assert (await _http_get(f"{calendar}&days=43", headers=auth_a)).status_code == 400
+        estimates = (await _http_get(f"{calendar}&days=8", headers=auth_a)).json()
+        assert estimates[weekly.id] == [planned + 7 * 86_400_000]
+        midnight = datetime(2030, 2, 5, 16, tzinfo=timezone.utc)  # Feb 6 in Shanghai
+        assert estimates[dense.id] == [int(midnight.timestamp() * 1000) + n * 86_400_000 for n in range(7)]
+        future = await _http_get(f"{base_a}/api/webui/automations/calendar?start=2036-02-01&days=35&tz=UTC", headers=auth_a)
+        assert future.json()[leap.id] == [int(datetime(2036, 2, 29, tzinfo=timezone.utc).timestamp() * 1000)]
+        assert len(future.json()[dense.id]) == len(future.json()[user_job.id]) == 35
+        assert "dream" not in estimates and past_one_shot_job.id not in estimates
+        assert cron_a.get_job(weekly.id).state.next_run_at_ms == planned
 
         upd = await _webui_mutate(ch_a, "automation.update", {
             "id": user_job.id,

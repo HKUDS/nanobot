@@ -649,7 +649,7 @@ describe("App layout", () => {
       )).length).toBeGreaterThanOrEqual(1);
       expect(screen.queryByText("Check the repo status")).not.toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: /Daily repo check/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Daily repo check.*Planned/ }));
       expect(within(screen.getByRole("dialog", { name: "Daily repo check" })).getByText("Check the repo status")).toBeVisible();
       const detail = within(screen.getByRole("dialog", { name: "Daily repo check" }));
       expect(detail.queryByText("Release prep")).not.toBeInTheDocument();
@@ -661,8 +661,8 @@ describe("App layout", () => {
       await user.keyboard("{Escape}");
       expect(detail.getByRole("button", { name: "More actions" })).toHaveFocus();
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      expect(screen.getByText("WeChat quiz")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: /WeChat quiz/ }));
+      expect(screen.getAllByText("WeChat quiz").length).toBeGreaterThanOrEqual(1);
+      fireEvent.click(screen.getByRole("button", { name: /WeChat quiz.*Planned/ }));
       expect(screen.getByText("WeChat")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(screen.queryByText("weixin:wx-chat")).not.toBeInTheDocument();
@@ -702,7 +702,7 @@ describe("App layout", () => {
       const drawer = await openOverview();
       await findDrawerButton(drawer, "推特大战场");
       await clickTopBarMenuItem(/^Automations/, topBar);
-      fireEvent.click(await screen.findByRole("button", { name: /Drink water/ }));
+      fireEvent.click(await screen.findByRole("button", { name: /Drink water.*Planned/ }));
       const dialog = screen.getByRole("dialog", { name: "Drink water" });
       expect(within(dialog).queryByText("推特大战场")).not.toBeInTheDocument();
       expect(within(dialog).queryByText("Stored title")).not.toBeInTheDocument();

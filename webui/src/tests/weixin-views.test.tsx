@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import type { NanobotFeatureInfo } from "@/lib/types";
 import { WeixinConnectFlow } from "../../../nanobot/channels/weixin/webui/WeixinConnectFlow";
 import { WeixinConnectFlowView, type WeixinConnectFlowViewProps } from "../../../nanobot/channels/weixin/webui/WeixinConnectFlowView";
+import { WeixinPanelView } from "../../../nanobot/channels/weixin/webui/WeixinPanelView";
 import {
   weixinSetupFields,
   type WeixinVerificationPayload,
@@ -100,5 +101,35 @@ describe("WeChat verification views", () => {
     expect(byKey.get("channels.weixin.pollTimeout")).toMatchObject({ kind: "float", inputType: "number" });
     expect(byKey.get("channels.weixin.sendProgress")?.control).toBe("switch");
     expect(byKey.get("channels.weixin.showCompactionNotices")?.control).toBeUndefined();
+  });
+
+  it("keeps a stable switch label in WeixinPanelView when toggling enabled state", () => {
+    const configuredFeature: NanobotFeatureInfo = {
+      ...feature,
+      configured: true,
+      enabled: false,
+      runtime_status: "stopped",
+    };
+    const baseProps = {
+      actionKey: null,
+      primaryFields: [],
+      advancedFields: [],
+      fieldValues: {},
+      configuredFields: new Set<string>(),
+      secretVisibilityKey: "weixin",
+      saving: false,
+      saveState: "idle" as const,
+      saveError: null,
+      connectFlow: null,
+      onInstall: vi.fn(),
+      onFieldChange: vi.fn(),
+      onToggleEnabled: vi.fn(),
+    };
+    const view = render(<WeixinPanelView {...baseProps} feature={configuredFeature} enabled={false} />);
+    const toggle = screen.getByRole("switch", { name: "Enable channel" });
+    expect(toggle.closest("label")).toHaveTextContent("Enable channel");
+
+    view.rerender(<WeixinPanelView {...baseProps} feature={{ ...configuredFeature, enabled: true, runtime_status: "running" }} enabled />);
+    expect(screen.getByRole("switch", { name: "Enable channel" }).closest("label")).toHaveTextContent("Enable channel");
   });
 });

@@ -473,7 +473,8 @@
     "noSearchResults": "Nenhum tópico encontrado",
     "settings": "Configurações",
     "language": {
-      "ariaLabel": "Trocar idioma"
+      "ariaLabel": "Trocar idioma",
+      "loadFailed": "Não foi possível carregar os recursos de idioma. Verifique sua conexão e tente novamente."
     },
     "apps": "Aplicativos",
     "automations": "Automações",
@@ -697,7 +698,7 @@
         },
         "gateway_restart_mode": {
           "label": "Modo de reinicialização",
-          "help": "Escolha como reiniciar; Automático segue o ambiente.\n\nMétodo de reinicialização do processo. O modo automático depende do ambiente do host."
+          "help": "Escolha um método de reinicialização; exit exige um gerenciador de serviços externo.\n\nEscolha como o gateway reinicia. Automático segue o ambiente atual. Exit encerra o processo e depende de um gerenciador externo (como systemd ou Docker) para iniciá-lo novamente."
         },
         "tools_image_generation_save_dir": {
           "label": "Pasta de destino",
@@ -764,7 +765,20 @@
       "unavailable": "Atualize o gateway para editar estas configurações.",
       "advancedOptions": "Opções avançadas",
       "numberMinError": "Digite um número inteiro maior ou igual a {{min}}.",
-      "numberRangeError": "Digite um número inteiro entre {{min}} e {{max}}."
+      "numberRangeError": "Digite um número inteiro entre {{min}} e {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "car.",
+        "perMinute": "/min"
+      },
+      "minHint": "Mín.: {{min}}",
+      "rangeHint": "Intervalo: {{min}} a {{max}}",
+      "restartModes": {
+        "auto": "Automático",
+        "exec": "Substituir processo atual (exec)",
+        "spawn": "Iniciar novo processo (spawn)",
+        "exit": "Encerrar para supervisor externo (exit)"
+      }
     },
     "backToChat": "Voltar para a conversa",
     "sidebar": {
@@ -1142,7 +1156,16 @@
       "removeConfirmDescription": "Isso desconectará {{name}} e removerá sua configuração MCP salva.",
       "saveAndReconnect": "Salvar e reconectar",
       "unsavedToolsTitle": "Alterações de ferramentas não salvas",
-      "unsavedToolsDescription": "Salvar ou descartar as alterações antes de continuar?"
+      "unsavedToolsDescription": "Salvar ou descartar as alterações antes de continuar?",
+      "jsonSummary": {
+        "empty": "Vazio",
+        "entries": "Entradas: {{count}}",
+        "servers": "Servidores: {{count}}",
+        "invalid": "JSON inválido"
+      },
+      "jsonInvalid": "Informe uma sintaxe JSON válida.",
+      "jsonObjectRequired": "Informe um objeto JSON, por exemplo: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Informe um array JSON, por exemplo: [\"-y\", \"docs-mcp\"]."
     },
     "values": {
       "light": "Claro",
@@ -1687,7 +1710,9 @@
         "planned": "Planejado",
         "recorded": "Registrado",
         "more": "+{{count}} mais",
-        "noEntries": "Nenhuma execução neste mês."
+        "noEntries": "Nenhuma execução neste mês.",
+        "projected": "Agendado",
+        "timezone": "Fuso horário: {{timezone}}"
       },
       "views": {
         "label": "Visão de tarefas",
@@ -1922,7 +1947,8 @@
     },
     "validation": {
       "numberRange": "Digite um número entre {{min}} e {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Exibindo {{shown}} de {{total}} fusos horários. Digite para refinar os resultados."
   },
   "chat": {
     "forkTitle": "Bifurcação: {{title}}",

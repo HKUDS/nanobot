@@ -2,7 +2,7 @@ import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AutomationRunAtPicker, parseAutomationRunAt } from "@/components/settings/system/AutomationRunAtPicker";
+import { AutomationRunAtPicker, normalizeAutomationTime, parseAutomationRunAt } from "@/components/settings/system/AutomationRunAtPicker";
 import { AutomationEditDialog, AutomationsSettings } from "@/components/settings/system/AutomationsSettings";
 import i18n from "@/i18n";
 import type { SessionAutomationJob } from "@/lib/types";
@@ -15,9 +15,9 @@ describe("automation-run-at-picker", () => {
     }
   });
 
-  function Harness({ initial = "2032-09-12T09:37" }: { initial?: string }) {
+  function Harness({ initial = "2032-09-12T09:37", timeZone }: { initial?: string; timeZone?: string }) {
     const [value, setValue] = useState(initial);
-    return <AutomationRunAtPicker value={value} onChange={setValue} />;
+    return <AutomationRunAtPicker value={value} onChange={setValue} timeZone={timeZone} />;
   }
 
   function dayName(value: string) {
@@ -59,13 +59,27 @@ describe("automation-run-at-picker", () => {
       render(<Harness initial="2032-03-03T09:37" />);
       const weekTrigger = screen.getByRole("button", { name: "Choose date" });
       await user.click(weekTrigger);
+      // en starts weeks on Sunday (2032-02-29 .. 2032-03-06).
       await user.keyboard("{Home}");
-      expect(screen.getByRole("button", { name: dayName("2032-03-01") })).toHaveFocus();
+      expect(screen.getByRole("button", { name: dayName("2032-02-29") })).toHaveFocus();
       await user.keyboard("{End}{ArrowDown}");
-      expect(screen.getByRole("button", { name: dayName("2032-03-14") })).toHaveFocus();
+      expect(screen.getByRole("button", { name: dayName("2032-03-13") })).toHaveFocus();
       await user.keyboard("{Escape}");
       await waitFor(() => expect(weekTrigger).toHaveFocus());
       expect(screen.getByRole("textbox", { name: "Run date" })).toHaveValue("2032-03-03");
+
+      cleanup();
+
+      // zh-CN starts weeks on Monday (2032-03-01 .. 2032-03-07).
+      await act(() => i18n.changeLanguage("zh-CN"));
+      const zhDayName = (value: string) =>
+        new Intl.DateTimeFormat("zh-CN", { dateStyle: "full" }).format(parseAutomationRunAt(`${value}T12:00`)!);
+      render(<Harness initial="2032-03-03T09:37" />);
+      await user.click(screen.getByRole("button", { name: "选择日期" }));
+      await user.keyboard("{Home}");
+      expect(screen.getByRole("button", { name: zhDayName("2032-03-01") })).toHaveFocus();
+      await user.keyboard("{End}{ArrowDown}");
+      expect(screen.getByRole("button", { name: zhDayName("2032-03-14") })).toHaveFocus();
     });
 
     it("preserves exact typed minutes across month switches and localizes labels in Chinese", async () => {
@@ -134,18 +148,39 @@ describe("automation-run-at-picker", () => {
   });
 
   describe("Automation local date validation", () => {
-    it("rejects invalid local dates/times and accepts leap days, midnight, and sub-100 years", () => {
+    it("accepts flexible time inputs, normalizes on blur, respects configured timezone, and rejects invalid dates/times", async () => {
       const invalidValues = [
         "", "2032-02-30T12:00", "2031-02-29T12:00", "2032-13-01T12:00", "2032-00-01T12:00",
-        "2032-01-00T12:00", "2032-01-01T24:00", "2032-01-01T12:60", "2032-01-01T9:00",
-        "2032-01-01T", "0000-01-01T12:00",
+        "2032-01-00T12:00", "2032-01-01T24:00", "2032-01-01T12:60", "2032-01-01T13:00 PM",
+        "2032-01-01T0:30 AM", "2032-01-01T", "0000-01-01T12:00",
       ];
       for (const value of invalidValues) {
         expect(parseAutomationRunAt(value), `invalid ${JSON.stringify(value)}`).toBeNull();
       }
 
+      expect(normalizeAutomationTime("9:30")).toBe("09:30");
+      expect(normalizeAutomationTime("9:30 AM")).toBe("09:30");
+      expect(normalizeAutomationTime("2:15 PM")).toBe("14:15");
+      expect(normalizeAutomationTime("12:00 AM")).toBe("00:00");
+      expect(normalizeAutomationTime("12:30 PM")).toBe("12:30");
+      expect(parseAutomationRunAt("2032-01-01T9:00")?.getHours()).toBe(9);
+      expect(parseAutomationRunAt("2032-01-01T2:15 PM")?.getHours()).toBe(14);
+      expect(parseAutomationRunAt("2032-01-01T2:15 PM")?.getMinutes()).toBe(15);
       expect(parseAutomationRunAt("2032-02-29T00:00")?.getTime()).toBe(new Date(2032, 1, 29, 0, 0).getTime());
       expect(parseAutomationRunAt("0099-01-01T00:00")?.getFullYear()).toBe(99);
+      expect(parseAutomationRunAt("2032-09-12T09:30", "Asia/Shanghai")?.toISOString()).toBe("2032-09-12T01:30:00.000Z");
+
+      render(<Harness initial="2032-09-12T09:37" timeZone="Asia/Shanghai" />);
+      expect(document.querySelector('[data-run-at-timezone="Asia/Shanghai"]')).toHaveTextContent("Asia/Shanghai");
+      const time = screen.getByRole("textbox", { name: "Run time" });
+      fireEvent.change(time, { target: { value: "9:30" } });
+      expect(time).not.toHaveAttribute("aria-invalid", "true");
+      fireEvent.blur(time);
+      expect(time).toHaveValue("09:30");
+      fireEvent.change(time, { target: { value: "2:15 PM" } });
+      expect(time).not.toHaveAttribute("aria-invalid", "true");
+      fireEvent.blur(time);
+      expect(time).toHaveValue("14:15");
     });
   });
 });
@@ -175,7 +210,13 @@ describe("settings-automations", () => {
         onRequestDelete={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Scheduled task/ }));
+    const planned = i18n.t("settings.automations.calendar.planned");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: (name, element) =>
+          name.includes("Scheduled task") && name.includes(planned) && !element.hasAttribute("data-projected"),
+      }),
+    );
     return within(screen.getByRole("dialog", { name: "Scheduled task" }));
   }
 
