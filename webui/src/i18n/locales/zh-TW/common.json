@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "目錄限制",
-          "help": "全域性目錄限制，WebUI 許可權另設\n\n設定全域性工作區訪問限制；WebUI 中每個對話的許可權單獨設定。"
+          "help": "關閉後代理程式可讀寫本機任意檔案。\n\n關閉後，代理程式可讀寫工作區之外本機上的任意檔案。WebUI 中每個對話的權限分開設定。"
         },
         "tools_ssrf_whitelist": {
           "label": "允許 IP",
@@ -764,7 +764,15 @@
       "unavailable": "更新閘道後可編輯這些設定。",
       "advancedOptions": "進階選項",
       "numberMinError": "請輸入不小於 {{min}} 的整數。",
-      "numberRangeError": "請輸入 {{min}} 到 {{max}} 之間的整數。"
+      "numberRangeError": "請輸入 {{min}} 到 {{max}} 之間的整數。",
+      "allowPatterns": {
+        "overrideNote": "允許命令規則會覆蓋所有內建與自訂的禁止命令規則。",
+        "invalidRegex": "第 {{line}} 行不是有效的正規表示式：{{pattern}}",
+        "broadTitle": "儲存過於寬鬆的允許規則？",
+        "broadDescription": "以下規則幾乎會符合任何命令，並覆蓋所有內建與自訂的禁止命令規則：{{patterns}}",
+        "broadCancel": "繼續編輯",
+        "broadConfirm": "仍然儲存"
+      }
     },
     "backToChat": "返回聊天",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "請輸入 {{min}} 到 {{max}} 之間的數字。"
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "關閉目錄限制？",
+        "description": "關閉後，代理程式可讀寫工作區之外本機上的任意檔案。",
+        "cancel": "保留限制",
+        "confirm": "關閉限制"
+      },
+      "fullAccess": {
+        "title": "預設使用完全訪問？",
+        "description": "未單獨設定專案權限的網頁對話將可存取主機上的任意檔案，並在工作區外執行命令。",
+        "descriptionNative": "未單獨設定專案權限的桌面對話將可存取本機上的任意檔案，並在工作區外執行命令。",
+        "cancel": "保持預設權限",
+        "confirm": "使用完全訪問"
+      },
+      "remotePackageInstall": {
+        "title": "允許遠端安裝？",
+        "description": "其他裝置上的 WebUI 瀏覽器將可在閘道主機上安裝選用套件與技能。",
+        "cancel": "保持關閉",
+        "confirm": "允許遠端安裝"
+      },
+      "localServiceAccess": {
+        "title": "允許存取本機服務？",
+        "description": "完全訪問的 Shell 命令將可連線至閘道主機上的 localhost 服務。",
+        "descriptionNative": "完全訪問的 Shell 命令將可連線至這台 Mac 上的本機服務。",
+        "cancel": "保持封鎖",
+        "confirm": "允許存取"
+      },
+      "unsandboxedShell": {
+        "title": "在無沙箱時啟用 Shell 工具？",
+        "description": "命令隔離已關閉。Shell 命令將以閘道帳號權限直接在主機上執行。",
+        "cancel": "保持關閉",
+        "confirm": "啟用 Shell 工具"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "請先設定模型，再傳送訊息。",
       "shell": {
         "run": "執行 Shell 命令",
-        "removeContext": "執行命令前，請移除附件和引用文字。"
+        "removeContext": "執行命令前，請移除附件和引用文字。",
+        "modeBadge": "主機 Shell 命令",
+        "exitMode": "結束 Shell 模式"
       },
       "modelOptions": {
         "thinking": {

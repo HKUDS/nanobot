@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Arbetsytebegränsning",
-          "help": "Globala arbetsytegränser; chattbehörigheter i WebUI ställs in separat.\n\nGlobal åtkomstpolicy för verktyg. Chattvisa WebUI-behörigheter konfigureras separat."
+          "help": "Begränsar verktyg till arbetsytan; avstängning ger filåtkomst överallt på den här datorn.\n\nOm du stänger av detta kan agenten läsa och skriva filer var som helst på datorn utanför arbetsytan. Chattvisa WebUI-behörigheter konfigureras separat."
         },
         "tools_ssrf_whitelist": {
           "label": "Tillåtna IP-adresser",
@@ -764,7 +764,15 @@
       "unavailable": "Uppdatera gatewayen för att redigera de här inställningarna.",
       "advancedOptions": "Avancerade alternativ",
       "numberMinError": "Ange ett heltal som är minst {{min}}.",
-      "numberRangeError": "Ange ett heltal från {{min}} till {{max}}."
+      "numberRangeError": "Ange ett heltal från {{min}} till {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Mönster för tillåtna kommandon åsidosätter alla inbyggda och anpassade regler för blockerade kommandon.",
+        "invalidRegex": "Rad {{line}} är inte ett giltigt reguljärt uttryck: {{pattern}}",
+        "broadTitle": "Spara en alltför bred tillåtelseregel?",
+        "broadDescription": "Dessa mönster matchar nästan alla kommandon och kommer att åsidosätta alla inbyggda och anpassade regler för blockerade kommandon: {{patterns}}",
+        "broadCancel": "Fortsätt redigera",
+        "broadConfirm": "Spara ändå"
+      }
     },
     "backToChat": "Tillbaka till chatten",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Ange ett tal mellan {{min}} och {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Inaktivera arbetsytebegränsning?",
+        "description": "Om du stänger av detta kan agenten läsa och skriva filer var som helst på datorn utanför arbetsytan.",
+        "cancel": "Behåll begränsning",
+        "confirm": "Inaktivera begränsning"
+      },
+      "fullAccess": {
+        "title": "Använda Full åtkomst som standard?",
+        "description": "Webbchattar utan projektspecifik behörighet kommer att kunna komma åt filer var som helst på värden och köra kommandon utanför arbetsytan.",
+        "descriptionNative": "Skrivbordschattar utan projektspecifik behörighet kommer att kunna komma åt filer var som helst på den här datorn och köra kommandon utanför arbetsytan.",
+        "cancel": "Behåll standardbehörighet",
+        "confirm": "Använd Full åtkomst"
+      },
+      "remotePackageInstall": {
+        "title": "Tillåta fjärrinstallationer?",
+        "description": "WebUI-webbläsare på andra enheter kommer att kunna installera valfria paket och färdigheter på gateway-värden.",
+        "cancel": "Behåll inaktiverad",
+        "confirm": "Tillåt fjärrinstallationer"
+      },
+      "localServiceAccess": {
+        "title": "Tillåta åtkomst till lokala tjänster?",
+        "description": "Skalkommandon med Full åtkomst kommer att kunna nå localhost-tjänster på gateway-värden.",
+        "descriptionNative": "Skalkommandon med Full åtkomst kommer att kunna nå lokala tjänster på den här Mac-datorn.",
+        "cancel": "Behåll blockering",
+        "confirm": "Tillåt lokala tjänster"
+      },
+      "unsandboxedShell": {
+        "title": "Aktivera skalverktyg utan sandlåda?",
+        "description": "Kommandoisolering är avstängd. Skalkommandon körs direkt på värden med gateway-kontots behörigheter.",
+        "cancel": "Behåll inaktiverad",
+        "confirm": "Aktivera skalverktyg"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Konfigurera en modell innan du skickar.",
       "shell": {
         "run": "Kör shell-kommando",
-        "removeContext": "Ta bort bilagor och citerad text innan du kör ett kommando."
+        "removeContext": "Ta bort bilagor och citerad text innan du kör ett kommando.",
+        "modeBadge": "Skalkommando på värd",
+        "exitMode": "Avsluta skalläge"
       },
       "modelOptions": {
         "thinking": {

@@ -277,7 +277,9 @@ describe("ThreadComposer", () => {
     const onEditSend = vi.fn();
     const editView = render(<ThreadComposer onSend={onEditSend} onStop={vi.fn()} isStreaming placeholder="Type your message..." />);
     const editInput = screen.getByLabelText("Message input") as HTMLTextAreaElement;
-    fireEvent.change(editInput, { target: { value: "rough follow-up" } });
+    const followUp = "  ![chart](report.png)";
+    fireEvent.change(editInput, { target: { value: followUp } });
+    fireEvent.keyDown(editInput, { key: "Escape" });
     fireEvent.keyDown(editInput, { key: "Enter" });
     const setSelection = editInput.setSelectionRange.bind(editInput);
     const focusedSelections: boolean[] = [];
@@ -288,13 +290,14 @@ describe("ThreadComposer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Edit message" }));
     await waitFor(() => expect(editInput).toHaveFocus());
     expect(focusedSelections).toEqual([true]);
-    expect(editInput.selectionStart).toBe("rough follow-up".length);
-    expect(editInput).toHaveValue("rough follow-up");
+    expect(editInput.selectionStart).toBe(followUp.length);
+    expect(editInput).toHaveValue(followUp);
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
-    fireEvent.change(editInput, { target: { value: "polished follow-up" } });
+    fireEvent.change(editInput, { target: { value: `${followUp} revised` } });
     fireEvent.keyDown(editInput, { key: "Enter" });
     editView.rerender(<ThreadComposer onSend={onEditSend} onStop={vi.fn()} isStreaming={false} placeholder="Type your message..." />);
-    await waitFor(() => expect(onEditSend).toHaveBeenCalledWith("polished follow-up"));
+    await waitFor(() => expect(onEditSend).toHaveBeenCalledWith(`${followUp} revised`));
 
     resetComposerTest();
     const onCompleteSend = vi.fn();

@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Restrição do espaço",
-          "help": "Limites globais do espaço; permissões de conversas WebUI são separadas.\n\nPolítica global das ferramentas. As permissões de cada conversa WebUI são configuradas separadamente."
+          "help": "Restringe as ferramentas ao espaço de trabalho; desativar permite acesso a arquivos em qualquer lugar desta máquina.\n\nDesativar permite que o agente leia e escreva arquivos em qualquer lugar da sua máquina fora do espaço de trabalho. As permissões de cada conversa WebUI são configuradas separadamente."
         },
         "tools_ssrf_whitelist": {
           "label": "IPs permitidos",
@@ -764,7 +764,15 @@
       "unavailable": "Atualize o gateway para editar estas configurações.",
       "advancedOptions": "Opções avançadas",
       "numberMinError": "Digite um número inteiro maior ou igual a {{min}}.",
-      "numberRangeError": "Digite um número inteiro entre {{min}} e {{max}}."
+      "numberRangeError": "Digite um número inteiro entre {{min}} e {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Os padrões permitidos substituem todas as regras integradas e personalizadas de comandos bloqueados.",
+        "invalidRegex": "A linha {{line}} não é uma expressão regular válida: {{pattern}}",
+        "broadTitle": "Salvar regra de permissão muito ampla?",
+        "broadDescription": "Estes padrões correspondem a quase qualquer comando e substituirão todas as regras integradas e personalizadas de comandos bloqueados: {{patterns}}",
+        "broadCancel": "Continuar editando",
+        "broadConfirm": "Salvar mesmo assim"
+      }
     },
     "backToChat": "Voltar para a conversa",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Digite um número entre {{min}} e {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Desativar a restrição do espaço?",
+        "description": "Desativar permite que o agente leia e escreva arquivos em qualquer lugar da sua máquina fora do espaço de trabalho.",
+        "cancel": "Manter restrição",
+        "confirm": "Desativar restrição"
+      },
+      "fullAccess": {
+        "title": "Usar Acesso total por padrão?",
+        "description": "Conversas da web sem permissão específica do projeto poderão acessar arquivos em qualquer lugar do host e executar comandos fora do espaço de trabalho.",
+        "descriptionNative": "Conversas no desktop sem permissão específica do projeto poderão acessar arquivos em qualquer lugar desta máquina e executar comandos fora do espaço de trabalho.",
+        "cancel": "Manter Permissão padrão",
+        "confirm": "Usar Acesso total"
+      },
+      "remotePackageInstall": {
+        "title": "Permitir instalações remotas?",
+        "description": "Navegadores WebUI em outros dispositivos poderão instalar pacotes opcionais e habilidades no host do gateway.",
+        "cancel": "Manter desativado",
+        "confirm": "Permitir instalações remotas"
+      },
+      "localServiceAccess": {
+        "title": "Permitir acesso a serviços locais?",
+        "description": "Comandos de shell com Acesso total poderão acessar serviços localhost no host do gateway.",
+        "descriptionNative": "Comandos de shell com Acesso total poderão acessar serviços locais neste Mac.",
+        "cancel": "Manter bloqueado",
+        "confirm": "Permitir serviços locais"
+      },
+      "unsandboxedShell": {
+        "title": "Ativar ferramenta de shell sem sandbox?",
+        "description": "O isolamento de comandos está desativado. Os comandos de shell serão executados diretamente no host com as permissões da conta do gateway.",
+        "cancel": "Manter desativado",
+        "confirm": "Ativar ferramenta de shell"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Configure um modelo antes de enviar a mensagem.",
       "shell": {
         "run": "Executar comando Shell",
-        "removeContext": "Remova os anexos e o texto citado antes de executar um comando."
+        "removeContext": "Remova os anexos e o texto citado antes de executar um comando.",
+        "modeBadge": "Comando shell no host",
+        "exitMode": "Sair do modo shell"
       },
       "modelOptions": {
         "thinking": {

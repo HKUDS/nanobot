@@ -736,6 +736,51 @@ describe("settings-sandbox", () => {
       expect(disabledRegion.getByRole("textbox", { name: "Trusted launcher path" })).toBeDisabled();
       expect(disabledRegion.getByRole("button", { name: "Save" })).toBeDisabled();
     });
+
+    it("requires confirmation before enabling Shell tool in SandboxSettings when isolation is off", async () => {
+      const unsandboxed = payload();
+      unsandboxed.runtime_config!["tools.exec.enable"] = false;
+      unsandboxed.runtime_config!["tools.exec.sandbox"] = "";
+      unsandboxed.advanced.exec_sandbox_status = {
+        ...unsandboxed.advanced.exec_sandbox_status!,
+        state: "off",
+        reason: "",
+      };
+      requestMutationMock.mockResolvedValueOnce({
+        ...unsandboxed,
+        runtime_config: { ...unsandboxed.runtime_config, "tools.exec.enable": true },
+      });
+      renderSettingsView({ initialSection: "advanced", initialSettings: unsandboxed, webuiCapabilities: capability });
+      const region = within(screen.getByRole("region", { name: "Command sandbox" }));
+      const shellToggle = region.getByRole("switch", { name: "Shell tool" });
+      fireEvent.click(shellToggle);
+      let dialog = await screen.findByRole("alertdialog", { name: "Enable Shell tool without a sandbox?" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Keep disabled" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(requestMutationMock).not.toHaveBeenCalled();
+
+      fireEvent.click(shellToggle);
+      dialog = await screen.findByRole("alertdialog", { name: "Enable Shell tool without a sandbox?" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Enable Shell tool" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.runtime_config.update", { values: { "tools.exec.enable": true } }, 20_000,
+      ));
+      resetSubtest();
+
+      const sandboxed = payload();
+      sandboxed.runtime_config!["tools.exec.enable"] = false;
+      requestMutationMock.mockResolvedValueOnce({
+        ...sandboxed,
+        runtime_config: { ...sandboxed.runtime_config, "tools.exec.enable": true },
+      });
+      renderSettingsView({ initialSection: "advanced", initialSettings: sandboxed, webuiCapabilities: capability });
+      const sandboxedRegion = within(screen.getByRole("region", { name: "Command sandbox" }));
+      fireEvent.click(sandboxedRegion.getByRole("switch", { name: "Shell tool" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.runtime_config.update", { values: { "tools.exec.enable": true } }, 20_000,
+      ));
+    });
   });
 });
 

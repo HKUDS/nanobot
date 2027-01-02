@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Ograniczenie do obszaru roboczego",
-          "help": "Globalne ograniczenia obszaru roboczego. Czaty WebUI mają osobne uprawnienia.\n\nGlobalne zasady dostępu narzędzi. Uprawnienia poszczególnych czatów WebUI konfiguruje się osobno."
+          "help": "Ogranicza narzędzia do obszaru roboczego; wyłączenie pozwala na dostęp do plików w dowolnym miejscu na tym komputerze.\n\nWyłączenie pozwala agentowi odczytywać i zapisywać pliki w dowolnym miejscu na komputerze poza obszarem roboczym. Uprawnienia poszczególnych czatów WebUI konfiguruje się osobno."
         },
         "tools_ssrf_whitelist": {
           "label": "Dozwolone adresy IP",
@@ -764,7 +764,15 @@
       "unavailable": "Zaktualizuj bramę, aby edytować te ustawienia.",
       "advancedOptions": "Opcje zaawansowane",
       "numberMinError": "Wpisz liczbę całkowitą nie mniejszą niż {{min}}.",
-      "numberRangeError": "Wpisz liczbę całkowitą od {{min}} do {{max}}."
+      "numberRangeError": "Wpisz liczbę całkowitą od {{min}} do {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Wzorce dozwolonych poleceń nadpisują wszystkie wbudowane i własne reguły blokowanych poleceń.",
+        "invalidRegex": "Wiersz {{line}} nie jest prawidłowym wyrażeniem regularnym: {{pattern}}",
+        "broadTitle": "Zapisać zbyt szeroką regułę zezwolenia?",
+        "broadDescription": "Te wzorce pasują do niemal każdego polecenia i nadpiszą wszystkie wbudowane oraz własne reguły blokowanych poleceń: {{patterns}}",
+        "broadCancel": "Kontynuuj edycję",
+        "broadConfirm": "Zapisz mimo to"
+      }
     },
     "backToChat": "Wróć do czatu",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Wpisz liczbę od {{min}} do {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Wyłączyć ograniczenie do obszaru roboczego?",
+        "description": "Wyłączenie pozwala agentowi odczytywać i zapisywać pliki w dowolnym miejscu na komputerze poza obszarem roboczym.",
+        "cancel": "Zachowaj ograniczenie",
+        "confirm": "Wyłącz ograniczenie"
+      },
+      "fullAccess": {
+        "title": "Użyć Pełnego dostępu jako domyślnego?",
+        "description": "Czaty w przeglądarce bez osobnych uprawnień projektu będą mogły uzyskiwać dostęp do plików w dowolnym miejscu na hoście i uruchamiać polecenia poza obszarem roboczym.",
+        "descriptionNative": "Czaty w aplikacji bez osobnych uprawnień projektu będą mogły uzyskiwać dostęp do plików w dowolnym miejscu na tym komputerze i uruchamiać polecenia poza obszarem roboczym.",
+        "cancel": "Zachowaj domyślne uprawnienia",
+        "confirm": "Użyj Pełnego dostępu"
+      },
+      "remotePackageInstall": {
+        "title": "Zezwolić na zdalną instalację?",
+        "description": "Przeglądarki WebUI na innych urządzeniach będą mogły instalować opcjonalne pakiety i umiejętności na hoście bramy.",
+        "cancel": "Pozostaw wyłączone",
+        "confirm": "Zezwól na zdalną instalację"
+      },
+      "localServiceAccess": {
+        "title": "Zezwolić na dostęp do usług lokalnych?",
+        "description": "Polecenia powłoki z Pełnym dostępem będą mogły łączyć się z usługami localhost na hoście bramy.",
+        "descriptionNative": "Polecenia powłoki z Pełnym dostępem będą mogły łączyć się z usługami lokalnymi na tym Macu.",
+        "cancel": "Pozostaw zablokowane",
+        "confirm": "Zezwól na usługi lokalne"
+      },
+      "unsandboxedShell": {
+        "title": "Włączyć narzędzie powłoki bez piaskownicy?",
+        "description": "Izolacja poleceń jest wyłączona. Polecenia powłoki będą uruchamiane bezpośrednio na hoście z uprawnieniami konta bramy.",
+        "cancel": "Pozostaw wyłączone",
+        "confirm": "Włącz narzędzie powłoki"
+      }
     }
   },
   "chat": {
@@ -2131,7 +2173,9 @@
       "setupBeforeSending": "Przed wysłaniem wiadomości skonfiguruj model.",
       "shell": {
         "run": "Wykonaj polecenie Shell",
-        "removeContext": "Przed wykonaniem polecenia usuń załączniki i cytowany tekst."
+        "removeContext": "Przed wykonaniem polecenia usuń załączniki i cytowany tekst.",
+        "modeBadge": "Polecenie powłoki hosta",
+        "exitMode": "Wyjdź z trybu powłoki"
       },
       "modelOptions": {
         "thinking": {

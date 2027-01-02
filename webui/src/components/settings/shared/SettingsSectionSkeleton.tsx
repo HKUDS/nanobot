@@ -23,6 +23,7 @@ const fields = {
   text: bar("h-[1lh] w-24 text-ui"),
 };
 type Control = keyof typeof fields | "segments" | "status" | "langfuse";
+type RowSpec = Control | { control: Control; note?: string };
 
 function Title({ heading, hint }: { heading?: boolean; hint?: boolean }) {
   return bar("h-3 w-24", cn("settings-section-title flex h-5 items-center", heading && "!m-0 !p-0", hint && "touch-target-48"));
@@ -44,23 +45,30 @@ function Field({ control }: { control: Control }) {
   </>;
 }
 
-function Row({ control, hint }: { control: Control; hint?: boolean }) {
+function Row({ control, hint, note }: { control: Control; hint?: boolean; note?: string }) {
+  const label = control === "langfuse" ? <div><span className="touch-target-48 inline-flex items-center text-control-label">
+    <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
+  </span></div> : bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"));
   return <div data-settings-skeleton-row className="settings-row">
-    {control === "langfuse" ? <div><span className="touch-target-48 inline-flex items-center text-control-label">
-      <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
-    </span></div> : bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"))}
+    {note ? <div className="min-w-0 flex-1">
+      {label}
+      <p className="mt-1 text-caption leading-5 text-transparent">{note}</p>
+    </div> : label}
     <div className="settings-control"><Field control={control} /></div>
   </div>;
 }
 
 function Group({ controls, hints, children, titleHint }: {
-  controls?: Control[];
+  controls?: RowSpec[];
   hints?: boolean;
   children?: ReactNode;
   titleHint?: boolean;
 }) {
   return <section><Title hint={titleHint} /><SettingsGroup>
-    {controls?.map((control, index) => <Row key={index} control={control} hint={hints && control !== "idle-timeout"} />)}
+    {controls?.map((item, index) => {
+      const { control, note } = typeof item === "string" ? { control: item, note: undefined } : item;
+      return <Row key={index} control={control} hint={hints && control !== "idle-timeout"} note={note} />;
+    })}
     {children}
   </SettingsGroup></section>;
 }
@@ -89,11 +97,14 @@ function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sa
       </div>
       {bar("h-3 w-24", "settings-list-inset flex min-h-12 items-center")}
     </Group>;
-    const controls = RUNTIME_CONFIG_FIELDS.flatMap<Control>(({ group, path, when, kind }) => {
+    const controls = RUNTIME_CONFIG_FIELDS.flatMap<RowSpec>(({ group, path, when, kind }) => {
       if (group !== id || path === "tools.exec.sandbox_launcher" || (when && when.value !== true)) return [];
       if (kind === "idle-compaction") return ["switch", "idle-timeout"];
-      if (kind === "toggle" || kind === "boolean") return "switch";
-      return kind === "list" ? "edit" : kind === "duration" ? "duration" : "input";
+      const control: Control = kind === "toggle" || kind === "boolean" ? "switch"
+        : kind === "list" ? "edit" : kind === "duration" ? "duration" : "input";
+      return path === "tools.exec.allow_patterns"
+        ? { control, note: t("settings.runtimeConfig.allowPatterns.overrideNote") }
+        : control;
     });
     return <Group key={id} hints controls={controls} />;
   })}</>;

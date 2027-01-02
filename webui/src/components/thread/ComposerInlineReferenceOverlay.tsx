@@ -10,6 +10,7 @@ export function ComposerInlineReferenceOverlay({
   overlayRef,
   segments,
   slashCommand,
+  isUserShell,
   isHero,
   isComposing,
   className,
@@ -18,6 +19,7 @@ export function ComposerInlineReferenceOverlay({
   overlayRef: Ref<HTMLDivElement>;
   segments: InlineReferenceSegment[];
   slashCommand: string | null;
+  isUserShell: boolean;
   isHero: boolean;
   isComposing: boolean;
   className: string;
@@ -40,7 +42,7 @@ export function ComposerInlineReferenceOverlay({
         const start = offset;
         offset += segment.text.length;
         if (segment.kind === "text") {
-          const bangPrefix = index === 0 ? /^(\s*)!/.exec(segment.text) : null;
+          const bangPrefix = isUserShell && index === 0 ? /^(\s*)!/.exec(segment.text) : null;
           const slashPrefix = start === 0 && slashCommand ? /^(\s*)(\/\S+)/.exec(segment.text) : null;
           return <span key={`text-${index}`}>{bangPrefix ? <>
             {bangPrefix[1]}

@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "目录限制",
-          "help": "全局目录限制，WebUI 权限另设\n\n设置全局工作区访问限制；WebUI 中每个对话的权限单独设置。"
+          "help": "关闭后智能体可读写本机任意文件。\n\n关闭后，智能体可读写工作区之外本机上的任意文件。WebUI 中每个对话的权限单独设置。"
         },
         "tools_ssrf_whitelist": {
           "label": "允许 IP",
@@ -764,7 +764,15 @@
       "unavailable": "更新网关后可编辑这些设置。",
       "advancedOptions": "高级选项",
       "numberMinError": "请输入不小于 {{min}} 的整数。",
-      "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。"
+      "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。",
+      "allowPatterns": {
+        "overrideNote": "允许命令规则会覆盖所有内置和自定义的禁止命令规则。",
+        "invalidRegex": "第 {{line}} 行不是有效的正则表达式：{{pattern}}",
+        "broadTitle": "保存过于宽泛的允许规则？",
+        "broadDescription": "以下规则几乎会匹配任意命令，并覆盖所有内置和自定义的禁止命令规则：{{patterns}}",
+        "broadCancel": "继续编辑",
+        "broadConfirm": "仍然保存"
+      }
     },
     "backToChat": "返回对话",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "请输入 {{min}} 到 {{max}} 之间的数字。"
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "关闭目录限制？",
+        "description": "关闭后，智能体可读写工作区之外本机上的任意文件。",
+        "cancel": "保留限制",
+        "confirm": "关闭限制"
+      },
+      "fullAccess": {
+        "title": "默认使用完全访问？",
+        "description": "未单独设置项目权限的网页对话将可访问本机任意文件，并在工作区外执行命令。",
+        "descriptionNative": "未单独设置项目权限的桌面对话将可访问本机任意文件，并在工作区外执行命令。",
+        "cancel": "保持默认权限",
+        "confirm": "使用完全访问"
+      },
+      "remotePackageInstall": {
+        "title": "允许远程安装？",
+        "description": "其他设备上的 WebUI 浏览器将可在网关主机上安装可选软件包和技能。",
+        "cancel": "保持关闭",
+        "confirm": "允许远程安装"
+      },
+      "localServiceAccess": {
+        "title": "允许访问本机服务？",
+        "description": "完全访问的 Shell 命令将可连接网关主机上的 localhost 服务。",
+        "descriptionNative": "完全访问的 Shell 命令将可连接这台 Mac 上的本机服务。",
+        "cancel": "保持阻止",
+        "confirm": "允许访问"
+      },
+      "unsandboxedShell": {
+        "title": "在无沙箱时启用执行命令？",
+        "description": "命令隔离已关闭。Shell 命令将使用网关账号权限直接在主机上运行。",
+        "cancel": "保持关闭",
+        "confirm": "启用执行命令"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "先设置模型，再发送消息。",
       "shell": {
         "run": "执行 Shell 命令",
-        "removeContext": "执行命令前，请移除附件和引用文本。"
+        "removeContext": "执行命令前，请移除附件和引用文本。",
+        "modeBadge": "宿主机 Shell 命令",
+        "exitMode": "退出 Shell 模式"
       },
       "modelOptions": {
         "thinking": {

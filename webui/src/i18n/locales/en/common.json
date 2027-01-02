@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Workspace restriction",
-          "help": "Global workspace limits; WebUI chat permissions are separate.\n\nGlobal tool access policy. Per-chat WebUI permissions are configured separately."
+          "help": "Restrict tools to the workspace; turning this off allows file access anywhere on this machine.\n\nDisabling lets the agent read and write files anywhere on your machine outside the workspace. Per-chat WebUI permissions are configured separately."
         },
         "tools_ssrf_whitelist": {
           "label": "Allowed IPs",
@@ -764,7 +764,15 @@
       "unavailable": "Update the gateway to edit these settings.",
       "advancedOptions": "Advanced options",
       "numberMinError": "Enter a whole number of at least {{min}}.",
-      "numberRangeError": "Enter a whole number from {{min}} to {{max}}."
+      "numberRangeError": "Enter a whole number from {{min}} to {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Allowlist patterns override all built-in and custom blocked-command rules.",
+        "invalidRegex": "Line {{line}} is not a valid regular expression: {{pattern}}",
+        "broadTitle": "Save overly broad allow rule?",
+        "broadDescription": "These patterns match almost any command and will override all built-in and custom blocked-command rules: {{patterns}}",
+        "broadCancel": "Keep editing",
+        "broadConfirm": "Save anyway"
+      }
     },
     "backToChat": "Back to chat",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Enter a number between {{min}} and {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Disable workspace restriction?",
+        "description": "Turning this off lets the agent read and write files anywhere on your machine outside the workspace.",
+        "cancel": "Keep restriction",
+        "confirm": "Disable restriction"
+      },
+      "fullAccess": {
+        "title": "Use Full Access by default?",
+        "description": "Web chats without a project-specific permission will be able to access files anywhere on the host and run commands outside the workspace.",
+        "descriptionNative": "Desktop chats without a project-specific permission will be able to access files anywhere on this machine and run commands outside the workspace.",
+        "cancel": "Keep Default Permission",
+        "confirm": "Use Full Access"
+      },
+      "remotePackageInstall": {
+        "title": "Allow remote installs?",
+        "description": "WebUI browsers on other devices will be able to install optional packages and skills on the gateway host.",
+        "cancel": "Keep disabled",
+        "confirm": "Allow remote installs"
+      },
+      "localServiceAccess": {
+        "title": "Allow local service access?",
+        "description": "Full Access shell commands will be able to reach localhost services on the gateway host.",
+        "descriptionNative": "Full Access shell commands will be able to reach local services on this Mac.",
+        "cancel": "Keep blocked",
+        "confirm": "Allow local services"
+      },
+      "unsandboxedShell": {
+        "title": "Enable Shell tool without a sandbox?",
+        "description": "Command isolation is off. Shell commands will run directly on the host with the gateway account's permissions.",
+        "cancel": "Keep disabled",
+        "confirm": "Enable Shell tool"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Set up a model before sending.",
       "shell": {
         "run": "Run Shell command",
-        "removeContext": "Remove attachments and quoted text before running a command."
+        "removeContext": "Remove attachments and quoted text before running a command.",
+        "modeBadge": "Host shell command",
+        "exitMode": "Exit shell mode"
       },
       "modelOptions": {
         "thinking": {

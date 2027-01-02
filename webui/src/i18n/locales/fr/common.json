@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Restriction de l’espace",
-          "help": "Limites globales de l’espace ; les permissions WebUI sont réglées séparément.\n\nRègle globale des outils. Les autorisations de chaque conversation WebUI sont distinctes."
+          "help": "Limite les outils à l’espace de travail ; la désactiver autorise l’accès aux fichiers partout sur cette machine.\n\nLa désactivation permet à l’agent de lire et d’écrire des fichiers n’importe où sur votre machine hors de l’espace de travail. Les autorisations de chaque conversation WebUI sont distinctes."
         },
         "tools_ssrf_whitelist": {
           "label": "IP autorisées",
@@ -764,7 +764,15 @@
       "unavailable": "Mettez à jour la passerelle pour modifier ces paramètres.",
       "advancedOptions": "Options avancées",
       "numberMinError": "Saisissez un nombre entier supérieur ou égal à {{min}}.",
-      "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}."
+      "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Les règles de commandes autorisées remplacent toutes les règles de commandes bloquées intégrées et personnalisées.",
+        "invalidRegex": "La ligne {{line}} n’est pas une expression régulière valide : {{pattern}}",
+        "broadTitle": "Enregistrer une règle trop large ?",
+        "broadDescription": "Ces motifs correspondent à presque n’importe quelle commande et contourneront toutes les règles bloquées intégrées et personnalisées : {{patterns}}",
+        "broadCancel": "Continuer à modifier",
+        "broadConfirm": "Enregistrer quand même"
+      }
     },
     "backToChat": "Retour au chat",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Saisissez un nombre entre {{min}} et {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Désactiver la restriction de l’espace ?",
+        "description": "La désactivation permet à l’agent de lire et d’écrire des fichiers n’importe où sur votre machine hors de l’espace de travail.",
+        "cancel": "Garder la restriction",
+        "confirm": "Désactiver la restriction"
+      },
+      "fullAccess": {
+        "title": "Utiliser l’Accès complet par défaut ?",
+        "description": "Les conversations Web sans autorisation propre au projet pourront accéder aux fichiers partout sur l’hôte et exécuter des commandes hors de l’espace de travail.",
+        "descriptionNative": "Les conversations de bureau sans autorisation propre au projet pourront accéder aux fichiers partout sur cette machine et exécuter des commandes hors de l’espace de travail.",
+        "cancel": "Garder l’autorisation par défaut",
+        "confirm": "Utiliser l’Accès complet"
+      },
+      "remotePackageInstall": {
+        "title": "Autoriser les installations à distance ?",
+        "description": "Les navigateurs WebUI sur d’autres appareils pourront installer des paquets optionnels et des compétences sur l’hôte de la passerelle.",
+        "cancel": "Garder désactivé",
+        "confirm": "Autoriser les installations"
+      },
+      "localServiceAccess": {
+        "title": "Autoriser l’accès aux services locaux ?",
+        "description": "Les commandes shell en Accès complet pourront joindre les services localhost sur l’hôte de la passerelle.",
+        "descriptionNative": "Les commandes shell en Accès complet pourront joindre les services locaux sur ce Mac.",
+        "cancel": "Garder bloqué",
+        "confirm": "Autoriser les services locaux"
+      },
+      "unsandboxedShell": {
+        "title": "Activer l’outil shell sans bac à sable ?",
+        "description": "L’isolation des commandes est désactivée. Les commandes shell s’exécuteront directement sur l’hôte avec les droits du compte de la passerelle.",
+        "cancel": "Garder désactivé",
+        "confirm": "Activer l’outil shell"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Configurez un modèle avant d’envoyer le message.",
       "shell": {
         "run": "Exécuter une commande Shell",
-        "removeContext": "Retirez les pièces jointes et le texte cité avant d’exécuter une commande."
+        "removeContext": "Retirez les pièces jointes et le texte cité avant d’exécuter une commande.",
+        "modeBadge": "Commande shell hôte",
+        "exitMode": "Quitter le mode shell"
       },
       "modelOptions": {
         "thinking": {

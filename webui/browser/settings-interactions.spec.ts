@@ -421,6 +421,19 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
 
 test.describe("coarse pointer settings controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("command edit icons stay aligned when the allowlist warning wraps", async ({ page }) => {
+    await page.goto(`${fixture}&mode=shell`);
+    const editors = ["Environment variables", "Allowed commands", "Blocked commands"].map(name =>
+      page.getByRole("button", { name, expanded: false }));
+    const icons = await Promise.all(editors.map(editor => editor.locator("svg").boundingBox()));
+    for (const icon of icons) {
+      expect(icon?.width).toBe(16);
+      expect(icon?.x).toBe(icons[0]?.x);
+    }
+    await editors[1].tap();
+    await expect(page.getByRole("dialog", { name: "Allowed commands" })).toBeVisible();
+  });
+
   test("the outer 23px still belongs to each action and not its neighbor", async ({ page }) => {
     await page.goto(fixture);
     const configure = page.getByRole("button", { name: "Configure", exact: true }).first();

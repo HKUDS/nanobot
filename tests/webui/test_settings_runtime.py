@@ -117,6 +117,17 @@ def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
     update_runtime_config_settings({"tools.web.use_proxy": True}, config_path=shared_path)
     assert load_config(shared_path).tools.web.use_proxy is True
 
+    allow_path = "tools.exec.allow_patterns"
+    scoped = [r"^git\s+status$", r"(?i)^git status$", r"^git (?P<action>status|diff)$"]
+    update_runtime_config_settings({allow_path: scoped}, config_path=shared_path)
+    assert load_config(shared_path).tools.exec.allow_patterns == scoped
+    before = shared_path.read_bytes()
+    for invalid in ("[unclosed", r"(?<action>status)", "a{4294967296}"):
+        with pytest.raises(WebUISettingsError) as error:
+            update_runtime_config_settings({allow_path: [*scoped, invalid]}, config_path=shared_path)
+        assert str(error.value) == f"{allow_path}: invalid regular expression at line 4"
+        assert shared_path.read_bytes() == before
+
     invalid_patches = [
         {"channels.telegram.token": "bad"},
         {"agents.defaults.workspace": "/not-editable-from-settings"},

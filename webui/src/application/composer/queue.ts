@@ -104,7 +104,7 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   const record = item as Partial<QueuedPrompt>;
   if (typeof record.text !== "string") return null;
   const anchors = readAnchors(record.anchors);
-  const text = anchors.length ? record.text : record.text.trim();
+  const text = promptText(record.text, anchors);
   const images = records(record.images).flatMap(({ id, local, dataUrl, kind, name }): QueuedPromptImage[] => {
     if (isLocalAttachment(local)) return [{ local, kind: local.kind, name: local.name }];
     if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return [];
@@ -177,8 +177,13 @@ export function queuedImagesToSendImages(images?: QueuedPromptImage[]): SendAtta
   });
 }
 
+// Preserve literal bang messages exactly, including whitespace around Markdown images.
+function promptText(text: string, anchors?: AttachmentAnchor[]) {
+  return anchors?.length || text.trimStart().startsWith("!") ? text : text.trim();
+}
+
 export function promptCaption({ text, anchors, images }: QueuedPromptContent) {
-  return attachmentCaption(text, anchors, images).trim();
+  return promptText(attachmentCaption(text, anchors, images));
 }
 
 export function promptOptions(prompt: QueuedPromptContent, extra?: SendOptions): SendOptions | undefined {
@@ -216,7 +221,7 @@ export function queueActions(
   const collect = (content: QueuedPromptContent) => {
     const next: QueuedPrompt = {
       ...content, ...identity(),
-      text: content.anchors?.length ? content.text : content.text.trim(),
+      text: promptText(content.text, content.anchors),
       ...(run.activeTurnId ? { autoAfterTurnId: run.activeTurnId } : {}),
     };
     return snapshot.prompt ? mergeQueuedPrompt(snapshot.prompt, next) : next;

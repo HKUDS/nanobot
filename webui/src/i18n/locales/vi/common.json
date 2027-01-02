@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Giới hạn vùng làm việc",
-          "help": "Giới hạn vùng làm việc chung; quyền trò chuyện WebUI được đặt riêng.\n\nChính sách công cụ toàn cục. Quyền của từng cuộc trò chuyện WebUI được đặt riêng."
+          "help": "Giới hạn công cụ trong vùng làm việc; tắt tùy chọn này cho phép truy cập tệp ở bất kỳ đâu trên máy.\n\nKhi tắt, tác nhân có thể đọc và ghi tệp ở bất kỳ đâu trên máy của bạn bên ngoài vùng làm việc. Quyền của từng cuộc trò chuyện WebUI được đặt riêng."
         },
         "tools_ssrf_whitelist": {
           "label": "IP được phép",
@@ -764,7 +764,15 @@
       "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.",
       "advancedOptions": "Tùy chọn nâng cao",
       "numberMinError": "Nhập số nguyên tối thiểu là {{min}}.",
-      "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}."
+      "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Các mẫu lệnh được phép sẽ ghi đè mọi quy tắc lệnh bị chặn tích hợp sẵn và tùy chỉnh.",
+        "invalidRegex": "Dòng {{line}} không phải là biểu thức chính quy hợp lệ: {{pattern}}",
+        "broadTitle": "Lưu quy tắc cho phép quá rộng?",
+        "broadDescription": "Các mẫu sau khớp với hầu hết mọi lệnh và sẽ ghi đè toàn bộ quy tắc lệnh bị chặn tích hợp sẵn và tùy chỉnh: {{patterns}}",
+        "broadCancel": "Tiếp tục chỉnh sửa",
+        "broadConfirm": "Vẫn lưu"
+      }
     },
     "backToChat": "Quay lại chat",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Nhập một số từ {{min}} đến {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Tắt giới hạn vùng làm việc?",
+        "description": "Khi tắt, tác nhân có thể đọc và ghi tệp ở bất kỳ đâu trên máy của bạn bên ngoài vùng làm việc.",
+        "cancel": "Giữ giới hạn",
+        "confirm": "Tắt giới hạn"
+      },
+      "fullAccess": {
+        "title": "Dùng Toàn quyền theo mặc định?",
+        "description": "Các cuộc trò chuyện web không có quyền riêng cho dự án sẽ có thể truy cập tệp ở bất kỳ đâu trên máy chủ và chạy lệnh ngoài vùng làm việc.",
+        "descriptionNative": "Các cuộc trò chuyện trên máy tính không có quyền riêng cho dự án sẽ có thể truy cập tệp ở bất kỳ đâu trên máy này và chạy lệnh ngoài vùng làm việc.",
+        "cancel": "Giữ Quyền mặc định",
+        "confirm": "Dùng Toàn quyền"
+      },
+      "remotePackageInstall": {
+        "title": "Cho phép cài đặt từ xa?",
+        "description": "Trình duyệt WebUI trên thiết bị khác sẽ có thể cài đặt gói tùy chọn và kỹ năng trên máy chủ cổng kết nối.",
+        "cancel": "Giữ tắt",
+        "confirm": "Cho phép cài đặt từ xa"
+      },
+      "localServiceAccess": {
+        "title": "Cho phép truy cập dịch vụ cục bộ?",
+        "description": "Các lệnh shell có Toàn quyền sẽ có thể truy cập dịch vụ localhost trên máy chủ cổng kết nối.",
+        "descriptionNative": "Các lệnh shell có Toàn quyền sẽ có thể truy cập dịch vụ cục bộ trên máy Mac này.",
+        "cancel": "Giữ chặn",
+        "confirm": "Cho phép dịch vụ cục bộ"
+      },
+      "unsandboxedShell": {
+        "title": "Bật công cụ shell khi không có hộp cát?",
+        "description": "Tính năng cô lập lệnh đang tắt. Các lệnh shell sẽ chạy trực tiếp trên máy chủ với quyền của tài khoản cổng kết nối.",
+        "cancel": "Giữ tắt",
+        "confirm": "Bật công cụ shell"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Hãy thiết lập mô hình trước khi gửi tin nhắn.",
       "shell": {
         "run": "Chạy lệnh Shell",
-        "removeContext": "Xóa tệp đính kèm và văn bản trích dẫn trước khi chạy lệnh."
+        "removeContext": "Xóa tệp đính kèm và văn bản trích dẫn trước khi chạy lệnh.",
+        "modeBadge": "Lệnh shell trên máy chủ",
+        "exitMode": "Thoát chế độ shell"
       },
       "modelOptions": {
         "thinking": {

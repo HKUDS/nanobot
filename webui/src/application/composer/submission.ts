@@ -27,7 +27,7 @@ export function planSubmission(prompt: QueuedPromptContent, mode: ComposerMode) 
   const { isUserShell, isStreaming, canStop, slashCommands, maxTextBytes } = mode;
   const quote = quoteText(prompt.quotedContext ?? null);
   if (isUserShell && (prompt.images?.length || quote)) return { kind: "shellContext" } as const;
-  const content = checkedCaption(prompt, maxTextBytes, quote);
+  const content = checkedCaption(isUserShell ? { text: prompt.text.trim() } : prompt, maxTextBytes, quote);
   if (content === null) return { kind: "tooLarge" } as const;
 
   const images = queuedImagesToSendImages(prompt.images);
