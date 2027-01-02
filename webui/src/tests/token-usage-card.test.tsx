@@ -504,6 +504,92 @@ describe("Token usage card", () => {
     expect(column).toHaveAccessibleName(/Other models: 200/);
     const legend = screen.getByLabelText("model-5: Total tokens: 600 (27.3%), Cache hit rate: 80%");
     expect(legend).toHaveAttribute("tabindex", "0");
+    expect(legend.tagName).toBe("BUTTON");
+    expect(legend).toHaveAttribute("aria-pressed", "false");
+    expect(legend).toHaveTextContent("27.3%");
+    fireEvent.click(legend);
+    expect(legend).toHaveAttribute("aria-pressed", "true");
+    fireEvent.pointerLeave(legend);
+    expect(legend).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(legend);
+    expect(legend).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("labels chart time windows truthfully, preserves 30-day aria-label on hover, renders weekday labels, and toggles scroll fade at scrollLeft=0", () => {
+    const clientWidthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+    const scrollWidthSpy = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(560);
+    try {
+      const { container } = render(
+        <TokenUsageCard
+          timeZone="UTC"
+          usage={usage([day("2026-08-10", 9000), day("2026-09-09", 400)], { peak_day_tokens: 9000 })}
+        />,
+      );
+      expect(screen.getByText("Last 30 days")).toBeInTheDocument();
+      expect(screen.getByText("Last 32 weeks")).toBeInTheDocument();
+      expect(screen.getByLabelText("400 tokens in the last 30 days")).toHaveTextContent("400");
+
+      const weekdays = screen.getByTestId("token-heatmap-weekdays");
+      expect(weekdays).toHaveTextContent(/Mon/);
+      expect(weekdays).toHaveTextContent(/Wed/);
+      expect(weekdays).toHaveTextContent(/Fri/);
+
+      const viewport = container.querySelector<HTMLDivElement>(".token-heatmap-viewport")!;
+      expect(viewport.dataset.fadeLeft).toBe("true");
+      viewport.scrollLeft = 0;
+      fireEvent.scroll(viewport);
+      expect(viewport.dataset.fadeLeft).toBeUndefined();
+      expect(viewport.dataset.fadeRight).toBe("true");
+
+      const heatmapGroup = screen.getByRole("group", { name: "Daily tokens" });
+      const activeCells = within(heatmapGroup).getAllByRole("img").filter((cell) => cell.dataset.interactive === "true");
+      fireEvent.pointerEnter(activeCells[0]);
+      expect(screen.getByLabelText("400 tokens in the last 30 days")).toHaveTextContent("400");
+      expect(screen.getByTestId("token-usage-stage-readout")).toHaveTextContent("9K tokens");
+
+      const tabs = screen.getByRole("tablist", { name: "Token activity view" });
+      fireEvent.click(within(tabs).getByRole("tab", { name: "Weekly" }));
+      expect(screen.getByText("Last 20 weeks")).toBeInTheDocument();
+    } finally {
+      clientWidthSpy.mockRestore();
+      scrollWidthSpy.mockRestore();
+    }
+  });
+
+  it("matches distinct composition fills to the legend and labels the tokens axis and average", () => {
+    const today = {
+      ...day("2026-09-09", 400),
+      input_tokens: 310,
+      output_tokens: 80,
+      cache_read_tokens: 100,
+      cache_write_tokens: 100,
+      cache_read_observed_input_tokens: 300,
+      cache_write_observed_input_tokens: 300,
+      cache_miss_tokens: 100,
+      cache_unknown_tokens: 10,
+    };
+    const small = {
+      ...day("2026-09-08", 4), input_tokens: 3, output_tokens: 1,
+      cache_read_tokens: 1, cache_write_tokens: 1, cache_miss_tokens: 1, cache_unknown_tokens: 0,
+    };
+    const { container } = render(
+      <TokenUsageDailyComposition days={buildDailyWindow(usage([small, today]), "2026-09-09", 30)} />,
+    );
+    expect(screen.getByText("tokens")).toBeInTheDocument();
+    // Keep the label with its Y-axis value, outside the final (peak) bar.
+    expect.soft(screen.getByText("Avg").parentElement).toBe(screen.getByText("13.5"));
+    const bars = within(screen.getByRole("group", { name: "Daily tokens" })).getAllByRole("img");
+    const segments = Array.from(bars[29].firstElementChild!.children);
+    const fill = (node: Element) => Array.from(node.classList).find((name) => name.startsWith("bg-"));
+    const colors = segments.map(fill);
+    expect(colors).toHaveLength(6);
+    expect(colors).not.toContain(undefined);
+    expect(new Set(colors).size).toBe(6);
+    expect(screen.getAllByRole("button").map((button) => fill(button.firstElementChild!))).toEqual(colors);
+    expect(bars[29].firstElementChild?.className).toContain("gap-[1px]");
+    // Three 1px gaps would consume the entire 2px bar.
+    expect(bars[28].firstElementChild?.className).not.toContain("gap-[1px]");
+    expect(container.querySelectorAll('[data-usage-gridline]')).toHaveLength(3);
   });
 
   it("aligns trailing month labels inside the heatmap, makes daily composition legend keyboard-focusable, and localizes telemetry units in zh-CN", async () => {

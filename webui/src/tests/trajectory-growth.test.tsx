@@ -1159,6 +1159,12 @@ describe("context-inspector", () => {
 
       const meter = screen.getByRole("button", { name: "Open context usage" });
       expect(screen.getByRole("progressbar").closest("button")).toBeNull();
+      expect(screen.getByTestId("context-inline-tokens")).toHaveTextContent("2,000 / 10,000 tokens");
+      const legend = await screen.findByRole("list", { name: "Context graph legend" });
+      expect(within(legend).getByText("Loaded")).toBeInTheDocument();
+      expect(within(legend).getByText("Not loaded")).toBeInTheDocument();
+      expect(within(legend).getByText("Loaded link")).toBeInTheDocument();
+      expect(within(legend).getByText("Unloaded link")).toBeInTheDocument();
       act(() => meter.focus());
       expect(screen.getByText("2k / 10k")).toBeVisible();
       await user.click(meter);

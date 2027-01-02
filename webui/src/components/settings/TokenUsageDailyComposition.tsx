@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { UsageStackedChart, useUsageFormat } from "@/components/settings/usage-chart";
-import { tokenSegments, type DailySlot, type WeeklyBucket } from "@/components/settings/usage-activity";
+import { USAGE_PALETTE, tokenSegments, type DailySlot, type WeeklyBucket } from "@/components/settings/usage-activity";
 
 export function ActivityTooltip({ period, format, children, composition = false }: {
   period: DailySlot | WeeklyBucket;
@@ -54,12 +54,12 @@ export function useTokenDays() {
   const format = useUsageFormat();
   const { t, exact, display } = format;
   const series = [
-    { label: t("settings.usage.cachedInput", { defaultValue: "Cached input" }), color: "bg-[#f4a949]/45 dark:bg-[#f4a949]/42" },
-    { label: t("settings.usage.cacheWrite", { defaultValue: "Cache write" }), color: "bg-[#f4a949] dark:bg-[#ef8e30]/80" },
-    { label: t("settings.usage.cacheMiss", { defaultValue: "Cache miss" }), color: "bg-[var(--usage-series-first)] dark:bg-[#fbcb89]" },
-    { label: t("settings.usage.cacheUnknown", { defaultValue: "Cache status unknown" }), color: "bg-foreground/15" },
-    { label: t("settings.usage.outputTokens", { defaultValue: "Output" }), color: "bg-[var(--content-link)]" },
-    { label: t("settings.usage.otherTokens", { defaultValue: "Other tokens" }), color: "bg-[var(--usage-series-second)]" },
+    { label: t("settings.usage.cachedInput", { defaultValue: "Cached input" }), color: USAGE_PALETTE.orange },
+    { label: t("settings.usage.cacheWrite", { defaultValue: "Cache write" }), color: USAGE_PALETTE.indigo },
+    { label: t("settings.usage.cacheMiss", { defaultValue: "Cache miss" }), color: USAGE_PALETTE.umber },
+    { label: t("settings.usage.cacheUnknown", { defaultValue: "Cache status unknown" }), color: USAGE_PALETTE.gray },
+    { label: t("settings.usage.outputTokens", { defaultValue: "Output" }), color: USAGE_PALETTE.teal },
+    { label: t("settings.usage.otherTokens", { defaultValue: "Other tokens" }), color: USAGE_PALETTE.ink },
   ];
   const title = t("settings.usage.dailyTrend", { defaultValue: "Daily token usage" });
 
@@ -74,7 +74,7 @@ export function useTokenDays() {
     const values = tokenSegments(usage);
     const interactive = composition ? total !== 0 : total > 0 || requests > 0;
     const label = interactive ? `${base}; ${values.map((value, i) => `${series[i].label}: ${exact(value)}`).join(", ")}` : base;
-    const tooltip = interactive && (
+    const tooltip = interactive ? (
       <ActivityTooltip period={day} format={format} composition={composition}>
         {values.map((value, index) => {
           const show = composition ? index < 5 || value > 0 : index === 0 || index === 4 || (index === 1 && value > 0);
@@ -92,8 +92,17 @@ export function useTokenDays() {
           );
         })}
       </ActivityTooltip>
-    );
-    return { date, total, values, label, tooltip };
+    ) : !composition ? (
+      <TooltipContent className="select-none px-2.5 py-2 text-xs">
+        <div className="flex items-baseline justify-between gap-4 tabular-nums">
+          <span className="font-medium">{date}</span>
+          <span className="text-muted-foreground">
+            {t("settings.usage.tokensCount", { defaultValue: "{{tokens}} tokens", tokens: exact(0) })}
+          </span>
+        </div>
+      </TooltipContent>
+    ) : null;
+    return { date, total, values, label, tooltip, interactive };
   }
   return { t, series, title, column };
 }

@@ -1103,7 +1103,9 @@
       "tokensUnit": "Token",
       "ttftSpoken": "首字延遲 {{seconds}}秒",
       "cacheHitSpoken": "快取命中 {{percent}}",
-      "modelDayLabel": "{{date}}：{{tokens}} 個 Token"
+      "modelDayLabel": "{{date}}：{{tokens}} 個 Token",
+      "lastWeeks": "近 {{count}} 週",
+      "avgLineLabel": "均值"
     },
     "providers": {
       "manageProviders": "管理提供商",
@@ -2193,7 +2195,16 @@
         "cacheHitRate": "快取命中率",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "生成耗時",
-        "resetZoom": "重設縮放"
+        "resetZoom": "重設縮放",
+        "pauseHistory": "暫停上下文演變",
+        "resumeHistory": "繼續上下文演變",
+        "previousStep": "上一步",
+        "nextStep": "下一步",
+        "replayProgress": "重播進度",
+        "exitReplay": "結束重播",
+        "legendLabel": "上下文關係圖圖例",
+        "legendLoadedEdge": "已讀引用",
+        "legendPendingEdge": "待讀引用"
       },
       "queued": {
         "label": "等待傳送",

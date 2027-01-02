@@ -431,6 +431,29 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     <canvas ref={canvas} aria-hidden="true" className="absolute inset-0 size-full" />
     {controls}
     {graph.nodes.length > 0 && (
+      <ul
+        aria-label={t("thread.composer.context.legendLabel", { defaultValue: "Context graph legend" })}
+        className="pointer-events-none absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-8.5rem)] [@media(pointer:coarse)]:max-w-[calc(100%-10.25rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-background/90 px-2.5 py-1 text-[11px] leading-4 text-muted-foreground shadow-sm ring-1 ring-border/50"
+      >
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-muted-foreground" />
+          <span>{t("thread.composer.context.loaded")}</span>
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2 shrink-0 rounded-full border-[1.5px] border-muted-foreground bg-background" />
+          <span>{t("thread.composer.context.unloaded")}</span>
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="w-3 shrink-0 border-t-[1.5px] border-orange-500" />
+          <span>{t("thread.composer.context.legendLoadedEdge", { defaultValue: "Loaded link" })}</span>
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="w-3 shrink-0 border-t-[1.5px] border-dashed border-orange-500" />
+          <span>{t("thread.composer.context.legendPendingEdge", { defaultValue: "Unloaded link" })}</span>
+        </li>
+      </ul>
+    )}
+    {graph.nodes.length > 0 && (
       <div className="absolute bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full bg-background/90 p-0.5 shadow-sm ring-1 ring-border/50">
         <button ref={zoomInButton} type="button" className={zoomControl} onClick={() => zoom(1.5)} aria-label={t("lightbox.zoomIn")}>
           <Plus size={14} aria-hidden />

@@ -1103,7 +1103,9 @@
       "tokensUnit": "token",
       "ttftSpoken": "{{seconds}} giây tới token đầu tiên",
       "cacheHitSpoken": "{{percent}} trúng bộ nhớ đệm",
-      "modelDayLabel": "{{date}}: {{tokens}} token"
+      "modelDayLabel": "{{date}}: {{tokens}} token",
+      "lastWeeks": "{{count}} tuần qua",
+      "avgLineLabel": "TB"
     },
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",
@@ -2193,7 +2195,16 @@
         "cacheHitRate": "Tỷ lệ trúng bộ nhớ đệm",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Thời gian tạo",
-        "resetZoom": "Đặt lại thu phóng"
+        "resetZoom": "Đặt lại thu phóng",
+        "pauseHistory": "Tạm dừng lịch sử ngữ cảnh",
+        "resumeHistory": "Tiếp tục lịch sử ngữ cảnh",
+        "previousStep": "Bước trước",
+        "nextStep": "Bước tiếp theo",
+        "replayProgress": "Tiến trình phát lại",
+        "exitReplay": "Thoát phát lại",
+        "legendLabel": "Chú giải biểu đồ ngữ cảnh",
+        "legendLoadedEdge": "Liên kết đã tải",
+        "legendPendingEdge": "Liên kết chưa tải"
       },
       "queued": {
         "label": "Đang chờ gửi",

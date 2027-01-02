@@ -1103,7 +1103,9 @@
       "tokensUnit": "トークン",
       "ttftSpoken": "初回トークンまで {{seconds}}秒",
       "cacheHitSpoken": "キャッシュヒット {{percent}}",
-      "modelDayLabel": "{{date}}: {{tokens}} トークン"
+      "modelDayLabel": "{{date}}: {{tokens}} トークン",
+      "lastWeeks": "過去 {{count}} 週間",
+      "avgLineLabel": "平均"
     },
     "providers": {
       "manageProviders": "プロバイダーを管理",
@@ -2193,7 +2195,16 @@
         "cacheHitRate": "キャッシュヒット率",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "生成時間",
-        "resetZoom": "ズームをリセット"
+        "resetZoom": "ズームをリセット",
+        "pauseHistory": "コンテキスト再生を一時停止",
+        "resumeHistory": "コンテキスト再生を再開",
+        "previousStep": "前のステップ",
+        "nextStep": "次のステップ",
+        "replayProgress": "再生の進行状況",
+        "exitReplay": "再生を終了",
+        "legendLabel": "コンテキストグラフの凡例",
+        "legendLoadedEdge": "読み込み済み参照",
+        "legendPendingEdge": "未読み込み参照"
       },
       "queued": {
         "label": "送信待ち",

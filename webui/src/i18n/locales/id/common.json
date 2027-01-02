@@ -1103,7 +1103,9 @@
       "tokensUnit": "token",
       "ttftSpoken": "{{seconds}} detik ke token pertama",
       "cacheHitSpoken": "{{percent}} kecocokan cache",
-      "modelDayLabel": "{{date}}: {{tokens}} token"
+      "modelDayLabel": "{{date}}: {{tokens}} token",
+      "lastWeeks": "{{count}} minggu terakhir",
+      "avgLineLabel": "Rata-rata"
     },
     "providers": {
       "manageProviders": "Kelola penyedia",
@@ -2193,7 +2195,16 @@
         "cacheHitRate": "Rasio cache hit",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Waktu pembuatan",
-        "resetZoom": "Atur ulang zoom"
+        "resetZoom": "Atur ulang zoom",
+        "pauseHistory": "Jeda riwayat konteks",
+        "resumeHistory": "Lanjutkan riwayat konteks",
+        "previousStep": "Langkah sebelumnya",
+        "nextStep": "Langkah berikutnya",
+        "replayProgress": "Kemajuan pemutaran",
+        "exitReplay": "Keluar dari pemutaran",
+        "legendLabel": "Legenda grafik konteks",
+        "legendLoadedEdge": "Tautan dimuat",
+        "legendPendingEdge": "Tautan belum dimuat"
       },
       "queued": {
         "label": "Menunggu dikirim",

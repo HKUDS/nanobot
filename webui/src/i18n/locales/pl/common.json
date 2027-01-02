@@ -1312,7 +1312,9 @@
       "tokensUnit": "tokenów",
       "ttftSpoken": "Czas do pierwszego tokenu: {{seconds}} s",
       "cacheHitSpoken": "Odsetek trafień w pamięci podręcznej: {{percent}}",
-      "modelDayLabel": "{{date}}, liczba tokenów: {{tokens}}"
+      "modelDayLabel": "{{date}}, liczba tokenów: {{tokens}}",
+      "lastWeeks": "Ostatnie {{count}} tygodni",
+      "avgLineLabel": "Śr."
     },
     "providers": {
       "manageProviders": "Zarządzaj dostawcami",
@@ -2195,7 +2197,16 @@
         "cacheHitRate": "Odsetek trafień w pamięci podręcznej",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "Czas generowania",
-        "resetZoom": "Przywróć domyślne powiększenie"
+        "resetZoom": "Przywróć domyślne powiększenie",
+        "pauseHistory": "Wstrzymaj historię kontekstu",
+        "resumeHistory": "Wznów historię kontekstu",
+        "previousStep": "Poprzedni krok",
+        "nextStep": "Następny krok",
+        "replayProgress": "Postęp odtwarzania",
+        "exitReplay": "Zakończ odtwarzanie",
+        "legendLabel": "Legenda grafu kontekstu",
+        "legendLoadedEdge": "Załadowane powiązanie",
+        "legendPendingEdge": "Niezaładowane powiązanie"
       },
       "queued": {
         "label": "Oczekuje na wysłanie",

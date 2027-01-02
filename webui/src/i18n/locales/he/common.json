@@ -1312,7 +1312,9 @@
       "tokensUnit": "אסימונים",
       "ttftSpoken": "{{seconds}} שניות לאסימון ראשון",
       "cacheHitSpoken": "{{percent}} פגיעה במטמון",
-      "modelDayLabel": "{{date}}: {{tokens}} אסימונים"
+      "modelDayLabel": "{{date}}: {{tokens}} אסימונים",
+      "lastWeeks": "{{count}} השבועות האחרונים",
+      "avgLineLabel": "ממוצע"
     },
     "providers": {
       "manageProviders": "ניהול ספקים",
@@ -2194,7 +2196,16 @@
         "cacheHitRate": "שיעור הקריאות שנענו מהמטמון",
         "tokenUsage": "{{used}} / {{limit}}",
         "duration": "זמן יצירת התשובה",
-        "resetZoom": "איפוס זום"
+        "resetZoom": "איפוס זום",
+        "pauseHistory": "השהיית היסטוריית ההקשר",
+        "resumeHistory": "המשך היסטוריית ההקשר",
+        "previousStep": "שלב קודם",
+        "nextStep": "שלב הבא",
+        "replayProgress": "התקדמות הניגון",
+        "exitReplay": "יציאה מניגון",
+        "legendLabel": "מקרא גרף ההקשר",
+        "legendLoadedEdge": "קישור טעון",
+        "legendPendingEdge": "קישור שלא נטען"
       },
       "queued": {
         "label": "ממתינה לשליחה",
