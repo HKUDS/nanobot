@@ -156,7 +156,7 @@ function ChannelSetupSurface({
   const manualFields = setup.manualFields ?? [];
   const editable = mode === "credentials" ? fields : mode === "connect" ? manualFields : [];
   const draft = useChannelDraft(feature.name, editable, feature.config_values, onBeforeCloseChange, saveDraft);
-  const { values, touched, edits } = draft;
+  const { ordinary, fieldValues: values, touched, edits, pendingSecrets, savingSecret } = draft;
   const configuredFields = new Set(feature.configured_fields);
   const required = requiredFields(setup);
   const primaryFields = fields.filter((field) => required(field) || field.primaryWhen?.(values));
@@ -183,8 +183,12 @@ function ChannelSetupSurface({
 
   function changeField(key: string, value: string) {
     delete presetValues.current[key];
-    draft.change({ [key]: value });
+    draft.changeField(key, value);
     setSecretCleared(key, false);
+    clearFieldError(key);
+  }
+
+  function clearFieldError(key: string) {
     setFieldErrors(current => {
       if (!(key in current)) return current;
       const next = { ...current };
@@ -195,8 +199,9 @@ function ChannelSetupSurface({
 
   function applyPreset(preset: ChannelProviderPreset) {
     edits.complete();
-    const defaults = defaultChannelFieldValues(editable);
+    const defaults = defaultChannelFieldValues(ordinary);
     const patch = Object.fromEntries(Object.entries(preset.values).filter(([key]) => {
+      if (!Object.hasOwn(defaults, key)) return false;
       const current = values[key]?.trim();
       return !current || current === defaults[key]?.trim() || current === presetValues.current[key]?.trim();
     }));
@@ -209,8 +214,7 @@ function ChannelSetupSurface({
   async function saveDraft(): Promise<boolean> {
     if (writing.current || action) return false;
     if (!draft.dirty) return true;
-    // Removing a saved credential always requires an explicit action.
-    const patch = channelValuesForSubmit(editable, values, touched);
+    const patch = channelValuesForSubmit(ordinary, draft.values, touched);
     if (!Object.keys(patch).length) return true;
     setAutoSaving(true);
     setAutoSaveState("idle");
@@ -243,9 +247,24 @@ function ChannelSetupSurface({
     focusFirstChannelFieldError(errors);
   }
 
+  async function saveSecret(key: string) {
+    if (action) return;
+    clearFieldError(key);
+    try {
+      await draft.saveSecret(key, async patch => {
+        const { nanobot_features } = await configureChannel(client, feature.name, patch);
+        if (nanobot_features) onFeaturesUpdate(nanobot_features);
+        setAutoSaveState("saved");
+      });
+    } catch (error) {
+      setFieldErrors(current => ({ ...current, [key]: (error as Error).message }));
+    }
+  }
+
   async function run(next: Action) {
-    if (action || writing.current || (next === "clear" && !clearedSecrets.size)) return;
+    if (action || savingSecret || writing.current || (next === "clear" && !clearedSecrets.size)) return;
     if (next === "enable") {
+      if (pendingSecrets || clearedSecrets.size) return;
       const errors = channelRequirementErrors(editable, setup.requirements ?? [], values,
         configuredFields, clearedSecrets, requiredMessage);
       if (Object.keys(errors).length) return showErrors(errors);
@@ -263,7 +282,8 @@ function ChannelSetupSurface({
       }
       const patch = next === "clear"
         ? Object.fromEntries([...clearedSecrets].map((key) => [key, null]))
-        : channelValuesForSubmit(editable, values, touched, clearedSecrets);
+        : next === "check" ? channelValuesForSubmit(editable, values, touched, clearedSecrets)
+        : channelValuesForSubmit(ordinary, draft.values, touched);
       if (next !== "clear") {
         const result = await validateChannel(client, feature.name, patch);
         setValidation(result);
@@ -307,8 +327,9 @@ function ChannelSetupSurface({
     savedSecretFields={editable.filter((field) => field.secret && configuredFields.has(field.key))}
     availablePresets={feature.configured ? [] : setup.presets ?? []} configuredFields={configuredFields}
     fieldValues={values} visibleSecrets={draft.visibleSecrets} clearedSecrets={clearedSecrets} fieldErrors={fieldErrors}
-    actionPending={!!action} enabled={action === "enable" || (action !== "disable" && feature.enabled)}
-    autoSaving={autoSaving} autoSaveState={autoSaveState} notice={notice}
+    actionPending={!!action || !!savingSecret} enabled={action === "enable" || (action !== "disable" && feature.enabled)}
+    savingSecret={savingSecret} onSaveSecret={saveSecret} pendingSecrets={pendingSecrets}
+    autoSaving={autoSaving} autoSaveState={pendingSecrets ? "idle" : autoSaveState} notice={notice}
     advancedOpen={advancedOpen} advancedPanelId={advancedPanelId}
     validation={validation} validating={action === "check" || action === "enable"}
     onAdvancedOpenChange={async (open) => {
@@ -326,7 +347,7 @@ function ChannelSetupSurface({
         onOpenAdvanced={() => setAdvancedOpen(true)}
         onFeaturesUpdate={onFeaturesUpdate} />
     </Suspense> : undefined}
-  /></div>;
+  />{draft.confirmation}</div>;
 }
 
 function ChannelPluginLoading({ compact = false }: { compact?: boolean }) {

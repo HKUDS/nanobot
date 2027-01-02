@@ -1965,7 +1965,15 @@ describe("Model preset image input", () => {
     fireEvent.click(primaryInfoBtn);
     expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "true");
 
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const rename = screen.getByRole("textbox", { name: "Preset name" });
+    await user.click(rename);
+    fireEvent.change(rename, { target: { value: "discarded-rename" } });
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await togglePresetEditor("primary");
     const nameInput = screen.getByRole("textbox", { name: "Preset name" });
+    expect(nameInput).toHaveValue("primary");
     fireEvent.change(nameInput, { target: { value: "" } });
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a preset name.");

@@ -325,7 +325,8 @@ export function ModelsSettings(props: ModelProps) {
   const discardButton = (nested: boolean) => (
     <Button type="button" size="sm" variant={nested ? "secondary" : "ghost"}
       className={cn("rounded-full", !nested && "text-muted-foreground")}
-      disabled={nested ? saving : busy} onClick={() => discard(nested)}>
+      disabled={nested ? saving : busy} data-discard-preset
+      onMouseDown={event => event.preventDefault()} onClick={() => discard(nested)}>
       {t("settings.actions.discardChanges")}
     </Button>
   );
@@ -717,7 +718,10 @@ export function ModelsSettings(props: ModelProps) {
       </section>
       <Dialog open={editorOpen && (creating || !!selectedPreset)} onOpenChange={open => changeDialog(open)}>
         <DialogContent aria-describedby={undefined}
-          onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}
+          onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture}
+          onBlurCapture={event => {
+            if (!event.relatedTarget?.closest?.("[data-discard-preset]")) edits.onBlurCapture(event);
+          }}
           onEscapeKeyDown={event => { if (creating) createGuard.guardEvent(event); }}
           onPointerDownOutside={event => { if (creating) createGuard.guardEvent(event); }}
           className="relative max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none gap-0 overflow-y-auto p-0"

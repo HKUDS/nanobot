@@ -95,6 +95,13 @@ function ChannelFormPreview({ name, mode, locale, t }: {
       notice={notice ? "key" in notice ? t(notice.key) : notice.message : null}
       onAdvancedOpenChange={setAdvancedOpen}
       onChangeField={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors({}); setSaved(false); }}
+      pendingSecrets={fields.some(field => field.secret && values[field.key]?.trim())}
+      onSaveSecret={(key) => {
+        setConfiguredFields(current => new Set(current).add(key));
+        setValues(current => ({ ...current, [key]: "" }));
+        setVisibleSecrets(current => ({ ...current, [key]: false }));
+        setSaved(true);
+      }}
       onToggleSecret={(key) => setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }))}
       onClearSecret={(key, clear) => setClearedSecrets((current) => {
         const next = new Set(current); if (clear) next.add(key); else next.delete(key); return next;

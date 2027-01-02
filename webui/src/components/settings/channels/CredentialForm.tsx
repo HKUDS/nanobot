@@ -3,6 +3,7 @@ import { LayoutGroup } from "motion/react";
 import { Eye, EyeOff } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { AnimatedPresencePanel, BlurMorph, SegmentedHighlight } from "@/components/ui/motion-primitives";
@@ -61,6 +62,8 @@ export type CredentialFormProps = {
   onChange: (key: string, value: string) => void;
   onFieldBlur?: (key: string) => void;
   onToggleSecret: (key: string) => void;
+  onSaveSecret?: (key: string) => void;
+  savingSecret?: string;
   errors?: Values;
   clearedSecrets?: Set<string>;
   compact?: boolean;
@@ -68,7 +71,7 @@ export type CredentialFormProps = {
 };
 
 export function CredentialForm({
-  fields, values, configuredFields, visibleSecrets, onChange, onFieldBlur, onToggleSecret,
+  fields, values, configuredFields, visibleSecrets, onChange, onFieldBlur, onToggleSecret, onSaveSecret, savingSecret,
   errors, clearedSecrets, compact = false, disabled = false,
 }: CredentialFormProps) {
   const { t } = useTranslation();
@@ -167,7 +170,7 @@ export function CredentialForm({
     } else {
       const value = values[key] ?? "";
       const input = {
-        id, ...aria, "aria-label": label, value, disabled, onBlur,
+        id, ...aria, "aria-label": label, value, disabled: disabled && savingSecret !== key, onBlur,
         onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(event.target.value),
       };
       const invalid = error && "border-destructive focus-visible:ring-destructive/30";
@@ -209,7 +212,22 @@ export function CredentialForm({
         {radios ? <span id={`${id}-label`} className="flex items-center sm:min-h-10">{header}</span> : (
           <label htmlFor={id} className={select ? "min-w-0" : "flex min-w-0 items-center [overflow-wrap:anywhere] sm:min-h-9 sm:self-start"}>{header}</label>
         )}
-        <div className="min-w-0">{control}{messages}</div>
+        <div className="min-w-0">
+          {control}
+          {field.secret && onSaveSecret && values[key]?.trim() && (
+            <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" size="sm" variant="ghost" aria-description={label} disabled={disabled}
+                onClick={() => change("")} className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground">
+                {t("settings.actions.discard")}
+              </Button>
+              <Button type="button" size="sm" variant="secondary" aria-description={label} disabled={disabled}
+                onClick={() => onSaveSecret(key)} className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
+                {t(savingSecret === key ? "settings.actions.saving" : "settings.actions.save")}
+              </Button>
+            </div>
+          )}
+          {messages}
+        </div>
       </div>
     );
     return radios ? (

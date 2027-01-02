@@ -80,7 +80,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
     setFallbackToast(null);
     try {
       const result = saving
-        ? await props.onSaveInstance(instance, channelValuesForSave(fields, draft.values))
+        ? await props.onSaveInstance(instance, channelValuesForSave(draft.ordinary, draft.values))
         : await props.onToggleInstance(instance, checked);
       if (saving) draft.acknowledge();
       if (result?.applyIssue) reportToast("error", result.applyIssue);
@@ -99,21 +99,36 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
   }
 
   async function toggleAdvanced(id: string) {
-    if (editor?.id !== id && draft.dirty && !await draft.edits.commit()) return;
+    if (editor?.id !== id && (draft.dirty || draft.pendingSecrets || draft.savingSecret) && !await draft.beforeClose()) return;
     setEditor({ id, expanded: editor?.id !== id || !editor.expanded });
+  }
+
+  async function saveSecret(key: string) {
+    if (!selected || pending) return;
+    try {
+      await draft.saveSecret(key, async patch => {
+        const result = await props.onSaveInstance(selected, patch);
+        if (result?.applyIssue) reportToast("error", result.applyIssue);
+        else reportToast("success", t("settings.channels.savedSettings"));
+      });
+    } catch (err) {
+      reportToast("error", (err as Error).message);
+    }
   }
 
   const form = selected && (
     <form noValidate onSubmit={event => {
       event.preventDefault();
+      if (draft.pendingSecrets || draft.savingSecret) return;
       if (draft.dirty) void draft.edits.commit();
       else void saveSelected();
     }}>
-      <CredentialForm compact fields={fields} values={draft.values}
+      <CredentialForm compact fields={fields} values={draft.fieldValues}
         configuredFields={new Set(selected.configured_fields)} visibleSecrets={draft.visibleSecrets}
-        onChange={(key, value) => draft.change({ [key]: value })} onToggleSecret={draft.toggleSecret} />
+        onChange={draft.changeField} onToggleSecret={draft.toggleSecret} disabled={!!pending || !!draft.savingSecret}
+        onSaveSecret={saveSecret} savingSecret={draft.savingSecret} />
       <div className="mt-3 flex justify-end">
-        <Button type="submit" size="sm" variant="secondary" disabled={!!pending}
+        <Button type="submit" size="sm" variant="secondary" disabled={!!pending || draft.pendingSecrets || !!draft.savingSecret}
           className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
           {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
           {t("settings.channels.saveSettings")}
@@ -162,7 +177,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
                   {fields.length > 0 && <ChannelAdvancedButton open={expanded} panelId={panelId}
                     onClick={() => void toggleAdvanced(id)} />}
                   {toggling && <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />}
-                  <ToggleButton checked={checked} disabled={!!pending || (!instance.enabled && !instance.configured)}
+                  <ToggleButton checked={checked} disabled={!!pending || !!draft.savingSecret || (!instance.enabled && (!instance.configured || (selected?.id === id && draft.pendingSecrets)))}
                     ariaLabel={customization.toggleAriaLabel?.(instance) ?? t("settings.channels.toggleInstance", { name })}
                     label={t(checked ? "settings.values.on" : "settings.values.off")}
                     onChange={next => void apply(instance, next)} />
@@ -194,6 +209,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
         })}
       </div>
       {customization.footer}
+      {draft.confirmation}
     </aside>
   );
 }
