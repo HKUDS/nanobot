@@ -1,4 +1,4 @@
-import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useId, type Dispatch, type SetStateAction } from "react";
 import { LayoutGroup, m } from "motion/react";
 import { Check, Monitor, Moon, Sun } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,6 @@ import { SettingsGroup, SettingsRow, SettingsSectionTitle, type ValueField } fro
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { BackgroundSettings } from "./BackgroundSettings";
 import { useBackground } from "@/providers/BackgroundProvider";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -23,25 +22,11 @@ function ProcessRow<T extends string>({ targetId, title, value, options, onChang
   options: { value: T; label: string; help: string }[];
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const selected = options.find(option => option.value === value) ?? options[0];
   const hint = (
-    <TooltipProvider>
-      <Tooltip open={open} onOpenChange={setOpen}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={(event) => { event.preventDefault(); setOpen(true); }}
-            className="touch-target-48 inline-flex max-w-full cursor-help items-center justify-center rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {title}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-[min(22rem,calc(100vw-2rem))] select-none whitespace-normal text-pretty leading-5">
-          <BlurMorph contentKey={value} inline>{t(`settings.appearance.${selected.help}`)}</BlurMorph>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <SettingsHint description={<BlurMorph contentKey={value} inline>{t(`settings.appearance.${selected.help}`)}</BlurMorph>}>
+      {title}
+    </SettingsHint>
   );
   return (
     <SettingsRow targetId={targetId} title={hint}>

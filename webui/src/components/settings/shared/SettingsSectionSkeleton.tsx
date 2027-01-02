@@ -46,8 +46,9 @@ function Field({ control }: { control: Control }) {
 
 function Row({ control, hint }: { control: Control; hint?: boolean }) {
   return <div data-settings-skeleton-row className="settings-row">
-    {control === "langfuse" ? <div><span className="touch-target-48 inline-flex items-center text-control-label">
+    {control === "langfuse" ? <div className="text-control-label"><span className="touch-target-48 inline-flex max-w-full items-center gap-1">
       <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
+      <span className={cn(block, "h-3.5 w-3.5 shrink-0 rounded-full opacity-60")} />
     </span></div> : bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"))}
     <div className="settings-control"><Field control={control} /></div>
   </div>;

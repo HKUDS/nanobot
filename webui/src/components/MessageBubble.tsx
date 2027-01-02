@@ -105,7 +105,10 @@ export function MessageBlockMenuActions({
   );
   return (
     <div className={sheet ? "flex w-full flex-col gap-1" : "flex min-w-0 flex-col items-start"}>
-      <div className={sheet ? "flex flex-col items-stretch gap-1" : "flex max-w-full items-center"}>
+      <div
+        data-message-side-controls={!sheet || undefined}
+        className={sheet ? "flex flex-col items-stretch gap-1" : "message-side-controls flex max-w-full items-center"}
+      >
         {!sheet && hasText && <MessageCopyButton message={message} className="shrink-0" />}
         {!sheet && !isTurnStreaming && sources}
         {onEdit && (
@@ -138,6 +141,27 @@ export function MessageBlockMenuActions({
       {sheet && sources}
       {!isTurnStreaming && <MessageMetadata message={message} sheet={sheet} />}
     </div>
+  );
+}
+
+export function MessageInlineTime({ message, className }: { message: UIMessage; className?: string }) {
+  const { role, completedAt, createdAt } = message;
+  const completed = role === "assistant" && completedAt !== undefined && Number.isFinite(completedAt);
+  const timestamp = completed ? completedAt : createdAt;
+  const label = Number.isFinite(timestamp) ? formatMessageHoverTime(timestamp) : "";
+  if (!label) return null;
+  return (
+    <time
+      data-message-timestamp
+      data-message-mobile-time
+      data-message-hover-time
+      data-message-created-at={role === "user" || undefined}
+      data-assistant-completed-at={completed || undefined}
+      dateTime={new Date(timestamp).toISOString()}
+      className={cn("select-none text-ui-label leading-4 tabular-nums text-muted-foreground/75", className)}
+    >
+      {label}
+    </time>
   );
 }
 

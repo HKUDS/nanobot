@@ -1,7 +1,7 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal } from "@/icons";
 import { useTranslation } from "react-i18next";
-import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/components/MessageBubble";
+import { MessageBlockMenuActions, MessageBubble, MessageCopyButton, MessageInlineTime } from "@/components/MessageBubble";
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
@@ -536,12 +536,14 @@ function MessageBlockMenu({
     sheet={mobileActions}
   />;
   if (mobileActions) {
-    return <div data-message-mobile-actions className={cn("mt-1 flex items-center", message.role === "user" ? "me-2 justify-end" : "-ms-2")}>
-      <MessageCopyButton message={message} className="h-11 w-8 [&_svg]:h-4 [&_svg]:w-4" />
+    const rightAligned = message.role === "user" && !message.sessionMessage;
+    return <div data-message-mobile-actions className={cn("mt-1 flex items-center", rightAligned ? "me-0.5 justify-end" : "-ms-2.5")}>
+      {rightAligned && !isTurnStreaming && <MessageInlineTime message={message} className="me-1" />}
+      <MessageCopyButton message={message} className="h-11 w-11 [&_svg]:h-4 [&_svg]:w-4" />
       {!isTurnStreaming && <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
           <button type="button" data-message-block-menu-trigger aria-label={label}
-            className="inline-flex h-11 w-8 items-center justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="inline-flex h-11 w-11 items-center justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <MoreHorizontal className="h-4 w-4" aria-hidden />
           </button>
         </DialogTrigger>
@@ -558,10 +560,11 @@ function MessageBlockMenu({
           {actions}
         </DialogContent>
       </Dialog>}
+      {!rightAligned && !isTurnStreaming && <MessageInlineTime message={message} className="ms-1" />}
     </div>;
   }
   return <div data-message-side-actions className="message-side-actions" data-side={message.role === "user" && !message.sessionMessage ? "right" : "left"}>
-    {actions}
+    <div className="message-side-actions-sticky">{actions}</div>
   </div>;
 }
 

@@ -45,7 +45,9 @@ import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
 import { compactModalFooter } from "@/components/ui/layer-parts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { useAutomationDeletion } from "@/components/AutomationDeletion";
 import { LocalToastViewport, ToastProvider } from "@/components/ui/toast";
 import { SystemSettingsScope, useSettingsError } from "./SystemSettingsFeedback";
@@ -359,10 +361,15 @@ function AutomationsSettingsInner({
           <BlurMorph contentKey={view} variant="block">
             {view === "tasks" && loadingLabel !== undefined ? (
               <SkeletonStatus label={loadingLabel} className="space-y-1 p-1">
-                {[0, 1, 2].map((index) => <div key={index} data-automation-task-skeleton className="px-3 py-3">
-                  <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
-                  <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
-                </div>)}
+                {[0, 1, 2].map((index) => (
+                  <div key={index} className="flex items-center gap-2 pe-3">
+                    <div data-automation-task-skeleton className="min-w-0 flex-1 px-3 py-3">
+                      <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
+                      <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
+                    </div>
+                    <ToggleButtonSkeleton />
+                  </div>
+                ))}
               </SkeletonStatus>
             ) : view === "tasks" ? (
               <section className="p-1" aria-label={tx("settings.automations.views.tasks", "Tasks")}>
@@ -371,16 +378,18 @@ function AutomationsSettingsInner({
                     {filtered.map((job) => {
                       const status = automationStatusKey(job);
                       const emphasizedStatus = status === "running" || status === "failed" || status === "paused";
+                      const jobLabel = job.name || job.id;
+                      const canToggle = job.enabled || Boolean(job.origin);
                       return (
-                        <li key={job.id}>
+                        <li key={job.id} className="flex items-center gap-2 rounded-control pe-3 transition-colors hover:bg-foreground/[0.045] motion-reduce:transition-none">
                           <button
                             type="button"
                             aria-haspopup="dialog"
                             onClick={(event) => inspectJob(job, event.currentTarget)}
-                            className={cn("flex w-full min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-control px-3 py-3 text-start transition-colors hover:bg-foreground/[0.045] motion-reduce:transition-none", formControlFocusClassName)}
+                            className={cn("flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-control px-3 py-3 text-start", formControlFocusClassName)}
                           >
                             <span className="min-w-0 flex-1 basis-48">
-                              <span className="block truncate text-[14px] font-medium text-foreground">{job.name || job.id}</span>
+                              <span className="block truncate text-[14px] font-medium text-foreground">{jobLabel}</span>
                               <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] leading-5 text-muted-foreground">
                                 <span>{formatAutomationSchedule(job, locale, tx)}</span>
                               </span>
@@ -393,6 +402,15 @@ function AutomationsSettingsInner({
                               </span>
                             ) : null}
                           </button>
+                          <ToggleButton
+                            checked={job.enabled}
+                            disabled={Boolean(actionKey) || !canToggle}
+                            label={jobLabel}
+                            onChange={(enabled) => {
+                              lastActionJobIdRef.current = null;
+                              void onAction(enabled ? "enable" : "disable", job);
+                            }}
+                          />
                         </li>
                       );
                     })}
@@ -817,6 +835,7 @@ export function AutomationEditDialog({
     );
   };
   const timezone = tx("settings.automations.fields.timezone", "Timezone");
+  const unitLabel = tx("settings.automations.fields.unit", "Unit");
   const scheduleLabel = tx("settings.automations.fields.scheduleType", "Schedule type");
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -879,21 +898,23 @@ export function AutomationEditDialog({
                   {field(draft.scheduleKind, draft.scheduleKind === "every" ? (
                     <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
                       {input("every", tx("settings.automations.fields.every", "Every"))}
-                      <label className="block space-y-1.5">
-                        <span className={labelClass}>{tx("settings.automations.fields.unit", "Unit")}</span>
-                        <select
+                      <div className="space-y-1.5">
+                        <label htmlFor={`${id}-unit`} className={labelClass}>{unitLabel}</label>
+                        <Select
                           value={draft.everyUnit}
-                          onChange={event => update({ everyUnit: event.target.value as AutomationEveryUnit })}
-                          className={cn(
-                            "glass-control h-10 w-full rounded-full border px-3 text-ui text-foreground transition-colors",
-                            formControlFocusClassName,
-                          )}
+                          disabled={saving}
+                          onValueChange={value => update({ everyUnit: value as AutomationEveryUnit })}
                         >
-                          {INTERVALS.map(({ value, label }) => (
-                            <option key={value} value={value}>{tx(`settings.automations.everyUnits.${value}`, label)}</option>
-                          ))}
-                        </select>
-                      </label>
+                          <SelectTrigger id={`${id}-unit`} aria-label={unitLabel} className="h-10 w-full rounded-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {INTERVALS.map(({ value, label }) => (
+                              <SelectItem key={value} value={value}>{tx(`settings.automations.everyUnits.${value}`, label)}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                   ) : draft.scheduleKind === "cron" ? (
                     <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">

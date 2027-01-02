@@ -284,6 +284,14 @@ describe("settings-overview", () => {
       expect(screen.getByTestId("overview-logo-openai").querySelector("img")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
       expect(screen.queryByRole("switch", { name: "Brand logos" })).not.toBeInTheDocument();
+      const activityHint = screen.getByRole("button", { name: "Activity details" });
+      expect(activityHint.querySelector('svg[data-icon="help"]')).toHaveAttribute("aria-hidden", "true");
+      fireEvent.pointerDown(activityHint, { pointerType: "touch" });
+      fireEvent.click(activityHint, { detail: 1 });
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Keep details collapsed by default.");
+      fireEvent.pointerDown(activityHint, { pointerType: "touch" });
+      fireEvent.click(activityHint, { detail: 1 });
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
       expect(screen.getByText("Edit preview")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Diff" }));
       await waitFor(() => {

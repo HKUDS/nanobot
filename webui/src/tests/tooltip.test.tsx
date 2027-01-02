@@ -511,6 +511,9 @@ describe("tooltip", () => {
     );
 
     const trigger = screen.getByRole("button", { name: "Setting label" });
+    const icon = trigger.querySelector('svg[data-icon="help"]');
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
     fireEvent.pointerDown(trigger, { pointerType: "touch" });
     fireEvent.click(trigger, { detail: 1 });
     expect(screen.getByRole("tooltip")).toHaveTextContent("Detailed explanation");

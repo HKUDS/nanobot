@@ -92,10 +92,14 @@ test("cross-session bubbles, triggered replies, and wrapped reply selection work
           const copy = row.getByRole("button", { name: "Copy", exact: true });
           if (width >= 768) {
             const side = row.locator("[data-message-side-actions]");
-            await expect(side).toHaveCSS("opacity", "0");
+            const controls = side.locator("[data-message-side-controls]");
+            const metadata = side.locator("[data-message-block-metadata]");
+            await expect(controls).toHaveCSS("opacity", "0");
+            await expect(metadata).toHaveCSS("opacity", "0.55");
             const before = await incoming.first().boundingBox();
             await incoming.first().hover();
-            await expect(side).toHaveCSS("opacity", "1");
+            await expect(controls).toHaveCSS("opacity", "1");
+            await expect(metadata).toHaveCSS("opacity", "1");
             expect(await incoming.first().boundingBox()).toEqual(before);
             const bounds = (await side.boundingBox())!;
             expect(bounds.x + bounds.width).toBeLessThanOrEqual(layout.left);
@@ -142,11 +146,15 @@ test("cross-session bubbles, triggered replies, and wrapped reply selection work
       const ordinary = replies.filter({ hasText: "Thanks, I will keep those details." });
       const triggered = replies.filter({ hasText: "The scheduled update is ready." });
       const side = pane.locator("[data-message-side-actions]").filter({ has: page.locator("[data-automation-trigger]") });
-      await expect(side).toHaveCSS("opacity", "0");
+      const sideControls = side.locator("[data-message-side-controls]");
+      const sideMetadata = side.locator("[data-message-block-metadata]");
+      await expect(sideControls).toHaveCSS("opacity", "0");
+      await expect(sideMetadata).toHaveCSS("opacity", "0.55");
       const left = (await ordinary.boundingBox())!.x;
       expect((await triggered.boundingBox())!.x).toBeCloseTo(left, 0);
       await triggered.hover();
-      await expect(side).toHaveCSS("opacity", "1");
+      await expect(sideControls).toHaveCSS("opacity", "1");
+      await expect(sideMetadata).toHaveCSS("opacity", "1");
       const buttons = side.getByRole("button");
       await expect(buttons).toHaveCount(3);
       await expect(buttons.nth(0)).toHaveAccessibleName("Copy");

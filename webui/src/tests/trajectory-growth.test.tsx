@@ -960,6 +960,26 @@ describe("thinking-reasoning-shell", () => {
         cafSpy.mockRestore();
       }
     });
+
+    it("keeps the disclosure chevron visible in compact mobile preview mode", () => {
+      render(
+        <ThinkingReasoningShell
+          active
+          expanded={false}
+          compactPreview
+          label="Reading"
+          preview={<span>brief.md</span>}
+          onToggle={vi.fn()}
+        >
+          <p>Step detail</p>
+        </ThinkingReasoningShell>,
+      );
+      const toggle = screen.getByRole("button", { name: "Reading" });
+      const chevron = toggle.querySelector('svg[data-icon="chevron-right"]');
+      expect(chevron).toBeInTheDocument();
+      expect(chevron).toHaveAttribute("aria-hidden", "true");
+      expect(chevron).toHaveClass("ms-auto");
+    });
   });
 });
 

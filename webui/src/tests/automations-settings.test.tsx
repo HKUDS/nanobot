@@ -1069,4 +1069,47 @@ describe("Automation task list and detail sheet", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
+
+  it("exposes inline task enable/disable switches with matching skeleton switches and uses the shared Select for interval units", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const loadingView = render(<Harness payload={null} loading />);
+    await user.click(screen.getByRole("button", { name: /^Tasks$/ }));
+    expect(document.querySelectorAll("[data-automation-task-skeleton]")).toHaveLength(3);
+    expect(document.querySelectorAll("[data-skeleton-switch]")).toHaveLength(3);
+    loadingView.unmount();
+
+    const pausedLinked: SessionAutomationJob = { ...task, id: "paused-linked", name: "Paused linked", enabled: false };
+    const pausedOrphan: SessionAutomationJob = { ...task, id: "paused-orphan", name: "Paused orphan", enabled: false, origin: null };
+    const onAction = vi.fn();
+    render(<Harness payload={{ jobs: [task, pausedLinked, pausedOrphan] }} onAction={onAction} />);
+    await user.click(screen.getByRole("button", { name: /^Tasks$/ }));
+
+    const activeSwitch = screen.getByRole("switch", { name: "PR watch" });
+    const pausedSwitch = screen.getByRole("switch", { name: "Paused linked" });
+    const orphanSwitch = screen.getByRole("switch", { name: "Paused orphan" });
+    expect(activeSwitch).toHaveAttribute("aria-checked", "true");
+    expect(pausedSwitch).toHaveAttribute("aria-checked", "false");
+    expect(orphanSwitch).toBeDisabled();
+
+    await user.click(activeSwitch);
+    expect(onAction).toHaveBeenCalledWith("disable", task);
+    await user.click(pausedSwitch);
+    expect(onAction).toHaveBeenCalledWith("enable", pausedLinked);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    resetAutomationsView();
+
+    const onSave = vi.fn();
+    render(<AutomationEditDialog job={task} saving={false} onOpenChange={() => {}} onSave={onSave} />);
+    const dialog = screen.getByRole("dialog", { name: "Edit task" });
+    const unitTrigger = within(dialog).getByRole("combobox", { name: "Unit" });
+    expect(unitTrigger.tagName).toBe("BUTTON");
+    expect(unitTrigger).toHaveTextContent("Minutes");
+    await user.click(unitTrigger);
+    await user.click(screen.getByRole("option", { name: "Hours" }));
+    expect(unitTrigger).toHaveTextContent("Hours");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledWith(task, expect.objectContaining({
+      schedule: { kind: "every", every_ms: 30 * 3_600_000 },
+    }));
+  });
 });
