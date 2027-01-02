@@ -211,6 +211,7 @@ def agent(
 def _run_classic(runtime_config: "Config", *, message: str | None, session_id: str | None,
                  markdown: bool, logs: bool) -> None:
     from nanobot.agent.hooks import create_file_edit_activity_hook
+    from nanobot.agent.tools.cron import CRON_UNDELIVERABLE_WARNING
     from nanobot.agent.tools.image_generation import register_image_generation_tool
     from nanobot.agent.tools.mcp import MCPProvider
     from nanobot.agent.tools.registry import ToolRegistry
@@ -308,6 +309,10 @@ def _run_classic(runtime_config: "Config", *, message: str | None, session_id: s
             **_kwargs: Any,
         ) -> None:
             ch = runtime_config.channels
+
+            if cli_terminal._has_cron_delivery_warning(tool_events):
+                cli_terminal._print_cli_progress_line(CRON_UNDELIVERABLE_WARNING, renderer)
+                return
 
             if _kwargs.get("reasoning_end"):
                 if not ch.show_reasoning:

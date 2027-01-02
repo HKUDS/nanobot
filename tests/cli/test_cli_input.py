@@ -10,6 +10,7 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.formatted_text import HTML
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
+from nanobot.agent.tools.cron import CRON_UNDELIVERABLE_WARNING
 from nanobot.bus.outbound_events import ProgressEvent, RetryWaitEvent
 from nanobot.cli import stream as stream_mod
 from nanobot.cli import terminal
@@ -568,3 +569,15 @@ async def test_interactive_structured_tool_hint_uses_cli_length_and_switch(enabl
         print_progress.assert_awaited_once_with('search "abcdefghijklmnopqrs…"', None)
     else:
         print_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("warned", [True, False])
+async def test_cron_delivery_warning_ignores_progress_switches(warned):
+    result = f"Created job 'x' (id: 1)\n{CRON_UNDELIVERABLE_WARNING}" if warned else "Created job 'x' (id: 1)"
+    tool_event = {"phase": "end", "name": "cron", "arguments": {"action": "add"}, "result": result}
+    msg = SimpleNamespace(content="", event=ProgressEvent(tool_events=[tool_event]), metadata={})
+    config = SimpleNamespace(send_tool_hints=False, send_progress=False, show_reasoning=False)
+    with patch("nanobot.cli.terminal._print_interactive_progress_line") as print_progress:
+        assert await terminal._maybe_print_interactive_progress(msg, config)
+    assert print_progress.await_args_list == ([call(CRON_UNDELIVERABLE_WARNING, None)] if warned else [])

@@ -20,6 +20,7 @@ from rich.markdown import Markdown
 from rich.text import Text
 
 from nanobot import __logo__
+from nanobot.agent.tools.cron import CRON_UNDELIVERABLE_WARNING
 from nanobot.bus.outbound_events import (
     ContextCompactionEvent,
     ProgressEvent,
@@ -33,6 +34,7 @@ __all__ = [
     "_ReasoningBuffer",
     "_flush_cli_reasoning",
     "_flush_pending_tty_input",
+    "_has_cron_delivery_warning",
     "_init_prompt_session",
     "_is_exit_command",
     "_maybe_print_interactive_progress",
@@ -292,6 +294,13 @@ async def _print_interactive_progress_line(
         await _print_interactive_line(text)
 
 
+def _has_cron_delivery_warning(tool_events: list[dict[str, Any]] | None) -> bool:
+    return any(
+        event.get("name") == "cron" and CRON_UNDELIVERABLE_WARNING in str(event.get("result"))
+        for event in tool_events or ()
+    )
+
+
 async def _maybe_print_interactive_progress(
     msg: Any,
     channels_config: Any,
@@ -318,6 +327,10 @@ async def _maybe_print_interactive_progress(
             reasoning_buffer.clear()
         else:
             _flush_cli_reasoning(reasoning_buffer, renderer)
+        return True
+
+    if _has_cron_delivery_warning(event.tool_events):
+        await _print_interactive_progress_line(CRON_UNDELIVERABLE_WARNING, renderer)
         return True
 
     is_tool_hint = event.tool_hint

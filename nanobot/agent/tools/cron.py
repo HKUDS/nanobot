@@ -61,6 +61,12 @@ _CRON_PARAMETERS = tool_parameters_schema(
 )
 
 
+CRON_UNDELIVERABLE_WARNING = (
+    "Warning: scheduled jobs created here still run, but their results can't be delivered to this terminal. "
+    "To get a reminder, create it in the WebUI or a chat channel."
+)
+
+
 @tool_parameters(_CRON_PARAMETERS)
 class CronTool(Tool):
     def __init__(
@@ -199,7 +205,8 @@ class CronTool(Tool):
             origin_chat_id=origin_chat_id,
             origin_metadata=origin_metadata,
         )
-        return f"Created job '{job.name}' (id: {job.id})"
+        created = f"Created job '{job.name}' (id: {job.id})"
+        return f"{created}\n{CRON_UNDELIVERABLE_WARNING}" if origin_channel == "cli" else created
 
     def _parse_schedule(
         self, every_seconds: int | None, cron_expr: str | None,

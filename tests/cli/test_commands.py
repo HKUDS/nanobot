@@ -18,6 +18,7 @@ import typer
 from typer.testing import CliRunner
 
 from nanobot.agent.memory import MemoryStore
+from nanobot.agent.tools.cron import CRON_UNDELIVERABLE_WARNING
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -1347,6 +1348,18 @@ def test_one_shot_agent_failure_notices_exceptions_and_tool_hints(tmp_path: Path
                 assert print_progress.call_args.args[0] == 'search "abcdefghijklmnopqrs…"'
             else:
                 print_progress.assert_not_called()
+
+    created = {"phase": "end", "name": "cron", "arguments": {"action": "add"}, "result": f"Created job\n{CRON_UNDELIVERABLE_WARNING}"}
+    with _mock_agent_runtime(tmp_path / "cron_warning") as rt:
+        rt["config"].channels.send_tool_hints = rt["config"].channels.send_progress = False
+
+        async def _create_job(*_args, on_progress, **_kwargs):
+            await on_progress("", tool_events=[created])
+            return OutboundMessage(channel="cli", chat_id="direct", content="Done")
+
+        rt["agent_loop"].process_direct.side_effect = _create_job
+        result = runner.invoke(app, ["agent", "-m", "remind me"])
+        assert " ".join(result.output.split()).count(CRON_UNDELIVERABLE_WARNING) == 1, result.output
 
 
 def test_one_shot_agent_assembles_goal_without_background_queue(monkeypatch, tmp_path: Path) -> None:
