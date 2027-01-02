@@ -2013,7 +2013,10 @@
     "groupNamed": "Group: {{title}}",
     "select": "Select",
     "deselect": "Deselect",
-    "batchCheckFailed": "Could not check linked automations."
+    "batchCheckFailed": "Could not check linked automations.",
+    "newTopicInProject": "New topic in {{project}}",
+    "viewAllTopics": "View all topics",
+    "startingInWorkspace": "Starting in {{workspace}}"
   },
   "connection": {
     "idle": "Idle",

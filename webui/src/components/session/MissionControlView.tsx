@@ -16,6 +16,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Plus,
   Trash2,
   Ungroup,
   X,
@@ -1019,13 +1020,51 @@ function TemporarySection({ temporarySessions, activeKey, onSelectSession, onClo
   );
 }
 
+function SelectedProjectBar({ model, project }: { model: Controller; project: Project }) {
+  const { t } = useTranslation();
+  const { props } = model;
+  const hasPath = Boolean(!project.isGeneral && project.path);
+  const label = hasPath
+    ? t("missionControl.newTopicInProject", { project: project.name })
+    : t("sidebar.newChat");
+  const startInProject = () => hasPath && project.path
+    ? props.onNewChatInProject(project.path, project.name)
+    : props.onNewChat();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pb-1 sm:flex-nowrap">
+      {hasPath && project.path ? (
+        <HoverHint content={project.path} side="top" align="start">
+          <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground/65">
+            {project.path}
+          </span>
+        </HoverHint>
+      ) : <span />}
+      <button
+        type="button"
+        data-testid="mission-control-new-in-project"
+        onClick={startInProject}
+        className="icon-action inline-flex h-7 max-w-full shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.055] px-2.5 text-[12px] font-medium text-foreground/85 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.1] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.08] dark:hover:bg-white/[0.13] sm:max-w-[60%]"
+      >
+        <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{label}</span>
+      </button>
+    </div>
+  );
+}
+
 function OpenTopics({ model }: { model: Controller }) {
   const { t } = useTranslation();
-  const { props, view, batch } = model;
+  const { props, view, batch, selected } = model;
   const temporary = props.scope === "all" && !!props.temporarySessions?.length;
   const empty = !view.projects.length && !view.live.length && !temporary && !view.groups.length;
+  const selectedProject = selected && !isChannelWorkspace(selected.id) ? selected : null;
   return (
-    <div className={cn("zen-tab-enter flex flex-col gap-7 sm:gap-8", batch.selection.size > 0 && "pb-16")}>
+    <div className={cn(
+      "zen-tab-enter flex flex-col",
+      selectedProject ? "gap-3 sm:gap-3.5" : "gap-7 sm:gap-8",
+      batch.selection.size > 0 && "pb-16",
+    )}>
+      {selectedProject && <SelectedProjectBar model={model} project={selectedProject} />}
       {view.live.length > 0 && (
         <Section title={t("missionControl.liveSessions")}>
           <SessionRows model={model} items={view.live} showProject />

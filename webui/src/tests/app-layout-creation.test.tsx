@@ -203,12 +203,15 @@ describe("App layout", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("docs"));
 
-      expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
+      expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-chat-hero-header")).toHaveTextContent("Starting in docs");
+      expect(screen.getByTestId("new-chat-view-all-topics")).toBeInTheDocument();
       const temporaryToggle = screen.getByRole("button", { name: "Temporary chat" });
       expect(within(temporaryToggle).queryByText("Temporary chat")).not.toBeInTheDocument();
       fireEvent.click(temporaryToggle);
       expect(temporaryToggle).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("new-chat-hero-header")).not.toBeInTheDocument();
       expect(temporaryToggle).toHaveClass("icon-action");
       expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
         "motion-safe:duration-150",
@@ -217,7 +220,8 @@ describe("App layout", () => {
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
       fireEvent.click(temporaryToggle);
       expect(temporaryToggle).toHaveAttribute("aria-pressed", "false");
-      expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
+      expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-chat-hero-header")).toHaveTextContent("Starting in docs");
       expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
         "motion-safe:duration-75",
         "text-current",
@@ -638,7 +642,7 @@ describe("App layout", () => {
     }
   }, 30_000);
 
-  it("renders the real hero composer above embedded overview, syncs project tabs to draft workspace scope, and sends into a new chat", async () => {
+  it("renders embedded overview decoupled from composer workspace, explicitly starts project topics into focused new-chat view, and sends into a new chat", async () => {
     const defaultScope: WorkspaceScopePayload = {
       project_path: "/tmp/workspace",
       project_name: "workspace",
@@ -716,27 +720,62 @@ describe("App layout", () => {
     expect(getTopBar()).toHaveAttribute("data-topbar-overlay", "");
     expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero");
     expect(screen.getByTestId("thread-hero-below-composer")).toContainElement(overview);
+    expect(screen.queryByTestId("new-chat-hero-header")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("new-chat-view-all-topics")).not.toBeInTheDocument();
 
     const workspaceButton = () => screen.getByRole("button", { name: "Switch directory" });
     await waitFor(() => expect(workspaceButton()).toHaveTextContent("workspace"));
 
     fireEvent.click(within(overview).getByRole("tab", { name: "repo-alpha" }));
-    await waitFor(() => expect(workspaceButton()).toHaveTextContent("repo-alpha"));
+    expect(within(overview).getByText("Alpha topic")).toBeInTheDocument();
+    expect(within(overview).queryByText("Beta topic")).not.toBeInTheDocument();
+    expect(workspaceButton()).toHaveTextContent("workspace");
+    expect(within(overview).getByTestId("mission-control-new-in-project")).toHaveTextContent("New topic in repo-alpha");
 
     fireEvent.click(within(overview).getByRole("tab", { name: "Topics" }));
-    await waitFor(() => expect(workspaceButton()).toHaveTextContent("workspace"));
+    expect(within(overview).getByText("General topic")).toBeInTheDocument();
+    expect(workspaceButton()).toHaveTextContent("workspace");
 
     fireEvent.click(within(overview).getByRole("tab", { name: "repo-beta" }));
-    await waitFor(() => expect(workspaceButton()).toHaveTextContent("repo-beta"));
+    expect(within(overview).getByText("Beta topic")).toBeInTheDocument();
+    expect(workspaceButton()).toHaveTextContent("workspace");
 
     fireEvent.click(within(overview).getByRole("tab", { name: "All" }));
-    expect(workspaceButton()).toHaveTextContent("repo-beta");
+    expect(within(overview).queryByTestId("mission-control-new-in-project")).not.toBeInTheDocument();
+    expect(workspaceButton()).toHaveTextContent("workspace");
 
     const telegramTab = within(overview).queryByRole("tab", { name: /Telegram/i });
     if (telegramTab) {
       fireEvent.click(telegramTab);
-      expect(workspaceButton()).toHaveTextContent("repo-beta");
+      expect(within(overview).queryByTestId("mission-control-new-in-project")).not.toBeInTheDocument();
+      expect(workspaceButton()).toHaveTextContent("workspace");
     }
+
+    fireEvent.click(within(overview).getByRole("tab", { name: "repo-beta" }));
+    expect(workspaceButton()).toHaveTextContent("workspace");
+    fireEvent.click(within(overview).getByRole("button", { name: "New topic in repo-beta" }));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/new"));
+    expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-chat-hero-header")).toHaveTextContent("Starting in repo-beta");
+    expect(workspaceButton()).toHaveTextContent("repo-beta");
+    const composer = screen.getByRole("textbox", { name: "Message input" });
+    await waitFor(() => expect(composer).toHaveFocus());
+
+    fireEvent.click(screen.getByRole("button", { name: "View all topics" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/overview"));
+    const reopenedOverview = await screen.findByTestId("mission-control-view");
+    expect(within(reopenedOverview).getByRole("tab", { name: "All", selected: true })).toBeInTheDocument();
+    expect(within(reopenedOverview).getByText("Alpha topic")).toBeInTheDocument();
+    expect(workspaceButton()).toHaveTextContent("repo-beta");
+
+    fireEvent.click(within(reopenedOverview).getByRole("tab", { name: "repo-alpha" }));
+    expect(workspaceButton()).toHaveTextContent("repo-beta");
+
+    fireEvent.click(within(reopenedOverview).getByRole("tab", { name: "repo-beta" }));
+    fireEvent.click(within(reopenedOverview).getByRole("button", { name: "New topic in repo-beta" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/new"));
+    expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), {
       target: { value: "Ship hero overview" },
@@ -756,6 +795,7 @@ describe("App layout", () => {
       }),
     ));
     await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("new-chat-hero-header")).not.toBeInTheDocument();
   }, 25_000);
 });
 

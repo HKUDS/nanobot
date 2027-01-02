@@ -228,7 +228,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const onUnifiedHero = overlayTopBar && !hasChatBreadcrumb;
   const channelChat = activeSession?.session.kind === "channel";
   const showNewChatButton = !onUnifiedHero && !(inChat && channelChat);
-  const canJumpToTopics = onUnifiedHero && (intelligence.open.length > 0 || temporarySessions.length > 0);
+  const canJumpToTopics = view === "overview" && (intelligence.open.length > 0 || temporarySessions.length > 0);
   const activeKey = activeSession?.session.key ?? null;
   const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
   const activeGroupPanes = groupPanes?.length ? groupPanes : visiblePanes;
@@ -598,7 +598,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 event.preventDefault();
                 first.focus();
               }}
-              aria-current={onUnifiedHero ? "page" : undefined}
+              aria-current={view === "overview" ? "page" : undefined}
               {...overviewIntent} onClick={surfaces.overview.onSelect}
               className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:w-7"
             >

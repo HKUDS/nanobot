@@ -2013,7 +2013,10 @@
     "groupNamed": "Grouper : {{title}}",
     "select": "Sélectionner",
     "deselect": "Désélectionner",
-    "batchCheckFailed": "Impossible de vérifier les automatisations liées."
+    "batchCheckFailed": "Impossible de vérifier les automatisations liées.",
+    "newTopicInProject": "Nouveau sujet dans {{project}}",
+    "viewAllTopics": "Voir tous les sujets",
+    "startingInWorkspace": "Démarrage dans {{workspace}}"
   },
   "connection": {
     "idle": "Inactif",

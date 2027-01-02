@@ -39,6 +39,7 @@ import { useSkills } from "@/hooks/useSkills";
 import { WorkspaceCommands } from "@/hooks/useWorkspaceCommand";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
+import { OverviewIcon, WorkspaceIcon } from "@/icons";
 import type { ComposerDraftStore } from "@/lib/composer-draft";
 import { lazyNamed } from "@/lib/lazy-with-preload";
 import { QueuedGuidanceContext } from "@/lib/queued-guidance-presence";
@@ -47,6 +48,7 @@ import { expireSettingsRevisits } from "@/lib/settings-revisits";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { RuntimeSurface } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { projectNameFromPath } from "@/lib/workspace";
 import { BackgroundProvider } from "@/providers/BackgroundProvider";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
 import { useUpdateFlow } from "@/providers/UpdateFlowProvider";
@@ -269,6 +271,36 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
       </Suspense>
     </div>
   ) : undefined;
+  const isNewChatLanding = workspaceVisible && view === "chat" && !chatKey;
+  const activeWorkspaceName = overlay.activeWorkspaceScope
+    ? overlay.activeWorkspaceScope.project_name?.trim() || projectNameFromPath(overlay.activeWorkspaceScope.project_path)
+    : null;
+  const heroHeader = isNewChatLanding && !overlay.temporaryRequested ? (
+    <div data-testid="new-chat-hero-header" className="flex max-w-md flex-col items-center gap-1.5 px-5 text-center">
+      <h1 className="text-[1.375rem] font-medium tracking-[-0.02em] text-foreground/90 sm:text-[1.5rem]">
+        {t("sidebar.newChat")}
+      </h1>
+      {activeWorkspaceName && (
+        <p className="inline-flex max-w-full items-center gap-1.5 text-[13px] text-muted-foreground/80">
+          <WorkspaceIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+          <span className="truncate">{t("missionControl.startingInWorkspace", { workspace: activeWorkspaceName })}</span>
+        </p>
+      )}
+    </div>
+  ) : undefined;
+  const heroFooter = isNewChatLanding && overview.hasTopics ? (
+    <button
+      type="button"
+      data-testid="new-chat-view-all-topics"
+      onPointerEnter={() => void MissionControlView.preload()}
+      onFocus={() => void MissionControlView.preload()}
+      onClick={() => overview.onOpenOverview("all")}
+      className="icon-action inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted-foreground/80 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.07]"
+    >
+      <OverviewIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span>{t("missionControl.viewAllTopics")}</span>
+    </button>
+  ) : undefined;
 
   // Render both the landing thread and native panes at the same reconciliation depth.
   // Only native panes receive workbench portal hosts; the hero keeps its inline composer.
@@ -296,7 +328,9 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
         if (enabled && nav.route.view === "overview") nav.navigate(defaultShellRoute());
       },
       heroScrollToTopSignal: overview.overview.request.id,
+      heroHeader,
       heroBelowComposer: hero,
+      heroFooter,
     };
     return (
       <ThreadShell

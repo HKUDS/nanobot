@@ -107,7 +107,9 @@ interface ThreadShellProps extends FirstMessageOptions, SessionOptions, ThreadPa
   onNavigationFocus?: () => void;
   composerInputAriaLabel?: string;
   emptyComposerVariant?: "hero" | "thread";
+  heroHeader?: ReactNode;
   heroBelowComposer?: ReactNode;
+  heroFooter?: ReactNode;
   heroScrollToTopSignal?: number;
   pendingWorkspaceScope?: WorkspaceScopePayload;
   onOpenSandboxSettings?: (target: "sandbox" | "sandbox-launcher") => void;
@@ -288,9 +290,12 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
   );
 
   const showTemporary = temporary || temporaryChatEnabled;
+  const showCustomHeroHeader = Boolean(welcome && !initialHistoryFailed && !showTemporary && props.heroHeader);
   const emptyState = opening && openingMessage?.options?.createLocalTrigger ? (
     <span role="status" className="text-xs text-muted-foreground">{t("thread.composer.placeholderOpening")}</span>
-  ) : initialHistoryLoading ? <ThreadLoadingSkeleton /> : <>
+  ) : initialHistoryLoading ? <ThreadLoadingSkeleton /> : showCustomHeroHeader ? (
+    props.heroHeader
+  ) : <>
     <h1 className="sr-only">{initialHistoryFailed || session ? title : t(showTemporary ? "temporaryChat.title" : "sidebar.newChat")}</h1>
     {!initialHistoryFailed && showTemporary && <div className="max-w-md px-5 text-center text-sm text-muted-foreground">
       <p className="mb-1 font-medium text-foreground">{t("temporaryChat.title")}</p>
@@ -384,6 +389,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
       {...viewport}
       emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       belowComposer={showHeroComposer && welcome ? heroBelowComposer : undefined}
+      heroFooter={showHeroComposer && welcome && !heroBelowComposer ? props.heroFooter : undefined}
       initialLoading={!showHeroComposer}
     />
   );

@@ -671,7 +671,7 @@ test("Sunset WebGL motion, fallback clouds, portrait layouts, reading recovery, 
     const page = await context.newPage();
     try {
       await installWallpaper(page, "light", { themeStyle: "sunset" });
-      await page.goto("/#/new");
+      await page.goto("/#/overview");
       const scene = page.locator('[data-scene="hero"]');
       const sunset = scene.locator("canvas[data-ready]");
       await page.setViewportSize({ width: 390, height: 844 });
@@ -702,7 +702,7 @@ test("Sunset WebGL motion, fallback clouds, portrait layouts, reading recovery, 
     try {
       await installWallpaper(page, "dark", { themeStyle: "sunset" });
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto("/#/new");
+      await page.goto("/#/overview");
       const viewport = page.locator("[data-thread-art]");
       const panel = page.getByTestId("mission-control-glass-panel");
       const overlay = viewport.locator('canvas[data-sunset="dark"][data-ready]');

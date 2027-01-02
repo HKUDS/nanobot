@@ -2013,7 +2013,10 @@
     "groupNamed": "Tạo nhóm: {{title}}",
     "select": "Chọn",
     "deselect": "Bỏ chọn",
-    "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết."
+    "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết.",
+    "newTopicInProject": "Chủ đề mới trong {{project}}",
+    "viewAllTopics": "Xem tất cả chủ đề",
+    "startingInWorkspace": "Bắt đầu trong {{workspace}}"
   },
   "connection": {
     "idle": "Rảnh",

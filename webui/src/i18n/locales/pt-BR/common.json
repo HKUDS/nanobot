@@ -2013,7 +2013,10 @@
     "groupNamed": "Agrupar: {{title}}",
     "select": "Selecionar",
     "deselect": "Desmarcar",
-    "batchCheckFailed": "Não foi possível verificar as automações vinculadas."
+    "batchCheckFailed": "Não foi possível verificar as automações vinculadas.",
+    "newTopicInProject": "Novo tópico em {{project}}",
+    "viewAllTopics": "Ver todos os tópicos",
+    "startingInWorkspace": "Iniciando em {{workspace}}"
   },
   "connection": {
     "idle": "Ocioso",

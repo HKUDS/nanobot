@@ -2013,7 +2013,10 @@
     "groupNamed": "分组：{{title}}",
     "select": "选择",
     "deselect": "取消选择",
-    "batchCheckFailed": "无法检查关联的自动化。"
+    "batchCheckFailed": "无法检查关联的自动化。",
+    "newTopicInProject": "在 {{project}} 新建话题",
+    "viewAllTopics": "查看全部话题",
+    "startingInWorkspace": "工作目录：{{workspace}}"
   },
   "connection": {
     "idle": "空闲",

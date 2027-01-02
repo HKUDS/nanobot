@@ -2015,7 +2015,10 @@
     "groupNamed": "Grupuj: {{title}}",
     "select": "Zaznacz",
     "deselect": "Odznacz",
-    "batchCheckFailed": "Nie udało się sprawdzić powiązanych automatyzacji."
+    "batchCheckFailed": "Nie udało się sprawdzić powiązanych automatyzacji.",
+    "newTopicInProject": "Nowy temat w {{project}}",
+    "viewAllTopics": "Pokaż wszystkie tematy",
+    "startingInWorkspace": "Rozpoczynanie w {{workspace}}"
   },
   "connection": {
     "idle": "Bezczynne",

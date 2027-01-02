@@ -2014,7 +2014,10 @@
     "groupNamed": "קיבוץ: {{title}}",
     "select": "בחר",
     "deselect": "בטל בחירה",
-    "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות."
+    "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות.",
+    "newTopicInProject": "נושא חדש ב-{{project}}",
+    "viewAllTopics": "הצגת כל הנושאים",
+    "startingInWorkspace": "מתחיל ב-{{workspace}}"
   },
   "connection": {
     "idle": "לא פעיל",

@@ -2015,7 +2015,10 @@
     "groupNamed": "Группа: {{title}}",
     "select": "Выбрать",
     "deselect": "Снять выбор",
-    "batchCheckFailed": "Не удалось проверить связанные автоматизации."
+    "batchCheckFailed": "Не удалось проверить связанные автоматизации.",
+    "newTopicInProject": "Новая тема в {{project}}",
+    "viewAllTopics": "Показать все темы",
+    "startingInWorkspace": "Запуск в {{workspace}}"
   },
   "connection": {
     "idle": "Ожидание",
