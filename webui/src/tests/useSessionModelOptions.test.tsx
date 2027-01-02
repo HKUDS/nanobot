@@ -66,6 +66,36 @@ it("loads Codex capabilities only when the controls open", async () => {
   expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true);
 });
 
+it("only loads another provider on inspection and reuses its cached efforts without changing chat speed", async () => {
+  const initial = props();
+  const active = initial.settings.model_presets[0];
+  active.model_options = { reasoning_effort: { default: null, values: [] }, codex_fast_mode: { default: false } };
+  active.resolved_provider = "openai_codex";
+  initial.settings.providers[0].name = active.resolved_provider;
+  initial.settings.providers.push({ name: "custom", label: "Custom", configured: true });
+  initial.settings.model_presets.push({
+    ...active, name: "secondary", active: false, provider: "auto", resolved_provider: "custom",
+    model_options: { reasoning_effort: { default: "low", values: ["low", "high"] } },
+  });
+  vi.mocked(api.fetchProviderModels).mockResolvedValueOnce({ ...payload, provider: "openai_codex",
+    models: [{ id: active.model, reasoning_efforts: ["high"], supports_ultrafast: true }],
+  });
+  const menu = { ...initial, open: true, inspectedPreset: null as string | null };
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: menu });
+  await waitFor(() => expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true));
+  expect(view.result.current.data?.efforts).toEqual([]);
+  expect(view.result.current.getPresetData("secondary")?.efforts).toEqual(["low", "high"]);
+  expect(api.fetchProviderModels).toHaveBeenCalledTimes(1);
+
+  view.rerender({ ...menu, inspectedPreset: "secondary" });
+  await waitFor(() => expect(view.result.current.getPresetData("secondary")?.efforts).toEqual(["none", "low", "max"]));
+  expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true);
+  expect(view.result.current.sendValue()).toBeUndefined();
+  view.rerender(menu);
+  expect(view.result.current.getPresetData("secondary")?.efforts).toEqual(["none", "low", "max"]);
+  expect(api.fetchProviderModels).toHaveBeenCalledTimes(2);
+});
+
 it("keeps reasoning efforts disabled when the preset explicitly forbids effort overrides", () => {
   const initial = props();
   initial.settings.model_presets[0].model_options = {
@@ -222,4 +252,30 @@ it("exposes effortsFailed and onRetryEfforts when the catalog request fails and 
   await waitFor(() => expect(view.result.current.data?.efforts).toEqual(reasoningEffortValues(payload, initial.settings.agent.model)));
   expect(view.result.current.data?.effortsFailed).toBeUndefined();
   expect(api.fetchProviderModels).toHaveBeenLastCalledWith("old", "custom", "", { refresh: true });
+});
+
+it("resolves non-active preset reasoning options and preserves explicit effort when switching via reset", () => {
+  const initial = props();
+  initial.settings.providers.push({ name: "openai", label: "OpenAI", configured: true, model_catalog: "unsupported" });
+  initial.settings.model_presets.push({
+    ...initial.settings.model_presets[0],
+    name: "secondary",
+    active: false,
+    provider: "openai",
+    resolved_provider: "openai",
+    model: "openai/gpt-5.4",
+    model_options: { reasoning_effort: { default: "medium", values: ["low", "medium", "high"] } },
+  });
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: true } });
+  const secondary = view.result.current.getPresetData("secondary");
+  expect(secondary?.efforts).toEqual(["low", "medium", "high"]);
+  expect(secondary?.capability.reasoning_effort.default).toBe("medium");
+  expect(secondary?.effortsPending).toBe(false);
+
+  act(() => {
+    view.result.current.reset("secondary", { reasoning_effort: "high", codex_fast_mode: null });
+    view.rerender({ ...initial, preset: "secondary", open: true });
+  });
+  expect(view.result.current.sendValue()).toEqual({ reasoning_effort: "high", codex_fast_mode: null });
+  expect(view.result.current.data?.value).toEqual({ reasoning_effort: "high", codex_fast_mode: null });
 });

@@ -1272,6 +1272,8 @@
       "presetNameTooLong": "預設名稱不能超過 48 個字元。",
       "presetNameUnsupported": "預設名稱包含不支援的字元。",
       "reorderPreset": "調整 {{name}} 順序。請使用上下方向鍵。",
+      "moveUp": "上移",
+      "moveDown": "下移",
       "reorderedAnnouncement": "已將 {{name}} 移至第 {{position}} 位（共 {{total}} 項）。",
       "savePresetBeforeParameters": "請先儲存目前的預設變更，再編輯請求參數。",
       "temperatureError": "請輸入 {{min}} 到 {{max}} 之間的溫度值。",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "思考模式",
+          "configureFor": "{{model}} 的思考模式",
           "short": {
             "none": "關閉",
             "minimal": "極簡",

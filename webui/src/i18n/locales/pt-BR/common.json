@@ -873,6 +873,8 @@
       "presetNameTooLong": "O nome da predefinição deve ter no máximo 48 caracteres.",
       "presetNameUnsupported": "O nome da predefinição contém caracteres não suportados.",
       "reorderPreset": "Reordenar {{name}}. Use as setas para cima ou para baixo.",
+      "moveUp": "Mover para cima",
+      "moveDown": "Mover para baixo",
       "reorderedAnnouncement": "{{name}} movido para a posição {{position}} de {{total}}.",
       "savePresetBeforeParameters": "Salve as alterações pendentes da predefinição antes de editar os parâmetros da solicitação.",
       "temperatureError": "Digite uma temperatura entre {{min}} e {{max}}.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Modo de raciocínio",
+          "configureFor": "Modo de raciocínio para {{model}}",
           "short": {
             "none": "Não",
             "minimal": "Mín",

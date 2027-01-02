@@ -11,7 +11,7 @@ import {
   type IconComponent,
 } from "@/icons";
 import {
-  type KeyboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -121,22 +121,34 @@ function trackPointer<Gesture extends { pointerId: number }>(
   ref: MutableRefObject<Gesture | null>,
   cursor: "grabbing" | "col-resize" | "row-resize",
   move: (gesture: Gesture, event: PointerEvent) => void,
-  end: (gesture: Gesture) => void,
+  end: (gesture: Gesture, cancelled: boolean) => void,
 ) {
-  function finish() {
+  function finish(cancelled: boolean) {
     const gesture = ref.current;
     if (!gesture) return;
     ref.current = null;
-    end(gesture);
+    end(gesture, cancelled);
   }
   function onMove(event: PointerEvent) {
     const gesture = ref.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
-    if ((event.buttons & 1) === 0) finish();
+    if ((event.buttons & 1) === 0) finish(false);
     else move(gesture, event);
   }
-  function onEnd(event: PointerEvent) {
-    if (ref.current?.pointerId === event.pointerId) finish();
+  function onUp(event: PointerEvent) {
+    if (ref.current?.pointerId === event.pointerId) finish(false);
+  }
+  function onCancel(event: PointerEvent) {
+    if (ref.current?.pointerId === event.pointerId) finish(true);
+  }
+  function onBlur() {
+    finish(true);
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (cursor !== "grabbing" || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(true);
   }
 
   const { style } = document.documentElement;
@@ -145,16 +157,18 @@ function trackPointer<Gesture extends { pointerId: number }>(
   style.cursor = cursor;
   if (cursor !== "grabbing") style.userSelect = "none";
   window.addEventListener("pointermove", onMove, { passive: false });
-  window.addEventListener("pointerup", onEnd);
-  window.addEventListener("pointercancel", onEnd);
-  window.addEventListener("blur", finish);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
+  window.addEventListener("blur", onBlur);
+  if (cursor === "grabbing") window.addEventListener("keydown", onKeyDown, true);
   return () => {
     style.cursor = previousCursor;
     if (cursor !== "grabbing") style.userSelect = previousUserSelect;
     window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onEnd);
-    window.removeEventListener("pointercancel", onEnd);
-    window.removeEventListener("blur", finish);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("blur", onBlur);
+    if (cursor === "grabbing") window.removeEventListener("keydown", onKeyDown, true);
   };
 }
 
@@ -226,7 +240,7 @@ function paneInDirection(rects: ReadonlyMap<string, DOMRect>, paneKey: string, a
 }
 
 // The detach button is deliberately outside the menu's vertical focus order.
-function handleTargetKey(event: KeyboardEvent<HTMLElement>, detach?: () => void) {
+function handleTargetKey(event: ReactKeyboardEvent<HTMLElement>, detach?: () => void) {
   const { key, currentTarget } = event;
   const row = currentTarget.parentElement;
   let target: HTMLElement | null | undefined;
@@ -375,10 +389,12 @@ export function PaneWorkbench({
     paneKey: string;
     startX: number;
     startY: number;
-    slotRects: DOMRect[];
+    slots: Array<{ key: string; rect: DOMRect }>;
     started: boolean;
+    targetKey: string | null;
   } | null>(null);
   const [draggingPaneKey, setDraggingPaneKey] = useState<string | null>(null);
+  const [dropTargetPaneKey, setDropTargetPaneKey] = useState<string | null>(null);
   const orderedPanes = useMemo(() => {
     const byKey = new Map(panes.map((pane) => [pane.key, pane]));
     return [
@@ -485,12 +501,15 @@ export function PaneWorkbench({
       paneKey,
       startX: event.clientX,
       startY: event.clientY,
-      slotRects: previewPaneKeysRef.current
-        .map((key) => paneRects.get(key))
-        .filter((rect): rect is DOMRect => rect !== undefined),
+      slots: previewPaneKeysRef.current.flatMap((key) => {
+        const rect = paneRects.get(key);
+        return rect ? [{ key, rect }] : [];
+      }),
       started: false,
+      targetKey: null,
     };
     setDraggingPaneKey(paneKey);
+    setDropTargetPaneKey(null);
   }
 
   useEffect(() => {
@@ -502,14 +521,23 @@ export function PaneWorkbench({
         gesture.started = true;
       }
       event.preventDefault();
-      const slot = gesture.slotRects.findIndex(rect =>
+      const hit = gesture.slots.find(({ rect }) =>
         x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
-      const targetKey = previewPaneKeysRef.current[slot];
-      if (targetKey) applyPaneOrder(gesture.paneKey, targetKey);
-    }, () => setDraggingPaneKey(null));
+      const nextTarget = hit && hit.key !== gesture.paneKey ? hit.key : null;
+      if (nextTarget !== gesture.targetKey) {
+        gesture.targetKey = nextTarget;
+        setDropTargetPaneKey(nextTarget);
+      }
+    }, (gesture, cancelled) => {
+      setDraggingPaneKey(null);
+      setDropTargetPaneKey(null);
+      if (!cancelled && gesture.started && gesture.targetKey) {
+        applyPaneOrder(gesture.paneKey, gesture.targetKey);
+      }
+    });
   }, [draggingPaneKey, applyPaneOrder]);
 
-  function handleMoveKeyDown(paneKey: string, event: KeyboardEvent<HTMLButtonElement>) {
+  function handleMoveKeyDown(paneKey: string, event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (!MOVE_KEYS.includes(event.key)) return;
     const targetKey = paneInDirection(measurePanes().byKey, paneKey, event.key);
     if (!targetKey) return;
@@ -565,7 +593,7 @@ export function PaneWorkbench({
     });
   }, [onSplitRatiosChange, previewRatios, resizingRatioIndex]);
 
-  function handleResizeKeyDown(handle: WorkbenchResizeHandle, event: KeyboardEvent<HTMLButtonElement>) {
+  function handleResizeKeyDown(handle: WorkbenchResizeHandle, event: ReactKeyboardEvent<HTMLButtonElement>) {
     const [decrease, increase] = RESIZE_KEYS[handle.axis];
     if (![decrease, increase, "Home", "End"].includes(event.key)) return;
     const rect = gridRef.current?.getBoundingClientRect();
@@ -769,6 +797,7 @@ export function PaneWorkbench({
           >
             {displayedPanes.map((pane, index) => {
               const active = pane.key === activePaneKey;
+              const isDropTarget = dropTargetPaneKey === pane.key;
 
               return (
                 <section
@@ -781,17 +810,27 @@ export function PaneWorkbench({
                   data-theme-surface
                   data-active={active ? "true" : "false"}
                   data-dragging={draggingPaneKey === pane.key ? "true" : undefined}
+                  data-drop-target={isDropTarget ? "true" : undefined}
                   data-testid={`workbench-pane-${pane.key}`}
                   onPointerDownCapture={(event) => activatePane(pane.key, event.target)}
                   onFocusCapture={(event) => activatePane(pane.key, event.target)}
                   className={cn(
                     "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
-                    chrome && multiplePanes && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
+                    chrome && multiplePanes && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,opacity,scale] duration-200 motion-reduce:transition-none",
+                    draggingPaneKey === pane.key && dropTargetPaneKey !== null && "opacity-75",
                     chrome && multiplePanes && !active
-                      && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle])]:opacity-95 [&>:not([data-workbench-move-handle])]:transition-opacity [&>:not([data-workbench-move-handle])]:duration-200",
+                      && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle]):not([data-workbench-drop-preview])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle]):not([data-workbench-drop-preview])]:opacity-95 [&>:not([data-workbench-move-handle]):not([data-workbench-drop-preview])]:transition-opacity [&>:not([data-workbench-move-handle]):not([data-workbench-drop-preview])]:duration-200",
                   )}
                   style={layoutGeometry.paneStyles[index]}
                 >
+                  {isDropTarget ? (
+                    <div
+                      aria-hidden
+                      data-workbench-drop-preview
+                      data-testid={`pane-drop-preview-${pane.key}`}
+                      className="pointer-events-none absolute inset-2 z-30 rounded-panel border-2 border-dashed border-primary/60 bg-primary/[0.06] ring-1 ring-inset ring-primary/15 transition-opacity duration-150 motion-reduce:transition-none"
+                    />
+                  ) : null}
                   {renderPane(pane, {
                     active,
                     multiplePanes,
@@ -884,9 +923,9 @@ export function PaneWorkbench({
                   <span
                     aria-hidden
                     className={cn(
-                      "pointer-events-none absolute bg-transparent transition-[background-color,width,height] duration-150 motion-reduce:transition-none",
-                      "group-hover:bg-foreground/20 group-focus-visible:bg-foreground/25",
-                      resizing && "bg-foreground/35",
+                      "pointer-events-none absolute bg-border/70 transition-[background-color,width,height] duration-150 motion-reduce:transition-none",
+                      "group-hover:bg-foreground/25 group-focus-visible:bg-foreground/30",
+                      resizing && "bg-foreground/45",
                       vertical ? "inset-y-0 left-1/2 -translate-x-1/2" : "inset-x-0 top-1/2 -translate-y-1/2",
                       lineSize,
                     )}
@@ -894,11 +933,11 @@ export function PaneWorkbench({
                   <span
                     aria-hidden
                     className={cn(
-                      "pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 transition-[opacity,transform,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                      "pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/35 transition-[opacity,transform,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
                       vertical ? "h-8 w-[3px]" : "h-[3px] w-8",
                       resizing
-                        ? "scale-100 bg-foreground/60 opacity-100"
-                        : "opacity-0 motion-safe:scale-75 group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-100",
+                        ? "scale-100 bg-foreground/70 opacity-100"
+                        : "opacity-45 motion-safe:scale-90 group-hover:bg-foreground/55 group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-visible:bg-foreground/60 group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-100",
                     )}
                   />
                 </button>

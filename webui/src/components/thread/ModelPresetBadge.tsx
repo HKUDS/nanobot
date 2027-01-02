@@ -1,8 +1,8 @@
 import { LayoutGroup } from "motion/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
-import { Check, CircleAlert, ModelsIcon } from "@/icons";
+import { Check, ChevronRight, CircleAlert, ModelsIcon } from "@/icons";
 import { fadingPanelListClassName, floatingItemClassName, floatingItemFocusClassName, useFloatingListEnd } from "@/components/ui/floating-surface";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -12,56 +12,15 @@ import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import { formatModelContextWindow } from "@/lib/model-context-format";
 import { inferProviderFromModelName, providerBrand, providerLogoSurface } from "@/lib/provider-brand";
+import type { SessionModelOptions } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
-  ModelSpeedControl, ThinkingPicker, ThinkingSummary, thinkingOptions, focusModelOption, navigateModelOptions,
+  ModelSpeedControl, ThinkingEffortLabel, ThinkingPicker, ThinkingSummary, thinkingOptions, focusModelOption, navigateModelOptions,
   type ModelOptionsControlProps,
 } from "./ModelOptionsControl";
 import { onNextFrame } from "./useComposerSizing";
 
 const menuItem = cn(floatingItemClassName, floatingItemFocusClassName);
-const LONG_PRESS_MS = 400;
-const PRESS_SLOP_PX = 8;
-const PILL_GAP_PX = 4;
-const PILL_OFFSETS = [-2, -1, 0, 1, 2];
-const HANDOFF_THRESHOLD = 0.56;
-const DOCK_MAX_SCALE = 1.08;
-const DOCK_RADIUS = 1.5;
-const SETTLE_MS = 200;
-
-function pillHeight(compact: boolean, hero: boolean) {
-  return compact ? 28 : hero ? 32 : 36;
-}
-
-interface PresetGesture {
-  // A frozen width (even 0px) distinguishes a long press from a pending one.
-  width?: number;
-  baseIndex: number;
-  latestY: number;
-  pointerId: number;
-  startY: number;
-  step: number;
-  target: HTMLElement;
-  timer?: ReturnType<typeof setTimeout>;
-}
-
-interface PresetMotion {
-  index: number;
-  width?: number;
-  remainder: number;
-  settling: boolean;
-}
-
-function dockScale(distanceFromFocus: number) {
-  const distance = Math.abs(distanceFromFocus);
-  if (distance >= DOCK_RADIUS) return 1;
-  const influence = (1 + Math.cos(Math.PI * distance / DOCK_RADIUS)) / 2;
-  return 1 + (DOCK_MAX_SCALE - 1) * influence;
-}
-
-function preventTouchScroll(event: TouchEvent) {
-  if (event.cancelable) event.preventDefault();
-}
 
 export interface ModelPresetOption {
   name: string;
@@ -83,7 +42,7 @@ interface ModelPresetBadgeProps extends PillIdentity {
   disabled?: boolean;
   modelPreset?: string | null;
   modelPresets?: ModelPresetOption[];
-  onPresetChange?: (name: string) => void;
+  onPresetChange?: (name: string, options?: SessionModelOptions) => void;
   modelOptionsControl?: ModelOptionsControlProps;
   onMenuOpenChange?: (open: boolean) => void;
   onManageModels?: () => void;
@@ -105,7 +64,6 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
-  const [thinkingOpen, setThinkingOpen] = useState(false);
   const thinkingId = useId();
   const escapeFocus = useOverlayEscapeFocus();
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -122,16 +80,18 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   const currentIndex = Math.max(0, listedIndex);
   const presets = activeName && onPresetChange ? modelPresets.slice() : [active];
   if (activeName && onPresetChange) presets.splice(currentIndex, listed ? 1 : 0, active);
-  const presetAt = (index: number) => presets[((index % presets.length) + presets.length) % presets.length];
-  const options = modelOptionsControl?.data;
+  const { data: options, thinkingPreset, setThinkingPreset, getPresetData } = modelOptionsControl ?? {};
   const effort = thinkingOptions(options ?? null);
-  const showThinking = thinkingOpen && effort?.editable;
+  const otherEffort = (name: string) => thinkingOptions(getPresetData?.(name) ?? null);
+  const switchToPreset = thinkingPreset && thinkingPreset !== activeName ? thinkingPreset : undefined;
+  const targetEffort = switchToPreset ? otherEffort(switchToPreset) : effort;
+  const showThinking = thinkingPreset != null && targetEffort?.editable;
   const speed = options?.capability.codex_fast_mode;
   const canSwitch = !onClick && presets.length > 1;
   const canOpen = !onClick && (canSwitch || !!onManageModels || !!options);
   function openPicker(thinking: boolean) {
     escapeFocus.rememberOpener();
-    setThinkingOpen(thinking);
+    setThinkingPreset?.(thinking ? activeName : null);
     setOpen(true);
   }
   useWorkspaceCommand("model", !disabled && canOpen ? () => openPicker(false) : undefined);
@@ -153,98 +113,10 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   }
 
   function chooseActive() {
-    if (effort?.editable) return setThinkingOpen(true);
+    if (effort?.editable) return setThinkingPreset?.(activeName);
     if (effort?.pending) return;
     if (effort?.failed && effort.retry) return effort.retry();
     selectPreset(activeName);
-  }
-
-  const [motion, setMotion] = useState<PresetMotion | null>(null);
-  const gestureRef = useRef<PresetGesture | null>(null);
-  const suppressClick = useRef<ReturnType<typeof setTimeout>>();
-  const stride = pillHeight(compactMeta, isHero) + PILL_GAP_PX;
-
-  function clearSuppressClick() {
-    clearTimeout(suppressClick.current);
-    suppressClick.current = undefined;
-  }
-
-  function clearGesture() {
-    const gesture = gestureRef.current;
-    if (!gesture) return;
-    clearTimeout(gesture.timer);
-    if (gesture.width !== undefined) gesture.target.removeEventListener("touchmove", preventTouchScroll);
-    gestureRef.current = null;
-  }
-
-  useEffect(() => {
-    if (!canSwitch) setMotion(null);
-    return () => {
-      clearGesture();
-      clearSuppressClick();
-    };
-  }, [canSwitch]);
-
-  useEffect(() => {
-    if (!motion?.settling) return;
-    const timer = setTimeout(() => setMotion(null), SETTLE_MS + 80);
-    return () => clearTimeout(timer);
-  }, [motion?.settling]);
-
-  function updateMotion(gesture: PresetGesture) {
-    const raw = (gesture.startY - gesture.latestY) / stride;
-    while (raw > gesture.step + HANDOFF_THRESHOLD) gesture.step++;
-    while (raw < gesture.step - HANDOFF_THRESHOLD) gesture.step--;
-    setMotion({
-      index: gesture.baseIndex + gesture.step, width: gesture.width,
-      remainder: raw - gesture.step, settling: false,
-    });
-  }
-
-  function startGesture({ pointerId, clientY, currentTarget: target, pointerType, button }: PointerEvent<HTMLButtonElement>) {
-    clearSuppressClick();
-    if (!canSwitch || gestureRef.current || motion || (pointerType === "mouse" && button !== 0)) return;
-    const gesture: PresetGesture = { baseIndex: currentIndex, latestY: clientY, startY: clientY, pointerId, target, step: 0 };
-    gesture.timer = setTimeout(() => {
-      if (gestureRef.current !== gesture) return;
-      gesture.width = Math.round(target.getBoundingClientRect().width);
-      updateMotion(gesture);
-      target.addEventListener("touchmove", preventTouchScroll, { passive: false });
-      try {
-        target.setPointerCapture(pointerId);
-      } catch {
-        // The pointer may already have ended.
-      }
-    }, LONG_PRESS_MS);
-    gestureRef.current = gesture;
-  }
-
-  function trackGesture(event: PointerEvent<HTMLButtonElement>) {
-    const gesture = gestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
-    if (event.type === "pointerleave") {
-      if (gesture.width === undefined) clearGesture();
-      return;
-    }
-    if (event.type === "pointermove") {
-      gesture.latestY = event.clientY;
-      if (gesture.width === undefined) {
-        if (Math.abs(event.clientY - gesture.startY) > PRESS_SLOP_PX) clearGesture();
-      } else {
-        event.preventDefault();
-        updateMotion(gesture);
-      }
-      return;
-    }
-    clearGesture();
-    const { currentTarget: target, pointerId } = event;
-    if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture?.(pointerId);
-    if (event.type !== "pointerup" || gesture.width === undefined) return setMotion(null);
-    // A synthesized click follows pointerup before the next task, but dragging off the pill can omit it.
-    suppressClick.current = setTimeout(clearSuppressClick, 0);
-    const selected = presetAt(gesture.baseIndex + gesture.step);
-    setMotion(current => current && { ...current, remainder: 0, settling: true });
-    if (selected && selected.name !== activeName) selectPreset(selected.name);
   }
 
   const pill = <PresetPill key={needsSetup ? setupAttempt : undefined} {...props} />;
@@ -255,7 +127,6 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
       compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
       (onClick || canOpen) && "cursor-pointer",
       canOpen && "relative",
-      canOpen && (motion ? "z-10 cursor-grabbing" : canSwitch && "cursor-grab"),
     ),
   };
   const Container = onClick ? "button" : "span";
@@ -268,62 +139,21 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
     </TooltipTrigger>
   ) : (
     <Popover open={open} onOpenChange={next => {
-      if (next) {
-        focusAfterClose.current = null;
-        setThinkingOpen(false);
-      }
+      if (next) focusAfterClose.current = null;
+      setThinkingPreset?.(null);
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
         <TooltipTrigger asChild>
           <button {...trigger} {...escapeFocus.triggerProps} type="button" disabled={disabled}
-            data-switching={motion ? "true" : undefined} aria-expanded={open}
-            style={{ touchAction: "manipulation", width: motion?.width || undefined }}
-            onPointerDown={startGesture} onPointerMove={trackGesture} onPointerLeave={trackGesture}
-            onPointerUp={trackGesture} onPointerCancel={trackGesture} onLostPointerCapture={trackGesture}
-            onContextMenu={event => { if (gestureRef.current?.width !== undefined) event.preventDefault(); }}
-            onDragStart={event => event.preventDefault()}
+            aria-expanded={open}
+            style={{ touchAction: "manipulation" }}
             onKeyDown={event => {
-              clearSuppressClick();
               if (!canSwitch || open) return;
               const target = navigateModelOptions(event, currentIndex, presets.length);
               if (target !== undefined && presets[target].name !== activeName) selectPreset(presets[target].name, false);
-            }}
-            onClickCapture={event => {
-              if (suppressClick.current === undefined) return;
-              clearSuppressClick();
-              event.preventDefault();
-              event.stopPropagation();
             }}>
-            {motion ? (
-              <>
-                <span data-testid="composer-model-pill-layout" className="invisible inline-flex h-full shrink-0" aria-hidden>
-                  {pill}
-                </span>
-                <span data-testid="composer-model-pill-viewport" aria-hidden className={cn(
-                  "composer-model-pill-viewport pointer-events-none absolute -left-2 right-0 overflow-hidden bg-transparent",
-                  isHero ? "-bottom-2.5 -top-2.5" : "-bottom-3 -top-3",
-                )}>
-                  <span data-testid="composer-model-pill-track" data-settling={motion.settling || undefined}
-                    className="composer-model-pill-track ml-auto flex w-[calc(100%-0.5rem)] flex-col items-end gap-1 will-change-transform"
-                    onTransitionEnd={event => {
-                      if (motion.settling && event.currentTarget === event.target) setMotion(null);
-                    }}
-                    style={{
-                      paddingTop: isHero ? "10px" : "12px",
-                      transform: `translate3d(0, ${-stride * (2 + motion.remainder)}px, 0)`,
-                    }}>
-                    {PILL_OFFSETS.map(offset => {
-                      const index = motion.index + offset;
-                      const { name, model, provider } = presetAt(index);
-                      return <PresetPill key={index} label={name} modelDetail={model} provider={provider}
-                        isHero={isHero} compactMeta={compactMeta} offset={offset}
-                        scale={motion.settling ? 1 : dockScale(offset - motion.remainder)} />;
-                    })}
-                  </span>
-                </span>
-              </>
-            ) : pill}
+            {pill}
           </button>
         </TooltipTrigger>
       </PopoverTrigger>
@@ -332,7 +162,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
         onEscapeKeyDown={event => {
           if (!showThinking) return escapeFocus.contentProps.onEscapeKeyDown();
           event.preventDefault();
-          setThinkingOpen(false);
+          setThinkingPreset?.(null);
         }}
         onCloseAutoFocus={event => {
           // The previous Radix focus scope can restore focus after a new picker mounts.
@@ -350,17 +180,32 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
           "flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}>
         <LayoutGroup id={thinkingId}>
-          {showThinking && options && modelOptionsControl ? (
-            <ThinkingPicker options={effort} onBack={() => setThinkingOpen(false)}
-              onSelect={reasoning_effort => modelOptionsControl.onChange({ ...options.value, reasoning_effort })} />
+          {showThinking && modelOptionsControl ? (
+            <ThinkingPicker
+              options={targetEffort}
+              switchToPreset={switchToPreset}
+              onBack={() => modelOptionsControl.setThinkingPreset(null)}
+              onSelect={reasoning_effort => {
+                if (switchToPreset) onPresetChange?.(switchToPreset, { reasoning_effort, codex_fast_mode: null });
+                else if (options) modelOptionsControl.onChange({ ...options.value, reasoning_effort });
+              }}
+            />
           ) : (
             <div role="listbox" aria-label={switchLabel} onKeyDown={focusModelOption}
               className={cn(fadingPanelListClassName, "min-h-11 max-h-[17.5rem] scroll-pb-4 space-y-0 pt-1")}>
               {presets.map(preset => {
                 const selected = preset.name === activeName;
-                return <PresetOption key={preset.name} preset={preset} label={preset.name || label}
-                  selected={selected} effort={selected ? effort : null}
-                  onSelect={selected ? chooseActive : () => selectPreset(preset.name)} />;
+                return (
+                  <PresetOption
+                    key={preset.name}
+                    preset={preset}
+                    label={preset.name || label}
+                    selected={selected}
+                    effort={selected ? effort : preset.providerMissing ? null : otherEffort(preset.name)}
+                    onSelect={selected ? chooseActive : () => selectPreset(preset.name)}
+                    onConfigureThinking={setThinkingPreset}
+                  />
+                );
               })}
               <div ref={listEnd} aria-hidden="true" className="h-1" />
             </div>
@@ -377,17 +222,17 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
           </div>
         )}
         {!showThinking && (onManageModels || speed) && (
-          <div className="model-options-row mt-1 flex shrink-0 items-center border-t border-border/55 pt-1">
+          <div className="model-options-row mt-1 flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-border/55 pt-1">
             {onManageModels && (
               <button type="button" onClick={() => {
                 focusAfterClose.current = "management";
                 setOpen(false);
                 onManageModels();
               }} className={cn(menuItem,
-                "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
+                "flex min-h-9 min-w-0 flex-auto items-center gap-1.5 rounded-lg px-1 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
               )}>
                 <ModelsIcon className="size-4 shrink-0" />
-                <span>{t("thread.composer.manageModels")}</span>
+                <span className="truncate">{t("thread.composer.manageModels")}</span>
               </button>
             )}
             {modelOptionsControl && <ModelSpeedControl {...modelOptionsControl} />}
@@ -399,7 +244,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
 
   return (
     <TooltipProvider>
-      <Tooltip open={tooltipParts.length > 1 && tooltipOpen && !open && !motion} onOpenChange={setTooltipOpen}>
+      <Tooltip open={tooltipParts.length > 1 && tooltipOpen && !open} onOpenChange={setTooltipOpen}>
         {badge}
         <TooltipContent side="top" className="max-w-[min(24rem,calc(100vw-2rem))] space-y-1 break-words">
           {tooltipParts.map((part, index) => (
@@ -413,12 +258,13 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   );
 }
 
-function PresetOption({ preset, label, selected, effort, onSelect }: {
+function PresetOption({ preset, label, selected, effort, onSelect, onConfigureThinking }: {
   preset: ModelPresetOption;
   effort: ReturnType<typeof thinkingOptions>;
   label: string;
   selected: boolean;
   onSelect: () => void;
+  onConfigureThinking?: (name: string) => void;
 }) {
   const { t } = useTranslation();
   const warning = preset.providerMissing ? t("settings.models.providerSetupRequired") : undefined;
@@ -435,19 +281,21 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
       if (document.activeElement === button) button.scrollIntoView?.({ block: "center" });
     });
   }, [selected]);
-  return (
+  const showNonActiveThinking = !selected && effort?.editable && !!onConfigureThinking;
+  const optionButton = (
     <button ref={row} type="button" role="option" aria-label={label} aria-selected={selected} aria-description={warning}
       aria-busy={effort?.pending || undefined} aria-haspopup={effort?.editable ? "menu" : undefined}
-      aria-describedby={effort ? summaryId : undefined} onClick={onSelect}
+      aria-describedby={(selected && effort) || showNonActiveThinking ? summaryId : undefined} onClick={onSelect}
       onKeyDown={event => {
         if (!effort?.editable) return;
         const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
         if (event.key !== (rtl ? "ArrowLeft" : "ArrowRight")) return;
         event.preventDefault();
-        onSelect();
+        onConfigureThinking?.(preset.name);
       }}
       className={cn(menuItem,
-        "group flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
+        "group flex min-h-9 min-w-0 flex-1 cursor-pointer gap-2.5 px-2.5 py-1.5 text-left max-sm:min-h-11",
+        showNonActiveThinking ? "hover:bg-transparent" : "w-full hover:bg-muted/55",
         selected && "bg-muted/55 text-foreground",
       )}>
       {warning ? <CircleAlert aria-hidden className="size-4 shrink-0 text-amber-700 dark:text-amber-300" />
@@ -456,14 +304,41 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
         <span className="shrink-0 text-[13px] font-medium text-foreground max-sm:max-w-full max-sm:break-words">{label}</span>
         {subtitle && <span className={cn("max-w-full truncate text-[12px]", warning ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{subtitle}</span>}
       </span>
-      {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
+      {selected && effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
         : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}
     </button>
   );
+  if (!showNonActiveThinking) return optionButton;
+  return (
+    <div className="group/preset flex items-center rounded-lg transition-colors hover:bg-muted/55">
+      {optionButton}
+      <button
+        type="button"
+        tabIndex={-1}
+        data-testid={`preset-thinking-trigger-${preset.name}`}
+        aria-label={t("thread.composer.modelOptions.thinking.configureFor", {
+          model: label,
+          defaultValue: "Thinking mode for {{model}}",
+        })}
+        aria-haspopup="menu"
+        onClick={event => {
+          event.stopPropagation();
+          onConfigureThinking(preset.name);
+        }}
+        className={cn(
+          menuItem,
+          "me-1 inline-flex h-7 shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1.5 text-[12px] text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground max-sm:h-9 max-sm:px-2",
+        )}
+      >
+        <span id={summaryId} className="max-w-20 truncate"><ThinkingEffortLabel options={effort} /></span>
+        <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden />
+      </button>
+    </div>
+  );
 }
 
-function PresetPill({ label, modelDetail, provider, needsSetup = false, compactMeta = false, iconOnly, isHero, offset, scale }:
-  ModelPresetBadgeProps & { offset?: number; scale?: number }) {
+function PresetPill({ label, modelDetail, provider, needsSetup = false, compactMeta = false, iconOnly, isHero }:
+  ModelPresetBadgeProps) {
   const showLabel = !iconOnly || needsSetup;
   const providerName = needsSetup ? null : provider || inferProviderFromModelName(modelDetail || label);
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -473,13 +348,13 @@ function PresetPill({ label, modelDetail, provider, needsSetup = false, compactM
     const prev = prevLabelRef.current;
     prevLabelRef.current = label;
     const node = labelRef.current;
-    if (prev === label || !motionAllowed || offset !== undefined || needsSetup || typeof node?.animate !== "function") return;
+    if (prev === label || !motionAllowed || needsSetup || typeof node?.animate !== "function") return;
     const animation = node.animate(
       [{ opacity: 0, filter: "blur(2px)" }, { opacity: 1, filter: "blur(0px)" }],
       { duration: 160, easing: `cubic-bezier(${MOTION_EASE.join(", ")})` },
     );
     return () => animation.cancel();
-  }, [label, motionAllowed, needsSetup, offset]);
+  }, [label, motionAllowed, needsSetup]);
 
   useLayoutEffect(() => {
     const node = labelRef.current;
@@ -492,7 +367,7 @@ function PresetPill({ label, modelDetail, provider, needsSetup = false, compactM
   }, [label, showLabel]);
 
   return (
-    <span data-needs-setup={needsSetup || undefined} data-preset-offset={offset}
+    <span data-needs-setup={needsSetup || undefined}
       className={cn(
         "composer-model-badge composer-model-pill inline-flex h-full max-w-full min-w-0 shrink-0 items-center rounded-full font-medium text-foreground/70 w-fit",
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
@@ -505,13 +380,7 @@ function PresetPill({ label, modelDetail, provider, needsSetup = false, compactM
           isHero ? (needsSetup ? "px-3.5" : "ps-[7px] pe-[11px]") : (needsSetup ? "px-4" : "ps-[9px] pe-[13px]"),
         ),
         needsSetup && "composer-model-pill-setup",
-        offset !== undefined && "composer-model-pill-dock",
-      )}
-      style={scale === undefined ? undefined : {
-        height: pillHeight(compactMeta, isHero),
-        transform: `scale(${scale.toFixed(4)})`,
-        zIndex: Math.round(scale * 100),
-      }}>
+      )}>
       {!needsSetup && (
         <PresetProviderIcon label={label} modelDetail={modelDetail} provider={providerName} isHero={isHero || compactMeta}
           testId={`composer-model-logo${providerName ? `-${providerName}` : ""}`} />

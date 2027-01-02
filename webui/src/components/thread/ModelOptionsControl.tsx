@@ -22,6 +22,9 @@ export interface ModelOptionsControlProps {
     onRetryEfforts?: () => void;
   } | null;
   onChange: (value: SessionModelOptions) => void;
+  getPresetData?: (presetName: string) => ModelOptionsControlProps["data"];
+  thinkingPreset: string | null;
+  setThinkingPreset: (name: string | null) => void;
 }
 
 const thinking = "thread.composer.modelOptions.thinking";
@@ -54,6 +57,11 @@ function useThinkingName({ scale, others, pending }: ThinkingOptions) {
     if (value === null) return others.includes("auto") ? t("settings.values.default") : t(`${thinking}.name.auto`);
     return namedLevels.includes(value) || modes.has(value) ? t(`${thinking}.name.${value}`) : value;
   };
+}
+
+export function ThinkingEffortLabel({ options }: { options: ThinkingOptions }) {
+  const name = useThinkingName(options);
+  return <>{name(options.selected)}</>;
 }
 
 export function ThinkingSummary({ options }: { options: ThinkingOptions }) {
@@ -89,8 +97,9 @@ export function focusModelOption(event: React.KeyboardEvent<HTMLDivElement>) {
   if (target !== undefined) buttons[target].focus();
 }
 
-export function ThinkingPicker({ options, onBack, onSelect }: {
+export function ThinkingPicker({ options, switchToPreset, onBack, onSelect }: {
   options: ThinkingOptions;
+  switchToPreset?: string;
   onBack: () => void;
   onSelect: (value: string | null) => void;
 }) {
@@ -104,7 +113,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
 
   function choose(value: string | null, pointer = false) {
     if (returning.current !== undefined) return;
-    if (value !== selected) onSelect(value);
+    if (switchToPreset || value !== selected) onSelect(value);
     if (pointer) returning.current = window.setTimeout(onBack, 160);
     else onBack();
   }
@@ -172,6 +181,9 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
         </button>
         {t(`${thinking}.title`)}
       </div>
+      {switchToPreset ? (
+        <div className="truncate px-3 text-[12px] text-muted-foreground">{switchToPreset}</div>
+      ) : null}
       <div className="thinking-title"><BlurMorph contentKey={current ?? ""}>{name(current)}</BlurMorph></div>
       <div role="menu" aria-label={t(`${thinking}.title`)} onKeyDown={focusModelOption}>
         {scale.length > 0 && (

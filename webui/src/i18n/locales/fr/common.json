@@ -1272,6 +1272,8 @@
       "presetNameTooLong": "Le nom du préréglage doit comporter 48 caractères ou moins.",
       "presetNameUnsupported": "Le nom du préréglage contient des caractères non pris en charge.",
       "reorderPreset": "Réorganiser {{name}}. Utilisez les flèches Haut ou Bas.",
+      "moveUp": "Monter",
+      "moveDown": "Descendre",
       "reorderedAnnouncement": "{{name}} déplacé à la position {{position}} sur {{total}}.",
       "savePresetBeforeParameters": "Enregistrez les modifications en attente du préréglage avant de modifier les paramètres de requête.",
       "temperatureError": "Saisissez une température comprise entre {{min}} et {{max}}.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Mode de réflexion",
+          "configureFor": "Mode de réflexion pour {{model}}",
           "short": {
             "none": "Sans",
             "minimal": "Min",

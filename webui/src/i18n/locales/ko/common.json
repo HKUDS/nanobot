@@ -1272,6 +1272,8 @@
       "presetNameTooLong": "프리셋 이름은 48자 이하여야 합니다.",
       "presetNameUnsupported": "프리셋 이름에 지원되지 않는 문자가 포함되어 있습니다.",
       "reorderPreset": "{{name}} 순서 변경. 위 또는 아래 화살표 키를 사용하세요.",
+      "moveUp": "위로 이동",
+      "moveDown": "아래로 이동",
       "reorderedAnnouncement": "{{name}}을(를) 전체 {{total}}개 중 {{position}}번째 위치로 이동했습니다.",
       "savePresetBeforeParameters": "요청 매개변수를 편집하기 전에 보류 중인 프리셋 변경 사항을 저장하세요.",
       "temperatureError": "{{min}}에서 {{max}} 사이의 온도 값을 입력하세요.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "생각 모드",
+          "configureFor": "{{model}}의 생각 모드",
           "short": {
             "none": "끄기",
             "minimal": "최소",

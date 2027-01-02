@@ -164,6 +164,19 @@ test("thinking, Fast/Ultrafast, keyboard/drag/touch previews, scrolling, and lon
         await expect(fast).toBeFocused();
         await expect(page.getByRole("tooltip")).toContainText("Faster responses, increased usage.");
       }
+      await fast.click();
+      await picker.preset("Codex").press("ArrowRight");
+      await picker.expectCurrent("Balanced");
+      await page.keyboard.press("Escape");
+      await picker.expectList("Balanced");
+      await expect(selected).toHaveAttribute("aria-label", "Review");
+      await expect(fast).toHaveAttribute("aria-pressed", "true");
+      await dialog.getByRole("button", { name: "Thinking mode for Codex" }).click();
+      const [label, effort] = width === 390 ? ["Balanced", "medium"] : ["Deep", "high"];
+      await mode(label).click();
+      await picker.expectList(label);
+      await expect(selected).toHaveAttribute("aria-label", "Codex");
+      await picker.send(`Reasoning: ${effort}; Codex Fast: unchanged`);
       await page.evaluate(() => localStorage.clear());
     } finally {
       await page.close();
@@ -305,6 +318,12 @@ test("thinking, Fast/Ultrafast, keyboard/drag/touch previews, scrolling, and lon
       await expect(ultrafast).toHaveAttribute("aria-pressed", "true");
       await ultrafast.click();
       await expect(ultrafast).toHaveAttribute("aria-pressed", "false");
+      // Resize after dragging so the composer transition can't move the rail under the pointer.
+      const label = footer.getByText("Manage presets", { exact: true });
+      for (const width of [390, 1280, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(await label.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+      }
       await picker.send("Reasoning: medium; Codex Fast: off");
       await page.evaluate(() => localStorage.clear());
     } finally {

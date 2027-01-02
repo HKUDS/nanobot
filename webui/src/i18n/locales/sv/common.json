@@ -873,6 +873,8 @@
       "presetNameTooLong": "Förinställningens namn får vara högst 48 tecken.",
       "presetNameUnsupported": "Förinställningens namn innehåller tecken som inte stöds.",
       "reorderPreset": "Ändra ordning på {{name}}. Använd uppåt- eller nedåtpil.",
+      "moveUp": "Flytta upp",
+      "moveDown": "Flytta ned",
       "reorderedAnnouncement": "Flyttade {{name}} till plats {{position}} av {{total}}.",
       "savePresetBeforeParameters": "Spara väntande ändringar av förinställningen innan du redigerar förfrågningsparametrar.",
       "temperatureError": "Ange en temperatur mellan {{min}} och {{max}}.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Resonemangsläge",
+          "configureFor": "Resonemangsläge för {{model}}",
           "short": {
             "none": "Av",
             "minimal": "Min",

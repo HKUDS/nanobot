@@ -1272,6 +1272,8 @@
       "presetNameTooLong": "Nama preset maksimal 48 karakter.",
       "presetNameUnsupported": "Nama preset berisi karakter yang tidak didukung.",
       "reorderPreset": "Ubah urutan {{name}}. Gunakan tombol panah Atas atau Bawah.",
+      "moveUp": "Pindah ke atas",
+      "moveDown": "Pindah ke bawah",
       "reorderedAnnouncement": "{{name}} dipindahkan ke posisi {{position}} dari {{total}}.",
       "savePresetBeforeParameters": "Simpan perubahan preset yang tertunda sebelum mengedit parameter permintaan.",
       "temperatureError": "Masukkan suhu antara {{min}} dan {{max}}.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Mode berpikir",
+          "configureFor": "Mode berpikir untuk {{model}}",
           "short": {
             "none": "Mati",
             "minimal": "Min",

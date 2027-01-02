@@ -219,15 +219,24 @@ describe("pane-workbench", () => {
       expect(Array.from(colGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
       fireEvent.pointerDown(colHandle, { button: 0, pointerId: 1, clientX: 750, clientY: 990 });
       fireEvent.pointerMove(window, { buttons: 1, pointerId: 1, clientX: 250, clientY: 500 });
+      // Preview highlights the target slot without mutating pane order mid-drag.
+      expect(Array.from(colGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
+      expect(screen.getByTestId("workbench-pane-alpha")).toHaveAttribute("data-drop-target", "true");
+      expect(screen.getByTestId("pane-drop-preview-alpha")).toBeInTheDocument();
+      expect(onHorizontalOrder).not.toHaveBeenCalled();
+      // Returning to the source slot clears preview and dropping produces no change.
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 1, clientX: 750, clientY: 500 });
+      expect(screen.getByTestId("workbench-pane-alpha")).not.toHaveAttribute("data-drop-target");
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 750, clientY: 500 });
+      expect(Array.from(colGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
+      expect(onHorizontalOrder).not.toHaveBeenCalled();
+      // Dropping on the target slot commits the swap cleanly once.
+      fireEvent.pointerDown(colHandle, { button: 0, pointerId: 2, clientX: 750, clientY: 990 });
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 2, clientX: 250, clientY: 500 });
+      fireEvent.pointerUp(window, { pointerId: 2, clientX: 250, clientY: 500 });
       expect(Array.from(colGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Beta", "Alpha"]);
       expect(onHorizontalOrder).toHaveBeenCalledOnce();
       expect(onHorizontalOrder).toHaveBeenCalledWith(["beta", "alpha"]);
-      fireEvent.pointerMove(window, { buttons: 1, pointerId: 1, clientX: 750, clientY: 500 });
-      expect(Array.from(colGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
-      expect(onHorizontalOrder).toHaveBeenLastCalledWith(["alpha", "beta"]);
-      fireEvent.pointerUp(window, { pointerId: 1, clientX: 750, clientY: 500 });
-      expect(Array.from(colGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
-      expect(onHorizontalOrder).toHaveBeenCalledTimes(2);
       cleanup();
 
       const onVerticalOrder = vi.fn();
@@ -236,11 +245,11 @@ describe("pane-workbench", () => {
       const rowHandle = screen.getByRole("button", { name: "Move Beta pane" });
       fireEvent.pointerDown(rowHandle, { button: 0, pointerId: 1, clientX: 500, clientY: 990 });
       fireEvent.pointerMove(window, { buttons: 1, pointerId: 1, clientX: 500, clientY: 250 });
+      expect(screen.getByTestId("workbench-pane-alpha")).toHaveAttribute("data-drop-target", "true");
+      expect(onVerticalOrder).not.toHaveBeenCalled();
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 500, clientY: 250 });
       expect(Array.from(rowGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Beta", "Alpha"]);
-      fireEvent.pointerMove(window, { buttons: 1, pointerId: 1, clientX: 500, clientY: 750 });
-      expect(Array.from(rowGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
-      expect(onVerticalOrder.mock.calls).toEqual([[["beta", "alpha"]], [["alpha", "beta"]]]);
-      fireEvent.pointerUp(window, { pointerId: 1, clientX: 500, clientY: 750 });
+      expect(onVerticalOrder.mock.calls).toEqual([[["beta", "alpha"]]]);
       cleanup();
 
       render(<WorkbenchHarness />);
@@ -249,6 +258,73 @@ describe("pane-workbench", () => {
       expect(keyHandle).toHaveFocus();
       fireEvent.keyDown(keyHandle, { key: "ArrowLeft" });
       expect(Array.from(screen.getByTestId("pane-grid").children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Beta", "Alpha"]);
+    });
+
+    it("keeps resize dividers visible at rest and prevents asymmetric main-stack drag oscillation with drop preview and Escape cancel", () => {
+      const onOrder = vi.fn();
+      function MainStackHarness() {
+        const [order, setOrder] = useState(["alpha", "beta", "gamma"]);
+        const titles: Record<string, string> = { alpha: "Alpha", beta: "Beta", gamma: "Gamma" };
+        return (
+          <PaneWorkbench
+            panes={order.map((key) => ({ key, title: titles[key] }))}
+            activePaneKey="alpha"
+            layout="main-stack"
+            splitRatios={[0.62, 0.5]}
+            showLayoutControl
+            onActivatePane={vi.fn()}
+            onAddPane={vi.fn()}
+            onLayoutChange={vi.fn()}
+            onPaneOrderChange={(next) => {
+              onOrder(next);
+              setOrder(next);
+            }}
+            onSplitRatiosChange={vi.fn()}
+            renderPane={(pane) => <span>{pane.title}</span>}
+          />
+        );
+      }
+
+      HTMLElement.prototype.getBoundingClientRect = function getAsymmetricRect() {
+        if (this.dataset.testid === "pane-grid") return rect(0, 0, 1000, 1000);
+        if (this.dataset.testid === "workbench-pane-alpha") return rect(0, 0, 620, 1000);
+        if (this.dataset.testid === "workbench-pane-beta") return rect(620, 0, 380, 500);
+        if (this.dataset.testid === "workbench-pane-gamma") return rect(620, 500, 380, 500);
+        return originalGetBoundingClientRect.call(this);
+      };
+
+      render(<MainStackHarness />);
+      const separators = screen.getAllByRole("separator");
+      expect(separators).toHaveLength(2);
+      for (const separator of separators) {
+        const spans = Array.from(separator.querySelectorAll("span"));
+        expect(spans).toHaveLength(2);
+        expect(spans[0].className).not.toContain("bg-transparent");
+        expect(spans[1].className).not.toContain("opacity-0");
+      }
+
+      const handle = screen.getByRole("button", { name: "Move Alpha pane" });
+      // Hovering back and forth across the asymmetric 620px boundary never mutates order mid-drag.
+      fireEvent.pointerDown(handle, { button: 0, pointerId: 9, clientX: 300, clientY: 990 });
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 9, clientX: 625, clientY: 250 });
+      expect(screen.getByTestId("workbench-pane-beta")).toHaveAttribute("data-drop-target", "true");
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 9, clientX: 615, clientY: 250 });
+      expect(screen.getByTestId("workbench-pane-beta")).not.toHaveAttribute("data-drop-target");
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 9, clientX: 625, clientY: 750 });
+      expect(screen.getByTestId("workbench-pane-gamma")).toHaveAttribute("data-drop-target", "true");
+      expect(onOrder).not.toHaveBeenCalled();
+
+      // Escape cancels without committing.
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.getByTestId("workbench-pane-gamma")).not.toHaveAttribute("data-drop-target");
+      expect(onOrder).not.toHaveBeenCalled();
+
+      // Dropping on Gamma commits once.
+      fireEvent.pointerDown(handle, { button: 0, pointerId: 10, clientX: 300, clientY: 990 });
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 10, clientX: 700, clientY: 750 });
+      fireEvent.pointerUp(window, { pointerId: 10, clientX: 700, clientY: 750 });
+      expect(onOrder).toHaveBeenCalledOnce();
+      expect(onOrder).toHaveBeenCalledWith(["beta", "gamma", "alpha"]);
     });
 
     it("resizes pane boundaries via pointer drag and arrow keys", () => {

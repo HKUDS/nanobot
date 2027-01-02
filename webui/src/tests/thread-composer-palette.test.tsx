@@ -503,7 +503,7 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("button", { name: "Send message" }).className).toContain("bg-foreground");
   });
 
-  it("switches model presets via click picker, settings footer, long-press drag, and hero mode", async () => {
+  it("switches model presets via click picker, settings footer, and hero mode without accidental long-press scrubbing", async () => {
     const first = renderPresetComposer();
     expect(first.badge).toHaveClass("h-9", "w-fit");
     fireEvent.click(first.badge);
@@ -531,15 +531,13 @@ describe("ThreadComposer", () => {
     resetComposerTest();
     vi.useFakeTimers();
     const drag = renderPresetComposer();
+    expect(drag.badge).not.toHaveClass("cursor-grab");
     fireEvent.pointerDown(drag.badge, { pointerId: 1, pointerType: "touch", clientY: 100 });
-    act(() => vi.advanceTimersByTime(400));
-    expect(screen.getByTestId("composer-model-pill-viewport")).toBeInTheDocument();
-    expect(screen.getByTestId("composer-model-pill-layout")).toHaveClass("invisible");
-    expect(screen.getByTestId("composer-model-pill-track")).not.toHaveClass("transition-transform");
+    act(() => vi.advanceTimersByTime(450));
+    expect(screen.queryByTestId("composer-model-pill-viewport")).not.toBeInTheDocument();
     fireEvent.pointerMove(drag.badge, { pointerId: 1, pointerType: "touch", clientY: 56 });
     fireEvent.pointerUp(drag.badge, { pointerId: 1, pointerType: "touch", clientY: 56 });
-    expect(drag.onPresetChange).toHaveBeenCalledWith("dflash");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(drag.onPresetChange).not.toHaveBeenCalled();
 
     resetComposerTest();
     const hero = renderPresetComposer("hero");

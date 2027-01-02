@@ -873,6 +873,8 @@
       "presetNameTooLong": "Название пресета не должно превышать 48 символов.",
       "presetNameUnsupported": "Название пресета содержит неподдерживаемые символы.",
       "reorderPreset": "Изменить порядок {{name}}. Используйте стрелки вверх и вниз.",
+      "moveUp": "Переместить вверх",
+      "moveDown": "Переместить вниз",
       "reorderedAnnouncement": "Элемент {{name}} перемещён на позицию {{position}} из {{total}}.",
       "savePresetBeforeParameters": "Сохраните незавершённые изменения пресета перед редактированием параметров запроса.",
       "temperatureError": "Введите значение температуры от {{min}} до {{max}}.",
@@ -2136,6 +2138,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Режим рассуждения",
+          "configureFor": "Режим рассуждения для {{model}}",
           "short": {
             "none": "Выкл",
             "minimal": "Мин",

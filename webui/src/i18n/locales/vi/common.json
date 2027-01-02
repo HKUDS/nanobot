@@ -1272,6 +1272,8 @@
       "presetNameTooLong": "Tên cấu hình sẵn không được vượt quá 48 ký tự.",
       "presetNameUnsupported": "Tên cấu hình sẵn chứa ký tự không được hỗ trợ.",
       "reorderPreset": "Sắp xếp lại {{name}}. Dùng phím mũi tên Lên hoặc Xuống.",
+      "moveUp": "Di chuyển lên",
+      "moveDown": "Di chuyển xuống",
       "reorderedAnnouncement": "Đã chuyển {{name}} sang vị trí {{position}} trên {{total}}.",
       "savePresetBeforeParameters": "Lưu các thay đổi cấu hình sẵn đang chờ trước khi chỉnh sửa tham số yêu cầu.",
       "temperatureError": "Nhập nhiệt độ từ {{min}} đến {{max}}.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Chế độ suy luận",
+          "configureFor": "Chế độ suy luận cho {{model}}",
           "short": {
             "none": "Tắt",
             "minimal": "Ít",

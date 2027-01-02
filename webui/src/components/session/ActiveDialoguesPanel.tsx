@@ -384,6 +384,10 @@ function DialogueRow({ item, list, close }: { item: ActiveDialogue; list: Entrie
 
 const itemSelector = "button[data-active-dialogue-item]";
 const cascadePosition = { side: "right", align: "start", alignOffset: -6, sideOffset: 14, collisionPadding: 8 } as const;
+const HOVER_OPEN_INTENT_MS = 200;
+const SPLIT_SUBMENU_CLOSE_MS = 200;
+const SUBMENU_SWITCH_DWELL_MS = 500;
+const SUBMENU_BACKWARD_TOLERANCE_PX = 4;
 
 function useCascade(open: boolean, close: () => void, focusFirst = false) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -432,7 +436,7 @@ function SplitRow({ items, list }: { items: ActiveDialogue[]; list: Entries }) {
   function leave(event: ReactPointerEvent) {
     if (event.pointerType !== "mouse") return;
     cancel();
-    timer.current = window.setTimeout(close, 120);
+    timer.current = window.setTimeout(close, SPLIT_SUBMENU_CLOSE_MS);
   }
   useEffect(() => cancel, []);
   useEffect(() => {
@@ -575,7 +579,12 @@ function useDimensionSubmenu(controls: ViewControls, panelRef: RefObject<HTMLEle
   const { triggerRef, submenuGraceActiveRef, closePreviewIfHovering } = controls;
   const hoveredRef = useRef<string | null>(null);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-  const graceRef = useRef<{ intent: SubmenuGraceIntent; lastX: number; controller: AbortController } | null>(null);
+  const graceRef = useRef<{
+    intent: SubmenuGraceIntent;
+    furthestX: number;
+    controller: AbortController;
+    onSiblingHover: () => void;
+  } | null>(null);
   const closeTimer = useRef<number>();
   const clearGrace = useCallback(() => {
     graceRef.current?.controller.abort();
@@ -611,26 +620,41 @@ function useDimensionSubmenu(controls: ViewControls, panelRef: RefObject<HTMLEle
       if (hovered && hovered !== intent.groupId) setOpenGroup({ id: hovered, focusFirst: false, pinnedOpen: false });
       else if (!hovered) scheduleClose(fromOutside);
     };
-    const grace = { intent, lastX: exitX, controller: new AbortController() };
+    const dir = intent.side === "right" ? 1 : -1;
+    let dwell: number | undefined;
+    const clearDwell = () => {
+      window.clearTimeout(dwell);
+      dwell = undefined;
+    };
+    const scheduleSiblingSwitch = () => {
+      clearDwell();
+      dwell = window.setTimeout(() => {
+        dwell = undefined;
+        if (hoveredRef.current && hoveredRef.current !== intent.groupId) finish(false);
+      }, SUBMENU_SWITCH_DWELL_MS);
+    };
+    const grace = {
+      intent,
+      furthestX: exitX,
+      controller: new AbortController(),
+      onSiblingHover: scheduleSiblingSwitch,
+    };
     graceRef.current = grace;
     const { signal } = grace.controller;
     const onExit = () => finish(true);
-    let dwell = window.setTimeout(onExit, 120);
-    signal.addEventListener("abort", () => window.clearTimeout(dwell));
+    signal.addEventListener("abort", clearDwell);
     document.documentElement.addEventListener("pointerleave", onExit, { signal });
     window.addEventListener("blur", onExit, { signal });
     document.addEventListener("pointermove", e => {
       if (e.pointerType !== "mouse") return;
       const target = e.target instanceof Node ? e.target : null;
       if (target && submenuEl.contains(target)) return clearAll();
-      const distance = (e.clientX - grace.lastX) * (intent.side === "right" ? 1 : -1);
-      grace.lastX = e.clientX;
       if (!isPointInPolygon({ x: e.clientX, y: e.clientY }, intent.area)) return finish(!isInsidePanel(target));
-      if (distance < 0) return finish();
-      if (distance > 0) {
-        window.clearTimeout(dwell);
-        dwell = window.setTimeout(onExit, 120);
-      }
+      const deltaFromFurthest = (e.clientX - grace.furthestX) * dir;
+      if (deltaFromFurthest < -SUBMENU_BACKWARD_TOLERANCE_PX) return finish(!isInsidePanel(target));
+      if (deltaFromFurthest > 0) grace.furthestX = e.clientX;
+      if (hoveredRef.current && hoveredRef.current !== intent.groupId) scheduleSiblingSwitch();
+      else clearDwell();
     }, { signal });
   };
 
@@ -640,8 +664,12 @@ function useDimensionSubmenu(controls: ViewControls, panelRef: RefObject<HTMLEle
     const point = { x: e.clientX, y: e.clientY };
     const grace = graceRef.current;
     if (openGroup?.id !== groupId && grace && grace.intent.groupId !== groupId) {
-      const notAway = grace.intent.side === "right" ? point.x >= grace.lastX : point.x <= grace.lastX;
-      if (notAway && isPointInPolygon(point, grace.intent.area)) return;
+      const dir = grace.intent.side === "right" ? 1 : -1;
+      const deltaFromFurthest = (point.x - grace.furthestX) * dir;
+      if (deltaFromFurthest >= -SUBMENU_BACKWARD_TOLERANCE_PX && isPointInPolygon(point, grace.intent.area)) {
+        grace.onSiblingHover();
+        return;
+      }
     }
     lastPointRef.current = point;
     if (openGroup?.id === groupId) clearAll();
@@ -957,6 +985,15 @@ function Panel(props: ActiveDialoguesPanelProps) {
   const { items, mobile } = props;
   const controls = usePanel(props);
   const { t, open, preview, setOpen, setPanel, focusPopover, triggerRef, popoverRef, submenuGraceActiveRef } = controls;
+  const hoverOpenTimerRef = useRef<number>();
+  const cancelHoverOpen = useCallback(() => {
+    window.clearTimeout(hoverOpenTimerRef.current);
+    hoverOpenTimerRef.current = undefined;
+  }, []);
+  useEffect(() => cancelHoverOpen, [cancelHoverOpen]);
+  useEffect(() => {
+    if (open || controls.pinned) cancelHoverOpen();
+  }, [cancelHoverOpen, controls.pinned, open]);
   if (controls.pinned) return <FloatingPanel controls={controls} />;
   if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
@@ -1025,8 +1062,12 @@ function Panel(props: ActiveDialoguesPanelProps) {
     );
   }
 
-  return <Popover modal={false} open={open} onOpenChange={setOpen}>
+  return <Popover modal={false} open={open} onOpenChange={next => {
+    cancelHoverOpen();
+    setOpen(next);
+  }}>
     <div className="contents" onPointerLeave={event => {
+      cancelHoverOpen();
       if (event.pointerType === "mouse" && preview) {
         if (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-active-dialogue-submenu]")) return;
         if (submenuGraceActiveRef.current?.({ x: event.clientX, y: event.clientY })) return;
@@ -1034,8 +1075,18 @@ function Panel(props: ActiveDialoguesPanelProps) {
       }
     }}>
       <PopoverTrigger asChild onPointerEnter={event => {
-        if (event.pointerType === "mouse" && !open) setPanel({ open: true, preview: true });
+        if (event.pointerType !== "mouse" || open) return;
+        cancelHoverOpen();
+        hoverOpenTimerRef.current = window.setTimeout(() => {
+          hoverOpenTimerRef.current = undefined;
+          setPanel(last => last.open ? last : { open: true, preview: true });
+        }, HOVER_OPEN_INTENT_MS);
+      }} onPointerLeave={() => {
+        cancelHoverOpen();
+      }} onPointerDown={() => {
+        cancelHoverOpen();
       }} onClick={event => {
+        cancelHoverOpen();
         if (!open || !preview) return;
         event.preventDefault();
         setOpen(true);

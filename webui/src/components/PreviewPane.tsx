@@ -186,7 +186,14 @@ export function PreviewPane({
         }}
         className="file-preview-resize group absolute inset-y-0 start-0 z-20 hidden w-2 cursor-col-resize touch-none justify-start focus-visible:outline-none [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-y-0 [@media(pointer:coarse)]:before:-start-5 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:content-['']"
       >
-        <span aria-hidden className="h-full w-px bg-foreground/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+        <span
+          aria-hidden
+          className="pointer-events-none h-full w-px bg-border/75 opacity-70 transition-[opacity,background-color,width] duration-150 motion-reduce:transition-none group-hover:w-0.5 group-hover:bg-foreground/30 group-hover:opacity-100 group-focus-visible:w-0.5 group-focus-visible:bg-foreground/35 group-focus-visible:opacity-100"
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute start-0 top-1/2 h-8 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/35 opacity-45 transition-[opacity,transform,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-safe:scale-90 group-hover:bg-foreground/55 group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-visible:bg-foreground/60 group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-100 rtl:translate-x-1/2"
+        />
       </button>
       <div ref={panelBodyRef} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${tabs.findIndex((tab) => tab.id === activeId)}`} tabIndex={0}
         className="relative flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">

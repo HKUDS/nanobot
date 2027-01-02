@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, m } from "motion/react";
-import { ChevronRight, GripVertical, ListOrdered, Pencil, Plus } from "@/icons";
+import { ChevronDown, ChevronRight, ChevronUp, GripVertical, ListOrdered, Pencil, Plus } from "@/icons";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { RemoveActionButton } from "@/components/settings/shared/RemoveActionButton";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
@@ -19,11 +19,13 @@ import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
+import { floatingItemClassName, floatingItemFocusClassName } from "@/components/ui/floating-surface";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { AnimatedPresencePanel, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
@@ -143,9 +145,11 @@ export function ModelsSettings(props: ModelProps) {
   const motion = useMotionAllowed();
   const orderSaving = modelState.modelCallOrderSaving || creatingSaving;
   const busy = orderSaving || saving;
+  const reorderDisabled = saving || creatingSaving;
   const { named, selectedPreset, visibleOrder, rows } = presetList(settings, modelState);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorRowKey, setEditorRowKey] = useState<string | null>(null);
+  const [reorderMenuKey, setReorderMenuKey] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [attemptedSave, setAttemptedSave] = useState(false);
   const editorTrigger = useRef<HTMLElement | null>(null);
@@ -342,42 +346,52 @@ export function ModelsSettings(props: ModelProps) {
   };
 
   const [reorderAnnouncement, setReorderAnnouncement] = useState("");
-  const pendingFocus = useRef<{ key: string; targetOrder: string; sawBusy: boolean } | null>(null);
+  const pendingFocus = useRef<{ key: string; targetOrder: string } | null>(null);
   const presetDrag = useModelPresetDrag({
     keys: rows.slice(0, visibleOrder.length).map(row => row.key),
-    disabled: busy,
+    disabled: reorderDisabled,
     onReorder: keys => changeModelCallOrder(keys.map(key => rows.find(row => row.key === key)!.name)),
   });
   const { listRef } = presetDrag;
+  useEffect(() => {
+    if (presetDrag.draggedKey || callOrder.length <= 1) setReorderMenuKey(null);
+  }, [callOrder.length, presetDrag.draggedKey]);
   const signature = visibleOrder.join("\0");
   const restoreReorderFocus = useCallback((clearWhenIdle: boolean) => {
     const pending = pendingFocus.current;
     if (!pending) return;
-    if (busy) pending.sawBusy = true;
     const moved = signature === pending.targetOrder;
     if (moved) {
       const handle = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-preset-reorder-handle]") ?? [])
         .find(node => node.dataset.presetReorderHandle === pending.key);
       const active = document.activeElement;
       if (!active || active === document.body || active === handle) handle?.focus({ preventScroll: true });
+      if (clearWhenIdle) pendingFocus.current = null;
+    } else if (clearWhenIdle && !busy) {
+      pendingFocus.current = null;
     }
-    if (clearWhenIdle && !busy && (moved || pending.sawBusy)) pendingFocus.current = null;
   }, [busy, signature, listRef]);
   useLayoutEffect(() => restoreReorderFocus(false), [restoreReorderFocus]);
   useEffect(() => restoreReorderFocus(true), [restoreReorderFocus]);
 
-  function reorder(event: KeyboardEvent, index: number, key: string) {
-    if (busy || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-    event.preventDefault();
-    const target = index + (event.key === "ArrowUp" ? -1 : 1);
-    if (target < 0 || target >= callOrder.length) return;
+  function movePreset(index: number, delta: -1 | 1, key: string) {
+    if (reorderDisabled) return false;
+    const target = index + delta;
+    if (target < 0 || target >= callOrder.length) return false;
     const next = [...callOrder];
     [next[index], next[target]] = [next[target], next[index]];
-    pendingFocus.current = { key, targetOrder: next.join("\0"), sawBusy: false };
+    pendingFocus.current = { key, targetOrder: next.join("\0") };
     setReorderAnnouncement(t("settings.models.reorderedAnnouncement", {
       name: callOrder[index], position: target + 1, total: next.length,
     }));
     changeModelCallOrder(next);
+    return true;
+  }
+
+  function reorder(event: KeyboardEvent, index: number, key: string) {
+    if (reorderDisabled || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    movePreset(index, event.key === "ArrowUp" ? -1 : 1, key);
   }
 
   const advancedTitle = t("settings.models.advancedOptions");
@@ -588,11 +602,9 @@ export function ModelsSettings(props: ModelProps) {
                         data-preset-name={name}
                         data-settings-target={`models:preset:${name}`}
                         data-settings-highlight-host=""
-                        onPointerDown={event => presetDrag.start(event, key)}
                         className={cn(
-                          "settings-list-inset group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 select-none outline-none transition-colors [transition-duration:240ms] motion-reduce:transition-none sm:gap-x-3",
+                          "settings-list-inset group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 outline-none transition-colors [transition-duration:240ms] motion-reduce:transition-none sm:gap-x-3",
                           primary ? "py-5 [--preset-title-size:1.125rem] sm:py-6 sm:[--preset-title-size:1.625rem]" : "py-4",
-                          ordered && (busy ? "cursor-wait" : "cursor-grab active:cursor-grabbing"),
                           !isDragging && "settings-hover",
                           isSelected && "bg-muted/45",
                         )}
@@ -640,21 +652,92 @@ export function ModelsSettings(props: ModelProps) {
                             <Pencil className="h-4 w-4 sm:hidden" aria-hidden />
                           </Button>
                           {canKeyboardReorder ? (
-                            <button type="button" data-preset-reorder-handle={key} aria-disabled={busy || undefined}
-                              aria-label={t("settings.models.reorderPreset", { name })}
-                              onKeyDown={event => reorder(event, orderIndex, key)}
-                              className={cn(
-                                "inline-flex h-7 w-4 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-7",
-                                busy && "opacity-40",
-                              )}>
-                              <GripVertical className="h-4 w-4" aria-hidden />
-                            </button>
+                            <Popover
+                              modal={false}
+                              open={reorderMenuKey === key && !isDragging}
+                              onOpenChange={open => {
+                                if (open && reorderDisabled) return;
+                                setReorderMenuKey(open ? key : current => current === key ? null : current);
+                              }}
+                            >
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  data-preset-reorder-handle={key}
+                                  aria-disabled={reorderDisabled || undefined}
+                                  aria-haspopup="menu"
+                                  aria-expanded={reorderMenuKey === key && !isDragging}
+                                  aria-label={t("settings.models.reorderPreset", { name })}
+                                  onPointerDown={event => presetDrag.start(event, key)}
+                                  onKeyDown={event => reorder(event, orderIndex, key)}
+                                  className={cn(
+                                    "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full touch-none select-none text-muted-foreground/60 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                    reorderDisabled ? "cursor-wait opacity-40" : "cursor-grab active:cursor-grabbing",
+                                  )}
+                                >
+                                  <GripVertical className="h-4 w-4" aria-hidden />
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent
+                                align="end"
+                                sideOffset={6}
+                                role="menu"
+                                aria-label={t("settings.models.reorderPreset", { name })}
+                                className="w-40 p-1"
+                                onKeyDown={event => {
+                                  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                                  const items = Array.from(
+                                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+                                  );
+                                  if (!items.length) return;
+                                  event.preventDefault();
+                                  const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+                                  const step = event.key === "ArrowDown" ? 1 : -1;
+                                  items[(currentIdx + step + items.length) % items.length].focus();
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={reorderDisabled || orderIndex <= 0}
+                                  onClick={() => {
+                                    const target = orderIndex - 1;
+                                    if (movePreset(orderIndex, -1, key) && target <= 0) setReorderMenuKey(null);
+                                  }}
+                                  className={cn(
+                                    floatingItemClassName,
+                                    floatingItemFocusClassName,
+                                    "min-h-8 w-full gap-2 px-2.5 py-1.5 text-[13px] disabled:pointer-events-none disabled:opacity-40 max-sm:min-h-10",
+                                  )}
+                                >
+                                  <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                  <span>{t("settings.models.moveUp")}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={reorderDisabled || orderIndex >= callOrder.length - 1}
+                                  onClick={() => {
+                                    const target = orderIndex + 1;
+                                    if (movePreset(orderIndex, 1, key) && target >= callOrder.length - 1) setReorderMenuKey(null);
+                                  }}
+                                  className={cn(
+                                    floatingItemClassName,
+                                    floatingItemFocusClassName,
+                                    "min-h-8 w-full gap-2 px-2.5 py-1.5 text-[13px] disabled:pointer-events-none disabled:opacity-40 max-sm:min-h-10",
+                                  )}
+                                >
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                  <span>{t("settings.models.moveDown")}</span>
+                                </button>
+                              </PopoverContent>
+                            </Popover>
                           ) : ordered ? (
-                            <span className="inline-flex h-7 w-4 shrink-0 items-center justify-center text-muted-foreground/30 sm:w-7" aria-hidden>
+                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground/30" aria-hidden>
                               <GripVertical className="h-4 w-4" aria-hidden />
                             </span>
                           ) : (
-                            <span className="h-7 w-4 shrink-0 sm:w-7" aria-hidden />
+                            <span className="h-7 w-7 shrink-0" aria-hidden />
                           )}
                           <ToggleButton checked={ordered}
                             label={t(ordered ? "settings.models.removeFromOrder" : "settings.models.addToOrder")}

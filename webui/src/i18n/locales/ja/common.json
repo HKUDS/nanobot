@@ -1272,6 +1272,8 @@
       "presetNameTooLong": "プリセット名は 48 文字以内で入力してください。",
       "presetNameUnsupported": "プリセット名にサポートされていない文字が含まれています。",
       "reorderPreset": "{{name}} の順序を変更します。上下矢印キーを使用してください。",
+      "moveUp": "上に移動",
+      "moveDown": "下に移動",
       "reorderedAnnouncement": "{{name}} を {{total}} 件中 {{position}} 番目に移動しました。",
       "savePresetBeforeParameters": "リクエストパラメータを編集する前に、保留中のプリセット変更を保存してください。",
       "temperatureError": "{{min}} から {{max}} の間の温度を入力してください。",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "思考モード",
+          "configureFor": "{{model}} の思考モード",
           "short": {
             "none": "オフ",
             "minimal": "最小",

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 
+const DRAG_ACTIVATION_THRESHOLD_PX = 8;
+
 interface PresetDrag {
   key: string;
   surface: HTMLElement;
@@ -99,9 +101,10 @@ export function useModelPresetDrag({
     previewKeys: preview?.keys ?? keys,
     draggedKey: preview?.key,
     start: (event: PointerEvent, key: string) => {
-      if (disabled || event.button !== 0 || !keys.includes(key)
-        || (event.target as HTMLElement).closest('[role="switch"]')) return;
-      const surface = surfaces().find((element) => element.dataset.presetSortSurface === key)!;
+      if (disabled || event.button !== 0 || !keys.includes(key)) return;
+      if (!(event.target as HTMLElement | null)?.closest("[data-preset-reorder-handle]")) return;
+      const surface = surfaces().find((element) => element.dataset.presetSortSurface === key);
+      if (!surface) return;
       drag.current = {
         key, surface, pointerId: event.pointerId, startY: event.clientY, pointerY: event.clientY,
         grabOffset: event.clientY - surface.getBoundingClientRect().top,
@@ -116,7 +119,7 @@ export function useModelPresetDrag({
         if (!event.buttons) { finish(false); return; }
         current.pointerY = event.clientY;
         if (!current.active) {
-          if (Math.abs(current.pointerY - current.startY) < 5) return;
+          if (Math.abs(current.pointerY - current.startY) < DRAG_ACTIVATION_THRESHOLD_PX) return;
           rememberPositions();
           current.active = true;
           suppressClick.current = true;

@@ -873,6 +873,8 @@
       "presetNameTooLong": "Preset name must be 48 characters or fewer.",
       "presetNameUnsupported": "Preset name contains unsupported characters.",
       "reorderPreset": "Reorder {{name}}. Use Up or Down arrow keys.",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
       "reorderedAnnouncement": "Moved {{name}} to position {{position}} of {{total}}.",
       "savePresetBeforeParameters": "Save pending preset changes before editing request parameters.",
       "temperatureError": "Enter a temperature between {{min}} and {{max}}.",
@@ -2134,6 +2136,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Thinking mode",
+          "configureFor": "Thinking mode for {{model}}",
           "short": {
             "none": "Off",
             "minimal": "Min",

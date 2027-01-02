@@ -57,6 +57,7 @@ import type {
   WorkspaceScopePayload,
   WorkspacesPayload,
   ProjectDirectory,
+  SessionModelOptions,
   WorkspaceDirectoriesPayload,
 } from "@/lib/types";
 import { isRegisteredSlashCommand, matchingSlashCommand } from "@/lib/slash-command";
@@ -88,7 +89,7 @@ interface ThreadComposerProps extends ComposerValidationProps, MentionSources, C
   activeTurnId?: string | null;
   completedTurnIds?: readonly string[];
   onModelMenuOpenChange?: (open: boolean) => void;
-  onModelPresetChange?: (name: string) => void | Promise<void>;
+  onModelPresetChange?: (name: string, options?: SessionModelOptions) => void | Promise<void>;
   modelProvider?: string | null;
   modelProviderLabel?: string | null;
   renderContextUsage?: ComposerUsageControl;
@@ -593,7 +594,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       modelOptionsControl={props.modelOptionsControl}
       onMenuOpenChange={props.onModelMenuOpenChange}
       disabled={sendDisabled}
-      onPresetChange={onModelPresetChange && (name => trackPending("model", onModelPresetChange(name)))}
+      onPresetChange={onModelPresetChange && ((name, options) => trackPending(
+        "model",
+        options === undefined ? onModelPresetChange(name) : onModelPresetChange(name, options),
+      ))}
       onManageModels={props.onManageModels}
       onRequestComposerFocus={() => textareaRef.current?.focus()}
       provider={props.modelProvider}
