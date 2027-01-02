@@ -57,34 +57,34 @@ def _interactive_terminal() -> bool:
 
 
 def agent(
-    message: str | None = typer.Option(None, "--message", "-m", help="Message to send to the agent"),
-    session_id: str | None = typer.Option(None, "--session", "-s", help="Session ID"),
-    workspace: Annotated[str | None, typer.Option("--workspace", "-w", help="Workspace directory")] = None,
-    config: Annotated[str | None, typer.Option("--config", "-c", help="Path to config file")] = None,
+    message: str | None = typer.Option(None, "--message", "-m", description="Message to send to the agent"),
+    session_id: str | None = typer.Option(None, "--session", "-s", description="Session ID"),
+    workspace: Annotated[str | None, typer.Option("--workspace", "-w", description="Workspace directory")] = None,
+    config: Annotated[str | None, typer.Option("--config", "-c", description="Path to config file")] = None,
     markdown: bool = typer.Option(
         True,
         "--markdown/--no-markdown",
-        help="Render assistant output as Markdown",
+        description="Render assistant output as Markdown",
     ),
     logs: bool = typer.Option(
         False,
         "--logs/--no-logs",
-        help="Show nanobot runtime logs during chat",
+        description="Show nanobot runtime logs during chat",
     ),
     classic: bool = typer.Option(
         False,
         "--classic",
         "--no-tui",
-        help="Use the classic Python prompt instead of the native terminal UI",
+        description="Use the classic Python prompt instead of the native terminal UI",
     ),
     theme: str = typer.Option(
         "auto",
         "--theme",
-        help="Terminal UI appearance: auto, dark, or light",
+        description="Terminal UI appearance: auto, dark, or light",
     ),
     open_view: Annotated[
         str | None,
-        typer.Option("--open", help="Open a native TUI view on startup (config)"),
+        typer.Option("--open", description="Open a native TUI view on startup (config)"),
     ] = None,
 ):
     """Chat in the terminal or send one message non-interactively."""

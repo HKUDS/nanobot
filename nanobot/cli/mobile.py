@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         PairingStartResult,
     )
 
-app = typer.Typer(help="Pair and manage mobile clients connecting to this gateway.")
+app = typer.Typer(description="Pair and manage mobile clients connecting to this gateway.")
 
 
 def _resolve_config_path(config: str | None) -> Path:
@@ -122,12 +122,12 @@ def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: b
 
 @app.command("pair")
 def pair_mobile(
-    host: Annotated[str, typer.Option("--host", help="HTTPS URL or direct HTTP URL with a private LAN IP.")] = "",
-    ttl: Annotated[int, typer.Option("--ttl", ge=60, le=900, help="Pairing invitation lifetime in seconds.")] = 300,
-    label: Annotated[str, typer.Option("--label", help="Optional label for this pairing invitation.")] = "",
-    no_qr: Annotated[bool, typer.Option("--no-qr", help="Print a pairing code instead of a QR code.")] = False,
-    no_wait: Annotated[bool, typer.Option("--no-wait", help="Print the invitation and exit, as when piping output.")] = False,
-    config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
+    host: Annotated[str, typer.Option("--host", description="HTTPS URL or direct HTTP URL with a private LAN IP.")] = "",
+    ttl: Annotated[int, typer.Option("--ttl", ge=60, le=900, description="Pairing invitation lifetime in seconds.")] = 300,
+    label: Annotated[str, typer.Option("--label", description="Optional label for this pairing invitation.")] = "",
+    no_qr: Annotated[bool, typer.Option("--no-qr", description="Print a pairing code instead of a QR code.")] = False,
+    no_wait: Annotated[bool, typer.Option("--no-wait", description="Print the invitation and exit, as when piping output.")] = False,
+    config: Annotated[str | None, typer.Option("-c", "--config", description="Path to nanobot config.json.")] = None,
 ) -> None:
     """Pair a phone and wait for it to connect. Ctrl+C cancels the invitation."""
     from nanobot.channels.websocket.runtime import WebSocketConfig
@@ -198,8 +198,8 @@ def _show_devices(devices: list[MobileDeviceSummary], *, numbered: bool = False)
 
 @app.command("devices")
 def list_devices(
-    details: Annotated[bool, typer.Option("--details", help="Include IDs, revoked devices and pending invitations.")] = False,
-    config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
+    details: Annotated[bool, typer.Option("--details", description="Include IDs, revoked devices and pending invitations.")] = False,
+    config: Annotated[str | None, typer.Option("-c", "--config", description="Path to nanobot config.json.")] = None,
 ) -> None:
     """List paired mobile devices."""
     from nanobot.webui.mobile_pairing import MobileDeviceStore
@@ -234,9 +234,9 @@ def list_devices(
 
 @app.command("revoke")
 def revoke_device(
-    device_id: Annotated[str | None, typer.Argument(help="Device ID. Omit to choose interactively.")] = None,
-    delete: Annotated[bool, typer.Option("--delete", help="Remove the device record completely after revoking.")] = False,
-    config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
+    device_id: Annotated[str | None, typer.Argument(description="Device ID. Omit to choose interactively.")] = None,
+    delete: Annotated[bool, typer.Option("--delete", description="Remove the device record completely after revoking.")] = False,
+    config: Annotated[str | None, typer.Option("-c", "--config", description="Path to nanobot config.json.")] = None,
 ) -> None:
     """Revoke a paired mobile device immediately."""
     from nanobot.webui.mobile_pairing import MobileDeviceStore

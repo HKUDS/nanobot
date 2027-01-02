@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 console = Console()
-provider_app = typer.Typer(help="Manage providers")
+provider_app = typer.Typer(description="Manage providers")
 
 _PROVIDER_DISPLAY: dict[str, str] = {
     "openai_codex": "OpenAI Codex",
@@ -166,21 +166,21 @@ def _run_oauth_command(
 def provider_login(
     provider: str = typer.Argument(
         ...,
-        help="OAuth provider (e.g. 'openai-codex', 'xai-grok', 'github-copilot')",
+        description="OAuth provider (e.g. 'openai-codex', 'xai-grok', 'github-copilot')",
     ),
     set_main: bool = typer.Option(
         False,
         "--set-main",
         "--main",
-        help="Set this OAuth provider as the active agent provider after login",
+        description="Set this OAuth provider as the active agent provider after login",
     ),
     model: str | None = typer.Option(
         None,
         "--model",
         "-m",
-        help="Model to use when setting this provider as the active provider",
+        description="Model to use when setting this provider as the active provider",
     ),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """Authenticate with an OAuth provider."""
     from nanobot.cli.runtime_config import resolve_launch_selectors
@@ -195,9 +195,9 @@ def provider_login(
 def provider_logout(
     provider: str = typer.Argument(
         ...,
-        help="OAuth provider (e.g. 'openai-codex', 'xai-grok', 'github-copilot')",
+        description="OAuth provider (e.g. 'openai-codex', 'xai-grok', 'github-copilot')",
     ),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    config: str | None = typer.Option(None, "--config", "-c", description="Path to config file"),
 ):
     """Log out from an OAuth provider."""
     from nanobot.cli.runtime_config import resolve_launch_selectors

@@ -9,7 +9,7 @@
       "pythonBuild": "20260623",
       "pythonSha256": "de3e362376859b060fa8b856c434efa81fcf6d4ede3d6e177c7e2169670cac50",
       "constraints": "resources/nanobot/constraints.txt",
-      "constraintsSha256": "c3cdd7b8ff90357c555cb497e1e0bd7e75f3df48a4dbbba85a1dcb25684400ab",
+      "constraintsSha256": "f0946030b52bc083fc43cf0c86a46846a00035d4dceaa6d8e84cd916a5e240b7",
       "uv": {
         "version": "0.11.28",
         "asset": "uv-x86_64-pc-windows-msvc.zip",
@@ -21,7 +21,7 @@
       "runtimeIdentifier": "linux-x64",
       "pythonPlatform": "x86_64-unknown-linux-gnu",
       "constraints": "resources/nanobot/constraints-unix.txt",
-      "constraintsSha256": "97d9fc4b0cb4a3cfb4d640f12584611039ace42d02bd25c771d5128b8d3684f7",
+      "constraintsSha256": "ead0aa1632f9c31f1a81e278bb68fafe27b1ffdacbdf97240b0c6e42be2f50e1",
       "uv": {
         "version": "0.11.28",
         "asset": "uv-x86_64-unknown-linux-gnu.tar.gz",
@@ -34,7 +34,7 @@
       "runtimeIdentifier": "linux-arm64",
       "pythonPlatform": "aarch64-unknown-linux-gnu",
       "constraints": "resources/nanobot/constraints-unix.txt",
-      "constraintsSha256": "97d9fc4b0cb4a3cfb4d640f12584611039ace42d02bd25c771d5128b8d3684f7",
+      "constraintsSha256": "ead0aa1632f9c31f1a81e278bb68fafe27b1ffdacbdf97240b0c6e42be2f50e1",
       "uv": {
         "version": "0.11.28",
         "asset": "uv-aarch64-unknown-linux-gnu.tar.gz",
@@ -47,7 +47,7 @@
       "runtimeIdentifier": "macos-arm64",
       "pythonPlatform": "aarch64-apple-darwin",
       "constraints": "resources/nanobot/constraints-unix.txt",
-      "constraintsSha256": "97d9fc4b0cb4a3cfb4d640f12584611039ace42d02bd25c771d5128b8d3684f7",
+      "constraintsSha256": "ead0aa1632f9c31f1a81e278bb68fafe27b1ffdacbdf97240b0c6e42be2f50e1",
       "uv": {
         "version": "0.11.28",
         "asset": "uv-aarch64-apple-darwin.tar.gz",
@@ -60,7 +60,7 @@
       "runtimeIdentifier": "macos-x64",
       "pythonPlatform": "x86_64-apple-darwin",
       "constraints": "resources/nanobot/constraints-unix.txt",
-      "constraintsSha256": "97d9fc4b0cb4a3cfb4d640f12584611039ace42d02bd25c771d5128b8d3684f7",
+      "constraintsSha256": "ead0aa1632f9c31f1a81e278bb68fafe27b1ffdacbdf97240b0c6e42be2f50e1",
       "uv": {
         "version": "0.11.28",
         "asset": "uv-x86_64-apple-darwin.tar.gz",

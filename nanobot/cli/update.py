@@ -6,15 +6,15 @@ import typer
 
 
 def update(
-    dev: bool = typer.Option(False, "--dev", "--update-dev", help="Install or update an editable source checkout and build its WebUI."),
-    check: bool = typer.Option(False, "--check", help="Check the latest stable release without installing."),
-    allow_downgrade: bool = typer.Option(False, "--allow-downgrade", help="Allow an intentional return to an older stable release. Back up data first."),
-    plan: bool = typer.Option(False, "--plan", help="Save an exact release plan without installing or restarting."),
-    channel: Literal["stable", "preview"] | None = typer.Option(None, "--channel", help="Release channel to inspect with --plan (default: saved subscription)."),
-    job: str | None = typer.Option(None, "--job", help="Read an exact saved job in this installation; does not install."),
-    retry_handoff: bool = typer.Option(False, "--retry-handoff", help="With --job, explicitly retry shutdown before package mutation."),
-    previous_confirmation: str | None = typer.Option(None, "--previous-confirmation", help="The execution confirmation from the job being retried."),
-    confirm_restart: bool = typer.Option(False, "--confirm-restart", help="Confirm the saved plan's shutdown, installation and restart."),
+    dev: bool = typer.Option(False, "--dev", "--update-dev", description="Install or update an editable source checkout and build its WebUI."),
+    check: bool = typer.Option(False, "--check", description="Check the latest stable release without installing."),
+    allow_downgrade: bool = typer.Option(False, "--allow-downgrade", description="Allow an intentional return to an older stable release. Back up data first."),
+    plan: bool = typer.Option(False, "--plan", description="Save an exact release plan without installing or restarting."),
+    channel: Literal["stable", "preview"] | None = typer.Option(None, "--channel", description="Release channel to inspect with --plan (default: saved subscription)."),
+    job: str | None = typer.Option(None, "--job", description="Read an exact saved job in this installation; does not install."),
+    retry_handoff: bool = typer.Option(False, "--retry-handoff", description="With --job, explicitly retry shutdown before package mutation."),
+    previous_confirmation: str | None = typer.Option(None, "--previous-confirmation", description="The execution confirmation from the job being retried."),
+    confirm_restart: bool = typer.Option(False, "--confirm-restart", description="Confirm the saved plan's shutdown, installation and restart."),
 ) -> None:
     """Update nanobot in the current Python environment."""
     if job is not None or retry_handoff or previous_confirmation is not None or confirm_restart:
