@@ -133,14 +133,19 @@ html[data-custom-background] .trajectory-inline-diff {
 }
 
 .trajectory-thought-prose {
+  --trajectory-prose-size: var(--text-code-dense-size, 0.75rem);
   color: hsl(var(--muted-foreground) / 0.8);
+  font-size: var(--trajectory-prose-size);
+  line-height: 1.65;
 }
 
 .trajectory-thought-prose .markdown-content {
+  --text-reading-size: var(--trajectory-prose-size);
+  --reading-line-height: 1.65;
   --reading-prose-measure: none;
   font-family: inherit;
-  font-size: 12px;
-  line-height: 20px;
+  font-size: var(--trajectory-prose-size);
+  line-height: 1.65;
   color: inherit;
 }
 
@@ -176,7 +181,7 @@ html[data-custom-background] .trajectory-inline-diff {
   border: 0;
   border-radius: 3px;
   padding: 0.05em 0.3em;
-  font-size: 11.5px;
+  font-size: max(0.75rem, 0.95em);
   font-weight: 400;
 }
 

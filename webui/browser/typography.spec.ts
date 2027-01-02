@@ -384,8 +384,32 @@ test("reading typography prose measure, heading proximity, settled text-wrap, an
     const largeWidth = await firstParagraph.evaluate((node) => node.getBoundingClientRect().width);
     expect(largeWidth).toBeGreaterThanOrEqual(754);
     expect(largeWidth).toBeLessThanOrEqual(760);
+
+    // Elastic reading column expands for large custom sizes instead of clamping prose to 792px.
+    const customInput = loadedPage.getByRole("spinbutton", { name: "自定义字号", exact: true });
+    await customInput.click();
+    await customInput.fill("24");
+    await expect(loadedPage.locator("html")).toHaveAttribute("data-reading-text-size", "custom");
+    await expect(firstParagraph).toHaveCSS("font-size", "24px");
+    const customLargeWidth = await firstParagraph.evaluate((node) => node.getBoundingClientRect().width);
+    expect(customLargeWidth).toBeGreaterThanOrEqual(1004);
+    expect(customLargeWidth).toBeLessThanOrEqual(1012);
+
+    // Dense diff code preserves a 12px (0.75rem) legibility floor at 14px custom reading size.
+    await customInput.fill("14");
+    await customInput.press("Enter");
+    await expect(firstParagraph).toHaveCSS("font-size", "14px");
+    await expect(loadedPage.locator('[data-testid="file-edit-diff"] .text-code-dense').first()).toHaveCSS("font-size", "12px");
+
     await loadedPage.getByRole("radio", { name: "阅读字号：标准", exact: true }).click();
     await expect(loadedPage.locator("html")).toHaveAttribute("data-reading-text-size", "standard");
+
+    // Browser root font-size zoom scales rem-based reading prose and code proportionally.
+    await loadedPage.evaluate(() => { document.documentElement.style.fontSize = "20px"; });
+    await expect(firstParagraph).toHaveCSS("font-size", "20px");
+    await expect(preview.locator(".code-content pre").first()).toHaveCSS("font-size", "17.5px");
+    await loadedPage.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await expect(firstParagraph).toHaveCSS("font-size", "16px");
 
     // Appearance controls group by proximity without redundant inner top dividers.
     await expect(loadedPage.locator('.appearance-reading-controls [data-settings-target="appearance:streaming-text"]')).toHaveCSS("border-top-width", "0px");

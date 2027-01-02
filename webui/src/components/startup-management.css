@@ -1,5 +1,5 @@
 .startup-scroll { height: 100%; overflow: hidden; }
-.startup-page { --startup-page-gutter: 0.75rem; container-type: inline-size; width: 100%; max-width: calc(var(--content-column-width) + 2 * var(--startup-page-gutter)); padding: 24px var(--startup-page-gutter); margin: 0 auto; }
+.startup-page { --startup-page-gutter: 0.75rem; container-type: inline-size; width: 100%; max-width: calc(var(--content-column-base-width, 49.5rem) + 2 * var(--startup-page-gutter)); padding: 24px var(--startup-page-gutter); margin: 0 auto; }
 .startup-back { display: flex; align-items: center; height: 30px; margin-bottom: 16px; padding-left: 10px; }
 @media (pointer: coarse) { .startup-back { height: 44px; } }
 .startup-back .startup-block { width: 96px; height: 12px; }

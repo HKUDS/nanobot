@@ -912,7 +912,7 @@ export function PaneWorkbench({
             <div
               ref={setComposerPortalTarget}
               data-testid="workbench-composer-host"
-              className="pointer-events-auto mx-auto w-full max-w-[58rem]"
+              className="pointer-events-auto mx-auto w-full max-w-[max(58rem,var(--content-column-width))]"
             />
           </footer>
         ) : null}

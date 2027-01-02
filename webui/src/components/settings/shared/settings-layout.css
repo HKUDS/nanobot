@@ -61,7 +61,7 @@
   }
   .settings-grid.settings-feature-page {
     --settings-margin: var(--page-gutter, 0.75rem);
-    max-inline-size: calc(var(--content-column-width) + 2 * var(--settings-margin));
+    max-inline-size: calc(var(--content-column-base-width, 49.5rem) + 2 * var(--settings-margin));
   }
   .catalog-section {
     display: grid;

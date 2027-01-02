@@ -43,9 +43,10 @@ async function expectReadOnlyDiffLayout(page: Page) {
   await expectKeywordColor(rows);
   for (const [size, body] of [["small", 15], ["standard", 16], ["large", 18]] as const) {
     await page.evaluate(value => { document.documentElement.dataset.readingTextSize = value; }, size);
-    await expect(rows.first()).toHaveCSS("font-size", `${body * 0.75}px`);
+    const denseSize = Math.max(12, body * 0.75);
+    await expect(rows.first()).toHaveCSS("font-size", `${denseSize}px`);
     await expect.poll(async () => rows.first().evaluate(node => parseFloat(getComputedStyle(node).lineHeight)))
-      .toBeCloseTo(body * 0.75 * 1.6);
+      .toBeCloseTo(denseSize * 1.6);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   const callbacks = page.getByRole("region", { name: "callbacks.tsx", exact: true });

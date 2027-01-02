@@ -67,13 +67,23 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
               <span className="invisible">{modeLabel}</span>
             </div>
           </div>}
-          <div className={prose ? "markdown-content px-5 pb-6 pt-1 sm:px-6" : "py-3 pl-2 pr-4 font-mono text-code"}>
-            {prose && <h1 data-file-preview-heading-skeleton className="flex h-[1lh] items-center"><div className="h-[0.75em] w-2/3 rounded bg-muted/40" /></h1>}
-            {widths.map(width => <div key={width} className={cn(prose && "mt-4", "flex h-[1lh] items-center")}>
-              {!prose && <div className="w-[calc(1ch+1.15rem)] shrink-0 pr-[1.15rem]"><div className="ml-auto h-3 w-2 rounded bg-muted/40" /></div>}
-              <div className={cn("h-3 rounded bg-muted/40", !prose && "max-w-[calc(100%-1ch-1.15rem)]", width)} />
-            </div>)}
-          </div>
+          {prose ? (
+            <div className="mx-auto w-full max-w-[var(--content-column-width)]">
+              <div className="markdown-content px-5 pb-6 pt-1 sm:px-6">
+                <h1 data-file-preview-heading-skeleton className="flex h-[1lh] items-center"><div className="h-[0.75em] w-2/3 rounded bg-muted/40" /></h1>
+                {widths.map(width => <div key={width} className="mt-4 flex h-[1lh] items-center">
+                  <div className={cn("h-3 rounded bg-muted/40", width)} />
+                </div>)}
+              </div>
+            </div>
+          ) : (
+            <div className="py-3 pl-2 pr-4 font-mono text-code">
+              {widths.map(width => <div key={width} className="flex h-[1lh] items-center">
+                <div className="w-[calc(1ch+1.15rem)] shrink-0 pr-[1.15rem]"><div className="ml-auto h-3 w-2 rounded bg-muted/40" /></div>
+                <div className={cn("h-3 rounded bg-muted/40 max-w-[calc(100%-1ch-1.15rem)]", width)} />
+              </div>)}
+            </div>
+          )}
         </>}
       </div>
     </div>;
@@ -130,12 +140,22 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
     content = fillViewport ? (
       <HtmlPreview name={splitFilePath(state.payload.display_path).name} html={text} />
     ) : <div className="min-h-full flex-1">
-      {truncated && <p className="px-5 pt-3 text-xs text-muted-foreground sm:px-6">
-        {t("filePreview.truncated", { defaultValue: "Preview is truncated because this file is large." })}
-      </p>}
-      {markdown && mode === "preview" ? <MarkdownText documentPath={state.payload.path} onOpenFilePreview={onOpenFilePreview}
-        className="px-5 pb-6 pt-1 [overflow-wrap:anywhere] sm:px-6 [&>:first-child]:mt-0">{text}</MarkdownText>
-        : <CodeBlock language={language} code={text} chrome="none" highlight showLineNumbers wrapLongLines={false} viewportHighlight className="min-h-full" />}
+      {markdown && mode === "preview" ? (
+        <div className="mx-auto w-full max-w-[var(--content-column-width)]">
+          {truncated && <p className="px-5 pt-3 text-xs text-muted-foreground sm:px-6">
+            {t("filePreview.truncated", { defaultValue: "Preview is truncated because this file is large." })}
+          </p>}
+          <MarkdownText documentPath={state.payload.path} onOpenFilePreview={onOpenFilePreview}
+            className="px-5 pb-6 pt-1 [overflow-wrap:anywhere] sm:px-6 [&>:first-child]:mt-0">{text}</MarkdownText>
+        </div>
+      ) : (
+        <>
+          {truncated && <p className="px-5 pt-3 text-xs text-muted-foreground sm:px-6">
+            {t("filePreview.truncated", { defaultValue: "Preview is truncated because this file is large." })}
+          </p>}
+          <CodeBlock language={language} code={text} chrome="none" highlight showLineNumbers wrapLongLines={false} viewportHighlight className="min-h-full" />
+        </>
+      )}
     </div>;
   }
 

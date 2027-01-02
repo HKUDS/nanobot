@@ -99,7 +99,7 @@
   }
 
   .markdown-inline-code {
-    font-size: 0.875em;
+    font-size: max(0.75rem, 0.875em);
     font-weight: 400;
   }
 

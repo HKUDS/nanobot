@@ -146,22 +146,22 @@
   }
 
   :root, .reading-typography {
-    --text-reading-size: 16px;
+    --text-reading-size: 1rem;
     --reading-line-height: 1.6;
-    --text-code-size: calc(var(--text-reading-size) * 0.875);
-    --text-code-dense-size: calc(var(--text-reading-size) * 0.75);
+    --text-code-size: max(0.75rem, calc(var(--text-reading-size) * 0.875));
+    --text-code-dense-size: max(0.75rem, calc(var(--text-reading-size) * 0.75));
   }
 
   :root[data-reading-text-size="small"], .reading-typography[data-reading-text-size="small"] {
-    --text-reading-size: 15px;
+    --text-reading-size: 0.9375rem;
   }
 
   :root[data-reading-text-size="large"], .reading-typography[data-reading-text-size="large"] {
-    --text-reading-size: 18px;
+    --text-reading-size: 1.125rem;
   }
 
   :root[data-reading-text-size="custom"], .reading-typography[data-reading-text-size="custom"] {
-    --text-reading-size: var(--custom-reading-size, 18px);
+    --text-reading-size: var(--custom-reading-size, 1.125rem);
   }
 
   .dark {

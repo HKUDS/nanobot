@@ -96,15 +96,15 @@ export function DialogSearchRow({ inputRef, label, onClear, hasResults, placehol
 }) {
   const motionAllowed = useMotionAllowed();
   const clear = props.value ? <ClearSearch icon tabIndex={hasResults ? -1 : undefined} onClick={onClear} /> : null;
-  return <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 rounded-t-[inherit] border-b border-border/45 px-4 dark:border-white/[0.07]">
+  return <div className="session-search-input flex min-h-[52px] shrink-0 items-center gap-3 rounded-t-[inherit] border-b border-border/45 px-4 py-2 dark:border-white/[0.07]">
     {leading ?? <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />}
     <input {...props} ref={inputRef} aria-label={label} placeholder={placeholder}
-      className="touch-text-input h-full min-w-0 flex-1 bg-transparent text-reading text-foreground placeholder:text-foreground/70 placeholder:opacity-100 dark:placeholder:text-foreground/85 focus:[outline:0] forced-colors:focus:[outline:auto]" />
+      className="touch-text-input min-w-0 flex-1 bg-transparent text-reading text-foreground placeholder:text-foreground/70 placeholder:opacity-100 dark:placeholder:text-foreground/85 focus:[outline:0] forced-colors:focus:[outline:auto]" />
     {motionAllowed ? (
       <AnimatePresence initial={false}>
-        {clear && <m.span key="clear" className="inline-flex shrink-0" {...clearMotion(0.75)}>{clear}</m.span>}
+        {clear && <m.span key="clear" className="-my-1 inline-flex shrink-0" {...clearMotion(0.75)}>{clear}</m.span>}
       </AnimatePresence>
-    ) : clear}
+    ) : clear && <span className="-my-1 inline-flex shrink-0">{clear}</span>}
     {trailing}
   </div>;
 }

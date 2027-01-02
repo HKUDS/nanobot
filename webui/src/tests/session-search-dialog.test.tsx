@@ -117,6 +117,9 @@ describe("session-search-dialog", () => {
         bottom: "auto",
       });
       expect(dialog).toHaveClass("mb-auto", "mt-[min(11vh,5.5rem)]", "max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))]");
+      const searchRow = dialog.querySelector(".session-search-input");
+      expect(searchRow).toHaveClass("min-h-[52px]", "py-2");
+      expect(searchRow).not.toHaveClass("h-[52px]");
       expect(screen.getByTestId("session-search-scroll")).toHaveClass("overflow-y-auto");
       expect(screen.getByText("/model fast")).toBeInTheDocument();
       fireEvent.change(screen.getByRole("combobox", { name: "Search" }), {

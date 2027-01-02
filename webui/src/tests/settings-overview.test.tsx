@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi, afterEach, beforeEach, describe } from "vitest";
 import { HostNavigationContext } from "@/components/remote/HostSwitcher";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
@@ -15,6 +15,7 @@ import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEdi
 import i18n, { loadAllLocaleResources, setAppLanguage } from "@/i18n";
 import { SharedProxyEditor } from "@/components/settings/shared/SharedProxyEditor";
 import { clearSettingsSearchHighlight, revealSettingsSearchTarget } from "@/components/settings/settings-search-reveal";
+import { readingSizeToRem, useReadingTypography } from "@/hooks/useReadingTypography";
 
 describe("settings-overview", () => {
   function resetOverviewView() {
@@ -226,6 +227,7 @@ describe("settings-overview", () => {
       await waitFor(() => expect(readLocalPreferences()).toMatchObject({
         readingTextSize: "custom", customReadingTextSize: 24, notificationSound: true, codeWrap: false,
       }));
+      expect(document.querySelector<HTMLElement>(".appearance-reading-preview")?.style.getPropertyValue("--custom-reading-size")).toBe("1.5rem");
       fireEvent.click(screen.getByRole("radio", { name: "Standard reading text" }));
       fireEvent.focus(screen.getByRole("spinbutton", { name: "Custom text size" }));
       expect(screen.getByRole("spinbutton", { name: "Custom text size" })).toHaveValue(24);
@@ -275,6 +277,29 @@ describe("settings-overview", () => {
         await waitFor(() => expect(screen.getByRole("radio", { name: "Small reading text" })).toBeChecked());
         fireEvent.focus(screen.getByRole("spinbutton", { name: "Custom text size" }));
         expect(screen.getByRole("spinbutton", { name: "Custom text size" }), JSON.stringify(draft)).toHaveValue(24);
+      }
+
+      const root = document.documentElement;
+      const prevAttr = root.dataset.readingTextSize;
+      const prevCustom = root.style.getPropertyValue("--custom-reading-size");
+      try {
+        expect(readingSizeToRem(14)).toBe("0.875rem");
+        expect(readingSizeToRem(16)).toBe("1rem");
+        expect(readingSizeToRem(18)).toBe("1.125rem");
+        expect(readingSizeToRem(24)).toBe("1.5rem");
+        expect(readingSizeToRem(28)).toBe("1.75rem");
+        writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, readingTextSize: "custom", customReadingTextSize: 24 });
+        const typographyHook = renderHook(() => useReadingTypography());
+        expect(root.dataset.readingTextSize).toBe("custom");
+        expect(root.style.getPropertyValue("--custom-reading-size")).toBe("1.5rem");
+        act(() => writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, readingTextSize: "custom", customReadingTextSize: 14 }));
+        expect(root.style.getPropertyValue("--custom-reading-size")).toBe("0.875rem");
+        typographyHook.unmount();
+      } finally {
+        if (prevAttr === undefined) delete root.dataset.readingTextSize;
+        else root.dataset.readingTextSize = prevAttr;
+        if (prevCustom) root.style.setProperty("--custom-reading-size", prevCustom);
+        else root.style.removeProperty("--custom-reading-size");
       }
     });
 

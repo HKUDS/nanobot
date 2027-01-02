@@ -383,6 +383,7 @@ describe("ThreadMessages", () => {
       });
       const rootStyle = document.documentElement.style;
       const previousSize = rootStyle.getPropertyValue("--text-reading-size");
+      const previousCustom = rootStyle.getPropertyValue("--custom-reading-size");
       rootStyle.setProperty("--text-reading-size", "16px");
       try {
         const view = render(<ThreadMessages messages={[
@@ -421,9 +422,22 @@ describe("ThreadMessages", () => {
           rootStyle.setProperty("--text-reading-size", "24px");
         });
         await waitFor(() => expect(unit.style.height).toBe("720px"));
+
+        act(() => {
+          rootStyle.setProperty("--text-reading-size", "1.75rem");
+        });
+        await waitFor(() => expect(unit.style.height).toBe("840px"));
+
+        act(() => {
+          rootStyle.removeProperty("--text-reading-size");
+          rootStyle.setProperty("--custom-reading-size", "1.25rem");
+        });
+        await waitFor(() => expect(unit.style.height).toBe("600px"));
       } finally {
         if (previousSize) rootStyle.setProperty("--text-reading-size", previousSize);
         else rootStyle.removeProperty("--text-reading-size");
+        if (previousCustom) rootStyle.setProperty("--custom-reading-size", previousCustom);
+        else rootStyle.removeProperty("--custom-reading-size");
       }
     }
   });
