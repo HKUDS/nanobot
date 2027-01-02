@@ -14,7 +14,7 @@ from nanobot.bus.outbound_events import GoalStateSyncEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.command.results import message_text
 from nanobot.goal.assembly import install_goal
-from nanobot.providers.base import GenerationSettings, LLMResponse
+from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.session.goal_state import GOAL_STATE_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.session.webui_turns import WebuiTurnCoordinator
@@ -97,37 +97,39 @@ async def test_user_command_cancels_goal_without_a_model_and_survives_reconnect(
 
 
 @pytest.mark.asyncio(loop_scope="module")
-@pytest.mark.parametrize("status", ["active", "blocked"])
-async def test_cancel_stops_active_goal_work_but_not_unrelated_work_for_blocked_goal(loop, status):
+@pytest.mark.parametrize("status", ["active", "blocked", None])
+@pytest.mark.parametrize("content", ["Continue chatting", "/goal Finish the task"])
+async def test_cancel_leaves_current_reply_running_without_goal_continuation(loop, status, content):
     msg = cancel_message("telegram")
     session = await loop.sessions.state.get(msg.session_key)
-    await loop.sessions.state.update_metadata(session.key, {
-        GOAL_STATE_KEY: {"status": status, "objective": "Finish the task"},
-    })
-    entered, release, interrupted = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    if status:
+        await loop.sessions.state.update_metadata(session.key, {
+            GOAL_STATE_KEY: {"status": status, "objective": "Finish the task"},
+        })
+    entered, release = asyncio.Event(), asyncio.Event()
 
     async def respond(**_kwargs):
         entered.set()
-        try:
-            await release.wait()
-        except asyncio.CancelledError:
-            interrupted.set()
-            raise
+        await release.wait()
         return LLMResponse(content="Answer.")
 
     loop.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = respond
     await loop._dispatch_inbound(InboundMessage(
-        channel=msg.channel, sender_id="user", chat_id=msg.chat_id, content="Continue chatting",
+        channel=msg.channel, sender_id="user", chat_id=msg.chat_id, content=content,
     ))
     await asyncio.wait_for(entered.wait(), 3)
-    worker = tuple(loop._active_tasks[session.key])
+    workers = tuple(loop._active_tasks[session.key])
     await asyncio.wait_for(loop._dispatch_inbound(msg), 3)
-    assert interrupted.is_set() == (status == "active")
-    assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
     release.set()
-    await asyncio.gather(*worker, return_exceptions=True)
+    await asyncio.wait_for(asyncio.gather(*workers), 5)
+    replies = []
+    while not loop.bus.outbound.empty():
+        replies.append(message_text(loop.bus.outbound.get_nowait()))
+    assert ("Goal cancelled." if status else "No goal to cancel.") in replies
+    assert "Answer." in replies
     assert loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == 1
-    assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
+    goal = (await loop.sessions.state.read_header(session.key)).metadata.get(GOAL_STATE_KEY, {})
+    assert goal.get("status") == ("cancelled" if status else None)
 
 
 @pytest.mark.asyncio(loop_scope="module")
@@ -188,6 +190,55 @@ async def test_direct_command_preserves_cancelled_goal_when_saving_command_histo
     saved = await loop.sessions.state.read(key)
     assert saved.metadata[GOAL_STATE_KEY]["status"] == "cancelled"
     loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
+
+
+@pytest.mark.asyncio(loop_scope="module")
+@pytest.mark.parametrize(("status", "name", "arguments"), [
+    ("blocked", "create_goal", {"objective": "Finish the task"}),
+    ("active", "update_goal", {"action": "replace", "objective": "Finish the task"}),
+    ("active", "update_goal", {"action": "complete"}),
+    ("active", "update_goal", {"action": "block"}),
+])
+async def test_cancel_during_goal_save_is_not_overwritten(loop, monkeypatch, status, name, arguments):
+    msg = cancel_message()
+    state = loop.sessions.state
+    session = await state.get(msg.session_key)
+    await state.update_metadata(session.key, {
+        GOAL_STATE_KEY: {"status": status, "objective": "Finish the task"},
+    })
+    write = state.mutate_metadata
+
+    async def cancel_before_write(*args, **kwargs):
+        # Let the command commit after the tool reads its goal but before it saves.
+        monkeypatch.setattr(state, "mutate_metadata", write)
+        await loop._dispatch_inbound(msg)
+        return await write(*args, **kwargs)
+
+    monkeypatch.setattr(state, "mutate_metadata", cancel_before_write)
+    chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
+    chat.side_effect = [
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="retry", name=name, arguments=arguments,
+        )]),
+        LLMResponse(content="End of turn."),
+    ]
+    await loop._dispatch_inbound(InboundMessage(
+        channel=msg.channel, sender_id=msg.sender_id, chat_id=msg.chat_id,
+        content="/goal Finish the task" if "objective" in arguments else "Continue chatting",
+    ))
+    await asyncio.wait_for(asyncio.gather(*loop._active_tasks[session.key]), 5)
+
+    outbound = []
+    while not loop.bus.outbound.empty():
+        outbound.append(loop.bus.outbound.get_nowait())
+    replies = [message_text(item) for item in outbound]
+    assert "Goal cancelled." in replies
+    assert "End of turn." in replies
+    assert chat.await_count == 2
+    assert "goal changed or was cancelled" in str(chat.await_args.kwargs["messages"])
+    sync = [item.event for item in outbound if isinstance(item.event, GoalStateSyncEvent)]
+    assert [event.goal_state for event in sync] == [{"active": False}]
+    assert (await state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
 
 
 @pytest.fixture(scope="module")

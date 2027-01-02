@@ -7,7 +7,6 @@ from typing import Any
 
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.runtime_events import GoalStateChanged, RuntimeEventContext
-from nanobot.command.builtin import cmd_stop
 from nanobot.command.results import command_reply, line
 from nanobot.command.router import CommandContext, CommandExpansion, CommandInput, CommandRouter
 from nanobot.command.spec import BuiltinCommandSpec
@@ -65,9 +64,6 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
     goal = read_goal_state(session.metadata)
     if goal is None or goal.get("status") not in {"active", "blocked"}:
         return reply("goal.none")
-
-    if goal.get("status") == "active":
-        await cmd_stop(ctx)
 
     async def cancel_and_publish() -> bool:
         def cancel(metadata: dict[str, Any]) -> bool:
