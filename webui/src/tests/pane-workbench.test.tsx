@@ -1241,6 +1241,28 @@ describe("goal-island", () => {
       const trigger = screen.getByRole("button", { name: "Show full goal" });
       expect(trigger).toHaveClass("touch-target", "focus-visible:ring-2", "focus-visible:ring-ring");
     });
+
+    it("confirms cancellation from the goal summary and keeps details open on Escape", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const onCancel = vi.fn(async () => {});
+      render(<GoalIsland goal={goal} cancelDisabled={false} onCancel={onCancel} />);
+      await user.click(screen.getByRole("button", { name: "Show full goal" }));
+      const dialog = await screen.findByRole("dialog", { name: "Goal" });
+      const cancelButton = within(dialog).getByRole("button", { name: "Cancel goal" });
+      expect(cancelButton.closest(".goal-island-summary")).toContainElement(within(dialog).getByRole("heading"));
+      expect(within(dialog).queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+      await user.click(cancelButton);
+      const confirmation = await screen.findByRole("alertdialog", { name: "Cancel this goal?" });
+      expect(within(confirmation).getByRole("button", { name: "Keep goal" })).toHaveFocus();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Goal" })).toBeVisible();
+      expect(onCancel).not.toHaveBeenCalled();
+
+      await user.click(cancelButton);
+      await user.click(within(await screen.findByRole("alertdialog", { name: "Cancel this goal?" })).getByRole("button", { name: "Cancel goal" }));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

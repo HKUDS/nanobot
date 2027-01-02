@@ -385,7 +385,9 @@
       "sessionExpired": "登入已過期，請重新登入以繼續。"
     },
     "account": {
-      "logout": "退出登入"
+      "logout": "退出登入",
+      "logoutConfirmTitle": "退出登入？",
+      "logoutConfirmDescription": "退出登入會清除本機所有未傳送草稿，並關閉目前瀏覽器中的全部臨時聊天。"
     },
     "system": {
       "stopInstance": "關閉 nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "重新啟動已完成，耗時 {{seconds}} 秒。",
-      "failed": "無法重新啟動 nanobot。"
+      "failed": "無法重新啟動 nanobot。",
+      "busyConfirmTitle": "立即重新啟動 nanobot？",
+      "busyConfirmBoth": "重新啟動會中斷正在進行的對話，並清除所有臨時聊天。",
+      "busyConfirmActiveTurns": "重新啟動會中斷正在進行的對話。",
+      "busyConfirmTemporaryChats": "重新啟動會中斷並清除所有臨時聊天。"
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1415,7 +1421,14 @@
       "removeConfirmDescription": "這將中斷 {{name}} 的連線並移除已儲存的 MCP 設定。",
       "saveAndReconnect": "儲存並重新連線",
       "unsavedToolsTitle": "工具變更尚未儲存",
-      "unsavedToolsDescription": "繼續前要儲存還是捨棄變更？"
+      "unsavedToolsDescription": "繼續前要儲存還是捨棄變更？",
+      "signOutConfirmDescription": "已儲存的 {{name}} OAuth 憑證將會清除。如需繼續使用此服務的工具，需要重新登入。",
+      "importConfirmTitle": "匯入 MCP 設定？",
+      "importConfirmAddDescription": "請確認將從此設定新增的 MCP 服務。",
+      "importConfirmOverwriteDescription": "請確認以下服務變更。同名服務將覆寫現有設定。",
+      "importAddHeading": "將新增（{{count}}）",
+      "importOverwriteHeading": "將覆寫現有設定（{{count}}）",
+      "importConfirmOverwriteAction": "匯入並覆寫"
     },
     "observability": {
       "title": "執行追蹤",
@@ -2013,7 +2026,10 @@
     "groupNamed": "分組：{{title}}",
     "select": "選取",
     "deselect": "取消選取",
-    "batchCheckFailed": "無法檢查關聯的自動化。"
+    "batchCheckFailed": "無法檢查關聯的自動化。",
+    "selectStaleHint": "選取超過 7 天未更新、未釘選且無關聯自動化的閒置對話。",
+    "deleteConfirmTitleMany": "刪除 {{count}} 個對話？",
+    "deleteConfirmDescriptionMany": "對話中的訊息記錄也會刪除。"
   },
   "connection": {
     "idle": "閒置",
@@ -2256,7 +2272,10 @@
       },
       "waitingForConnection": "正在等待連線恢復…",
       "offlineBeforeSending": "閘道已中斷連線，正在等待重新連線…",
-      "pasteOutsideWorkspace": "路徑不在目前工作目錄內，已保留為純文字。"
+      "pasteOutsideWorkspace": "路徑不在目前工作目錄內，已保留為純文字。",
+      "cancelGoalConfirmTitle": "取消目前目標？",
+      "cancelGoalConfirmDescription": "將取消剩餘步驟，保留對話記錄。",
+      "keepGoal": "保留目標"
     },
     "scrollToBottom": "捲動到底部",
     "returnToLive": "回到即時對話",

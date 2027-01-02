@@ -12,6 +12,11 @@ interface Attempt {
   disconnected: boolean;
 }
 
+interface PendingRestart {
+  warning: string;
+  proceed: () => void;
+}
+
 function restoredAttempt(): Attempt | null {
   try {
     const started = Number(localStorage.getItem(RESTART_STARTED_KEY));
@@ -20,7 +25,12 @@ function restoredAttempt(): Attempt | null {
   return null;
 }
 
-export function useGatewayRestart(session: ChatSummary | null, settings: ReturnType<typeof useShellSettings>) {
+export function useGatewayRestart(
+  session: ChatSummary | null,
+  settings: ReturnType<typeof useShellSettings>,
+  active: boolean,
+  temporary: boolean,
+) {
   const { client, getToken } = useClient();
   const { t } = useTranslation();
   const showToast = useToast()!;
@@ -28,23 +38,36 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
   const attempt = useRef<Attempt | null>(null);
   const lastBatch = useRef<string | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
+  const [pending, setPending] = useState<PendingRestart | null>(null);
+  // Retry can outlive the settings page and the turn that failed to restart.
+  const busy = useRef({ active, temporary });
+  busy.current = { active, temporary };
   const chatId = useRef<string | null>(null);
   chatId.current = session?.kind === "channel" ? null : session?.chatId ?? null;
 
   const finish = useCallback(() => {
     attempt.current = null;
+    setPending(null);
     setIsRestarting(false);
     try {
       localStorage.removeItem(RESTART_STARTED_KEY);
       localStorage.removeItem(RESTART_ROUTE_KEY);
     } catch { /* Storage is optional. */ }
   }, []);
+  const confirmBeforeRestart = useCallback((proceed: () => void) => {
+    const { active, temporary } = busy.current;
+    if (!active && !temporary) return proceed();
+    const warning = active && temporary ? t("app.restart.busyConfirmBoth")
+      : active ? t("app.restart.busyConfirmActiveTurns") : t("app.restart.busyConfirmTemporaryChats");
+    setPending({ warning, proceed });
+  }, [t]);
+
   const onRestart = useCallback(function restart() {
     function fail(detail?: string) {
       finish();
       showToast({
         message: t("app.restart.failed"), detail: detail || undefined, tone: "error", dedupeKey: "restart-failed",
-        action: { label: t("common.retry"), run: restart },
+        action: { label: t("common.retry"), run: () => confirmBeforeRestart(restart) },
       });
     }
     if (["reconnecting", "closed", "error"].includes(client.status)) return fail(t("connection.closed"));
@@ -59,7 +82,7 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
     void client.sendSystemCommand(id, "/restart").catch(error => {
       if (attempt.current === next && !next.disconnected) fail(error instanceof Error ? error.message : String(error));
     });
-  }, [client, finish, showToast, t]);
+  }, [client, confirmBeforeRestart, finish, showToast, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,5 +141,9 @@ export function useGatewayRestart(session: ChatSummary | null, settings: ReturnT
     };
   }, [client, finish, generation, getToken, setSettingsSnapshot, showToast, t]);
 
-  return { isRestarting, onRestart };
+  return {
+    settingsProps: { isRestarting, onRestart, confirmBeforeRestart },
+    pending,
+    dismiss: () => setPending(null),
+  };
 }

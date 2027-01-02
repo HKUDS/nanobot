@@ -1,4 +1,4 @@
-import { scenario, connectSpy, createChatSpy, sendSystemCommandSpy, statusHandlers, readyHandlers, getTopBar, mockFetchRoutes, baseSettingsPayload, resetAppScenario, setSidebarStateSpy, sessionUpdateHandlers, queryDrawerButton, getDrawerButton, findDrawerButton, jsonResponse } from "./app-layout-fixture";
+import { scenario, connectSpy, createChatSpy, sendSystemCommandSpy, statusHandlers, readyHandlers, getTopBar, mockFetchRoutes, baseSettingsPayload, resetAppScenario, setSidebarStateSpy, sessionUpdateHandlers, queryDrawerButton, getDrawerButton, findDrawerButton, jsonResponse, setRunning, clickTopBarMenuItem } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -102,7 +102,11 @@ describe("App layout", () => {
       expect(localStorage.getItem("nanobot-webui.restartStartedAt")).toBeNull();
       expect(localStorage.getItem("nanobot-webui.restartRoute")).toBeNull();
 
+      act(() => setRunning(true));
       fireEvent.click(within(alert.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Retry" }));
+      expect(sendSystemCommandSpy).toHaveBeenCalledTimes(1);
+      const confirmation = await screen.findByRole("alertdialog", { name: "Restart nanobot now?" });
+      fireEvent.click(within(confirmation).getByRole("button", { name: "Restart" }));
       await waitFor(() => expect(sendSystemCommandSpy).toHaveBeenCalledTimes(2));
     }
 
@@ -169,6 +173,92 @@ describe("App layout", () => {
       fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
       await waitFor(() => expect(window.location.hash).toBe("#/new"));
       expect(await screen.findByRole("heading", { level: 1, name: "New topic" }, { timeout: 10_000 })).toBeInTheDocument();
+    }
+  }, 30_000);
+
+  it("guards Restart with confirmation when active turns or temporary chats exist and guards Sign out", async () => {
+    {
+      scenario.mockDefaultChatId = "restart-fixture";
+      scenario.mockClientStatus = "open";
+      window.history.replaceState(null, "", "/#/settings?section=runtime");
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      setRunning(true);
+      render(<App />);
+
+      const restartButton = await screen.findByRole("button", { name: "Restart" });
+      fireEvent.click(restartButton);
+      const activeDialog = await screen.findByRole("alertdialog", { name: "Restart nanobot now?" });
+      expect(activeDialog).toHaveAccessibleDescription("Restarting will interrupt active turns in progress.");
+      expect(sendSystemCommandSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(within(activeDialog).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(sendSystemCommandSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(restartButton);
+      fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Restart nanobot now?" })).getByRole("button", { name: "Restart" }));
+      expect(sendSystemCommandSpy).toHaveBeenCalledWith("restart-fixture", "/restart");
+    }
+
+    await resetAppScenario();
+    {
+      scenario.mockDefaultChatId = "restart-fixture";
+      scenario.mockClientStatus = "open";
+      window.history.replaceState(null, "", "/#/new");
+      const base = baseSettingsPayload();
+      mockFetchRoutes({
+        "/api/settings": {
+          ...base,
+          agent: { ...base.agent, provider: "openai", resolved_provider: "openai" },
+          model_presets: [{ ...base.model_presets[0], provider: "openai", resolved_provider: "openai" }],
+          providers: [{ name: "openai", label: "OpenAI", configured: true }],
+        },
+      });
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      act(() => {
+        statusHandlers.forEach((handler) => handler("open"));
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Temporary chat" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), { target: { value: "Private scratchpad" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(window.location.hash).toMatch(/^#\/temporary\//));
+      const tempChatId = window.location.hash.split("/").at(-1)!;
+
+      await clickTopBarMenuItem(/^Settings/);
+      const restartButton = await screen.findByRole("button", { name: "Restart" });
+      fireEvent.click(restartButton);
+      const tempDialog = await screen.findByRole("alertdialog", { name: "Restart nanobot now?" });
+      expect(tempDialog).toHaveAccessibleDescription("Restarting will disconnect and clear temporary chats.");
+      expect(sendSystemCommandSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(tempDialog).getByRole("button", { name: "Cancel" }));
+
+      act(() => setRunning(true));
+      fireEvent.click(restartButton);
+      const bothDialog = await screen.findByRole("alertdialog", { name: "Restart nanobot now?" });
+      expect(bothDialog).toHaveAccessibleDescription("Restarting will interrupt active turns and clear temporary chats.");
+      fireEvent.click(within(bothDialog).getByRole("button", { name: "Restart" }));
+      expect(sendSystemCommandSpy).toHaveBeenCalledWith(tempChatId, "/restart");
+    }
+
+    await resetAppScenario();
+    {
+      scenario.mockClientStatus = "open";
+      window.history.replaceState(null, "", "/#/settings?section=runtime");
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      render(<App />);
+      const signOutButton = await screen.findByRole("button", { name: "Sign out" });
+      fireEvent.click(signOutButton);
+      const logoutDialog = await screen.findByRole("alertdialog", { name: "Sign out of nanobot?" });
+      expect(logoutDialog).toHaveAccessibleDescription(
+        "Signing out clears all local unsent drafts and closes all temporary chats in this browser.",
+      );
+      fireEvent.click(within(logoutDialog).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByLabelText("WebUI password")).not.toBeInTheDocument();
+
+      fireEvent.click(signOutButton);
+      fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Sign out of nanobot?" })).getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByLabelText("WebUI password")).toBeInTheDocument();
     }
   }, 30_000);
 });

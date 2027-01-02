@@ -295,6 +295,29 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(last).not.toHaveFocus();
   });
 
+  it.each(["updated", "pinned"])("keeps only valid selections if a stale topic is %s during delete confirmation", async change => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const props = missionProps();
+    const base = props.intelligence.byKey.get("websocket:alpha-stale")!.session;
+    const other = { ...base, key: "websocket:other", chatId: "other", title: "Old notes" };
+    const { rerender } = render(<MissionControlView {...props} intelligence={buildFixture([other])} />);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Delete 2 topics/ });
+
+    const synced = change === "updated"
+      ? buildFixture([{ ...other, updatedAt: minsAgo(1) }])
+      : buildFixture([other], { pinnedKeys: [other.key] });
+    rerender(<MissionControlView {...props} intelligence={synced} />);
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(props.onRequestDeleteMany).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select: One-off DNS lookup" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Select: Old notes" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("protects running/waiting rows from archive, rechecks stale automation bindings, and supports batch archive and group creation", async () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
 
@@ -351,6 +374,57 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       "websocket:alpha-ready",
       "websocket:alpha-stale",
     ]);
+  });
+
+  it("explains stale selection and keeps the selected topics on Escape before a bulk delete", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const deleteProps = missionProps();
+    render(<MissionControlView {...deleteProps} />);
+    const staleRule = "Selects unpinned, inactive topics without linked automations that have not been updated for 7 or more days.";
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const staleMenuItem = screen.getByRole("menuitem", { name: "Select stale 7d" });
+    expect(staleMenuItem).toHaveAttribute("title", staleRule);
+    expect(staleMenuItem).toHaveAccessibleDescription(staleRule);
+    await user.click(staleMenuItem);
+    const batchBar = screen.getByTestId("mission-control-batch-bar");
+    expect(within(batchBar).getByTestId("mission-control-select-stale")).toHaveAccessibleDescription(staleRule);
+
+    await user.click(screen.getByRole("button", { name: "Select: Fix arm64 cache" }));
+    await user.click(within(batchBar).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 2 topics?" });
+    expect(dialog).toHaveAccessibleDescription("This also deletes their message history.");
+    expect(deleteProps.onRequestDeleteMany).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(deleteProps.onRequestDeleteMany).not.toHaveBeenCalled();
+    expect(within(batchBar).getByText("2 selected")).toBeVisible();
+
+    await user.click(within(batchBar).getByRole("button", { name: "Delete" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenCalledTimes(1);
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenCalledWith(expect.arrayContaining([
+      { key: "websocket:alpha-stale", label: "One-off DNS lookup" },
+      { key: "websocket:alpha-ready", label: "Fix arm64 cache" },
+    ]));
+    expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
+  });
+
+  it.each(["selection", "archive"])("sends a single delete from %s straight to Undo", async source => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const props = missionProps();
+    render(<MissionControlView {...props} />);
+    if (source === "archive") {
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(screen.getByRole("menuitem", { name: "Archived" }));
+    } else {
+      await user.click(screen.getByRole("button", { name: "Select: Fix arm64 cache" }));
+    }
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(props.onRequestDeleteMany).toHaveBeenCalledWith([source === "archive"
+      ? { key: "websocket:done-chat", label: "Old finished task" }
+      : { key: "websocket:alpha-ready", label: "Fix arm64 cache" }]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
   });
 
   it("enforces top-bar archive protection, temporary-chat keyboard close, update notice dismissal, and duplicate-title switching", async () => {

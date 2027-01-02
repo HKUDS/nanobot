@@ -29,6 +29,7 @@ import {
 } from "@/components/SidebarSelectionHighlight";
 import { sectionGroup, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SettingsSidebarSearch, SIDEBAR_ICON_BUTTON, type SidebarSearchProps } from "./SettingsSidebarSearch";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
@@ -94,8 +95,14 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const { t } = useTranslation();
   const hostNavigation = useContext(HostNavigationContext);
   const [open, setOpen] = useState(false);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const logoutTrigger = useRef<HTMLButtonElement | null>(null);
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
+  function requestLogout(triggerEl: HTMLButtonElement | null) {
+    logoutTrigger.current = triggerEl;
+    setConfirmingLogout(true);
+  }
   const navSection = sectionGroup(props.activeSection);
   const navLabel = t("settings.sidebar.ariaLabel");
   const sections = SETTINGS_NAV_ITEMS
@@ -166,14 +173,16 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     const { disabled, kind, onClick } = options;
     const restart = kind === "restart";
     if (mobile) {
-      const destructive = cn(kind === "stop" ? "text-sidebar-content" : DESTRUCTIVE_HOVER, DESTRUCTIVE_FOCUS);
+      const destructive = cn(DESTRUCTIVE_HOVER, DESTRUCTIVE_FOCUS);
       return (
         <DropdownMenuItem disabled={disabled} onSelect={afterClose(run)} className={cn(MENU_ROW, restart ? restartTone : destructive)}>
           {icon}{restart ? label : <span>{label}</span>}
         </DropdownMenuItem>
       );
     }
-    const tone = restart ? cn("settings-hover", pending && "settings-restart-pending", restartTone) : DESTRUCTIVE_HOVER;
+    const tone = restart
+      ? cn("settings-hover", pending && "settings-restart-pending", restartTone)
+      : cn(DESTRUCTIVE_HOVER, "focus-visible:bg-destructive/10 focus-visible:text-destructive");
     return (
       <Button type="button" variant="ghost" disabled={disabled} onClick={onClick ?? run}
         aria-describedby={restart && restartPending ? "settings-restart-status" : undefined} className={cn(SIDEBAR_ROW, tone)}>
@@ -181,17 +190,43 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
       </Button>
     );
   }
-  const actions = (onRestart || onStopInstance || onLogout) && <>
-    {mobile && <DropdownMenuSeparator />}
-    {onRestart && action(restartIcon, restartLabel, onRestart, { kind: "restart", disabled: isRestarting })}
-    {onStopInstance && action(<StopIcon className="h-4 w-4" aria-hidden />, t("app.system.stopInstance"), () => {
-      if (menuTrigger.current) onStopInstance(menuTrigger.current);
-    }, { kind: "stop", disabled: props.stopDisabled, onClick: event => onStopInstance(event.currentTarget) })}
-    {onLogout && action(<LogOut className="h-4 w-4" aria-hidden />, t("app.account.logout"), onLogout, { kind: "logout" })}
+  const hasDestructiveActions = Boolean(onStopInstance || onLogout);
+  const restartAction = onRestart && action(restartIcon, restartLabel, onRestart, { kind: "restart", disabled: isRestarting });
+  const stopAction = onStopInstance && action(<StopIcon className="h-4 w-4" aria-hidden />, t("app.system.stopInstance"), () => {
+    if (menuTrigger.current) onStopInstance(menuTrigger.current);
+  }, { kind: "stop", disabled: props.stopDisabled, onClick: event => onStopInstance(event.currentTarget) });
+  const logoutAction = onLogout && action(<LogOut className="h-4 w-4" aria-hidden />, t("app.account.logout"), () => {
+    requestLogout(menuTrigger.current);
+  }, { kind: "logout", onClick: event => requestLogout(event.currentTarget) });
+  const mobileActions = (onRestart || hasDestructiveActions) && <>
+    <DropdownMenuSeparator />
+    {restartAction}
+    {onRestart && hasDestructiveActions && <DropdownMenuSeparator />}
+    {stopAction}
+    {logoutAction}
   </>;
+  const logoutDialog = onLogout && (
+    <CompactConfirmation
+      open={confirmingLogout}
+      title={t("app.account.logoutConfirmTitle")}
+      description={t("app.account.logoutConfirmDescription")}
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("app.account.logout")}
+      onDismiss={() => setConfirmingLogout(false)}
+      onConfirm={() => {
+        logoutTrigger.current = null;
+        onLogout();
+      }}
+      onCloseAutoFocus={event => {
+        if (!logoutTrigger.current) return;
+        event.preventDefault();
+        logoutTrigger.current.focus();
+      }}
+    />
+  );
 
   if (!mobile) {
-    return (
+    return <>
       <aside className={cn(
         "flex w-full shrink-0 select-none flex-col bg-settings-canvas px-[var(--page-gutter)] pb-2 lg:sticky lg:top-0 lg:w-48 lg:px-0 lg:pb-10",
         props.hostChromeInset ? "pt-10 lg:pt-[4.75rem]" : "pt-4 lg:pt-10",
@@ -216,16 +251,28 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
             {items}
           </SidebarSelectionHighlight>
         </nav>
-        <div className="mt-4 grid gap-1 border-t border-border/35 pt-4 dark:border-white/[0.06]">
-          {actions}
-          {switcher}
-        </div>
+        {(onRestart || hasDestructiveActions || switcher) && (
+          <div className="mt-4 grid gap-2 border-t border-border/35 pt-4 dark:border-white/[0.06]">
+            {restartAction}
+            {hasDestructiveActions && (
+              <div className={cn(
+                "grid gap-2",
+                onRestart && "mt-1 border-t border-border/25 pt-3 dark:border-white/[0.05]",
+              )}>
+                {stopAction}
+                {logoutAction}
+              </div>
+            )}
+            {switcher}
+          </div>
+        )}
       </aside>
-    );
+      {logoutDialog}
+    </>;
   }
 
   const activeLabel = (sections.find(item => item.active) ?? sections[0]).label;
-  return (
+  return <>
     <aside className={cn("shrink-0 bg-settings-canvas",
       props.hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
@@ -252,7 +299,7 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
             className="w-60 max-w-[calc(100vw-1.5rem)] data-[state=open]:slide-in-from-top-1 data-[state=closed]:slide-out-to-top-1 data-[state=open]:duration-150 data-[state=closed]:duration-100 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none"
           >
             {items}
-            {actions}
+            {mobileActions}
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="flex items-center justify-end gap-1">
@@ -273,5 +320,6 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
         </ToastViewport>
       )}
     </aside>
-  );
+    {logoutDialog}
+  </>;
 }

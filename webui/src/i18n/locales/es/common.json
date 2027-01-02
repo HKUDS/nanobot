@@ -385,7 +385,9 @@
       "sessionExpired": "Tu sesión ha caducado. Inicia sesión de nuevo para continuar."
     },
     "account": {
-      "logout": "Cerrar sesión"
+      "logout": "Cerrar sesión",
+      "logoutConfirmTitle": "¿Cerrar sesión en nanobot?",
+      "logoutConfirmDescription": "Al cerrar sesión se borran todos los borradores locales sin enviar y se cierran todos los chats temporales de este navegador."
     },
     "system": {
       "stopInstance": "Apagar nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Reinicio completado en {{seconds}} s.",
-      "failed": "No se pudo reiniciar nanobot."
+      "failed": "No se pudo reiniciar nanobot.",
+      "busyConfirmTitle": "¿Reiniciar nanobot ahora?",
+      "busyConfirmBoth": "Reiniciar interrumpirá los turnos activos y borrará los chats temporales.",
+      "busyConfirmActiveTurns": "Reiniciar interrumpirá los turnos activos en curso.",
+      "busyConfirmTemporaryChats": "Reiniciar desconectará y borrará los chats temporales."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1415,7 +1421,14 @@
       "removeConfirmDescription": "Esto desconectará {{name}} y eliminará su configuración MCP guardada.",
       "saveAndReconnect": "Guardar y reconectar",
       "unsavedToolsTitle": "Cambios de herramientas sin guardar",
-      "unsavedToolsDescription": "¿Quieres guardar o descartar los cambios antes de continuar?"
+      "unsavedToolsDescription": "¿Quieres guardar o descartar los cambios antes de continuar?",
+      "signOutConfirmDescription": "Se borrarán las credenciales OAuth guardadas de {{name}}. Deberás iniciar sesión de nuevo para usar las herramientas de este servidor.",
+      "importConfirmTitle": "¿Importar configuración de MCP?",
+      "importConfirmAddDescription": "Revisa los servidores MCP que se añadirán desde esta configuración.",
+      "importConfirmOverwriteDescription": "Revisa los servidores a continuación. Los servidores coincidentes sobrescribirán su configuración guardada.",
+      "importAddHeading": "Servidores nuevos ({{count}})",
+      "importOverwriteHeading": "Sobrescribirá existentes ({{count}})",
+      "importConfirmOverwriteAction": "Importar y sobrescribir"
     },
     "observability": {
       "title": "Trazas de ejecución",
@@ -2013,7 +2026,10 @@
     "groupNamed": "Agrupar: {{title}}",
     "select": "Seleccionar",
     "deselect": "Anular selección",
-    "batchCheckFailed": "No se pudieron comprobar las automatizaciones vinculadas."
+    "batchCheckFailed": "No se pudieron comprobar las automatizaciones vinculadas.",
+    "selectStaleHint": "Selecciona temas sin fijar, inactivos y sin automatizaciones vinculadas que no se hayan actualizado en 7 días o más.",
+    "deleteConfirmTitleMany": "¿Eliminar {{count}} temas?",
+    "deleteConfirmDescriptionMany": "También se eliminará su historial de mensajes."
   },
   "connection": {
     "idle": "Inactivo",
@@ -2256,7 +2272,10 @@
       },
       "waitingForConnection": "Esperando a que se restablezca la conexión…",
       "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…",
-      "pasteOutsideWorkspace": "La ruta está fuera del directorio de trabajo actual; se mantuvo como texto plano."
+      "pasteOutsideWorkspace": "La ruta está fuera del directorio de trabajo actual; se mantuvo como texto plano.",
+      "cancelGoalConfirmTitle": "¿Cancelar este objetivo?",
+      "cancelGoalConfirmDescription": "Se cancelarán los pasos pendientes. Se conservará el historial de la conversación.",
+      "keepGoal": "Mantener objetivo"
     },
     "scrollToBottom": "Desplazarse al final",
     "returnToLive": "Volver al directo",

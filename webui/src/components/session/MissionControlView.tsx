@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
@@ -38,6 +38,7 @@ import {
   SplitGroupBadge,
   SubtlePinMark,
 } from "@/components/session/SessionVisuals";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -198,6 +199,11 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
   const capture = useArchiveRowMotion(root);
   const busy = useRef(false);
   const [pending, setPending] = useState<BatchAction | null>(null);
+  const [deletion, setDeletion] = useState<{
+    entries: ReturnType<typeof snapshot>;
+    counts: ReadonlyMap<string, number> | null;
+    retry: boolean;
+  } | null>(null);
   const { byKey } = props.intelligence;
   const current = { props, selection, byKey, showToast };
   const latest = useRef(current);
@@ -261,6 +267,11 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
       }
       const items = batchTargets(entries, action, !!retry, counts, now.selection, now.byKey);
       if (!items.length) return;
+      if (action === "delete" && items.length > 1) {
+        const keys = new Set(items.map(sessionKey));
+        setDeletion({ entries: entries.filter(entry => keys.has(entry.key)), counts, retry: !!retry });
+        return;
+      }
       if (action === "archive") archive(items.map(sessionKey));
       else now.props.onRequestDeleteMany(items.map(deleteTarget));
       clear();
@@ -269,7 +280,20 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
       setPending(null);
     }
   }
-  return { selection, all, clear, toggle, toggleAll, selectStale, pending, apply, archive, archiveOne };
+
+  function confirmDelete() {
+    if (!deletion) return;
+    // Sync may have disqualified a stale topic. Never substitute or silently shrink the confirmed set.
+    const { entries, counts, retry } = deletion;
+    const items = batchTargets(entries, "delete", retry, counts, selection, byKey);
+    if (items.length !== entries.length) return;
+    props.onRequestDeleteMany(items.map(deleteTarget));
+    clear();
+  }
+  return {
+    selection, all, clear, toggle, toggleAll, selectStale, pending, apply, archive, archiveOne,
+    deleteCount: deletion?.entries.length ?? 0, dismissDelete: () => setDeletion(null), confirmDelete,
+  };
 }
 
 function useRowNavigation(
@@ -423,10 +447,12 @@ function MoreMenu({ title, variant, children, rename, dissolve }: {
 
 function ProjectMenu({ model, project }: { model: Controller; project?: Project }) {
   const { t } = useTranslation();
+  const staleHintId = useId();
   const { props, view, selected, batch, setArchived } = model;
   const target = project ?? selected;
   const rename = target?.key && !target.isGeneral ? () => props.onRequestRenameProject(target.key!, target.name) : undefined;
   const ToggleIcon = view.archived ? ArrowLeft : Archive;
+  const staleHint = t("missionControl.selectStaleHint");
   function toggleArchive() {
     if (!project) return setArchived(value => !value);
     props.onScopeChange({ projectId: project.id });
@@ -434,12 +460,18 @@ function ProjectMenu({ model, project }: { model: Controller; project?: Project 
   }
   return (
     <MoreMenu variant={project ? "project" : "header"} title={project?.name} rename={rename}>
-      {!project && !view.archived && view.stale.size > 0 && (
-        <DropdownMenuItem data-testid="mission-control-select-stale-menu" onSelect={batch.selectStale}>
+      {!project && !view.archived && view.stale.size > 0 && <>
+        <DropdownMenuItem
+          data-testid="mission-control-select-stale-menu"
+          title={staleHint}
+          aria-describedby={staleHintId}
+          onSelect={batch.selectStale}
+        >
           <ListChecks className="h-3.5 w-3.5" aria-hidden />
           {t("missionControl.selectStale")}
         </DropdownMenuItem>
-      )}
+        <span id={staleHintId} className="sr-only">{staleHint}</span>
+      </>}
       <DropdownMenuItem data-testid={project ? undefined : "mission-control-archived-toggle"} onSelect={toggleArchive}>
         <ToggleIcon className="h-3.5 w-3.5" aria-hidden />
         {t(view.archived ? "missionControl.activeSessions" : "chat.groups.archived")}
@@ -593,6 +625,8 @@ function groupItems(model: Controller, keys: string[], batch = false) {
 
 function BatchBar({ model }: { model: Controller }) {
   const { t } = useTranslation();
+  const staleHintId = useId();
+  const staleHint = t("missionControl.selectStaleHint");
   const { props, view, batch, grouping, frame: { motionAllowed } } = model;
   const keys = [...batch.selection.keys()];
   const items = keys.map(key => props.intelligence.byKey.get(key));
@@ -638,13 +672,18 @@ function BatchBar({ model }: { model: Controller }) {
           <ListChecks className="size-4 sm:hidden" aria-hidden />
           <span className="sr-only sm:not-sr-only">{t(batch.all ? "common.clear" : "common.selectAll")}</span>
         </button>
-        {view.stale.size > 0 && (
-          <button type="button" data-testid="mission-control-select-stale" onClick={batch.selectStale}
-            className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
-          >
-            {t("missionControl.stale")}
-          </button>
-        )}
+        {view.stale.size > 0 && <>
+          <HoverHint content={staleHint} side="top">
+            <button type="button" data-testid="mission-control-select-stale"
+              aria-describedby={staleHintId}
+              onClick={batch.selectStale}
+              className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
+            >
+              {t("missionControl.stale")}
+            </button>
+          </HoverHint>
+          <span id={staleHintId} className="sr-only">{staleHint}</span>
+        </>}
         {canGroup && (
           <button type="button" onClick={() => {
             grouping.group(keys);
@@ -1132,6 +1171,21 @@ function ArchivedTopics({ model }: { model: Controller }) {
   );
 }
 
+function BatchDeleteDialog({ batch }: { batch: Controller["batch"] }) {
+  const { t } = useTranslation();
+  return (
+    <CompactConfirmation
+      open={batch.deleteCount > 0}
+      title={t("missionControl.deleteConfirmTitleMany", { count: batch.deleteCount })}
+      description={t("missionControl.deleteConfirmDescriptionMany")}
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("chat.delete")}
+      onDismiss={batch.dismissDelete}
+      onConfirm={batch.confirmDelete}
+    />
+  );
+}
+
 export function MissionControlView(props: MissionControlViewProps) {
   const model = useOverview(props);
   const { root, panel, expanded, scrollport } = model.frame;
@@ -1153,6 +1207,7 @@ export function MissionControlView(props: MissionControlViewProps) {
         </div>
       </div>
       {model.batch.selection.size > 0 && <BatchBar model={model} />}
+      <BatchDeleteDialog batch={model.batch} />
     </div>
   );
 }

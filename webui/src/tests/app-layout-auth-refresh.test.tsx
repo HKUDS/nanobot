@@ -2,7 +2,7 @@ import {
   connectSpy, clientOptions, updateUrlSpy, statusHandlers, mockFetchRoutes, baseSettingsPayload,
   resetAppScenario, topicKey, openArchiveTarget,
 } from "./app-layout-fixture";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BootstrapAuthRequiredError, deriveWsUrl, fetchBootstrap } from "@/lib/bootstrap";
 import App from "@/App";
@@ -65,6 +65,8 @@ describe("App layout", () => {
       const signOut = await screen.findByRole("button", { name: "Sign out" }, { timeout: 4_000 });
       await waitFor(() => expect(fetchBootstrap).toHaveBeenCalledTimes(2), { timeout: 8_000 });
       fireEvent.click(signOut);
+      const signOutDialog = await screen.findByRole("alertdialog", { name: "Sign out of nanobot?" });
+      fireEvent.click(within(signOutDialog).getByRole("button", { name: "Sign out" }));
       await screen.findByLabelText("WebUI password");
 
       await act(async () => complete({ token: "late", api_token: "late-api", ws_path: "/" }));

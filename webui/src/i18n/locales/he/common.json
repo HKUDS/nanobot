@@ -385,7 +385,9 @@
       "sessionExpired": "פג תוקף ההתחברות. יש להיכנס מחדש כדי להמשיך."
     },
     "account": {
-      "logout": "התנתקות"
+      "logout": "התנתקות",
+      "logoutConfirmTitle": "להתנתק מ-nanobot?",
+      "logoutConfirmDescription": "התנתקות מוחקת את כל הטיוטות המקומיות שלא נשלחו וסוגרת את כל השיחות הזמניות בדפדפן זה."
     },
     "system": {
       "stopInstance": "כיבוי nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "ההפעלה מחדש הושלמה תוך {{seconds}} שניות.",
-      "failed": "לא ניתן להפעיל מחדש את nanobot."
+      "failed": "לא ניתן להפעיל מחדש את nanobot.",
+      "busyConfirmTitle": "להפעיל מחדש את nanobot עכשיו?",
+      "busyConfirmBoth": "הפעלה מחדש תקטע תורות פעילים ותנקה שיחות זמניות.",
+      "busyConfirmActiveTurns": "הפעלה מחדש תקטע תורות פעילים שבתהליך.",
+      "busyConfirmTemporaryChats": "הפעלה מחדש תנתק ותנקה שיחות זמניות."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1142,7 +1148,14 @@
       "removeConfirmDescription": "פעולה זו תנתק את {{name}} ותסיר את תצורת ה-MCP השמורה שלו.",
       "saveAndReconnect": "שמור והתחבר מחדש",
       "unsavedToolsTitle": "שינויים שלא נשמרו בכלים",
-      "unsavedToolsDescription": "לשמור את השינויים או לוותר עליהם לפני ההמשך?"
+      "unsavedToolsDescription": "לשמור את השינויים או לוותר עליהם לפני ההמשך?",
+      "signOutConfirmDescription": "פרטי ההזדהות של OAuth השמורים עבור {{name}} יימחקו. יהיה עליך להתחבר מחדש כדי להשתמש בכלים של שרת זה.",
+      "importConfirmTitle": "לייבא תצורת MCP?",
+      "importConfirmAddDescription": "בדוק את שרתי ה-MCP שיתווספו מתצורה זו.",
+      "importConfirmOverwriteDescription": "בדוק את השרתים למטה. שרתים תואמים ידרסו את התצורה השמורה שלהם.",
+      "importAddHeading": "שרתים חדשים ({{count}})",
+      "importOverwriteHeading": "ידרסו הגדרות קיימות ({{count}})",
+      "importConfirmOverwriteAction": "ייבוא ודריסה"
     },
     "values": {
       "light": "בהיר",
@@ -2014,7 +2027,10 @@
     "groupNamed": "קיבוץ: {{title}}",
     "select": "בחר",
     "deselect": "בטל בחירה",
-    "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות."
+    "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות.",
+    "selectStaleHint": "בוחר נושאים לא מוצמדים ולא פעילים ללא אוטומציות מקושרות שלא עודכנו במשך 7 ימים או יותר.",
+    "deleteConfirmTitleMany": "למחוק {{count}} נושאים?",
+    "deleteConfirmDescriptionMany": "גם היסטוריית ההודעות שלהם תימחק."
   },
   "connection": {
     "idle": "לא פעיל",
@@ -2257,7 +2273,10 @@
       },
       "waitingForConnection": "ממתין לשחזור החיבור…",
       "offlineBeforeSending": "השער התנתק. ממתין לחיבור מחדש…",
-      "pasteOutsideWorkspace": "הנתיב נמצא מחוץ לתיקיית העבודה הנוכחית; נשמר כטקסט רגיל."
+      "pasteOutsideWorkspace": "הנתיב נמצא מחוץ לתיקיית העבודה הנוכחית; נשמר כטקסט רגיל.",
+      "cancelGoalConfirmTitle": "לבטל יעד זה?",
+      "cancelGoalConfirmDescription": "השלבים הנותרים יבוטלו. היסטוריית השיחה תישמר.",
+      "keepGoal": "שמירת היעד"
     },
     "scrollToBottom": "גלילה לתחתית",
     "returnToLive": "חזרה לשידור חי",

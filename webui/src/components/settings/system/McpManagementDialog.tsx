@@ -5,6 +5,7 @@ import { ProxySettingsControl } from "@/components/settings/shared/ProxySettings
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
+import { AlertDialogAction, compactAlert } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
@@ -109,6 +110,7 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const description = mcpDescription(preset, t);
   const saveLabel = t("settings.mcp.applyChanges", "Save changes");
 
@@ -147,7 +149,7 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
     else complete(action);
   };
   const guardDismiss = (event: { preventDefault: () => void }) => {
-    if (activity.tools || pending !== null || removing) {
+    if (activity.tools || pending !== null || removing || signingOut) {
       event.preventDefault();
       return;
     }
@@ -226,7 +228,7 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
       ) : tab === "tools" ? (
         <ToolsPanel scope={scope} onConnect={() => onTabChange("connection")} />
       ) : (
-        <ConnectionPanel dialog={props} scope={scope} onConnect={() => request("connect")} onRemove={() => setRemoving(true)} />
+        <ConnectionPanel dialog={props} scope={scope} onConnect={() => request("connect")} onRemove={() => setRemoving(true)} onSignOut={() => setSigningOut(true)} />
       )}
     </AppsDialog>
     <AppConfirmation open={pending !== null} saving={saving} onCancel={() => setPending(null)}
@@ -253,6 +255,22 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
         onAction("remove", preset.name);
       }}
     />
+    <AppConfirmation
+      open={signingOut && configured}
+      title={t("settings.oauth.signOutConfirmTitle", { provider: preset.display_name })}
+      description={t("settings.mcp.signOutConfirmDescription", { name: preset.display_name })}
+      onCancel={() => setSigningOut(false)}
+    >
+      <AlertDialogAction
+        className={compactAlert.destructive}
+        onClick={() => {
+          setSigningOut(false);
+          onAction("sign_out", preset.name);
+        }}
+      >
+        {t("settings.oauth.signOut", "Sign out")}
+      </AlertDialogAction>
+    </AppConfirmation>
     {connectionGuard.confirmation}
   </>;
 }
@@ -383,9 +401,10 @@ function ToolsPanel({ scope, onConnect }: SetupPanelProps) {
   );
 }
 
-function ConnectionPanel({ dialog, scope, onConnect, onRemove }: SetupPanelProps & {
+function ConnectionPanel({ dialog, scope, onConnect, onRemove, onSignOut }: SetupPanelProps & {
   dialog: McpManagementDialogProps;
   onRemove: () => void;
+  onSignOut: () => void;
 }) {
   const { t } = useTranslation();
   const { activity, configured, savedProxy, missing, preset } = scope;
@@ -433,7 +452,7 @@ function ConnectionPanel({ dialog, scope, onConnect, onRemove }: SetupPanelProps
                 OAuth
                 {configured && (
                   <Button type="button" size="sm" variant="ghost" disabled={busy}
-                    onClick={() => onAction("sign_out", preset.name)} className="h-8 rounded-full px-3 text-ui-label font-semibold">
+                    onClick={onSignOut} className="h-8 rounded-full px-3 text-ui-label font-semibold">
                     {t("settings.oauth.signOut", "Sign out")}
                   </Button>
                 )}

@@ -385,7 +385,9 @@
       "sessionExpired": "세션이 만료되었습니다. 계속하려면 다시 로그인하세요."
     },
     "account": {
-      "logout": "로그아웃"
+      "logout": "로그아웃",
+      "logoutConfirmTitle": "nanobot에서 로그아웃할까요?",
+      "logoutConfirmDescription": "로그아웃하면 이 브라우저의 전송되지 않은 모든 임시 저장 초안이 지워지고 모든 임시 채팅이 닫힙니다."
     },
     "system": {
       "stopInstance": "nanobot 종료",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "{{seconds}}초 만에 다시 시작되었습니다.",
-      "failed": "nanobot을 다시 시작하지 못했습니다."
+      "failed": "nanobot을 다시 시작하지 못했습니다.",
+      "busyConfirmTitle": "지금 nanobot을 재시작할까요?",
+      "busyConfirmBoth": "재시작하면 진행 중인 응답이 중단되고 임시 채팅이 지워집니다.",
+      "busyConfirmActiveTurns": "재시작하면 진행 중인 응답이 중단됩니다.",
+      "busyConfirmTemporaryChats": "재시작하면 임시 채팅 연결이 끊기고 지워집니다."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1415,7 +1421,14 @@
       "removeConfirmDescription": "{{name}} 연결을 해제하고 저장된 MCP 구성을 제거합니다.",
       "saveAndReconnect": "저장 및 다시 연결",
       "unsavedToolsTitle": "저장되지 않은 도구 변경 사항",
-      "unsavedToolsDescription": "계속하기 전에 변경 사항을 저장할까요, 아니면 버릴까요?"
+      "unsavedToolsDescription": "계속하기 전에 변경 사항을 저장할까요, 아니면 버릴까요?",
+      "signOutConfirmDescription": "{{name}}에 저장된 OAuth 자격 증명이 지워집니다. 이 서버의 도구를 사용하려면 다시 로그인해야 합니다.",
+      "importConfirmTitle": "MCP 구성을 가져올까요?",
+      "importConfirmAddDescription": "이 구성에서 추가할 MCP 서버를 확인하세요.",
+      "importConfirmOverwriteDescription": "아래 서버 목록을 확인하세요. 이름이 같은 서버는 저장된 구성을 덮어씁니다.",
+      "importAddHeading": "새 서버 ({{count}})",
+      "importOverwriteHeading": "기존 구성 덮어쓰기 ({{count}})",
+      "importConfirmOverwriteAction": "가져오고 덮어쓰기"
     },
     "observability": {
       "title": "실행 추적",
@@ -2013,7 +2026,10 @@
     "groupNamed": "그룹화: {{title}}",
     "select": "선택",
     "deselect": "선택 해제",
-    "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다."
+    "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다.",
+    "selectStaleHint": "고정되지 않았고 연결된 자동화가 없으며 7일 이상 업데이트되지 않은 유휴 주제를 선택합니다.",
+    "deleteConfirmTitleMany": "주제 {{count}}개를 삭제할까요?",
+    "deleteConfirmDescriptionMany": "해당 메시지 기록도 삭제됩니다."
   },
   "connection": {
     "idle": "대기 중",
@@ -2256,7 +2272,10 @@
       },
       "waitingForConnection": "연결이 복구되기를 기다리는 중…",
       "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…",
-      "pasteOutsideWorkspace": "경로가 현재 작업 디렉터리 밖에 있어 일반 텍스트로 유지했습니다."
+      "pasteOutsideWorkspace": "경로가 현재 작업 디렉터리 밖에 있어 일반 텍스트로 유지했습니다.",
+      "cancelGoalConfirmTitle": "이 목표를 취소할까요?",
+      "cancelGoalConfirmDescription": "남은 단계가 취소됩니다. 대화 기록은 유지됩니다.",
+      "keepGoal": "목표 유지"
     },
     "scrollToBottom": "맨 아래로 스크롤",
     "returnToLive": "실시간 대화로 돌아가기",

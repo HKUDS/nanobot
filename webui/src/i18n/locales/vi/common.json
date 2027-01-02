@@ -385,7 +385,9 @@
       "sessionExpired": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục."
     },
     "account": {
-      "logout": "Đăng xuất"
+      "logout": "Đăng xuất",
+      "logoutConfirmTitle": "Đăng xuất khỏi nanobot?",
+      "logoutConfirmDescription": "Đăng xuất sẽ xóa toàn bộ bản nháp cục bộ chưa gửi và đóng tất cả trò chuyện tạm thời trên trình duyệt này."
     },
     "system": {
       "stopInstance": "Tắt nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Khởi động lại hoàn tất sau {{seconds}} giây.",
-      "failed": "Không thể khởi động lại nanobot."
+      "failed": "Không thể khởi động lại nanobot.",
+      "busyConfirmTitle": "Khởi động lại nanobot ngay?",
+      "busyConfirmBoth": "Khởi động lại sẽ làm gián đoạn các lượt đang chạy và xóa các trò chuyện tạm thời.",
+      "busyConfirmActiveTurns": "Khởi động lại sẽ làm gián đoạn các lượt đang xử lý.",
+      "busyConfirmTemporaryChats": "Khởi động lại sẽ ngắt kết nối và xóa các trò chuyện tạm thời."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1415,7 +1421,14 @@
       "removeConfirmDescription": "Thao tác này sẽ ngắt kết nối {{name}} và xóa cấu hình MCP đã lưu.",
       "saveAndReconnect": "Lưu & kết nối lại",
       "unsavedToolsTitle": "Thay đổi công cụ chưa được lưu",
-      "unsavedToolsDescription": "Lưu hay hủy các thay đổi trước khi tiếp tục?"
+      "unsavedToolsDescription": "Lưu hay hủy các thay đổi trước khi tiếp tục?",
+      "signOutConfirmDescription": "Thông tin đăng nhập OAuth đã lưu cho {{name}} sẽ bị xóa. Bạn sẽ cần đăng nhập lại để dùng công cụ từ máy chủ này.",
+      "importConfirmTitle": "Nhập cấu hình MCP?",
+      "importConfirmAddDescription": "Xem lại các máy chủ MCP sẽ được thêm từ cấu hình này.",
+      "importConfirmOverwriteDescription": "Xem lại các máy chủ bên dưới. Máy chủ trùng tên sẽ ghi đè cấu hình đã lưu.",
+      "importAddHeading": "Máy chủ mới ({{count}})",
+      "importOverwriteHeading": "Sẽ ghi đè cấu hình hiện có ({{count}})",
+      "importConfirmOverwriteAction": "Nhập và ghi đè"
     },
     "observability": {
       "title": "Theo dõi chạy",
@@ -2013,7 +2026,10 @@
     "groupNamed": "Tạo nhóm: {{title}}",
     "select": "Chọn",
     "deselect": "Bỏ chọn",
-    "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết."
+    "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết.",
+    "selectStaleHint": "Chọn các chủ đề không ghim, đang rảnh và không có tác vụ tự động liên kết đã không cập nhật từ 7 ngày trở lên.",
+    "deleteConfirmTitleMany": "Xóa {{count}} chủ đề?",
+    "deleteConfirmDescriptionMany": "Lịch sử tin nhắn của các chủ đề này cũng sẽ bị xóa."
   },
   "connection": {
     "idle": "Rảnh",
@@ -2256,7 +2272,10 @@
       },
       "waitingForConnection": "Đang chờ khôi phục kết nối…",
       "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…",
-      "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần."
+      "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần.",
+      "cancelGoalConfirmTitle": "Hủy mục tiêu này?",
+      "cancelGoalConfirmDescription": "Các bước còn lại sẽ bị hủy. Lịch sử trò chuyện vẫn được giữ nguyên.",
+      "keepGoal": "Giữ mục tiêu"
     },
     "scrollToBottom": "Cuộn xuống cuối",
     "returnToLive": "Quay lại trực tiếp",

@@ -385,7 +385,9 @@
       "sessionExpired": "Sesja wygasła. Zaloguj się ponownie, aby kontynuować."
     },
     "account": {
-      "logout": "Wyloguj"
+      "logout": "Wyloguj",
+      "logoutConfirmTitle": "Wylogować się z nanobot?",
+      "logoutConfirmDescription": "Wylogowanie usunie wszystkie lokalne niewysłane szkice i zamknie wszystkie czaty tymczasowe w tej przeglądarce."
     },
     "system": {
       "stopInstance": "Wyłącz",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Ponowne uruchomienie zajęło {{seconds}} s.",
-      "failed": "Nie udało się ponownie uruchomić nanobota."
+      "failed": "Nie udało się ponownie uruchomić nanobota.",
+      "busyConfirmTitle": "Uruchomić ponownie nanobot teraz?",
+      "busyConfirmBoth": "Ponowne uruchomienie przerwie aktywne tury i wyczyści czaty tymczasowe.",
+      "busyConfirmActiveTurns": "Ponowne uruchomienie przerwie aktywne tury w toku.",
+      "busyConfirmTemporaryChats": "Ponowne uruchomienie rozłączy i wyczyści czaty tymczasowe."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1142,7 +1148,14 @@
       "removeConfirmDescription": "Spowoduje to rozłączenie z {{name}} i usunięcie zapisanej konfiguracji MCP.",
       "saveAndReconnect": "Zapisz i połącz ponownie",
       "unsavedToolsTitle": "Niezapisane zmiany narzędzi",
-      "unsavedToolsDescription": "Zapisać czy odrzucić zmiany przed kontynuowaniem?"
+      "unsavedToolsDescription": "Zapisać czy odrzucić zmiany przed kontynuowaniem?",
+      "signOutConfirmDescription": "Zapisane dane uwierzytelniania OAuth dla {{name}} zostaną usunięte. Aby ponownie korzystać z narzędzi tego serwera, trzeba będzie się zalogować.",
+      "importConfirmTitle": "Zaimportować konfigurację MCP?",
+      "importConfirmAddDescription": "Sprawdź serwery MCP, które zostaną dodane z tej konfiguracji.",
+      "importConfirmOverwriteDescription": "Sprawdź serwery poniżej. Pasujące serwery nadpiszą zapisaną konfigurację.",
+      "importAddHeading": "Nowe serwery ({{count}})",
+      "importOverwriteHeading": "Nadpisze istniejące ({{count}})",
+      "importConfirmOverwriteAction": "Importuj i nadpisz"
     },
     "values": {
       "light": "Jasny",
@@ -2015,7 +2028,10 @@
     "groupNamed": "Grupuj: {{title}}",
     "select": "Zaznacz",
     "deselect": "Odznacz",
-    "batchCheckFailed": "Nie udało się sprawdzić powiązanych automatyzacji."
+    "batchCheckFailed": "Nie udało się sprawdzić powiązanych automatyzacji.",
+    "selectStaleHint": "Zaznacza nieprzypięte, nieaktywne wątki bez powiązanych automatyzacji, nieaktualizowane od co najmniej 7 dni.",
+    "deleteConfirmTitleMany": "Usunąć zaznaczone wątki ({{count}})?",
+    "deleteConfirmDescriptionMany": "Historia wiadomości w tych wątkach również zostanie usunięta."
   },
   "connection": {
     "idle": "Bezczynne",
@@ -2258,7 +2274,10 @@
       },
       "waitingForConnection": "Oczekiwanie na przywrócenie połączenia…",
       "offlineBeforeSending": "Utracono połączenie z bramą. Oczekiwanie na ponowne połączenie…",
-      "pasteOutsideWorkspace": "Ścieżka prowadzi poza bieżący obszar roboczy. Wklejono ją jako zwykły tekst."
+      "pasteOutsideWorkspace": "Ścieżka prowadzi poza bieżący obszar roboczy. Wklejono ją jako zwykły tekst.",
+      "cancelGoalConfirmTitle": "Anulować ten cel?",
+      "cancelGoalConfirmDescription": "Pozostałe kroki zostaną anulowane. Historia rozmowy zostanie zachowana.",
+      "keepGoal": "Zachowaj cel"
     },
     "scrollToBottom": "Przewiń na dół",
     "returnToLive": "Wróć do najnowszych wiadomości",

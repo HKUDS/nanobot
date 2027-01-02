@@ -555,6 +555,7 @@ describe("App layout", () => {
       expect(deleteItem).toBeInTheDocument();
 
       fireEvent.click(deleteItem);
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
       expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
       expect(queryDrawerButton(drawer, "Existing chat")).not.toBeInTheDocument();
     }

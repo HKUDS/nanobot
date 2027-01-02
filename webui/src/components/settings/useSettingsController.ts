@@ -34,6 +34,7 @@ interface SettingsControllerOptions {
   onSectionChange?: (section: SettingsSectionKey) => void;
   onRestart?: () => void;
   onNativeEngineRestart?: () => Promise<string>;
+  confirmBeforeRestart?: (proceed: () => void) => void;
 }
 
 function useCapabilityDraft<T extends object>(
@@ -70,7 +71,7 @@ function useLocalPreferences() {
 
 export function useSettingsController({
   initialSection = "overview", initialSettings = null, onModelNameChange, onBackToChat,
-  onSettingsChange, onSectionChange, onRestart, onNativeEngineRestart,
+  onSettingsChange, onSectionChange, onRestart, onNativeEngineRestart, confirmBeforeRestart,
 }: SettingsControllerOptions) {
   const { t } = useTranslation();
   const { client, getToken, token, webuiCapabilities } = useClient();
@@ -119,8 +120,11 @@ export function useSettingsController({
   }), [client, getToken]);
   const { applyMutation: applyPayload, applyRestartState, getSettings } = model;
   const retryLoadSettings = useCallback(() => { void model.load(); }, [model]);
-  const restartViaSettingsSurface = useCallback(() => model.restart(onRestart, onNativeEngineRestart),
-    [model, onRestart, onNativeEngineRestart]);
+  const restartViaSettingsSurface = useCallback(() => {
+    const run = () => { void model.restart(onRestart, onNativeEngineRestart); };
+    if (confirmBeforeRestart) confirmBeforeRestart(run);
+    else run();
+  }, [confirmBeforeRestart, model, onNativeEngineRestart, onRestart]);
   const runtimeConfigState = useRuntimeConfigSettings(settings, client, applyPayload);
   const closeProviderOAuthFlow = useCallback((cancelPending = true) => {
     const flow = providerOAuthFlowRef.current;

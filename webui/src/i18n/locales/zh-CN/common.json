@@ -385,7 +385,9 @@
       "sessionExpired": "登录已过期，请重新登录以继续。"
     },
     "account": {
-      "logout": "退出登录"
+      "logout": "退出登录",
+      "logoutConfirmTitle": "退出登录？",
+      "logoutConfirmDescription": "退出登录会清空本地所有未发送草稿，并关闭当前浏览器中的全部临时聊天。"
     },
     "system": {
       "stopInstance": "关闭 nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "重启已完成，用时 {{seconds}} 秒。",
-      "failed": "无法重启 nanobot。"
+      "failed": "无法重启 nanobot。",
+      "busyConfirmTitle": "立即重启 nanobot？",
+      "busyConfirmBoth": "重启会中断正在进行的对话，并清空所有临时聊天。",
+      "busyConfirmActiveTurns": "重启会中断正在进行的对话。",
+      "busyConfirmTemporaryChats": "重启会断开并清空所有临时聊天。"
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1142,7 +1148,14 @@
       "removeConfirmDescription": "这将断开 {{name}} 的连接并移除已保存的 MCP 配置。",
       "saveAndReconnect": "保存并重连",
       "unsavedToolsTitle": "工具更改尚未保存",
-      "unsavedToolsDescription": "继续前要保存还是放弃更改？"
+      "unsavedToolsDescription": "继续前要保存还是放弃更改？",
+      "signOutConfirmDescription": "已保存的 {{name}} OAuth 凭证将被清除。如需继续使用此服务的工具，需要重新登录。",
+      "importConfirmTitle": "导入 MCP 配置？",
+      "importConfirmAddDescription": "请确认将从此配置新增的 MCP 服务。",
+      "importConfirmOverwriteDescription": "请确认以下服务变更。同名服务将覆盖已有配置。",
+      "importAddHeading": "将新增（{{count}}）",
+      "importOverwriteHeading": "将覆盖已有配置（{{count}}）",
+      "importConfirmOverwriteAction": "导入并覆盖"
     },
     "values": {
       "light": "浅色",
@@ -2013,7 +2026,10 @@
     "groupNamed": "分组：{{title}}",
     "select": "选择",
     "deselect": "取消选择",
-    "batchCheckFailed": "无法检查关联的自动化。"
+    "batchCheckFailed": "无法检查关联的自动化。",
+    "selectStaleHint": "选中 7 天未更新、未置顶且无关联自动化的闲置会话。",
+    "deleteConfirmTitleMany": "删除 {{count}} 个会话？",
+    "deleteConfirmDescriptionMany": "会话中的消息记录也会删除。"
   },
   "connection": {
     "idle": "空闲",
@@ -2256,7 +2272,10 @@
       },
       "waitingForConnection": "正在等待连接恢复…",
       "offlineBeforeSending": "网关已断开，正在等待重新连接…",
-      "pasteOutsideWorkspace": "路径不在当前工作目录内，保留为纯文本。"
+      "pasteOutsideWorkspace": "路径不在当前工作目录内，保留为纯文本。",
+      "cancelGoalConfirmTitle": "取消当前目标？",
+      "cancelGoalConfirmDescription": "将取消剩余步骤，保留对话记录。",
+      "keepGoal": "保留目标"
     },
     "scrollToBottom": "滚动到底部",
     "returnToLive": "回到实时对话",

@@ -334,6 +334,10 @@ test("selection quoting, blocked/cancelled/long goals, rapid navigation, and wor
       expect(buttonBounds!.y + buttonBounds!.height).toBeLessThanOrEqual(panelBounds!.y + panelBounds!.height);
       await cancel.focus();
       await page.keyboard.press("Enter");
+      const confirmDialog = page.getByRole("alertdialog", { name: "Cancel this goal?" });
+      await expect(confirmDialog).toBeVisible();
+      await confirmDialog.getByRole("button", { name: "Cancel goal", exact: true }).click();
+      await expect(confirmDialog).toHaveCount(0);
       const confirm = page.getByRole("button", { name: "Confirm cancellation", exact: true });
       await expect(confirm).toBeEnabled();
       await confirm.click();

@@ -385,7 +385,9 @@
       "sessionExpired": "Сеанс истёк. Войдите снова, чтобы продолжить."
     },
     "account": {
-      "logout": "Выйти"
+      "logout": "Выйти",
+      "logoutConfirmTitle": "Выйти из nanobot?",
+      "logoutConfirmDescription": "Выход очистит все локальные неотправленные черновики и закроет все временные чаты в этом браузере."
     },
     "system": {
       "stopInstance": "Завершить работу",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Перезапуск завершён за {{seconds}} с.",
-      "failed": "Не удалось перезапустить nanobot."
+      "failed": "Не удалось перезапустить nanobot.",
+      "busyConfirmTitle": "Перезапустить nanobot сейчас?",
+      "busyConfirmBoth": "Перезапуск прервёт активные задачи и очистит временные чаты.",
+      "busyConfirmActiveTurns": "Перезапуск прервёт выполняющиеся сейчас задачи.",
+      "busyConfirmTemporaryChats": "Перезапуск отключит и очистит временные чаты."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1142,7 +1148,14 @@
       "removeConfirmDescription": "Подключение {{name}} будет разорвано, а сохранённая конфигурация MCP удалена.",
       "saveAndReconnect": "Сохранить и переподключить",
       "unsavedToolsTitle": "Несохранённые изменения инструментов",
-      "unsavedToolsDescription": "Сохранить или отменить изменения перед продолжением?"
+      "unsavedToolsDescription": "Сохранить или отменить изменения перед продолжением?",
+      "signOutConfirmDescription": "Сохранённые учётные данные OAuth для {{name}} будут удалены. Чтобы снова использовать инструменты этого сервера, потребуется войти заново.",
+      "importConfirmTitle": "Импортировать конфигурацию MCP?",
+      "importConfirmAddDescription": "Проверьте серверы MCP, которые будут добавлены из этой конфигурации.",
+      "importConfirmOverwriteDescription": "Проверьте серверы ниже. Серверы с совпадающими именами перезапишут сохранённую конфигурацию.",
+      "importAddHeading": "Новые серверы ({{count}})",
+      "importOverwriteHeading": "Перезапишут существующие ({{count}})",
+      "importConfirmOverwriteAction": "Импортировать и перезаписать"
     },
     "values": {
       "light": "Светлая",
@@ -2015,7 +2028,10 @@
     "groupNamed": "Группа: {{title}}",
     "select": "Выбрать",
     "deselect": "Снять выбор",
-    "batchCheckFailed": "Не удалось проверить связанные автоматизации."
+    "batchCheckFailed": "Не удалось проверить связанные автоматизации.",
+    "selectStaleHint": "Выбирает незакреплённые неактивные темы без связанных автоматизаций, которые не обновлялись 7 дней и более.",
+    "deleteConfirmTitleMany": "Удалить выбранные темы ({{count}})?",
+    "deleteConfirmDescriptionMany": "История сообщений в них тоже будет удалена."
   },
   "connection": {
     "idle": "Ожидание",
@@ -2258,7 +2274,10 @@
       },
       "waitingForConnection": "Ожидание восстановления соединения…",
       "offlineBeforeSending": "Gateway отключён. Ожидание переподключения…",
-      "pasteOutsideWorkspace": "Путь находится за пределами текущей рабочей области; оставлен как обычный текст."
+      "pasteOutsideWorkspace": "Путь находится за пределами текущей рабочей области; оставлен как обычный текст.",
+      "cancelGoalConfirmTitle": "Отменить эту цель?",
+      "cancelGoalConfirmDescription": "Оставшиеся шаги будут отменены. История переписки сохранится.",
+      "keepGoal": "Сохранить цель"
     },
     "scrollToBottom": "Прокрутить вниз",
     "returnToLive": "Вернуться к новым",

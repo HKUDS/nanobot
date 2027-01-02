@@ -4,6 +4,7 @@ import { useNarrowGoalViewport } from "./useNarrowGoalViewport";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText, preloadMarkdownText } from "@/components/MarkdownText";
+import { CompactConfirmation } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
@@ -22,6 +23,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [animateEnter] = useState(() => (
     typeof document === "undefined" || !document.documentElement.hasAttribute("data-session-transition")
@@ -54,6 +56,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
       panel.style.setProperty("--goal-from-opacity", text.opacity);
       panel.style.setProperty("--goal-from-transform", text.transform);
     }
+    if (!nextOpen) setConfirmOpen(false);
     setOpen(nextOpen);
   };
   const summary = goal.ui_summary?.trim() ?? "";
@@ -66,23 +69,25 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
   const sheetTitle = t("thread.composer.goalStateSheetTitle");
   const expandLabel = () => t("thread.composer.goalStateExpandAria");
   const collapsedLabel = blocked ? recap || blockedLabel : label;
+  const runCancel = async () => {
+    if (cancelDisabled || cancelling) return;
+    const attempt = beginCancel();
+    setCancelling(true);
+    try {
+      await onCancel();
+    } catch {
+      attempt.show?.({ message: t("thread.composer.cancelGoalFailed"), tone: "error", dedupeKey: "cancel-goal",
+        action: { label: expandLabel(), run: () => changeOpen(true) } });
+    } finally {
+      setCancelling(false);
+    }
+  };
   const cancelButton = <Button type="button" variant="ghost" size="sm"
     className="goal-island-cancel -mt-0.5 ml-auto h-6 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium leading-none"
     disabled={cancelDisabled || cancelling}
     aria-busy={cancelling}
     title={cancelDisabled ? t("thread.composer.cancelGoalOffline") : undefined}
-    onClick={async () => {
-      const attempt = beginCancel();
-      setCancelling(true);
-      try {
-        await onCancel();
-      } catch {
-        attempt.show?.({ message: t("thread.composer.cancelGoalFailed"), tone: "error", dedupeKey: "cancel-goal",
-          action: { label: expandLabel(), run: () => changeOpen(true) } });
-      } finally {
-        setCancelling(false);
-      }
-    }}
+    onClick={() => setConfirmOpen(true)}
   >{t("thread.composer.cancelGoal")}</Button>;
 
   useLayoutEffect(() => {
@@ -151,6 +156,9 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
             if (node) syncGeometry(node);
           }}
           {...escapeFocus.contentProps}
+          onInteractOutside={event => {
+            if (confirmOpen) event.preventDefault();
+          }}
           className={
             isFooter
               ? "goal-island-footer-panel w-[min(26rem,calc(100vw-24px))] max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-hidden rounded-[16px] bg-popover p-0 text-left text-popover-foreground ring-1 ring-inset ring-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:ring-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.48)]"
@@ -189,6 +197,16 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           </div>
         </PopoverContent>
       </Popover>
+      <CompactConfirmation
+        open={confirmOpen}
+        title={t("thread.composer.cancelGoalConfirmTitle")}
+        description={t("thread.composer.cancelGoalConfirmDescription")}
+        cancelLabel={t("thread.composer.keepGoal")}
+        confirmLabel={t("thread.composer.cancelGoal")}
+        disabled={cancelDisabled || cancelling}
+        onDismiss={() => setConfirmOpen(false)}
+        onConfirm={runCancel}
+      />
     </div>
   );
 }
