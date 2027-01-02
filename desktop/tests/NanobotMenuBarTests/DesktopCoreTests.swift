@@ -262,6 +262,101 @@ final class DesktopCoreTests: XCTestCase {
         XCTAssertTrue(view.isHidden)
     }
 
+    @MainActor
+    func testWebViewErrorScreenExposesWorkingRetryAndViewLogsActions() throws {
+        func findButton(in root: NSView, title: String) -> NSButton? {
+            if let button = root as? NSButton, button.title == title { return button }
+            for subview in root.subviews {
+                if let match = findButton(in: subview, title: title) { return match }
+            }
+            return nil
+        }
+
+        let controller = DesktopWindowController()
+        let (window, view) = controller.makeWindowIfNeeded()
+        defer { controller.closeForQuit() }
+        var retries = 0
+        var logOpens = 0
+        controller.onRetry = { retries += 1 }
+        controller.onViewLogs = { logOpens += 1 }
+
+        let content = try XCTUnwrap(window.contentView)
+        let retryButton = try XCTUnwrap(findButton(in: content, title: "Retry"))
+        let viewLogsButton = try XCTUnwrap(findButton(in: content, title: "View Logs"))
+
+        controller.webView(view, didFinish: nil)
+        XCTAssertTrue(retryButton.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(viewLogsButton.isHiddenOrHasHiddenAncestor)
+
+        controller.webView(view, didFailProvisionalNavigation: nil, withError: URLError(.cannotConnectToHost))
+        XCTAssertTrue(view.isHidden)
+        XCTAssertFalse(retryButton.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(viewLogsButton.isHiddenOrHasHiddenAncestor)
+
+        retryButton.performClick(nil)
+        viewLogsButton.performClick(nil)
+        XCTAssertEqual(retries, 1)
+        XCTAssertEqual(logOpens, 1)
+
+        controller.webView(view, didFinish: nil)
+        XCTAssertFalse(view.isHidden)
+        XCTAssertTrue(retryButton.isHiddenOrHasHiddenAncestor)
+
+        controller.webViewWebContentProcessDidTerminate(view)
+        XCTAssertTrue(view.isHidden)
+        XCTAssertFalse(retryButton.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(viewLogsButton.isHiddenOrHasHiddenAncestor)
+    }
+
+    func testStatusTrackerPreservesActiveErrorsAcrossBackgroundPolls() {
+        var tracker = DesktopStatusTracker()
+        XCTAssertEqual(tracker.status, "Starting...")
+        XCTAssertFalse(tracker.isRunning)
+        tracker.beginOperation("Starting Nanobot...")
+        tracker.updateProgress("Checking gateway...")
+        XCTAssertEqual(tracker.status, "Checking gateway...")
+        tracker.finishOperation(running: false, error: "Port 18790 is already in use.")
+
+        // 5-second background poll must not overwrite an active error while still stopped.
+        tracker.applyPoll(running: false, installationComplete: true)
+        XCTAssertEqual(tracker.status, "Port 18790 is already in use.")
+        XCTAssertFalse(tracker.isRunning)
+
+        // Real recovery clears the error once the gateway becomes healthy.
+        tracker.applyPoll(running: true, installationComplete: true)
+        XCTAssertEqual(tracker.status, "nanobot is running")
+        XCTAssertTrue(tracker.isRunning)
+
+        // Errors occurring while the gateway is running also survive background polls.
+        tracker.beginOperation("Opening Nanobot...")
+        tracker.finishOperation(running: true, error: "Could not open desktop window.")
+        tracker.applyPoll(running: true, installationComplete: true)
+        XCTAssertEqual(tracker.status, "Could not open desktop window.")
+
+        // A subsequent successful operation clears the error.
+        tracker.beginOperation("Opening Nanobot...")
+        tracker.finishOperation(running: true, error: nil)
+        XCTAssertEqual(tracker.status, "nanobot is running")
+        XCTAssertNil(tracker.activeError)
+
+        tracker.beginOperation("Stopping nanobot...")
+        tracker.recordError("Could not quit nanobot. Please try again.", running: true)
+        tracker.applyPoll(running: true)
+        XCTAssertEqual(tracker.status, "Could not quit nanobot. Please try again.")
+        XCTAssertTrue(tracker.isRunning)
+        tracker.beginOperation("Stopping nanobot...")
+        tracker.finishOperation(running: false, error: nil)
+        XCTAssertEqual(tracker.status, "Ready")
+        XCTAssertFalse(tracker.isRunning)
+
+        // Clearing a login-item error restores the current installation status immediately.
+        tracker.recordError("Login item failed: disabled", running: false)
+        tracker.clearError(installationComplete: false)
+        XCTAssertEqual(tracker.status, "Nanobot installation is incomplete")
+        tracker.applyPoll(running: false, installationComplete: false)
+        XCTAssertEqual(tracker.status, "Nanobot installation is incomplete")
+    }
+
     func testDesktopWindowNavigationStaysOnTheRuntimeOrigin() {
         let origin = URL(string: "http://127.0.0.1:8765")!
 

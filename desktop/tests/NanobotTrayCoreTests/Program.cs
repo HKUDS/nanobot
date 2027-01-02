@@ -124,6 +124,7 @@ internal static class Program
 
         GatewayIndependenceTests.RunAsync().GetAwaiter().GetResult();
         VerifyTrayLocales();
+        VerifyTrayStatusState();
         VerifySingleInstance();
         VerifyAbandonedInstance();
         TerminalAccessTests.RunAsync().GetAwaiter().GetResult();
@@ -158,6 +159,57 @@ internal static class Program
             }
         }
         Require(TrayStrings.ClampNotifyIconText(new string('x', 80)).Length == 63, "NotifyIcon tooltip length");
+    }
+
+    private static void VerifyTrayStatusState()
+    {
+        var state = new TrayStatusState();
+        var english = TrayStrings.For("en");
+        var french = TrayStrings.For("fr");
+        Require(state.StatusText(french) == french.Starting, "starting status must use the active language");
+        state.SetBusy("Starting gateway");
+        state.RecordError("Port 18790 is already in use.", isRunning: false);
+
+        // Immediate and periodic polls must not erase the real failure with a generic string.
+        state.ApplyPoll(isInstalled: true, isRunning: false, persistedLastError: "Starting gateway failed.");
+        Require(state.Status == TrayStatus.Error && state.StatusText(english) == "Port 18790 is already in use.",
+            "active startup error must survive immediate status refresh");
+        state.ApplyPollFailure();
+        Require(state.Status == TrayStatus.Error && state.StatusText(french) == "Port 18790 is already in use.",
+            "poll failure must not erase a more specific active error");
+
+        // Real recovery (stopped -> running) clears the error cleanly.
+        state.ApplyPoll(isInstalled: true, isRunning: true, persistedLastError: "Starting gateway failed.");
+        Require(state.Status == TrayStatus.Running && state.StatusText(english) == english.GatewayRunning
+            && state.StatusText(french) == french.GatewayRunning,
+            "real gateway recovery should clear a stopped-state error and follow language changes");
+
+        // An error that happens while the gateway is already running must not be wiped by a poll.
+        state.SetBusy("Opening Nanobot");
+        state.RecordError("WebView2 failed to initialize.", isRunning: true);
+        state.ApplyPoll(isInstalled: true, isRunning: true, persistedLastError: "Opening Nanobot failed.");
+        Require(state.Status == TrayStatus.Error && state.StatusText(english) == "WebView2 failed to initialize.",
+            "error raised while gateway is running must survive background status polls");
+
+        // A subsequent successful operation clears the error.
+        state.SetBusy("Opening Nanobot");
+        state.ApplyPoll(isInstalled: true, isRunning: true, persistedLastError: null);
+        Require(state.Status == TrayStatus.Running && state.StatusText(english) == english.GatewayRunning,
+            "successful retry should restore running status");
+
+        // Install/repair error must not be overwritten with generic setup-required text.
+        state.SetBusy("Installing Nanobot runtime");
+        state.RecordError("Archive checksum mismatch.", isRunning: false);
+        state.ApplyPoll(isInstalled: false, isRunning: false, persistedLastError: "Installing Nanobot runtime failed.");
+        Require(state.Status == TrayStatus.Error && state.StatusText(english) == "Archive checksum mismatch.",
+            "setup failure must remain visible when runtime is still missing");
+
+        state.SetBusy(english.OpStoppingNanobot);
+        state.RecordShutdownUnconfirmed();
+        state.ApplyPoll(isInstalled: true, isRunning: false, persistedLastError: null);
+        state.ApplyPollFailure();
+        Require(state.StatusText(french) == french.ShutdownUnconfirmed,
+            "unconfirmed shutdown should survive polling and use the active language");
     }
 
     private static void VerifySingleInstance()

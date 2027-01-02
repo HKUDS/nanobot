@@ -24,6 +24,30 @@ class BrowserHandoffWiringTests(unittest.TestCase):
         # Includes same-origin new-window requests, which can carry bootstrap data.
         self.assertEqual(text.count("await OpenExternalAsync(eventArgs.Uri);"), 2)
 
+    def test_windows_tray_and_error_recovery_wiring(self):
+        windows = Path(__file__).parents[1] / "windows"
+        tray = (windows / "TrayAppContext.cs").read_text()
+        window = (windows / "DesktopWindow.cs").read_text()
+        self.assertIn("_notifyIcon.MouseClick +=", tray)
+        self.assertNotIn("_notifyIcon.MouseDoubleClick", tray)
+        self.assertIn("notifyOnSuccess: false", tray)
+        self.assertIn("_exitItem.Enabled = !_quitting;", tray)
+        self.assertIn("_desktopWindow.RetryRequested +=", tray)
+        self.assertIn("_desktopWindow.ViewLogsRequested +=", tray)
+        self.assertIn("_retryButton.Text = strings.Retry;", window)
+        self.assertIn("_viewLogsButton.Text = strings.ViewLogs;", window)
+
+    def test_macos_busy_menu_and_error_recovery_wiring(self):
+        macos = Path(__file__).parents[1] / "macos"
+        app = (macos / "NanobotDesktopApp.swift").read_text()
+        window = (macos / "DesktopWindowController.swift").read_text()
+        advanced_block = app.split('Menu("Advanced")', 1)[1].split("Divider()\n            Button(\"Quit", 1)[0]
+        self.assertNotIn("}\n            .disabled(controller.isBusy)", advanced_block)
+        self.assertIn('Button("View Logs") { controller.openLogs() }', advanced_block)
+        self.assertNotIn('Button("View Logs") { controller.openLogs() }\n                    .disabled', advanced_block)
+        self.assertIn('NSButton(title: "Retry"', window)
+        self.assertIn('NSButton(title: "View Logs"', window)
+
 
 if __name__ == "__main__":
     unittest.main()

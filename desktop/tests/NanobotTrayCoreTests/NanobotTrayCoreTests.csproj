@@ -27,6 +27,8 @@
              Link="DesktopNavigationPolicy.cs" />
     <Compile Include="..\..\windows\NanobotState.cs"
              Link="NanobotState.cs" />
+    <Compile Include="..\..\windows\TrayStatusState.cs"
+             Link="TrayStatusState.cs" />
     <Compile Include="..\..\windows\WebUiAddress.cs"
              Link="WebUiAddress.cs" />
   </ItemGroup>

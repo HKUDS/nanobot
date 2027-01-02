@@ -157,22 +157,27 @@ struct NanobotDesktopApp: App {
             ))
             Menu("Advanced") {
                 Button("Open in Browser") { controller.openBrowser() }
+                    .disabled(controller.isBusy)
                 Divider()
                 if controller.isRunning {
                     Button("Stop Nanobot") { controller.stop() }
+                        .disabled(controller.isBusy)
                     Button("Restart Nanobot") { controller.restart() }
+                        .disabled(controller.isBusy)
                 } else {
                     Button("Start Nanobot") { controller.start() }
+                        .disabled(controller.isBusy)
                 }
                 Divider()
                 Button("Verify Installation...") { controller.verifyRuntime() }
+                    .disabled(controller.isBusy)
                 if controller.hasLegacyTerminalCommand {
                     Button("Remove Old Terminal Shortcut") { controller.removeTerminalCommand() }
+                        .disabled(controller.isBusy)
                 }
                 Button("View Logs") { controller.openLogs() }
                 Button("Open Data Directory") { controller.openData() }
             }
-            .disabled(controller.isBusy)
             Divider()
             Button("Quit Nanobot") { controller.quit() }
                 .keyboardShortcut("q")

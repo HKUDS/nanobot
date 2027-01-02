@@ -15,13 +15,50 @@ internal sealed partial class DesktopWindow : Form
 {
     private TrayStrings _strings = TrayStrings.For(null);
     public event EventHandler<string>? LocaleChanged;
-    public void SetStrings(TrayStrings strings) => _strings = strings;
+    public void SetStrings(TrayStrings strings)
+    {
+        _strings = strings;
+        _retryButton.Text = strings.Retry;
+        _viewLogsButton.Text = strings.ViewLogs;
+        _statusPanel.RightToLeft = strings.IsRtl ? RightToLeft.Yes : RightToLeft.No;
+    }
 
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
-    private readonly Label _status = new()
+    private readonly TableLayoutPanel _statusPanel = new()
     {
         Dock = DockStyle.Fill,
-        TextAlign = ContentAlignment.MiddleCenter
+        ColumnCount = 1,
+        RowCount = 4
+    };
+    private readonly Label _status = new()
+    {
+        AutoSize = true,
+        MaximumSize = new Size(560, 0),
+        TextAlign = ContentAlignment.MiddleCenter,
+        Anchor = AnchorStyles.None
+    };
+    private readonly FlowLayoutPanel _errorActions = new()
+    {
+        AutoSize = true,
+        FlowDirection = FlowDirection.LeftToRight,
+        WrapContents = false,
+        Anchor = AnchorStyles.None,
+        Margin = new Padding(0, 14, 0, 0),
+        Visible = false
+    };
+    private readonly Button _retryButton = new()
+    {
+        AutoSize = true,
+        MinimumSize = new Size(96, 32),
+        Padding = new Padding(12, 4, 12, 4),
+        Margin = new Padding(0, 0, 8, 0)
+    };
+    private readonly Button _viewLogsButton = new()
+    {
+        AutoSize = true,
+        MinimumSize = new Size(96, 32),
+        Padding = new Padding(12, 4, 12, 4),
+        Margin = new Padding(0)
     };
 
     private Uri? _allowedOrigin;
@@ -33,6 +70,8 @@ internal sealed partial class DesktopWindow : Form
     private bool _choosingDocument;
 
     public event EventHandler? HiddenToTray;
+    public event EventHandler? RetryRequested;
+    public event EventHandler? ViewLogsRequested;
 
     public DesktopWindow()
     {
@@ -42,11 +81,24 @@ internal sealed partial class DesktopWindow : Form
         MinimumSize = new Size(800, 560);
         ClientSize = new Size(1280, 820);
         ApplyTheme(IsSystemDarkTheme());
+        SetStrings(_strings);
+
+        _statusPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+        _errorActions.Controls.Add(_retryButton);
+        _errorActions.Controls.Add(_viewLogsButton);
+        _statusPanel.Controls.Add(_status, 0, 1);
+        _statusPanel.Controls.Add(_errorActions, 0, 2);
 
         Controls.Add(_webView);
-        Controls.Add(_status);
-        _status.BringToFront();
+        Controls.Add(_statusPanel);
+        _statusPanel.BringToFront();
 
+        _retryButton.Click += (_, _) => RetryRequested?.Invoke(this, EventArgs.Empty);
+        _viewLogsButton.Click += (_, _) => ViewLogsRequested?.Invoke(this, EventArgs.Empty);
         FormClosing += OnFormClosing;
         SizeChanged += (_, _) => PostWindowState();
         _webView.NavigationCompleted += OnNavigationCompleted;
@@ -81,7 +133,7 @@ internal sealed partial class DesktopWindow : Form
         }
         catch
         {
-            if (_status.Visible) ShowStatus(_strings.WindowOpenRetry);
+            if (_statusPanel.Visible) ShowError(_strings.WindowOpenRetry);
             throw;
         }
 
@@ -98,14 +150,31 @@ internal sealed partial class DesktopWindow : Form
         {
             _bootstrapFragment = address.Fragment;
             _navigationFailed = _reloadPending = false;
-            _webView.Source = address;
+            if (_webView.CoreWebView2 is { } core)
+            {
+                core.Navigate(address.AbsoluteUri);
+            }
+            else
+            {
+                _webView.Source = address;
+            }
         }
         else
         {
             if (_reloadPending) ReloadAfterUpdate();
-            _status.Visible = false;
+            _statusPanel.Visible = false;
             _webView.Visible = true;
         }
+    }
+
+    public bool IsShowingError => Visible && _navigationFailed;
+
+    public void ShowLoading(string message) => ShowStatus(message, showActions: false);
+
+    public void ShowError(string message)
+    {
+        _navigationFailed = true;
+        ShowStatus(message, showActions: true);
     }
 
     public void CloseForExit()
@@ -203,8 +272,7 @@ internal sealed partial class DesktopWindow : Form
             };
             core.ProcessFailed += (_, _) =>
             {
-                _navigationFailed = true;
-                ShowStatus(_strings.WindowViewStopped);
+                ShowError(_strings.WindowViewStopped);
             };
         }
 
@@ -287,7 +355,7 @@ internal sealed partial class DesktopWindow : Form
         {
             _navigationFailed = false;
             SetCustomTitlebar(_supportsCaption);
-            _status.Visible = false;
+            _statusPanel.Visible = false;
             _webView.Visible = true;
             return;
         }
@@ -297,8 +365,7 @@ internal sealed partial class DesktopWindow : Form
             return;
         }
 
-        _navigationFailed = true;
-        ShowStatus(string.Format(_strings.WindowLoadFailedFormat, eventArgs.WebErrorStatus));
+        ShowError(string.Format(_strings.WindowLoadFailedFormat, eventArgs.WebErrorStatus));
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)
@@ -313,15 +380,16 @@ internal sealed partial class DesktopWindow : Form
         HiddenToTray?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ShowStatus(string text)
+    private void ShowStatus(string text, bool showActions = false)
     {
         if (_navigationFailed)
         {
             SetCustomTitlebar(false);
         }
         _status.Text = text;
-        _status.Visible = true;
-        _status.BringToFront();
+        _errorActions.Visible = showActions;
+        _statusPanel.Visible = true;
+        _statusPanel.BringToFront();
         _webView.Visible = false;
     }
 

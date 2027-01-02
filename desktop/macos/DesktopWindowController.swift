@@ -105,16 +105,33 @@ final class DesktopWindowController: NSObject,
     WKNavigationDelegate,
     WKUIDelegate,
     WKDownloadDelegate {
+    var onRetry: (() -> Void)?
+    var onViewLogs: (() -> Void)?
+
     private var window: DesktopWebWindow?
     private var webView: WKWebView?
     private var progress: NSProgressIndicator?
     private var statusView: NSStackView?
     private var statusLabel: NSTextField?
+    private var actionRow: NSStackView?
     private var allowedOrigin: URL?
+    private var lastAddress: URL?
     private var bootstrapFragment: String?
     private var allowClose = false
     private var navigationFailed = false
     private var reloadPending = false
+
+    var isVisible: Bool { window?.isVisible == true }
+    var isShowingError: Bool { navigationFailed && window?.isVisible == true }
+
+    func showLoading(_ message: String) {
+        showProgress(message)
+    }
+
+    func showError(_ message: String) {
+        navigationFailed = true
+        showFailure(message)
+    }
 
     func open(_ address: URL, allowedOrigin: String) throws {
         guard let origin = URL(string: allowedOrigin), DesktopNavigationPolicy.allows(address, origin: origin) else {
@@ -122,6 +139,7 @@ final class DesktopWindowController: NSObject,
         }
 
         self.allowedOrigin = origin
+        self.lastAddress = address
         let (window, webView) = makeWindowIfNeeded()
         let bootstrapChanged = bootstrapFragment != address.fragment
         if webView.url.map({ DesktopNavigationPolicy.allows($0, origin: origin) }) != true
@@ -339,7 +357,7 @@ final class DesktopWindowController: NSObject,
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         navigationFailed = true
-        showFailure("Nanobot’s desktop view stopped. Close and reopen this window to retry.")
+        showFailure("Nanobot’s desktop view stopped. Retry or view logs for details.")
         AppLog.write("Desktop WebUI content process terminated.")
     }
 
@@ -367,8 +385,21 @@ final class DesktopWindowController: NSObject,
         let statusLabel = NSTextField(labelWithString: "Opening Nanobot…")
         statusLabel.alignment = .center
         statusLabel.textColor = .secondaryLabelColor
+        statusLabel.maximumNumberOfLines = 0
+        statusLabel.preferredMaxLayoutWidth = 460
 
-        let statusView = NSStackView(views: [progress, statusLabel])
+        let retryButton = NSButton(title: "Retry", target: self, action: #selector(handleRetry))
+        retryButton.bezelStyle = .rounded
+        let viewLogsButton = NSButton(title: "View Logs", target: self, action: #selector(handleViewLogs))
+        viewLogsButton.bezelStyle = .rounded
+
+        let actionRow = NSStackView(views: [retryButton, viewLogsButton])
+        actionRow.orientation = .horizontal
+        actionRow.alignment = .centerY
+        actionRow.spacing = 10
+        actionRow.isHidden = true
+
+        let statusView = NSStackView(views: [progress, statusLabel, actionRow])
         statusView.orientation = .vertical
         statusView.alignment = .centerX
         statusView.spacing = 12
@@ -408,11 +439,34 @@ final class DesktopWindowController: NSObject,
         self.progress = progress
         self.statusView = statusView
         self.statusLabel = statusLabel
+        self.actionRow = actionRow
         return (window, webView)
+    }
+
+    @objc private func handleRetry() {
+        if let onRetry {
+            onRetry()
+            return
+        }
+        guard let webView, let address = lastAddress else { return }
+        navigationFailed = false
+        reloadPending = false
+        showProgress("Opening Nanobot…")
+        webView.load(URLRequest(url: address))
+    }
+
+    @objc private func handleViewLogs() {
+        if let onViewLogs {
+            onViewLogs()
+            return
+        }
+        try? AppPaths.ensureDirectories()
+        NSWorkspace.shared.open(AppPaths.logs)
     }
 
     private func showProgress(_ message: String) {
         webView?.isHidden = true
+        actionRow?.isHidden = true
         statusLabel?.stringValue = message
         statusView?.isHidden = false
         progress?.isHidden = false
@@ -424,11 +478,13 @@ final class DesktopWindowController: NSObject,
         progress?.stopAnimation(nil)
         progress?.isHidden = true
         statusLabel?.stringValue = message
+        actionRow?.isHidden = false
         statusView?.isHidden = false
     }
 
     private func showWebView() {
         progress?.stopAnimation(nil)
+        actionRow?.isHidden = true
         statusView?.isHidden = true
         webView?.isHidden = false
     }
@@ -444,7 +500,7 @@ final class DesktopWindowController: NSObject,
             return
         }
         navigationFailed = true
-        showFailure("Nanobot could not load its local WebUI. Close and reopen this window to retry.")
+        showFailure("Nanobot could not load its local WebUI. Retry or view logs for details.")
         AppLog.write("Desktop WebUI navigation failed: \(failure.domain) \(failure.code)")
     }
 

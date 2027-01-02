@@ -24,6 +24,7 @@ class Desktop(Gtk.Application):
         self.gateway = Gateway(PROFILE, edition.BETA)
         self.busy = self.closing = False
         self.window = None
+        self.close_dialog = None
 
     def do_activate(self):
         if self.window:
@@ -123,6 +124,7 @@ class Desktop(Gtk.Application):
     def open(self, update=None):
         if self.busy:
             return
+        self.closing = False
         if update:
             self.target = None
             self.next_check = 0
@@ -134,6 +136,55 @@ class Desktop(Gtk.Application):
         self.start_task(lambda: launch(self.gateway, update, beta=edition.BETA))
 
     def close(self, *_):
+        if self.closing:
+            return True if self.busy else self.stop_and_quit()
+        # Reload clears the WebUI session without releasing the running gateway.
+        if self.busy or self.gateway.runtime is not None or self.gateway.session is not None:
+            self.confirm_close()
+            return True
+        return self.stop_and_quit()
+
+    def confirm_close(self):
+        if self.close_dialog:
+            self.close_dialog.present()
+            return
+        langs = GLib.get_language_names()
+        zh = bool(langs) and langs[0].startswith("zh")
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+            text=f"停止 {edition.NAME} 并退出？" if zh else f"Stop {edition.NAME} and quit?",
+            secondary_text=(
+                "关闭此窗口会停止本地网关以及正在进行的任务和通道。如需在后台继续运行，请最小化窗口。"
+                if zh else
+                "Closing this window stops the local gateway and any active tasks or channels. "
+                "Minimize the window to keep it running."
+            ),
+        )
+        dialog.add_button("取消" if zh else "Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("最小化" if zh else "Minimize", Gtk.ResponseType.APPLY)
+        quit_button = dialog.add_button("停止并退出" if zh else "Stop and Quit", Gtk.ResponseType.OK)
+        quit_button.add_css_class("destructive-action")
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        def responded(win, response):
+            if self.close_dialog is win:
+                self.close_dialog = None
+            win.destroy()
+            if response == Gtk.ResponseType.OK:
+                self.stop_and_quit()
+            elif response == Gtk.ResponseType.APPLY and self.window:
+                self.window.minimize()
+
+        self.close_dialog = dialog
+        dialog.connect("response", responded)
+        dialog.present()
+
+    def stop_and_quit(self):
+        if self.close_dialog:
+            self.close_dialog.destroy()
+            self.close_dialog = None
         self.closing = True
         self.show("Closing " + edition.NAME + "…")
         if not self.busy:
@@ -160,13 +211,12 @@ class Desktop(Gtk.Application):
         self.content.set_updating(False)
         if quitting:
             if error:
-                self.closing = False
                 self.show("Could not confirm shutdown. Close the window to retry.\n" + error)
             else:
                 self.quit()
             return
         if self.closing:
-            self.close()
+            self.stop_and_quit()
             return
 
         session = self.gateway.session

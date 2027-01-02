@@ -1,16 +1,5 @@
 namespace Nanobot.DesktopAgent;
 
-internal enum TrayStatus
-{
-    Starting,
-    SetupRequired,
-    Stopped,
-    Running,
-    Busy,
-    ShutdownUnconfirmed,
-    Error
-}
-
 internal sealed class TrayAppContext : ApplicationContext
 {
     private readonly NotifyIcon _notifyIcon;
@@ -49,13 +38,14 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly GatewayManager _gateway;
 
     private TrayStrings _strings;
-    private TrayStatus _status = TrayStatus.Starting;
-    private string? _customStatusText;
-    private bool _busy;
-    private bool _running;
+    private readonly TrayStatusState _statusState = new();
+    private int _activeOperations;
     private bool _quitting;
+    private bool _disposed;
     private int _terminalGeneration;
     private bool _terminalProbeRunning;
+
+    private bool IsBusy => _activeOperations > 0 || _quitting;
 
     public TrayAppContext(bool restoreGateway)
     {
@@ -104,6 +94,7 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         if (disposing)
         {
+            _disposed = true;
             _terminalAccess.Dispose();
             _statusTimer.Stop();
             _statusTimer.Dispose();
@@ -218,7 +209,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void WireEvents()
     {
-        _notifyIcon.MouseDoubleClick += async (_, e) =>
+        _notifyIcon.MouseClick += async (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
             {
@@ -227,6 +218,8 @@ internal sealed class TrayAppContext : ApplicationContext
         };
         _desktopWindow.HiddenToTray += (_, _) => ShowWindowCloseTip();
         _desktopWindow.LocaleChanged += (_, locale) => ApplyLocale(locale);
+        _desktopWindow.RetryRequested += async (_, _) => await OpenNanobotAsync();
+        _desktopWindow.ViewLogsRequested += (_, _) => OpenLogFile();
 
         _menu.Opening += (_, _) => RefreshMenu();
 #if NANOBOT_BETA
@@ -250,41 +243,61 @@ internal sealed class TrayAppContext : ApplicationContext
         _removeTerminalItem.Click += (_, _) => RemoveTerminalCommand();
         _installDirItem.Click += (_, _) => AppPaths.OpenDirectory(AppPaths.InstallDir);
         _dataDirItem.Click += (_, _) => AppPaths.OpenDirectory(AppPaths.DataDir);
-        _exitItem.Click += async (_, _) => await ExitAsync();
+        _exitItem.Click += async (_, _) => await ExitAsync(allowWhileBusy: true);
     }
 
     private async Task OpenNanobotAsync()
     {
+        var showWindowFeedback = _desktopWindow.IsShowingError;
         await RunOperationAsync(
             _strings.OpOpeningNanobot,
             async () =>
             {
-                if (!_bootstrapper.IsNanobotInstalled)
+                if (showWindowFeedback)
                 {
-                    await _bootstrapper.UpgradeNanobotAsync(step => SetBusyText(step(_strings)));
+                    _desktopWindow.ShowLoading(_strings.WindowOpening);
                 }
-                var endpoints = await _gateway.EnsureRunningAsync();
                 try
                 {
-                    await _desktopWindow.OpenAsync(endpoints);
-                }
-                catch (DesktopWindowUnavailableException ex)
-                {
-                    AppLog.Error("Desktop window is unavailable.", ex);
-                    var answer = MessageBox.Show(
-                        ex.Message
-                        + Environment.NewLine
-                        + Environment.NewLine
-                        + _strings.OpenInBrowserPrompt,
-                        DesktopChannel.DisplayName,
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Warning);
-                    if (answer == DialogResult.Yes)
+                    if (!_bootstrapper.IsNanobotInstalled)
                     {
-                        await _gateway.OpenWebUiInBrowserAsync();
+                        await _bootstrapper.UpgradeNanobotAsync(step => SetBusyText(step(_strings)));
+                    }
+                    var endpoints = await _gateway.EnsureRunningAsync();
+                    try
+                    {
+                        await _desktopWindow.OpenAsync(endpoints);
+                    }
+                    catch (DesktopWindowUnavailableException ex)
+                    {
+                        AppLog.Error("Desktop window is unavailable.", ex);
+                        var answer = MessageBox.Show(
+                            ex.Message
+                            + Environment.NewLine
+                            + Environment.NewLine
+                            + _strings.OpenInBrowserPrompt,
+                            DesktopChannel.DisplayName,
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning);
+                        if (answer == DialogResult.Yes)
+                        {
+                            await _gateway.OpenWebUiInBrowserAsync();
+                        }
                     }
                 }
-            });
+                catch (Exception ex)
+                {
+                    if ((showWindowFeedback || _desktopWindow.IsShowingError) && _desktopWindow.Visible)
+                    {
+                        var detail = string.IsNullOrWhiteSpace(ex.Message)
+                            ? _strings.WindowOpenRetry
+                            : Shorten(ex.Message, 180);
+                        _desktopWindow.ShowError(detail);
+                    }
+                    throw;
+                }
+            },
+            notifyOnSuccess: false);
     }
 
     private async Task OpenInBrowserAsync()
@@ -302,7 +315,7 @@ internal sealed class TrayAppContext : ApplicationContext
             return;
         }
 
-        if (_running)
+        if (_statusState.IsRunning)
         {
             _desktopWindow.MarkContentStale();
             _desktopWindow.Hide();
@@ -322,7 +335,7 @@ internal sealed class TrayAppContext : ApplicationContext
 #if NANOBOT_BETA
     private async Task CheckMainAsync()
     {
-        if (_busy || _quitting || _checkingMain || !_bootstrapper.IsNanobotInstalled || DateTime.UtcNow < _nextCheck) return;
+        if (IsBusy || _checkingMain || !_bootstrapper.IsNanobotInstalled || DateTime.UtcNow < _nextCheck) return;
         _checkingMain = true;
         _updateTarget = null;
         _updateItem.Enabled = false;
@@ -395,79 +408,107 @@ internal sealed class TrayAppContext : ApplicationContext
             });
     }
 
-    internal async Task RunOperationAsync(string label, Func<Task> operation)
+    internal async Task RunOperationAsync(string label, Func<Task> operation, bool notifyOnSuccess = true)
     {
-        if (_busy)
+        if (IsBusy || _disposed)
         {
             return;
         }
 
-        _busy = true;
+        _activeOperations++;
         _terminalGeneration++;
-        SetBusyText(label);
+        _statusState.SetBusy(label);
         RefreshMenu();
 
+        var failed = false;
         try
         {
             await operation();
+            if (_quitting || _disposed)
+            {
+                return;
+            }
             var state = NanobotState.Load();
             state.LastError = null;
             state.Save();
-            _notifyIcon.ShowBalloonTip(
-                2500,
-                DesktopChannel.DisplayName,
-                string.Format(_strings.OperationCompletedFormat, label),
-                ToolTipIcon.Info);
+            if (notifyOnSuccess)
+            {
+                _notifyIcon.ShowBalloonTip(
+                    2500,
+                    DesktopChannel.DisplayName,
+                    string.Format(_strings.OperationCompletedFormat, label),
+                    ToolTipIcon.Info);
+            }
         }
         catch (Exception ex)
         {
+            failed = true;
             AppLog.Error(label, ex);
+            if (_quitting || _disposed)
+            {
+                return;
+            }
             var state = NanobotState.Load();
             state.LastError = string.Format(_strings.OperationFailedFormat, label);
             state.Save();
-            _status = TrayStatus.Error;
-            _customStatusText = Shorten(ex.Message, 80);
-            _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, Shorten(ex.Message, 180), ToolTipIcon.Error);
+            var detail = string.IsNullOrWhiteSpace(ex.Message) ? state.LastError : ex.Message;
+            var runningNow = _statusState.IsRunning;
+            try
+            {
+                runningNow = await _gateway.IsRunningAsync();
+            }
+            catch
+            {
+                // Preserve last known running state when the status probe itself fails.
+            }
+            if (_quitting || _disposed)
+            {
+                return;
+            }
+            _statusState.RecordError(Shorten(detail, 80), runningNow);
+            RefreshMenu();
+            _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, Shorten(detail, 180), ToolTipIcon.Error);
         }
         finally
         {
-            _busy = false;
-            await RefreshStatusAsync();
+            _activeOperations--;
+            if (!_disposed)
+            {
+                if (_quitting) await FinishExitAsync();
+                else if (failed) RefreshMenu();
+                else await RefreshStatusAsync();
+            }
         }
     }
 
     private async Task RefreshStatusAsync()
     {
-        if (_busy)
+        if (IsBusy || _disposed)
         {
             return;
         }
 
         try
         {
-            _running = await _gateway.IsRunningAsync();
-            if (!_bootstrapper.IsNanobotInstalled)
+            var running = await _gateway.IsRunningAsync();
+            if (IsBusy || _disposed)
             {
-                _status = TrayStatus.SetupRequired;
-                _customStatusText = null;
+                return;
             }
-            else if (_running)
-            {
-                _status = TrayStatus.Running;
-                _customStatusText = null;
-            }
-            else
-            {
-                var lastError = NanobotState.Load().LastError;
-                _status = string.IsNullOrWhiteSpace(lastError) ? TrayStatus.Stopped : TrayStatus.Error;
-                _customStatusText = string.IsNullOrWhiteSpace(lastError) ? null : Shorten(lastError, 80);
-            }
+            var lastError = NanobotState.Load().LastError;
+            _statusState.ApplyPoll(
+                _bootstrapper.IsNanobotInstalled,
+                running,
+                string.IsNullOrWhiteSpace(lastError) ? null : Shorten(lastError, 80));
         }
         catch (Exception ex)
         {
             AppLog.Error("Refresh status failed.", ex);
-            _status = TrayStatus.Error;
-            _customStatusText = null;
+            if (IsBusy || _disposed)
+            {
+                return;
+            }
+            _statusState.ApplyPollFailure();
         }
 
         RefreshMenu();
@@ -475,38 +516,36 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void RefreshMenu()
     {
-        _statusItem.Text = _customStatusText ?? _status switch
+        if (_disposed)
         {
-            TrayStatus.Starting => _strings.Starting,
-            TrayStatus.SetupRequired => _strings.RuntimeSetupRequired,
-            TrayStatus.Running => _strings.GatewayRunning,
-            TrayStatus.ShutdownUnconfirmed => _strings.ShutdownUnconfirmed,
-            TrayStatus.Error => _strings.StatusCheckFailed,
-            _ => _strings.GatewayStopped
-        };
-        _openItem.Enabled = !_busy;
-        _openBrowserItem.Enabled = !_busy;
+            return;
+        }
+
+        var busy = IsBusy;
+        _statusItem.Text = _statusState.StatusText(_strings);
+        _openItem.Enabled = !busy;
+        _openBrowserItem.Enabled = !busy;
 
         _toggleGatewayItem.Text = !_bootstrapper.IsNanobotInstalled
             ? _strings.InstallRepairRuntime
-            : _running
+            : _statusState.IsRunning
                 ? _strings.StopGateway
                 : _strings.StartGateway;
-        _toggleGatewayItem.Enabled = !_busy;
+        _toggleGatewayItem.Enabled = !busy;
 
-        _restartGatewayItem.Enabled = !_busy && _bootstrapper.IsNanobotInstalled;
-        _autostartItem.Enabled = !_busy;
+        _restartGatewayItem.Enabled = !busy && _bootstrapper.IsNanobotInstalled;
+        _autostartItem.Enabled = !busy;
         _autostartItem.Checked = _autostart.IsEnabled();
-        _updateItem.Enabled = !_busy && _bootstrapper.IsNanobotInstalled;
+        _updateItem.Enabled = !busy && _bootstrapper.IsNanobotInstalled;
 #if NANOBOT_BETA
         _updateItem.Enabled &= _updateTarget != null;
 #endif
-        _repairItem.Enabled = !_busy;
+        _repairItem.Enabled = !busy;
         _removeTerminalItem.Available = new TerminalRegistration(AppPaths.InstallDir).HasLegacyReceipt;
-        _removeTerminalItem.Enabled = !_busy;
-        _exitItem.Enabled = !_busy;
+        _removeTerminalItem.Enabled = !busy;
+        _exitItem.Enabled = !_quitting;
 
-        var tooltipStatus = _status switch
+        var tooltipStatus = _statusState.Status switch
         {
             TrayStatus.Running => _strings.GatewayRunning,
             TrayStatus.SetupRequired => _strings.TooltipSetupRequired,
@@ -519,8 +558,8 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void SetBusyText(string text)
     {
-        _status = TrayStatus.Busy;
-        _customStatusText = text;
+        if (_quitting || _disposed) return;
+        _statusState.SetBusy(text);
         RefreshMenu();
     }
 
@@ -569,13 +608,26 @@ internal sealed class TrayAppContext : ApplicationContext
         });
     }
 
-    private async Task ExitAsync()
+    internal async Task ExitAsync(bool allowWhileBusy = false)
     {
         // Installer requests bypass the disabled menu. Keep the instance lock while a worker owns the runtime.
-        if (_busy) return;
-        _busy = _quitting = true;
+        if (_quitting || _disposed || (!allowWhileBusy && _activeOperations > 0)) return;
+        _quitting = true;
         _terminalGeneration++;
-        SetBusyText(_strings.OpStoppingNanobot);
+        // A pending start can still acquire a gateway. Stop it only after the worker settles.
+        if (_activeOperations > 0)
+        {
+            _statusState.SetBusy(_strings.WaitingToQuit);
+            RefreshMenu();
+            return;
+        }
+        await FinishExitAsync();
+    }
+
+    private async Task FinishExitAsync()
+    {
+        _statusState.SetBusy(_strings.OpStoppingNanobot);
+        RefreshMenu();
         try
         {
             await _gateway.StopAsync();
@@ -583,9 +635,8 @@ internal sealed class TrayAppContext : ApplicationContext
         catch (Exception ex)
         {
             AppLog.Error("Gateway stop during exit failed.", ex);
-            _busy = _quitting = false;
-            _status = TrayStatus.ShutdownUnconfirmed;
-            _customStatusText = null;
+            _quitting = false;
+            _statusState.RecordShutdownUnconfirmed();
             RefreshMenu();
             _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, _strings.ShutdownUnconfirmed, ToolTipIcon.Error);
             return;
@@ -610,7 +661,7 @@ internal sealed class TrayAppContext : ApplicationContext
             try
             {
                 var generation = _terminalGeneration;
-                if (_busy || _quitting || _terminalProbeRunning)
+                if (IsBusy || _terminalProbeRunning)
                 {
                     completion.TrySetResult(new(1, "", "busy", []));
                     return;
@@ -634,7 +685,7 @@ internal sealed class TrayAppContext : ApplicationContext
                     }
                 }
                 finally { _terminalProbeRunning = false; }
-                if (_busy || _quitting || generation != _terminalGeneration)
+                if (IsBusy || generation != _terminalGeneration)
                 {
                     completion.TrySetResult(new(1, "", "busy", []));
                     return;

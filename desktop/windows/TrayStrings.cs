@@ -48,10 +48,12 @@ internal sealed class TrayStrings
     public required string OperationFailedFormat { get; init; }
     public required string StillRunningTitle { get; init; }
     public required string StillRunningBody { get; init; }
+    public required string WaitingToQuit { get; init; }
     public required string ShutdownUnconfirmed { get; init; }
     public required string WebViewMissingMessage { get; init; }
     public required string OpenInBrowserPrompt { get; init; }
     public required string WindowOpening { get; init; }
+    public required string Retry { get; init; }
     public required string WindowOpenRetry { get; init; }
     public required string WindowViewStopped { get; init; }
     public required string WindowLoadFailedFormat { get; init; }

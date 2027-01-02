@@ -1,3 +1,4 @@
+import importlib.util
 import io
 import json
 import os
@@ -5,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -381,3 +383,188 @@ class LinuxGatewayTests(unittest.TestCase):
             with patch.object(subprocess, "run") as start:
                 gateway.run(root, "gateway", "--background")
             self.assertEqual(start.call_args.kwargs["env"]["NANOBOT_DESKTOP_DOCUMENTS"], "1")
+
+
+class LinuxDesktopCloseGuardTests(unittest.TestCase):
+    def _load_desktop_module(self):
+        class FakeButton:
+            def __init__(self, label, response):
+                self.label = label
+                self.response = response
+                self.css_classes = []
+
+            def add_css_class(self, name):
+                self.css_classes.append(name)
+
+        class FakeMessageDialog:
+            instances = []
+
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.buttons = []
+                self.default_response = None
+                self.handlers = {}
+                self.presented = 0
+                self.destroyed = False
+                FakeMessageDialog.instances.append(self)
+
+            def add_button(self, label, response):
+                button = FakeButton(label, response)
+                self.buttons.append(button)
+                return button
+
+            def set_default_response(self, response):
+                self.default_response = response
+
+            def connect(self, signal, handler):
+                self.handlers[signal] = handler
+
+            def present(self):
+                self.presented += 1
+
+            def destroy(self):
+                self.destroyed = True
+
+            def respond(self, response):
+                self.handlers["response"](self, response)
+
+        class FakeApplication:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.quit_called = False
+
+            def quit(self):
+                self.quit_called = True
+
+        fake_gtk = types.SimpleNamespace(
+            Application=FakeApplication,
+            MessageDialog=FakeMessageDialog,
+            ResponseType=types.SimpleNamespace(CANCEL=-6, OK=-5, APPLY=-10),
+            ButtonsType=types.SimpleNamespace(OK=1),
+        )
+        fake_glib = types.SimpleNamespace(
+            get_user_data_dir=lambda: str(self.root),
+            get_user_cache_dir=lambda: str(self.root),
+            get_language_names=lambda: ["en_US"],
+            idle_add=lambda fn, *args: fn(*args),
+        )
+        fake_gi_repo = types.SimpleNamespace(
+            Gio=types.SimpleNamespace(),
+            GLib=fake_glib,
+            Gtk=fake_gtk,
+            WebKit=types.SimpleNamespace(),
+        )
+        fake_gi = types.ModuleType("gi")
+        fake_gi.require_version = lambda *_: None
+        fake_gi.repository = fake_gi_repo
+        fake_edition = types.SimpleNamespace(ID="ai.nanobot.Desktop", NAME="Nanobot", BETA=False)
+        fake_documents = types.SimpleNamespace(Documents=object)
+        fake_titlebar = types.SimpleNamespace(Titlebar=object)
+
+        linux_dir = Path(__file__).parents[1] / "linux"
+        gateway_mod = sys.modules["linux.gateway"]
+        startup_mod = sys.modules["linux.startup"]
+        spec = importlib.util.spec_from_file_location("linux_desktop_main_under_test", linux_dir / "__main__.py")
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {
+            "gi": fake_gi,
+            "gi.repository": fake_gi_repo,
+            "edition": fake_edition,
+            "gateway": gateway_mod,
+            "startup": startup_mod,
+            "documents": fake_documents,
+            "titlebar": fake_titlebar,
+        }):
+            spec.loader.exec_module(module)
+        return module, FakeMessageDialog
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+
+    def _make_app(self):
+        module, dialogs = self._load_desktop_module()
+        app = module.Desktop()
+        app.window = Mock()
+        app.content = Mock()
+        app.view = object()
+        app.placeholder = object()
+        app.message = Mock()
+        app.start_task = Mock()
+        return app, module, dialogs
+
+    def test_closing_with_running_gateway_prompts_before_stopping(self):
+        app, module, dialogs = self._make_app()
+        app.gateway.session = object()
+
+        self.assertTrue(app.close())
+        self.assertFalse(app.closing)
+        app.start_task.assert_not_called()
+        self.assertEqual(len(dialogs.instances), 1)
+        dialog = dialogs.instances[0]
+        self.assertEqual(dialog.presented, 1)
+        self.assertEqual(dialog.default_response, module.Gtk.ResponseType.CANCEL)
+
+        # Repeated close-request reuses the open confirmation dialog.
+        self.assertTrue(app.close())
+        self.assertEqual(len(dialogs.instances), 1)
+        self.assertEqual(dialog.presented, 2)
+
+        # Canceling keeps the gateway running.
+        dialog.respond(module.Gtk.ResponseType.CANCEL)
+        self.assertTrue(dialog.destroyed)
+        self.assertIsNone(app.close_dialog)
+        self.assertFalse(app.closing)
+        app.start_task.assert_not_called()
+
+        # Minimize hides the window to taskbar without stopping the gateway.
+        self.assertTrue(app.close())
+        minimize_dialog = dialogs.instances[1]
+        minimize_dialog.respond(module.Gtk.ResponseType.APPLY)
+        app.window.minimize.assert_called_once_with()
+        self.assertFalse(app.closing)
+        app.start_task.assert_not_called()
+
+        # Confirming "Stop and Quit" shuts down the gateway.
+        self.assertTrue(app.close())
+        confirm_dialog = dialogs.instances[2]
+        confirm_dialog.respond(module.Gtk.ResponseType.OK)
+        self.assertTrue(app.closing)
+        app.start_task.assert_called_once_with(app.gateway.stop, quitting=True)
+
+    def test_close_during_reload_guards_gateway_until_stop_is_confirmed(self):
+        app, module, dialogs = self._make_app()
+        # Reload drops the WebUI session while the owned gateway keeps running.
+        app.gateway.runtime = self.root
+        app.busy = True
+        app.close()
+        self.assertFalse(app.closing)
+        dialogs.instances[-1].respond(module.Gtk.ResponseType.CANCEL)
+        app.finished(quitting=False, previous=None, message=None, error="Reload failed")
+        app.start_task.assert_not_called()
+
+        app.close()
+        self.assertEqual(len(dialogs.instances), 2)
+        dialogs.instances[-1].respond(module.Gtk.ResponseType.OK)
+        app.start_task.assert_called_once_with(app.gateway.stop, quitting=True)
+        app.finished(quitting=True, previous=None, message=None, error="Still running")
+        app.close()
+        self.assertEqual(len(dialogs.instances), 2)
+        self.assertEqual(app.start_task.call_count, 2)
+
+    def test_closing_without_active_session_or_after_confirmed_busy_task_does_not_prompt(self):
+        app, _, dialogs = self._make_app()
+        app.gateway.session = None
+
+        self.assertTrue(app.close())
+        self.assertEqual(dialogs.instances, [])
+        self.assertTrue(app.closing)
+        app.start_task.assert_called_once_with(app.gateway.stop, quitting=True)
+
+        # Completing a busy task while already closing stops directly without re-prompting.
+        app2, _, dialogs2 = self._make_app()
+        app2.gateway.session = object()
+        app2.busy = True
+        app2.closing = True
+        app2.finished(quitting=False, previous=None, message=None, error=None)
+        self.assertEqual(dialogs2.instances, [])
+        app2.start_task.assert_called_once_with(app2.gateway.stop, quitting=True)
