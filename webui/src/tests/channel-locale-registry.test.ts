@@ -18,6 +18,7 @@ const expectedChannels = [
   "napcat",
   "qq",
   "signal",
+  "simplex",
   "slack",
   "telegram",
   "websocket",

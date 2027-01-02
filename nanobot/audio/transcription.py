@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import os
-from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from loguru import logger
 
@@ -13,27 +11,12 @@ from nanobot.audio.transcription_registry import (
     resolve_transcription_provider,
 )
 from nanobot.config.loader import resolve_env_refs
-from nanobot.config.paths import get_media_dir
 from nanobot.config.schema import Config, ProviderConfig
 from nanobot.providers.registry import find_by_name
-from nanobot.utils.media_decode import FileSizeExceededError, save_base64_data_url
 
 TranscriptionProviderName = str
 
 _DEFAULT_PROVIDER: TranscriptionProviderName = "groq"
-_MAX_AUDIO_BYTES_FALLBACK = 25 * 1024 * 1024
-_AUDIO_MIME_ALLOWED: frozenset[str] = frozenset({
-    "audio/aac",
-    "audio/flac",
-    "audio/m4a",
-    "audio/mp4",
-    "audio/mpeg",
-    "audio/ogg",
-    "audio/wav",
-    "audio/webm",
-    "audio/x-m4a",
-    "audio/x-wav",
-})
 
 
 @dataclass(frozen=True)
@@ -44,19 +27,10 @@ class EffectiveTranscriptionConfig:
     language: str | None
     api_key: str = field(repr=False)
     api_base: str
-    max_duration_sec: int
-    max_upload_mb: int
 
     @property
     def configured(self) -> bool:
         return bool(self.api_key)
-
-
-class TranscriptionIngressError(Exception):
-    def __init__(self, detail: str, **extra: Any):
-        super().__init__(detail)
-        self.detail = detail
-        self.extra = extra
 
 
 def _provider_config(config: Config, provider: str) -> ProviderConfig | None:
@@ -97,13 +71,6 @@ def _resolve_transcription_api_base(
     return _provider_default_api_base(provider) or ""
 
 
-def _extract_data_url_mime(url: str) -> str | None:
-    header, _, _ = url.partition(",")
-    if not header.startswith("data:") or ";base64" not in header:
-        return None
-    return header[5:].split(";", 1)[0].strip().lower() or None
-
-
 def resolve_transcription_config(config: Config) -> EffectiveTranscriptionConfig:
     top = getattr(config, "transcription", None)
     channels = getattr(config, "channels", None)
@@ -122,57 +89,7 @@ def resolve_transcription_config(config: Config) -> EffectiveTranscriptionConfig
         language=getattr(top, "language", None) or getattr(channels, "transcription_language", None),
         api_key=_resolve_transcription_api_key(provider, provider_cfg),
         api_base=_resolve_transcription_api_base(provider, provider_cfg),
-        max_duration_sec=int(getattr(top, "max_duration_sec", 120)),
-        max_upload_mb=int(getattr(top, "max_upload_mb", 25)),
     )
-
-
-async def transcribe_audio_data_url(
-    data_url: Any,
-    config: EffectiveTranscriptionConfig,
-    *,
-    duration_ms: Any = None,
-) -> str:
-    if not isinstance(data_url, str) or not data_url:
-        raise TranscriptionIngressError("missing_audio")
-    if not config.enabled:
-        raise TranscriptionIngressError("disabled")
-    if not config.configured:
-        raise TranscriptionIngressError("not_configured", provider=config.provider)
-    if (
-        isinstance(duration_ms, (int, float))
-        and duration_ms > (config.max_duration_sec * 1000 + 1000)
-    ):
-        raise TranscriptionIngressError("duration")
-    if _extract_data_url_mime(data_url) not in _AUDIO_MIME_ALLOWED:
-        raise TranscriptionIngressError("mime")
-
-    audio_path: str | None = None
-    max_bytes = max(
-        1,
-        config.max_upload_mb * 1024 * 1024 if config.max_upload_mb else _MAX_AUDIO_BYTES_FALLBACK,
-    )
-    try:
-        audio_path = save_base64_data_url(
-            data_url,
-            get_media_dir("webui-transcription"),
-            max_bytes=max_bytes,
-        )
-    except FileSizeExceededError as exc:
-        raise TranscriptionIngressError("size") from exc
-    except Exception as exc:
-        logger.warning("transcription audio decode failed: {}", exc)
-    if not audio_path:
-        raise TranscriptionIngressError("decode")
-
-    try:
-        text = await transcribe_audio_file(audio_path, config)
-    finally:
-        with suppress(OSError):
-            Path(audio_path).unlink(missing_ok=True)
-    if not text:
-        raise TranscriptionIngressError("empty")
-    return text
 
 
 async def transcribe_audio_file(

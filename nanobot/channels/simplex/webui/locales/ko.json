@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "SimpleX 설정 가이드 열기",
+    "officialLabel": "SimpleX CLI 가이드 열기",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket URL",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "암호화되지 않은 원격 연결 허용",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "linkType": {
+        "label": "링크 유형",
+        "choices": {
+          "one-time": "일회용 링크",
+          "address": "재사용 가능한 주소"
+        }
+      },
+      "allowFrom": {
+        "label": "허용 사용자",
+        "placeholder": "* 또는 SimpleX 발신자 ID"
+      },
+      "groupPolicy": {
+        "label": "그룹 규칙",
+        "choices": {
+          "mention": "멘션만",
+          "open": "모든 메시지"
+        }
+      },
+      "streaming": {
+        "label": "스트리밍",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "replyToMessage": {
+        "label": "메시지에 답장하기",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "reactEmoji": {
+        "label": "반응 이모지"
+      }
+    }
+  }
+}

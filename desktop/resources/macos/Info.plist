@@ -18,7 +18,5 @@
   <key>NSAppTransportSecurity</key>
   <dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key>
-  <string>Nanobot uses the microphone only when you choose voice input in the local WebUI.</string>
 </dict>
 </plist>

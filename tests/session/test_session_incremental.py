@@ -7,7 +7,7 @@ from agent.session_helpers import peek_session
 
 from nanobot.bus.events import InboundMessage
 from nanobot.providers.base import ProviderConversationState
-from nanobot.session.manager import SessionManager
+from nanobot.session.manager import SessionManager, SessionPolicy
 from nanobot.session.sqlite_store import SessionConflictError
 
 
@@ -52,9 +52,13 @@ async def test_metadata_checkpoint_and_followups_do_not_read_history(tmp_path):
 
     await state._execute(draft.key, protect)
     await state.update_metadata(draft.key, {"title": "new"})
+    assert await state.open_with_metadata(
+        draft.key, {"webui": True}, expected_generation=draft.generation,
+    ) == (draft.generation, False)
     draft.provider_state = ProviderConversationState("openai_responses", "test", "test", 1)
     await state.checkpoint_view(draft, {"step": 1})
     before_followup = manager.read_session_snapshot(draft.key).updated_at
+    assert before_followup == draft.updated_at
     identifier = await state.queue_followup(draft.key, InboundMessage(
         channel="websocket", sender_id="u", chat_id="a", content="follow-up",
     ))
@@ -65,6 +69,7 @@ async def test_metadata_checkpoint_and_followups_do_not_read_history(tmp_path):
     stored = manager.read_session_snapshot(draft.key)
     assert len(stored.messages) == 100
     assert stored.metadata["title"] == "new"
+    assert stored.metadata["webui"] is True
     assert stored.provider_state == draft.provider_state
     assert stored.metadata["runtime_checkpoint"] == {"step": 1}
     assert not stored.metadata.get("pending_user_followups")
@@ -123,6 +128,52 @@ async def test_checkpoint_uses_committed_summary_after_external_edit(tmp_path):
         await state.checkpoint_view(draft, {"phase": "tools_completed"})
         stored = manager.read_session_snapshot(draft.key)
         assert stored.metadata["runtime_checkpoint"]["summary_checkpoint"]["text"] == "revised"
+    finally:
+        await state.aclose()
+
+
+@pytest.mark.parametrize("persist", [False, True])
+async def test_fork_retains_policy_on_read_and_respects_history_storage(tmp_path, persist):
+    manager = SessionManager(tmp_path)
+    state = manager.state
+    policy = SessionPolicy(persist=persist, log_content=False, disabled_tools=frozenset({"exec"}))
+    try:
+        source = await state.create_child("chat:parent", "chat:source", metadata={}, policy=policy)
+        source.add_message("user", "first")
+        source.add_message("assistant", "reply")
+        await state.finish_turn(source)
+
+        def project(session):
+            assert session.policy.persist
+            return []
+
+        fork = await state.fork(source.key, "chat:fork", 1, history_projection=project)
+        assert fork is not None and fork.policy == policy
+        assert (manager.read_session_snapshot(fork.key) is not None) == persist
+        reread = await state.read(fork.key)
+        assert reread is not None and reread.policy == policy
+        assert reread.messages == fork.messages
+        with pytest.raises(SessionConflictError):
+            await state.fork(source.key, fork.key, 0)
+        assert (await state.read(fork.key)).messages == fork.messages
+    finally:
+        await state.aclose()
+
+
+async def test_persistent_fork_rejects_existing_transient_target(tmp_path):
+    manager = SessionManager(tmp_path)
+    state = manager.state
+    try:
+        source = await state.import_messages("chat:source", [{"role": "user", "content": "first"}])
+        target = await state.register_transient("chat:target")
+
+        with pytest.raises(SessionConflictError):
+            await state.fork(source.key, target.key, 1)
+
+        assert manager.read_session_snapshot(target.key) is None
+        reread = await state.read(target.key)
+        assert reread is not None and reread.policy == target.policy
+        assert reread.messages == []
     finally:
         await state.aclose()
 

@@ -109,7 +109,7 @@ export type InboundEvent =
   | (Turn & { event: "goal_status"; status: "running" | "idle"; started_at?: number })
   | { event: "goal_state"; chat_id: string; goal_state: GoalStateWsPayload }
   | { event: "history_invalidated"; chat_id: string }
-  | { event: "ready"; chat_id: string; client_id: string; upload?: unknown }
+  | { event: "ready"; chat_id: string; client_id: string; upload?: unknown; startup_recovery?: { id: string; count: number; ttl: number } }
   | {
       event: "attached";
       chat_id: string;

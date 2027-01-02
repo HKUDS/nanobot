@@ -30,6 +30,7 @@ import {
   type SessionAttentionState,
 } from "@/lib/session-intelligence";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import type { ChatSummary } from "@/lib/types";
@@ -380,7 +381,8 @@ function SessionResults(props: SessionSearchDialogProps & { inputRef: RefObject<
     }
   };
 
-  const emptyLabel = history.pending ? t("message.agentActivity.searchingPlain") : searchQuery
+  const searching = history.pending || (search.pending && !!normalizedQuery);
+  const emptyLabel = searching ? t("message.activityLive.searching") : searchQuery
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
@@ -388,7 +390,7 @@ function SessionResults(props: SessionSearchDialogProps & { inputRef: RefObject<
   const placeholderText = t("sidebar.searchFilterPlaceholder", {
     defaultValue: "in:project is:archived is:live @handle",
   });
-  const canOfferArchivedToggle = !history.pending
+  const canOfferArchivedToggle = !searching
     && history.error === undefined
     && effectiveStatus === "active"
     && !itemCount
@@ -405,6 +407,7 @@ function SessionResults(props: SessionSearchDialogProps & { inputRef: RefObject<
           role="combobox" aria-expanded={itemCount > 0} aria-controls={listboxId}
           aria-autocomplete="list" aria-activedescendant={activeOptionId}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
+          leading={searching ? <LoadingRing className="size-4 shrink-0 text-muted-foreground" /> : undefined}
           trailing={!query && onModeChange && <CommandsButton onClick={() => onModeChange("commands")} />}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
         <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.error !== undefined || loading} count={itemCount} />

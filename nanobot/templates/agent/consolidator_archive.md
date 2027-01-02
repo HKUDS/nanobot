@@ -17,6 +17,7 @@ Always retain a compact working-state handoff:
 - unresolved blockers
 - next action
 - exact identifiers needed for that action
+- options, questions or other numbered items the user has not replied to yet, each with its number and key details; they may answer with just a number
 
 Mark working-state facts `[ephemeral]`.
 

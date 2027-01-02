@@ -53,6 +53,42 @@ def _loop(tmp_path, responses: list[str], **kwargs) -> AgentLoop:
 
 
 @pytest.mark.asyncio
+async def test_delegation_preserves_request_tool_restrictions(tmp_path) -> None:
+    loop = _loop(tmp_path, [])
+    key = "cli:delegation-policy"
+    provider = loop.runtime_resolver.runtime.provider
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="delegate", name="subagent",
+            arguments={"action": "create", "task": "Write child.txt", "wait": True},
+        )]),
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="write", name="write_file", arguments={"path": "child.txt", "content": "test"},
+        )]),
+        LLMResponse(content="Child finished"),
+        LLMResponse(content="Parent finished"),
+        LLMResponse(content="Next turn"),
+    ])
+    try:
+        await loop.process_direct(
+            "Delegate the file write", session_key=key,
+            _session_policy=SessionPolicy(disabled_tools=frozenset({"write_file"})),
+        )
+        assert not (tmp_path / "child.txt").exists()
+        await loop.process_direct("Continue", session_key=key)
+        parent, child, result, _, followup = provider.chat_stream_with_retry.await_args_list
+        for request in (parent, child):
+            assert "write_file" not in {tool["function"]["name"] for tool in request.kwargs["tools"]}
+        assert any(
+            msg.get("tool_call_id") == "write" and "Tool 'write_file' not found" in msg["content"]
+            for msg in result.kwargs["messages"]
+        )
+        assert "write_file" in {tool["function"]["name"] for tool in followup.kwargs["tools"]}
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
 async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> None:
     case1 = tmp_path / "case_history_and_tools"
     case1.mkdir()

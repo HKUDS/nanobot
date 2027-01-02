@@ -88,8 +88,6 @@ export function useNanobotStream(
   // inside onSessionUpdate would receive that very update and invalidate its own request.
   const [refresh, refreshHistory] = useReducer((revision: number) => revision + 1, 0);
   useEffect(() => { if (refresh) session.refreshHistory(); }, [refresh]);
-  const transcribeAudio = useCallback((dataUrl: string, options?: { durationMs?: number }) =>
-    client.transcribeAudio(dataUrl, options), [client]);
 
   return {
     ...view.session.getSnapshot(),
@@ -101,7 +99,6 @@ export function useNanobotStream(
     dismissRecovery: session.dismissRecovery,
     send: session.send,
     recallTurn: session.recallTurn,
-    transcribeAudio,
     stop: session.stop,
     refreshHistory,
     loadOlder: session.loadOlder,

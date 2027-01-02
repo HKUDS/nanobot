@@ -228,7 +228,8 @@ describe("SubagentTaskDock and SubagentTasksHost", () => {
     await waitFor(() => expect(within(panel).getByText("Config looks clean.")).toBeInTheDocument());
     expect(within(panel).getByTestId("subagent-open-as-chat")).toBeInTheDocument();
     const stop = within(panel).getByRole("button", { name: "Stop Audit config" });
-    expect(stop.querySelector('[data-action-icon="stop"][data-active] .loading-ring-arc')).toBeInTheDocument();
+    expect(stop.querySelector('[data-action-icon="stop"][data-active]')).toBeInTheDocument();
+    expect(stop.querySelector('[data-action-icon="ring"][data-active] .loading-ring-arc')).toBeInTheDocument();
     expect(within(panel).getByText("Audit config").parentElement?.querySelector(".loading-ring-arc")).toBeNull();
 
     const replyBox = within(panel).getByRole("textbox");

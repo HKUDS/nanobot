@@ -258,10 +258,6 @@
 [data-mobile-inline-thread="true"] .thread-composer-input {
   margin-block: 0.25rem;
 }
-[data-mobile-inline-thread="true"] .thread-composer-input[data-recording="true"] {
-  opacity: 0;
-  pointer-events: none;
-}
 [data-mobile-inline-thread="true"] .thread-composer-input:is([data-overflowing], [data-expanded]) {
   margin-block: 0.25rem;
 }

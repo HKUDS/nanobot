@@ -645,19 +645,6 @@ class LLMProvider(ABC):
                 ordered_unique.append(idx)
         return ordered_unique
 
-    @staticmethod
-    def _sanitize_request_messages(
-        messages: list[dict[str, Any]],
-        allowed_keys: frozenset[str],
-    ) -> list[dict[str, Any]]:
-        sanitized: list[dict[str, Any]] = []
-        for msg in messages:
-            clean = {k: v for k, v in msg.items() if k in allowed_keys}
-            if clean.get("role") == "assistant" and "content" not in clean:
-                clean["content"] = None
-            sanitized.append(clean)
-        return sanitized
-
     @abstractmethod
     async def chat(
         self,
@@ -1262,7 +1249,7 @@ class LLMProvider(ABC):
         ) as compaction:
             if isinstance(context, ProviderCallContext):
                 kw["provider_context"] = replace(context, compaction=compaction)
-            response = await self._run_with_retry(
+            return await self._run_with_retry(
                 attributed_call,
                 kw,
                 retry_mode=retry_mode,
@@ -1272,14 +1259,6 @@ class LLMProvider(ABC):
                 should_retry_guard=should_retry_guard,
                 on_stream_recover=on_stream_recover,
             )
-        if (
-            response.finish_reason == "error"
-            and response.error_status_code == 400
-            and self.public_error_kind(response) == "unknown"
-            and self._request_contains_images(kw["messages"], context)
-        ):
-            return replace(response, error_kind="image_request_rejected")
-        return response
 
     @classmethod
     def _extract_retry_after(cls, content: str | None) -> float | None:

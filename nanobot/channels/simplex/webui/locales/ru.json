@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "Открыть инструкцию по SimpleX",
+    "officialLabel": "Открыть руководство по SimpleX CLI",
+    "fields": {
+      "wsUrl": {
+        "label": "URL веб-сокета",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "Разрешить незашифрованное удалённое подключение",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "linkType": {
+        "label": "Тип ссылки",
+        "choices": {
+          "one-time": "Одноразовая ссылка",
+          "address": "Многоразовый адрес"
+        }
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "* или ID отправителей SimpleX"
+      },
+      "groupPolicy": {
+        "label": "Правила групп",
+        "choices": {
+          "mention": "Только при упоминании",
+          "open": "Все сообщения"
+        }
+      },
+      "streaming": {
+        "label": "Потоковая передача",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "replyToMessage": {
+        "label": "Отвечать на сообщения",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "reactEmoji": {
+        "label": "Эмодзи реакции"
+      }
+    }
+  }
+}

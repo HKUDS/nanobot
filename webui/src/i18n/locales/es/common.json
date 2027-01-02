@@ -461,7 +461,6 @@
     "nextPane": "Panel siguiente",
     "browse": "Explorar temas en Inicio",
     "newline": "Salto de línea",
-    "voice": "Mantener para hablar",
     "notices": "Ir a la notificación",
     "theme": "Alternar entre modo claro y oscuro",
     "run": "Ejecutar"
@@ -918,8 +917,6 @@
       "transcriptionProviderStatus": "Estado de configuración",
       "transcriptionModel": "Modelo",
       "transcriptionLanguage": "Idioma",
-      "voiceDuration": "Duración máxima (segundos)",
-      "voiceUpload": "Tamaño máximo de carga (MB)",
       "streamingText": "Texto en streaming"
     },
     "help": {
@@ -933,7 +930,7 @@
       "notificationSound": "Reproduce un sonido al terminar una respuesta, incluso en segundo plano.",
       "localServiceAccessNative": "Los comandos Shell con acceso completo pueden conectar a servicios de este Mac.\n\nPermite que los comandos shell con acceso completo alcancen servicios en este Mac.",
       "webuiDefaultAccessNative": "Valor predeterminado para chats de escritorio sin permisos de proyecto.\n\nUsado por chats nativos sin permiso específico de proyecto.",
-      "transcription": "Transcribe primero el audio; las plataformas de chat comparten estos ajustes.\n\nTranscribe la entrada del micrófono antes de enviarla. Los mensajes de voz de los canales usan la misma configuración.",
+      "transcription": "Transcribe solo los mensajes de voz recibidos en los canales de chat.",
       "transcriptionProviderStatus": "Las claves API se guardan en Proveedores.\n\nLas claves API permanecen en los proveedores, no en la configuración de transcripción.",
       "transcriptionModel": "Usa el predeterminado o introduce el ID de modelo requerido.\n\nUsa el modelo predeterminado, salvo que el proveedor requiera un ID de modelo específico.",
       "transcriptionLanguage": "Código de idioma, como zh o en.\n\nCódigo de idioma ISO-639 opcional, como en, zh, ja o ko. Déjalo vacío para detectar el idioma automáticamente."
@@ -1841,6 +1838,8 @@
       "installedTab": "Instaladas",
       "discoverTab": "Mercado de habilidades",
       "customGroup": "Personalizadas",
+      "projectGroup": "Del proyecto",
+      "sharedGroup": "Compartidas",
       "builtinGroup": "Integradas",
       "otherGroup": "Otras",
       "searchInstalled": "Buscar habilidades instaladas",
@@ -1854,9 +1853,12 @@
       "statusDisabled": "Desactivada",
       "statusEnabled": "Activada",
       "statusNeedsSetup": "Requiere configuración",
+      "readOnly": "Solo lectura",
+      "copyName": "Copiar nombre",
+      "viewSource": "Ver SKILL.md",
       "showLess": "Mostrar menos",
       "showMore": "Mostrar más",
-      "enabledControl": "Usar habilidad",
+      "enabledControl": "Activar habilidad",
       "enableSkill": "Activar {{name}}",
       "disableSkill": "Desactivar {{name}}",
       "updateFailed": "No se pudo actualizar esta habilidad.",
@@ -1864,10 +1866,8 @@
       "deleteDescription": "Elimina esta habilidad del espacio de trabajo actual.",
       "deleteAction": "Eliminar",
       "deleteFailed": "No se pudo eliminar esta habilidad.",
-      "deleteConfirmName": "Escribe {{name}} para confirmar la eliminación.",
       "deleteConfirmTitle": "¿Eliminar {{name}}?",
       "deleteConfirmDescription": "Elimina los archivos de la habilidad del espacio. No se puede deshacer.",
-      "deleteConfirmAction": "Eliminar habilidad",
       "instructionsTitle": "Instrucciones de la habilidad",
       "setupRequired": "Requiere configuración",
       "setupDescription": "Instala las dependencias en el equipo de la puerta de enlace y vuelve a comprobar.\n\nInstala la dependencia que falta en el equipo donde se ejecuta nanobot y vuelve a comprobarlo.",
@@ -1903,6 +1903,8 @@
       "featured": "Habilidades",
       "empty": "No hay habilidades disponibles",
       "sourceWorkspace": "Personalizada",
+      "sourceProject": "Del proyecto",
+      "sourceShared": "Compartida",
       "sourceBuiltin": "Integrada",
       "openDetails": "Abrir detalles de {{name}}",
       "loadingDetail": "Cargando detalles de la habilidad",
@@ -2118,6 +2120,7 @@
       "expandDraft": "Ampliar el área de escritura",
       "collapseDraft": "Reducir el área de escritura",
       "send": "Enviar mensaje",
+      "queue": "Encolar para el siguiente turno",
       "stop": "Detener respuesta",
       "stopSharedTurn": "Detiene la respuesta actual, incluso si empezó en la app de chat.",
       "quotedContext": "Contexto citado",
@@ -2199,25 +2202,6 @@
         "edit": "Editar mensaje"
       },
       "attachImage": "Adjuntar archivos",
-      "tools": {
-        "voice": "Entrada de voz"
-      },
-      "voice": {
-        "hint": "Selecciona para dictar o mantén pulsado para grabar.",
-        "stop": "Detener grabación",
-        "transcribing": "Transcribiendo",
-        "recordingStatus": "Grabando {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "Por seguridad, Chrome y otros navegadores bloquean el acceso al micrófono en páginas HTTP remotas. Abre esta WebUI mediante HTTPS para usar la entrada de voz.",
-        "unsupported": "Este navegador no admite entrada de voz.",
-        "permission": "Permite el micrófono en la barra de direcciones y vuelve a intentarlo.",
-        "notConfigured": "Configura primero un proveedor de transcripción.",
-        "tooLong": "La grabación es demasiado larga.",
-        "tooShort": "Mantén pulsado un poco más para grabar voz.",
-        "noDevice": "Conecta un micrófono para grabar.",
-        "failed": "No se pudo transcribir el audio."
-      },
       "slash": {
         "ariaLabel": "Comandos slash",
         "navigateHint": "↑↓ Navegar",
@@ -2622,6 +2606,8 @@
   "recovery": {
     "details": "Detalles",
     "restart": "La puerta de enlace se reinició antes de terminar la tarea",
+    "autoResumed_one": "La puerta de enlace se reinició y reanudó {{count}} tarea",
+    "autoResumed_other": "La puerta de enlace se reinició y reanudó {{count}} tareas",
     "uncertainTool": "Es posible que ya se haya ejecutado una herramienta",
     "interruptedAgain": "La tarea se interrumpió de nuevo",
     "actionFailed": "Vuelve a intentar la recuperación",
@@ -2813,7 +2799,11 @@
       "switchView": "Cambiar de vista",
       "switchProject": "Cambiar de proyecto",
       "switchSession": "Cambiar de sesión",
-      "archiveSession": "Archivar sesión"
+      "archiveSession": "Archivar sesión",
+      "windowControls": "Controles de ventana",
+      "minimizeWindow": "Minimizar",
+      "maximizeWindow": "Maximizar",
+      "restoreWindow": "Restaurar"
     },
     "dialog": {
       "manual": "Pegar ruta",

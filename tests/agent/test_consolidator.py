@@ -289,6 +289,7 @@ class TestConsolidatorSummarize:
         for mark in ("[permanent]", "[durable]", "[ephemeral]", "[correction]"):
             assert mark in prompt
         assert "working-state handoff" in prompt
+        assert "numbered items the user has not replied to yet" in prompt
         assert "- [mark] fact" in prompt
         assert "[skip]" not in prompt
         assert "(nothing)" in prompt

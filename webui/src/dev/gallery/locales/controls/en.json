@@ -378,7 +378,7 @@
   },
   "voice": {
     "title": "Transcription settings",
-    "description": "Toggle transcription; edit the model, language, duration and upload size limits; try autosave.",
+    "description": "Toggle transcription for voice messages from chat channels. Choose a provider, model and language, then try autosave.",
     "options": "settings supplies provider information; the parent manages form and save callbacks."
   },
   "safety": {

@@ -1,4 +1,4 @@
-import { scenario, connectSpy, createChatSpy, sendSystemCommandSpy, statusHandlers, getTopBar, mockFetchRoutes, baseSettingsPayload, resetAppScenario, setSidebarStateSpy, sessionUpdateHandlers, queryDrawerButton, getDrawerButton, findDrawerButton, jsonResponse } from "./app-layout-fixture";
+import { scenario, connectSpy, createChatSpy, sendSystemCommandSpy, statusHandlers, readyHandlers, getTopBar, mockFetchRoutes, baseSettingsPayload, resetAppScenario, setSidebarStateSpy, sessionUpdateHandlers, queryDrawerButton, getDrawerButton, findDrawerButton, jsonResponse } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -8,6 +8,28 @@ import type { ChatSummary } from "@/lib/types";
 import { openOverview } from "./open-overview";
 
 describe("App layout", () => {
+  it("announces one automatic recovery batch even across page reloads and reconnects", async () => {
+    const batch = { id: "startup", count: 5, expiresAt: Date.now() + 60_000 };
+    for (const initial of [true, false]) {
+      scenario.mockClientStatus = "open";
+      scenario.mockDefaultChatId = "ready";
+      scenario.startupRecovery = batch;
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      const view = render(<App />);
+      await waitFor(() => expect(readyHandlers.size).toBeGreaterThan(0));
+      act(() => readyHandlers.forEach(handler => handler()));
+      expect(screen.queryAllByText("Gateway restarted. Resumed 5 tasks")).toHaveLength(initial ? 1 : 0);
+      if (initial) view.unmount();
+    }
+    scenario.startupRecovery = { ...batch, id: "old", expiresAt: Date.now() - 1000 };
+    act(() => readyHandlers.forEach(handler => handler()));
+    expect(screen.queryByText(/Resumed/)).not.toBeInTheDocument();
+    scenario.startupRecovery = { ...batch, id: "new", count: 1 };
+    act(() => readyHandlers.forEach(handler => handler()));
+    expect(screen.getByText("Gateway restarted. Resumed 1 task")).toBeInTheDocument();
+    expect(sendSystemCommandSpy).not.toHaveBeenCalled();
+  });
+
   it("recovers restart routes, cross-tab restart markers, and post-restart settings refresh", async () => {
     {
       localStorage.setItem("nanobot-webui.restartStartedAt", String(Date.now()));
@@ -56,6 +78,7 @@ describe("App layout", () => {
         for (const handler of statusHandlers) handler("reconnecting");
         localStorage.removeItem("nanobot-webui.restartStartedAt");
         for (const handler of statusHandlers) handler("open");
+        for (const handler of readyHandlers) handler();
       });
       await waitFor(() => expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled());
       expect(createChatSpy).not.toHaveBeenCalled();
@@ -135,6 +158,7 @@ describe("App layout", () => {
       act(() => {
         for (const handler of statusHandlers) handler("reconnecting");
         for (const handler of statusHandlers) handler("open");
+        for (const handler of readyHandlers) handler();
       });
 
       await waitFor(() => expect(refreshedSettingsRequests).toBeGreaterThan(1));

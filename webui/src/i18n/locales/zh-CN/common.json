@@ -461,7 +461,6 @@
     "nextPane": "下一分屏",
     "browse": "在主页浏览话题",
     "newline": "换行",
-    "voice": "按住说话",
     "notices": "聚焦通知",
     "theme": "切换深浅色",
     "run": "执行"
@@ -987,8 +986,6 @@
       "transcriptionProviderStatus": "配置状态",
       "transcriptionModel": "模型",
       "transcriptionLanguage": "语言",
-      "voiceDuration": "最长时长（秒）",
-      "voiceUpload": "最大上传大小（MB）",
       "streamingText": "流式文字"
     },
     "help": {
@@ -1002,7 +999,7 @@
       "webuiDefaultAccess": "项目未设置权限时使用\n\n对话所属项目未单独设置权限时，使用此权限。",
       "localServiceAccessNative": "完全访问的 Shell 可连接本机服务\n\n允许具有“完全访问权限”的 Shell 命令连接这台 Mac 上的服务。",
       "webuiDefaultAccessNative": "桌面对话的项目未设权限时使用\n\n桌面应用中的对话所属项目未单独设置权限时，使用此权限。",
-      "transcription": "先将录音转为文字；聊天平台共用设置\n\n发送前先把麦克风输入转写到输入框。聊天平台里的语音消息也使用同一套设置。",
+      "transcription": "仅转写通过聊天平台收到的语音消息。",
       "transcriptionProviderStatus": "API 密钥保存在提供商页\n\nAPI 密钥仍保存在“提供商”配置中，不写入“语音转写”设置。",
       "transcriptionModel": "通常保留默认，可填写模型 ID\n\n通常保留默认模型即可；提供商有特殊要求时，可填写模型 ID。",
       "transcriptionLanguage": "可填语言代码，如 zh、en\n\n可选填语言代码，例如 en（英语）、zh（中文）、ja（日语）或 ko（韩语）。"
@@ -1841,6 +1838,8 @@
       "installedTab": "已安装",
       "discoverTab": "技能市场",
       "customGroup": "自定义",
+      "projectGroup": "项目",
+      "sharedGroup": "共享",
       "builtinGroup": "内置",
       "otherGroup": "其他",
       "searchInstalled": "搜索已安装技能",
@@ -1854,9 +1853,12 @@
       "statusDisabled": "已停用",
       "statusEnabled": "已启用",
       "statusNeedsSetup": "需要设置",
+      "readOnly": "只读",
+      "copyName": "复制名称",
+      "viewSource": "查看 SKILL.md",
       "showLess": "收起",
       "showMore": "展开",
-      "enabledControl": "使用技能",
+      "enabledControl": "启用技能",
       "enableSkill": "启用 {{name}}",
       "disableSkill": "停用 {{name}}",
       "updateFailed": "无法更新此技能。",
@@ -1864,10 +1866,8 @@
       "deleteDescription": "从当前工作区移除此技能",
       "deleteAction": "删除",
       "deleteFailed": "无法删除此技能。",
-      "deleteConfirmName": "输入 {{name}} 确认删除",
       "deleteConfirmTitle": "删除 {{name}}？",
       "deleteConfirmDescription": "将删除工作区中的技能文件，无法撤销",
-      "deleteConfirmAction": "删除技能",
       "instructionsTitle": "技能说明",
       "setupRequired": "需要设置",
       "setupDescription": "在网关设备安装依赖，再重新检查\n\n请在运行 nanobot 的设备上安装缺少的依赖，然后重新检查。",
@@ -1903,6 +1903,8 @@
       "featured": "技能",
       "empty": "暂无可用技能",
       "sourceWorkspace": "自定义",
+      "sourceProject": "项目",
+      "sourceShared": "共享",
       "sourceBuiltin": "内置",
       "openDetails": "查看 {{name}} 详情",
       "loadingDetail": "正在加载技能详情",
@@ -2118,6 +2120,7 @@
       "expandDraft": "展开编辑",
       "collapseDraft": "收起编辑",
       "send": "发送消息",
+      "queue": "排队发送",
       "stop": "停止响应",
       "stopSharedTurn": "停止当前回复（也会中断原聊天软件里正在进行的回复）",
       "quotedContext": "引用内容",
@@ -2199,25 +2202,6 @@
         "edit": "编辑消息"
       },
       "attachImage": "添加文件",
-      "tools": {
-        "voice": "语音输入"
-      },
-      "voice": {
-        "hint": "点击听写或长按录音",
-        "stop": "停止录音",
-        "transcribing": "正在转写",
-        "recordingStatus": "正在录音 {{time}}"
-      },
-      "voiceErrors": {
-        "insecureContext": "出于安全考虑，Chrome 等浏览器会阻止远程 HTTP 页面访问麦克风。请通过 HTTPS 打开此 WebUI 以使用语音输入。",
-        "unsupported": "当前浏览器不支持语音输入。",
-        "permission": "请在地址栏允许麦克风后重试。",
-        "notConfigured": "请先配置转写提供商。",
-        "tooLong": "录音时间太长。",
-        "tooShort": "请稍微多录一会儿。",
-        "noDevice": "未找到麦克风，请连接后重试。",
-        "failed": "语音转写失败。"
-      },
       "slash": {
         "ariaLabel": "斜杠命令",
         "navigateHint": "↑↓ 选择",
@@ -2622,6 +2606,8 @@
   "recovery": {
     "details": "详情",
     "restart": "任务完成前网关已重启",
+    "autoResumed_one": "网关已重启，已自动恢复 {{count}} 个任务",
+    "autoResumed_other": "网关已重启，已自动恢复 {{count}} 个任务",
     "uncertainTool": "工具可能已经运行",
     "interruptedAgain": "任务再次中断",
     "actionFailed": "请重试恢复操作",
@@ -2813,7 +2799,11 @@
       "switchView": "切换页面",
       "switchProject": "切换项目",
       "switchSession": "切换话题",
-      "archiveSession": "归档话题"
+      "archiveSession": "归档话题",
+      "windowControls": "窗口控制",
+      "minimizeWindow": "最小化",
+      "maximizeWindow": "最大化",
+      "restoreWindow": "向下还原"
     },
     "dialog": {
       "manual": "粘贴路径",

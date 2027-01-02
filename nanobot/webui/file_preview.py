@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from nanobot.channels.markdown_images import VIDEO_EXTENSIONS
 from nanobot.config.paths import get_media_dir
 from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.security.workspace_policy import WorkspaceBoundaryError, resolve_allowed_path
@@ -63,32 +64,37 @@ def file_preview_payload(
             # Only complete HTML documents can render. Otherwise use the regular source budget.
             render_html = language == "html" and size <= MAX_HTML_PREVIEW_BYTES
             max_bytes = MAX_HTML_PREVIEW_BYTES if render_html else MAX_FILE_PREVIEW_BYTES
+        metadata = {
+            "path": str(resolved),
+            "display_path": _display_path(resolved, scope.project_path),
+            "project_path": str(scope.project_path),
+            "size": size,
+        }
         with open(resolved, "rb") as f:
-            prefix = f.read(12)
+            prefix = f.read(4096)
             mime = _image_mime(prefix)
-            limit = MAX_IMAGE_PREVIEW_BYTES if mime else max_bytes
+            if mime:
+                if size > MAX_IMAGE_PREVIEW_BYTES:
+                    return {**metadata, "kind": "download"}
+                limit = MAX_IMAGE_PREVIEW_BYTES
+            elif _is_binary_content(prefix):
+                kind = "video" if resolved.suffix.lower() in VIDEO_EXTENSIONS else "download"
+                return {**metadata, "kind": kind}
+            else:
+                limit = max_bytes
             raw = prefix + f.read(max(0, limit + 1 - len(prefix)))
     except OSError as e:
         raise WebUIFilePreviewError(500, "failed to read file") from e
 
-    metadata = {
-        "path": str(resolved),
-        "display_path": _display_path(resolved, scope.project_path),
-        "project_path": str(scope.project_path),
-        "size": size,
-    }
     if mime:
         if len(raw) > MAX_IMAGE_PREVIEW_BYTES:
-            raise WebUIFilePreviewError(413, "image is too large to preview (maximum 8 MiB)")
+            return {**metadata, "kind": "download"}
         return {
             **metadata,
             "kind": "image",
             "mime_type": mime,
             "data_url": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}",
         }
-
-    if _is_binary_content(raw[:4096]):
-        raise WebUIFilePreviewError(415, "binary files cannot be previewed")
 
     truncated = len(raw) > max_bytes
     preview_bytes = raw[:max_bytes]
@@ -114,15 +120,9 @@ def file_preview_availability_payload(
     resolved = resolve_file_path(raw_path, scope=scope)
     try:
         with open(resolved, "rb") as f:
-            prefix = f.read(4096)
-        size = resolved.stat().st_size
+            f.read(1)
     except OSError as e:
         raise WebUIFilePreviewError(500, "failed to read file") from e
-    if _image_mime(prefix):
-        if size > MAX_IMAGE_PREVIEW_BYTES:
-            raise WebUIFilePreviewError(413, "image is too large to preview (maximum 8 MiB)")
-    elif _is_binary_content(prefix):
-        raise WebUIFilePreviewError(415, "binary files cannot be previewed")
     return {"available": True}
 
 

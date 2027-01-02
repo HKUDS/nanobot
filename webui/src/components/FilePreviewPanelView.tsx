@@ -4,7 +4,7 @@ import { Scrollbar } from "@/components/ui/scrollbar";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { SidebarPanelActionsContext } from "@/components/ui/sidebar-panel";
 import { useTranslation } from "react-i18next";
-import { AlertCircle } from "@/icons";
+import { AlertCircle, Download } from "@/icons";
 
 import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownText } from "@/components/MarkdownText";
@@ -90,6 +90,20 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
           {t("common.retry")}
         </button>}
       </div>
+    </div>;
+  } else if ("url" in state.payload) {
+    const { kind, display_path, url } = state.payload;
+    const name = splitFilePath(display_path).name;
+    content = <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-4">
+      {kind === "video" && <video src={url} aria-label={name} controls playsInline preload="metadata"
+        className="min-h-0 max-w-full rounded-control bg-[var(--media-ink)] object-contain" />}
+      <a href={url} download={name} className={cn(
+        "touch-target inline-flex max-w-full shrink-0 items-center gap-2 rounded-control border border-border/70 px-3 py-2 text-sm",
+        "text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      )}>
+        <Download aria-hidden className="size-4 shrink-0" />
+        <span className="truncate">{t("message.downloadAttachment", { name })}</span>
+      </a>
     </div>;
   } else if (state.payload.kind === "image") {
     const { display_path, data_url: url } = state.payload;

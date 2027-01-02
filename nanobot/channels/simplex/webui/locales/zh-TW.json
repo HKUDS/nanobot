@@ -1,0 +1,54 @@
+{
+  "setup": {
+    "docsLabel": "開啟 SimpleX 設定指南",
+    "officialLabel": "開啟 SimpleX CLI 指南",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket 網址",
+        "placeholder": "ws://127.0.0.1:5225"
+      },
+      "allowInsecureRemoteWs": {
+        "label": "允許未加密的遠端連線",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
+      },
+      "linkType": {
+        "label": "連結類型",
+        "choices": {
+          "one-time": "一次性連結",
+          "address": "可重複使用的地址"
+        }
+      },
+      "allowFrom": {
+        "label": "允許使用者",
+        "placeholder": "* 或 SimpleX 傳送者 ID"
+      },
+      "groupPolicy": {
+        "label": "群聊規則",
+        "choices": {
+          "mention": "提及回覆",
+          "open": "全部訊息"
+        }
+      },
+      "streaming": {
+        "label": "串流輸出",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
+      },
+      "replyToMessage": {
+        "label": "引用回覆",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
+      },
+      "reactEmoji": {
+        "label": "回應表情"
+      }
+    }
+  }
+}

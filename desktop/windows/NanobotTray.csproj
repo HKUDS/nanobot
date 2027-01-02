@@ -27,8 +27,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Locales\*.json" LogicalName="Tray.%(Filename).json" WithCulture="false" />
     <InternalsVisibleTo Include="NanobotTraySmoke" />
-    <EmbeddedResource Include="Titlebar.css" LogicalName="Titlebar.css" />
     <PackageReference Include="Microsoft.Web.WebView2"
                       Version="$(WebView2Version)"
                       GeneratePathProperty="true" />

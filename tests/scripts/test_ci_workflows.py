@@ -2,8 +2,11 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
 import yaml
 
 from scripts.ci_impact import PYTHON_TEST_MATRIX
@@ -13,6 +16,57 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 
 def workflow(name):
     return yaml.load((WORKFLOWS / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+
+def test_auto_sync_only_updates_opted_in_heads_with_github_token(monkeypatch):
+    config = workflow("auto-sync.yml")
+    assert set(config["on"]) == {"schedule", "workflow_dispatch"}
+    job = config["jobs"]["sync"]
+    assert job["if"] == "github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main'"
+    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
+    step, = job["steps"]
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert step["shell"] == "python"
+    repo = "HKUDS/nanobot"
+    monkeypatch.setenv("GITHUB_REPOSITORY", repo)
+    monkeypatch.setattr(time, "sleep", lambda delay: None)
+    head = {"ref": "feat/mobile", "repo": {"full_name": repo}, "sha": "a" * 40}
+    pr = {"number": 1, "draft": True, "state": "open", "user": {"login": "dev"}, "head": head,
+          "base": {"ref": "main"}, "labels": [{"name": "auto-sync"}], "mergeable": True}
+    write = Mock()
+    monkeypatch.setattr(subprocess, "run", write)
+
+    def run(*responses):
+        write.reset_mock()
+        read = Mock(side_effect=[json.dumps(response) for response in responses])
+        monkeypatch.setattr(subprocess, "check_output", read)
+        exec(step["run"], {})
+        return read
+
+    excluded = [dict(pr, labels=[]), dict(pr, state="closed"), dict(pr, base={"ref": "release"}),
+                dict(pr, head=dict(head, repo=None)), dict(pr, head=dict(head, ref="main")),
+                dict(pr, head=dict(head, repo={"full_name": "fork/nanobot"}))]
+    pending = dict(pr, mergeable=None)
+    read = run([excluded, [pr]], 3, pending, pr)
+    assert f"repos/{repo}/compare/{head['sha']}...main?per_page=1" in read.call_args_list[1].args[0]
+    write.assert_called_once_with(["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/1/update-branch",
+                                   "-f", f"expected_head_sha={head['sha']}", "--silent"], check=True)
+    for responses in [(0,), (1, pending, pending, pending), (1, dict(pr, labels=[])),
+                      (1, dict(pr, head=dict(head, sha="b" * 40)))]:
+        run([[pr]], *responses)
+        write.assert_not_called()
+
+    conflict = dict(pr, mergeable=False)
+    run([[pr]], 1, conflict, [[]])
+    body = write.call_args.args[0][-2]
+    assert body.startswith("body=@dev ") and f"repos/{repo}/issues/1/comments" in write.call_args.args[0]
+    run([[pr]], 1, conflict, [[], [{"body": body[5:], "user": {"login": "github-actions[bot]"}}]])
+    write.assert_not_called()
+
+    write.side_effect = [subprocess.CalledProcessError(1, "gh"), None]
+    with pytest.raises(SystemExit, match=r"failed for PRs \[1\]"):
+        run([[pr, dict(pr, number=2)]], 1, pr, 1, dict(pr, number=2))
+    assert f"repos/{repo}/pulls/2/update-branch" in write.call_args.args[0]
 
 
 def test_release_candidate_and_native_acceptance_contracts():

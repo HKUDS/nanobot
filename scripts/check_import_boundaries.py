@@ -174,7 +174,6 @@ IMPORT_RULES = (
             "nanobot.webui.forking",
             "nanobot.webui.mcp_presets_api",
             "nanobot.webui.sidebar_state",
-            "nanobot.webui.transcription_ws",
         ),
     ),
     ImportRule(

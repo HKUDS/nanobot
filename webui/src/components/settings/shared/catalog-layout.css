@@ -59,3 +59,59 @@
   .apps-catalog-layout { grid-template-columns: minmax(0, 1fr) 24.5rem; }
   .apps-catalog-layout .catalog-controls { grid-column: 2; }
 }
+
+/* The installed list and the document scroll separately beneath the shared toolbar. */
+[data-settings-scrollport] > div:has(> .settings-feature-page .skill-browser),
+.settings-feature-page:has(.skill-browser) { block-size: 100%; }
+.settings-grid.settings-feature-page:has(.skill-browser) {
+  display: flex;
+  flex-direction: column;
+  max-inline-size: calc(1112px + 2 * var(--settings-margin));
+}
+.settings-feature-page .apps-catalog-layout:has(.skill-browser) {
+  flex: 1;
+  min-block-size: 0;
+  grid-template-rows: auto auto minmax(14rem, 1fr);
+}
+@container (width < 40rem) {
+  .settings-feature-page .apps-catalog-layout:has(.skill-browser) {
+    grid-template-rows: auto auto auto minmax(14rem, 1fr);
+  }
+  .apps-catalog-layout:has(.skill-browser) .catalog-controls {
+    flex-flow: row wrap;
+    justify-content: start;
+  }
+}
+.apps-catalog-layout .catalog-body:has(.skill-browser) { align-self: stretch; min-block-size: 0; }
+.skill-browser {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  block-size: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: hsl(var(--settings-surface));
+  box-shadow: 0 0 0 1px hsl(var(--border) / 0.55);
+}
+.skill-browser[data-split="true"]:has(.skill-reader, [aria-busy="true"]) {
+  grid-template-columns: 35% minmax(0, 1fr);
+}
+.skill-browser:has(.skill-reader) > section { background: hsl(var(--foreground) / 0.025); }
+.skill-reader {
+  --reader-inset: clamp(24px, 3cqi, 36px);
+  padding: var(--reader-inset) var(--reader-inset) 0;
+}
+.skill-document { margin-inline: calc(-1 * var(--reader-inset)); padding-inline: var(--reader-inset); }
+.skill-actions > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding-inline: 10px;
+  font-size: 13px;
+  border-radius: var(--radius-control);
+}
+.skill-actions > button:hover { background: hsl(var(--foreground) / 0.06); }
+.skill-actions > button:disabled { opacity: 0.45; }
+.skill-actions > button > svg { width: 16px; height: 16px; }
+[data-dialog-backdrop] .skill-actions > button { min-height: 48px; padding-inline: 0; font-size: 14px; }

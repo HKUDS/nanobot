@@ -72,6 +72,7 @@ class GatewayServices:
     pending_automations_for_session: PendingAutomationLookup | None
     subagent_service: SubagentService | None = None
     enqueue_if_idle: EnqueueIfIdle | None = None
+    startup_notice: Callable[[], dict[str, str | int] | None] | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
         if request.raw_path == SESSION_SEARCH_PATH:
@@ -109,6 +110,7 @@ def build_gateway_services(
     image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
     skill_state_action: Callable[[set[str]], None] | None = None,
     recovery_action: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+    startup_notice: Callable[[], dict[str, str | int] | None] | None = None,
     request_gateway_stop: Callable[[], None] | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
     subagent_service: SubagentService | None = None,
@@ -233,4 +235,5 @@ def build_gateway_services(
         pending_automations_for_session=pending_automations_for_session,
         subagent_service=subagent_service,
         enqueue_if_idle=enqueue_if_idle,
+        startup_notice=startup_notice,
     )

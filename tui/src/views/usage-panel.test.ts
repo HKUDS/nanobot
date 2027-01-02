@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { RGBA, type TextRenderable } from "@opentui/core"
+import { RGBA, TextAttributes, type TextRenderable } from "@opentui/core"
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
 import { UsagePanel, type UsagePanelTheme } from "./usage-panel"
@@ -35,8 +35,9 @@ describe("UsagePanel", () => {
     }
   }
 
-  test("renders occupancy, round navigation, zero/missing/unknown contexts, and clamped overflows", async () => {
-    await withPanel(80, 30, theme, async (setup, panel) => {
+  test("renders occupancy, highlights the selected round, and handles missing or overflowing contexts", async () => {
+    const selectedBackground = RGBA.fromHex("#2B2C2E")
+    await withPanel(80, 30, { ...theme, selectedBackground }, async (setup, panel) => {
       panel.resize(80, 30)
       panel.show(snapshot)
       await setup.renderOnce()
@@ -51,10 +52,26 @@ describe("UsagePanel", () => {
       expect(frame).toContain("███")
       const rows = frame.split("\n")
       const detailsIndex = rows.findIndex((row) => row.includes("Round 3/3"))
-      expect(rows[detailsIndex - 1]).toContain("███")
+      const baseline = detailsIndex - 1
+      const expectSelection = (selected: number) => {
+        const bars = setup.captureSpans().lines[baseline]!.spans.filter((span) => span.text.includes("█"))
+        expect(bars).toHaveLength(snapshot.rounds.length)
+        const highlight = TextAttributes.BOLD | TextAttributes.UNDERLINE
+        bars.forEach((bar, index) => {
+          expect(bar.attributes).toBe(index === selected ? highlight : TextAttributes.DIM)
+          expect(bar.bg.equals(selectedBackground)).toBe(index === selected)
+        })
+        const chart = setup.captureCharFrame().split("\n")
+        const pointer = chart.find((line) => line.includes("▼"))?.indexOf("▼")
+        const columns = [...chart[baseline]!.matchAll(/███/gu)].map((bar) => bar.index + 1)
+        expect(columns).toHaveLength(snapshot.rounds.length)
+        expect(pointer).toBe(columns[selected])
+      }
+      expectSelection(2)
       panel.move(-1)
       await setup.renderOnce()
       expect(setup.captureCharFrame()).toContain("Cache 0%")
+      expectSelection(1)
       panel.move(-1)
       panel.move(-1)
       await setup.renderOnce()

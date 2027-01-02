@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsGroup, SettingsRow } from "@/components/settings/shared/SettingsControls";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useToast } from "@/components/ui/toast";
+import { PersistentToast, useToast, type ToastController } from "@/components/ui/toast";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { useWorkspaceBrowser } from "@/hooks/useWorkspaceBrowser";
 import { FolderOpen, RefreshCw } from "@/icons";
@@ -30,6 +30,7 @@ type Preview = {
   source?: Profile;
   selected: (typeof parts[number])[];
   busy?: "preview" | "apply";
+  error?: boolean;
 };
 
 function location(profile: Profile) {
@@ -43,25 +44,38 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const toast = useToast();
   const summaryId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const errorToast = useRef<ToastController | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [preview, setPreview] = useState<Preview>();
-  const { profiles = [], path, source, selected = [], busy } = preview ?? {};
+  const { profiles = [], path, source, selected = [], busy, error } = preview ?? {};
+
+  function clearErrorToast() {
+    errorToast.current?.dismiss();
+    errorToast.current = null;
+  }
+
+  useEffect(() => clearErrorToast, []);
 
   function showPreview(profiles: Profile[], path?: string, source?: Profile) {
+    clearErrorToast();
     setPreview({ profiles, path, source, selected: source?.chats ? ["chats"] : [] });
   }
 
   async function run(action: "preview" | "refresh" | "apply", folder?: string) {
+    const previous = preview;
+    clearErrorToast();
     try {
       if (action !== "apply") {
-        setPreview({ profiles: [], path: folder, selected: [], busy: "preview" });
+        setPreview(previous
+          ? { ...previous, busy: "preview", error: false }
+          : { profiles: [], path: folder, selected: [], busy: "preview" });
         const { profiles } = await client.requestMutation<{ profiles: Profile[] }>("profile_import.preview", { path: folder }, 30_000);
         const suggestion = action === "refresh"
           ? profiles.find(p => p.id === source?.id)
           : profiles.find(p => !p.other || (folder && profiles.length === 1));
         showPreview(profiles, folder, suggestion);
       } else if (preview && source && selected.length) {
-        setPreview({ ...preview, busy: "apply" });
+        setPreview({ ...preview, busy: "apply", error: false });
         const result = await client.requestMutation<Pick<Profile, "chats" | "models">>(
           "profile_import.apply", { id: source.id, parts: selected }, 300_000,
         );
@@ -71,8 +85,10 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
           ? t("profileImport.done", { total: result.chats }) : t("profileImport.saved") });
       }
     } catch {
-      showPreview([], folder);
-      toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" });
+      setPreview(previous
+        ? { ...previous, busy: undefined, error: true }
+        : { profiles: [], path: folder, selected: [], error: true });
+      errorToast.current = toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" }) ?? null;
     }
   }
 
@@ -96,7 +112,10 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
         <Dialog open={!!preview} onOpenChange={open => {
           if (busy) return;
           if (open) void run("preview");
-          else setPreview(undefined);
+          else {
+            clearErrorToast();
+            setPreview(undefined);
+          }
         }}>
           <DialogTrigger asChild>
             <Button variant="secondary" size="sm" aria-describedby={summaryId}>{choose}</Button>
@@ -148,7 +167,12 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
                 </SettingsRow>;
               })}
             </SettingsGroup>
-            {!busy && !profiles.length && <p className="text-sm text-muted-foreground">{t("profileImport.empty")}</p>}
+            {!toast && error && (
+              <div className="[&_[role=alert]]:whitespace-normal">
+                <PersistentToast tone="error" message={t("profileImport.failed")} />
+              </div>
+            )}
+            {!busy && !error && !profiles.length && <p className="text-sm text-muted-foreground">{t("profileImport.empty")}</p>}
             {!!source?.existing && <p className="text-caption text-muted-foreground">{t("profileImport.skipped", { total: source.existing })}</p>}
             <DialogFooter>
               <DialogClose asChild><Button variant="ghost" disabled={!!busy}>{t("common.cancel")}</Button></DialogClose>

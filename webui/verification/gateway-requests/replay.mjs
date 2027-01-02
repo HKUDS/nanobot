@@ -22,8 +22,8 @@ assert.equal(paths.size, nodes.size);
 
 async function replay(path) {
   let epoch = 0, id, original;
-  const timers = {}, results = {}, cancellations = { write: 0, audio: 0 };
-  const writes = [], uploads = [];
+  const timers = {}, results = {}, cancellations = { write: 0, chat: 0 };
+  const writes = [], creations = [];
   const connection = {
     send(raw) {
       assert.ok(this.writableSession);
@@ -34,9 +34,9 @@ async function replay(path) {
         assert.equal(raw, original);
         writes.push(epoch);
       } else {
-        assert.equal(frame.type, "transcribe_audio");
-        assert.equal(frame.request_id, "audio");
-        uploads.push(epoch);
+        assert.equal(frame.type, "new_chat");
+        assert.equal(frame.request_id, "chat");
+        creations.push(epoch);
       }
       return true;
     },
@@ -61,24 +61,24 @@ async function replay(path) {
     switch (action) {
       case "Open": connection.writableSession = Symbol(); epoch++; break;
       case "SubmitWrite": id = "write"; observe(id, requests.requestMutation("sidebar.update")); break;
-      case "SubmitAudio": id = "audio"; observe(id, requests.transcribeAudio("audio")); break;
+      case "SubmitChat": id = "chat"; observe(id, requests.createChat({ type: "new_chat" })); break;
       case "Flush": requests.opened(); break;
       case "Drop": case "Close":
         connection.writableSession = undefined;
         requests.disconnected(action === "Drop");
         break;
       case "WriteReply": requests.reply({ event: "webui_response", request_id: "write", ok: true, result: "ok" }); break;
-      case "AudioReply": requests.reply({ event: "transcription_result", request_id: "audio", text: "ok" }); break;
+      case "ChatReply": requests.attached("chat", "ok"); break;
       case "ExpireWrite": timers.write(); break;
-      case "ExpireAudio": timers.audio(); break;
+      case "ExpireChat": timers.chat(); break;
       case "Stopped": break;
       default: assert.fail(action);
     }
     await Promise.resolve();
     const expected = nodes.get(to);
     assert.deepEqual(writes, expected.writes);
-    assert.deepEqual(uploads, expected.uploads);
-    for (const key of ["write", "audio"]) {
+    assert.deepEqual(creations, expected.creations);
+    for (const key of ["write", "chat"]) {
       const done = ["expired", "lost", "ok"].includes(expected[key]);
       assert.equal(results[key], done ? expected[key] : undefined, `${action} ${key}`);
       assert.equal(cancellations[key], Number(done));
