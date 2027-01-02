@@ -326,6 +326,20 @@ class ImageGenerationProvider(ABC):
         async with httpx.AsyncClient(**self._http_client_kwargs()) as c:
             return await c.post(url, headers=headers, json=body)
 
+    async def _http_get(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str],
+        client: httpx.AsyncClient | None = None,
+    ) -> httpx.Response:
+        if client is not None:
+            return await client.get(url, headers=headers)
+        if self._client is not None:
+            return await self._client.get(url, headers=headers)
+        async with httpx.AsyncClient(**self._http_client_kwargs()) as c:
+            return await c.get(url, headers=headers)
+
 
 class OpenRouterImageGenerationClient(ImageGenerationProvider):
     provider_name = "openrouter"
@@ -336,6 +350,57 @@ class OpenRouterImageGenerationClient(ImageGenerationProvider):
 
     def _default_base_url(self) -> str:
         return "https://openrouter.ai/api/v1"
+
+    async def _model_supported_parameters(
+        self,
+        model: str,
+        *,
+        client: httpx.AsyncClient | None = None,
+    ) -> dict[str, Any] | None:
+        headers = {
+            **_OPENROUTER_ATTRIBUTION_HEADERS,
+            **self.extra_headers,
+        }
+        try:
+            response = await self._http_get(
+                f"{self.api_base}/images/models",
+                headers=headers,
+                client=client,
+            )
+            response.raise_for_status()
+            payload = _as_json_object(response.json()) or {}
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            logger.warning(
+                "OpenRouter image capability lookup failed for {}: {}",
+                model,
+                exc,
+            )
+            return None
+
+        for item in _as_json_objects(payload.get("data")):
+            if item.get("id") != model:
+                continue
+            return _as_json_object(item.get("supported_parameters")) or {}
+        logger.warning("OpenRouter image model {} was not found in the model catalog", model)
+        return None
+
+    @staticmethod
+    def _supported_value(
+        parameters: dict[str, Any] | None,
+        name: str,
+        requested: str | None,
+    ) -> str | None:
+        if not parameters or not requested:
+            return None
+        descriptor = _as_json_object(parameters.get(name))
+        values = descriptor.get("values") if descriptor is not None else None
+        if not isinstance(values, list):
+            return None
+        requested_normalized = requested.strip().lower()
+        for value in cast(list[object], values):
+            if isinstance(value, str) and value.lower() == requested_normalized:
+                return value
+        return None
 
     async def generate(
         self,
@@ -349,69 +414,67 @@ class OpenRouterImageGenerationClient(ImageGenerationProvider):
         if not self.api_key:
             raise ImageGenerationError(self.missing_key_message)
 
-        content: str | list[dict[str, Any]]
         references = list(reference_images or [])
-        if references:
-            blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-            blocks.extend(
-                {"type": "image_url", "image_url": {"url": image_path_to_data_url(path)}}
-                for path in references
-            )
-            content = blocks
-        else:
-            content = prompt
-
-        body: dict[str, Any] = {
-            "model": model,
-            "messages": [{"role": "user", "content": content}],
-            "modalities": ["image", "text"],
-            "stream": False,
-        }
-        image_config: dict[str, str] = {}
-        if aspect_ratio:
-            image_config["aspect_ratio"] = aspect_ratio
-        if image_size:
-            image_config["image_size"] = image_size
-        if image_config:
-            body["image_config"] = image_config
-        body.update(self.extra_body)
-
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             **_OPENROUTER_ATTRIBUTION_HEADERS,
             **self.extra_headers,
         }
-        url = f"{self.api_base}/chat/completions"
-        response = await self._http_post(url, headers=headers, body=body)
+        url = f"{self.api_base}/images"
+        async with self._generation_client() as client:
+            supported_parameters = await self._model_supported_parameters(model, client=client)
+            body: dict[str, Any] = {
+                "model": model,
+                "prompt": prompt,
+                "stream": False,
+            }
+            supported_aspect_ratio = self._supported_value(
+                supported_parameters,
+                "aspect_ratio",
+                aspect_ratio,
+            )
+            if supported_aspect_ratio:
+                body["aspect_ratio"] = supported_aspect_ratio
 
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            detail = response.text[:500]
-            raise ImageGenerationError(f"OpenRouter image generation failed: {detail}") from exc
+            supported_resolution = self._supported_value(
+                supported_parameters,
+                "resolution",
+                image_size.upper() if image_size else None,
+            )
+            if supported_resolution:
+                body["resolution"] = supported_resolution
 
-        data = _as_json_object(response.json()) or {}
-        images: list[str] = []
-        text_parts: list[str] = []
-        for choice in _as_json_objects(data.get("choices")):
-            message = _as_json_object(choice.get("message")) or {}
-            message_content = message.get("content")
-            if isinstance(message_content, str):
-                text_parts.append(message_content)
-            for image in _as_json_objects(message.get("images")):
-                image_url = _as_json_object(image.get("image_url") or image.get("imageUrl"))
-                url_value = image_url.get("url") if image_url is not None else None
-                if isinstance(url_value, str) and url_value.startswith("data:image/"):
-                    images.append(url_value)
+            if references:
+                body["input_references"] = [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": image_path_to_data_url(path)},
+                    }
+                    for path in references
+                ]
 
-        self._require_images(images, data)
+            body.update(self.extra_body)
+            for parameter in ("aspect_ratio", "resolution"):
+                if parameter in body and not self._supported_value(
+                    supported_parameters,
+                    parameter,
+                    str(body[parameter]),
+                ):
+                    body.pop(parameter)
 
-        return GeneratedImageResponse(
-            images=images,
-            content="\n".join(part for part in text_parts if part).strip(),
-            raw=data,
-        )
+            response = await self._post_generation(
+                "OpenRouter", url, headers=headers, body=body, client=client,
+            )
+
+            data = _as_json_object(response.json()) or {}
+            images: list[str] = []
+            for image in _as_json_objects(data.get("data")):
+                b64 = image.get("b64_json")
+                if isinstance(b64, str) and b64:
+                    images.append(_b64_image_data_url(b64))
+
+            return self._image_result(images, data)
 
 
 class AIHubMixImageGenerationClient(ImageGenerationProvider):
