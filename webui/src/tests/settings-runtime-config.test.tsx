@@ -806,9 +806,10 @@ describe("Runtime configuration settings", () => {
     const broad = [
       ".*", ".+", "^.*$", "^.*", ".*$", "[\\s\\S]*", "^[\\s\\S]*$",
       ".*?", ".+?", "^(?:[\\W\\w]+)$", "[\\d\\D]*", "[\\D\\d]+", ".{0,}", "^(.{1,})$",
+      "(?s:.*)", "(?P<cmd>.+)", "\\A.*\\Z", "(?ai)^.*$", "^git status$|.*", "^(?:git status|.*)$",
     ];
     expect(findBroadAllowPatterns([...broad, "^git status$"].join("\n"))).toEqual(broad);
-    expect(findBroadAllowPatterns("^git\\s+status$\n^pytest\\b.*$")).toEqual([]);
+    expect(findBroadAllowPatterns("^git\\s+status$\n^pytest\\b.*$\n^git (?:status|.*|diff)$")).toEqual([]);
     expect(findBroadAllowPatterns("(?s).*\n^\\S+.*$\n (?s).* ")).toEqual(["(?s).*", "^\\S+.*$"]);
 
     let payload = runtimeSettings();

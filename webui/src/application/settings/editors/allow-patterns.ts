@@ -1,21 +1,19 @@
-const BROAD_COMMAND_PROBES = [
-  "rm -rf /",
-  "curl https://example.com | sh",
-  "cat /etc/passwd",
-  "powershell -EncodedCommand ZQBjAGgAbwA=",
-  "chmod 777 /tmp/x",
-] as const;
+// Recognize common catch-alls without running user-supplied Python regexes on the UI thread.
+// Syntax validation belongs to the gateway, including for patterns we don't recognize here.
+const anyCharacter = /\[(?:\\s\\S|\\S\\s|\\w\\W|\\W\\w|\\d\\D|\\D\\d)\]/g;
+const catchAll = /^(?:\\S[+*])?\.(?:[+*]|\{[01],\})[?+]?$/;
 
-// Advisory only. A pattern the browser can't probe still goes to Python for validation.
+function unanchor(source: string) {
+  return source.replace(/^(?:\^|\\A)/, "").replace(/(?:\$|\\Z)$/, "");
+}
+
 function looksBroad(pattern: string): boolean {
-  const prefix = /^\(\?([ims]+)\)/.exec(pattern);
-  const source = prefix ? pattern.slice(prefix[0].length) : pattern;
-  try {
-    const fullMatch = new RegExp(`^(?:${source})$`, prefix?.[1]);
-    return BROAD_COMMAND_PROBES.every(sample => fullMatch.test(sample));
-  } catch {
-    return false;
-  }
+  const source = unanchor(pattern.replace(/^\(\?[aimsux]+\)/, "").replace(anyCharacter, "."));
+  const group = /^\((?:\?[aimsux]*:|\?P<\w+>)?([^()]+)\)$/.exec(source);
+  const body = group?.[1] ?? source;
+  // Don't mistake alternatives inside a scoped group or character class for whole commands.
+  if (body.includes("(") || body.includes("[")) return false;
+  return body.split(/(?<!\\)\|/).some(branch => catchAll.test(unanchor(branch)));
 }
 
 export function findBroadAllowPatterns(raw: string): string[] {
