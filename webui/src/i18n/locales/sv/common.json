@@ -2708,7 +2708,7 @@
       "columns": "Kolumner",
       "rows": "Rader",
       "grid": "Rutnät",
-      "bsp": "BSP",
+      "bsp": "Automatisk placering",
       "main-stack": "Huvudpanel och stapel",
       "columnsConstrained": "Kräver bredare fönster"
     }

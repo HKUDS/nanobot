@@ -2708,7 +2708,7 @@
       "columns": "左右排列",
       "rows": "上下排列",
       "grid": "网格",
-      "bsp": "二分平铺",
+      "bsp": "智能平铺",
       "main-stack": "主次排列",
       "columnsConstrained": "需要更宽窗口"
     }

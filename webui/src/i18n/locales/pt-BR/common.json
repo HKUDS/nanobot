@@ -2708,7 +2708,7 @@
       "columns": "Colunas",
       "rows": "Linhas",
       "grid": "Grade",
-      "bsp": "BSP",
+      "bsp": "Mosaico automático",
       "main-stack": "Principal e pilha",
       "columnsConstrained": "Requer janela mais larga"
     }

@@ -2708,7 +2708,7 @@
       "columns": "좌우 배치",
       "rows": "상하 배치",
       "grid": "그리드",
-      "bsp": "BSP",
+      "bsp": "자동 타일",
       "main-stack": "주 창과 보조 창",
       "columnsConstrained": "더 넓은 창 필요"
     }

@@ -438,7 +438,7 @@ describe("App layout", () => {
                     explicit: false,
                     title: "Research",
                     paneKeys: ["websocket:alpha", "websocket:new-pane"],
-                    layoutPaneKeys: ["websocket:alpha", "websocket:new-pane"],
+                    layoutPaneKeys: ["websocket:new-pane", "websocket:alpha"],
                     layout: "columns",
                     splitRatios: [],
                   },
@@ -453,7 +453,10 @@ describe("App layout", () => {
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-      expect((await screen.findByTestId("pane-grid", {}, { timeout: 5_000 })).children).toHaveLength(2);
+      const grid = await screen.findByTestId("pane-grid", {}, { timeout: 5_000 });
+      expect(Array.from(grid.children, pane => pane.getAttribute("aria-label"))).toEqual(["New topic", "Alpha"]);
+      const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
+      expect(breadcrumb).toHaveTextContent(/New topic.*Alpha/);
       const drawer = await openOverview();
       fireEvent.pointerDown(within(drawer).getByRole("button", {
         name: "Topic actions for New topic",

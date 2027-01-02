@@ -2719,7 +2719,7 @@
       "columns": "עמודות",
       "rows": "שורות",
       "grid": "רשת",
-      "bsp": "BSP",
+      "bsp": "ריצוף אוטומטי",
       "main-stack": "ראשי וערימה",
       "columnsConstrained": "נדרש חלון רחב יותר"
     }

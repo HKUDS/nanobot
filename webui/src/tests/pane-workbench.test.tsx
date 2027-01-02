@@ -281,7 +281,7 @@ describe("pane-workbench", () => {
       await waitFor(() => expect(animate).toHaveBeenCalledTimes(2));
 
       fireEvent.pointerDown(within(header).getByRole("button", { name: "Layout" }), { button: 0, ctrlKey: false });
-      fireEvent.click(screen.getByRole("menuitemradio", { name: "BSP" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto tile" }));
       expect(screen.getByTestId("pane-grid")).toHaveAttribute("data-layout", "bsp");
       await waitFor(() => expect(animate).toHaveBeenCalledTimes(4));
       cleanup();
@@ -409,7 +409,7 @@ describe("pane-workbench", () => {
         render(
           <PaneWorkbench
             panes={[
-              { key: "p1", title: "Pane 1" },
+              { key: "p1", title: "Pane 1", handle: { id: "handle_00000000000000000000000000000001", name: "plan" } },
               { key: "p2", title: "Pane 2" },
               { key: "p3", title: "Pane 3" },
             ]}
@@ -452,9 +452,10 @@ describe("pane-workbench", () => {
         expect(addTrigger).toHaveFocus();
 
         const targetTrigger = screen.getByTestId("workbench-composer-target");
+        expect(targetTrigger).toHaveTextContent(/Pane 1\s*@plan/);
         targetTrigger.focus();
         await user.keyboard("{ArrowDown}");
-        expect(screen.getByRole("menuitem", { name: "Pane 1" })).toHaveFocus();
+        expect(screen.getByRole("menuitem", { name: "Pane 1 @plan" })).toHaveFocus();
         await user.keyboard("{ArrowDown}");
         expect(screen.getByRole("menuitem", { name: "Pane 2" })).toHaveFocus();
         await user.keyboard("{ArrowRight}");

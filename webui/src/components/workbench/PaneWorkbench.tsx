@@ -103,7 +103,7 @@ const LAYOUT_CONTROLS = [
   { icon: Columns2, layout: "columns", label: "Columns" },
   { icon: Rows2, layout: "rows", label: "Rows" },
   { icon: Grid2X2, layout: "grid", label: "Grid" },
-  { icon: PanelsTopLeft, layout: "bsp", label: "BSP" },
+  { icon: PanelsTopLeft, layout: "bsp", label: "Auto tile" },
   { icon: PanelLeft, layout: "main-stack", label: "Main and stack" },
 ] satisfies { icon: IconComponent; layout: WorkbenchLayout; label: string }[];
 
@@ -671,18 +671,20 @@ export function PaneWorkbench({
 
   const composerTargetControl = multiplePanes && activePaneForTarget ? (
     <DropdownMenu open={targetMenuOpen} onOpenChange={setTargetMenuOpen} modal={false}>
-      <HoverHint content={activePaneForTarget.title} side="top" enabled={Boolean(activePaneForTarget.handle) && !targetMenuOpen}>
+      <HoverHint content={activePaneForTarget.title} side="top" enabled={!targetMenuOpen}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             data-testid="workbench-composer-target"
             aria-label={t("workbench.switchSendTarget", {
               defaultValue: "Switch target pane: {{title}}",
-              title: activePaneForTarget.title,
+              title: activePaneForTarget.handle
+                ? `${activePaneForTarget.title} @${activePaneForTarget.handle.name}`
+                : activePaneForTarget.title,
             })}
             className={cn(
-              "host-no-drag touch-target inline-flex h-7 min-w-0 max-w-[12rem] shrink items-center gap-1 rounded-md px-1.5 text-[12px] font-medium outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:h-8",
-              targetMenuOpen ? "text-foreground" : "text-muted-foreground",
+              "host-no-drag touch-target inline-flex h-7 min-w-0 max-w-[17rem] shrink items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-foreground outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:max-w-[20rem]",
+              targetMenuOpen ? "bg-foreground/10" : "bg-foreground/[0.055] hover:bg-foreground/10",
             )}
           >
             <BlurMorph
@@ -690,17 +692,14 @@ export function PaneWorkbench({
               variant="text"
               className="inline-flex min-w-0 items-center gap-1"
             >
-              {activePaneForTarget.handle ? (
-                <span className="shrink-0 text-[12px]">
+              <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
+              <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
+              {activePaneForTarget.handle && (
+                <span className="max-w-[45%] shrink-0 truncate">
                   <SessionHandleLabel id={activePaneForTarget.handle.id}>
                     @{activePaneForTarget.handle.name}
                   </SessionHandleLabel>
                 </span>
-              ) : (
-                <>
-                  <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
-                  <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
-                </>
               )}
             </BlurMorph>
             <ChevronRight
@@ -723,10 +722,10 @@ export function PaneWorkbench({
               captureLayout();
               onDetachPane(key);
             })}>
-            {handle && <span className="shrink-0 text-[11px]">
+            <span className="min-w-0 flex-1 truncate">{title}</span>
+            {handle && <span className="max-w-[45%] shrink-0 truncate text-[11px]">
               <SessionHandleLabel id={handle.id}>@{handle.name}</SessionHandleLabel>
             </span>}
-            <span className="min-w-0 flex-1 truncate">{title}</span>
           </PaneMenuRow>
         ))}
       </DropdownMenuContent>

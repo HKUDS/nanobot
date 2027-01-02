@@ -2708,7 +2708,7 @@
       "columns": "Colonnes",
       "rows": "Lignes",
       "grid": "Grille",
-      "bsp": "BSP",
+      "bsp": "Mosaïque automatique",
       "main-stack": "Principal et pile",
       "columnsConstrained": "Fenêtre plus large requise"
     }
