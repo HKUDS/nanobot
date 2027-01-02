@@ -906,7 +906,7 @@
       "texture": "Tekstūra",
       "wallpaper": "Fona attēls",
       "wallpaperHelp": "Aizpilda visu logu. Visā instancē tiek izmantots tas pats attēls un vienādi aizmiglojuma un izbalēšanas iestatījumi.",
-      "customStyleHelp": "Jaunā sarunā redzams viss attēls. Sarunas gaitā tas pakāpeniski izbalē aiz ziņojumiem. Izmantojiet vienu attēlu abiem režīmiem vai katram savu. Iestatījumi tiek saglabāti tikai šajā pārlūkprogrammā.",
+      "customStyleHelp": "Katrs režīms izmanto tikai savu tekstūru un pieklusina to aiz ziņojumiem, lai teksts būtu labi salasāms. Iestatījumi tiek saglabāti tikai šajā pārlūkprogrammā.",
       "invalidArtwork": "Izvēlieties derīgu PNG, JPEG vai WebP attēlu.",
       "backgroundTooLarge": "Attēlam jābūt 6 MiB vai mazākam.",
       "backgroundFade": "Fona izbalēšana",

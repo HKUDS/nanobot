@@ -906,7 +906,7 @@
       "texture": "Tekstura",
       "wallpaper": "Tapeta",
       "wallpaperHelp": "Wypełnia całe okno. Obraz, rozmycie i stopień wygaszenia są wspólne dla całej instancji.",
-      "customStyleHelp": "W nowych rozmowach widać cały obraz. W miarę pisania tło za wiadomościami blednie. Wybierz jeden obraz dla obu trybów lub osobny dla każdego. Ustawienia są zapisywane tylko w tej przeglądarce.",
+      "customStyleHelp": "Każdy tryb używa wyłącznie własnej tekstury i przygasza ją za wiadomościami, aby tekst pozostał czytelny. Ustawienia są zapisywane tylko w tej przeglądarce.",
       "invalidArtwork": "Wybierz prawidłowy obraz w formacie PNG, JPEG lub WebP.",
       "backgroundTooLarge": "Obraz nie może być większy niż 6 MiB.",
       "backgroundFade": "Wygaszenie tła",

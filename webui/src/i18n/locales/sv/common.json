@@ -906,7 +906,7 @@
       "texture": "Textur",
       "wallpaper": "Bakgrundsbild",
       "wallpaperHelp": "Fyller hela fönstret. Bilden, oskärpan och toningen delas i hela den här instansen.",
-      "customStyleHelp": "Hela bilden visas i nya konversationer och tonar ner bakom meddelanden medan du chattar. Använd en bild för båda lägena eller en per läge. Sparas bara i den här webbläsaren.",
+      "customStyleHelp": "Varje läge använder bara sin egen textur och tonar ner den bakom meddelanden så att texten förblir lättläst. Sparas bara i den här webbläsaren.",
       "invalidArtwork": "Välj en giltig PNG-, JPEG- eller WebP-bild.",
       "backgroundTooLarge": "Bilden får vara högst 6 MiB.",
       "backgroundFade": "Bakgrundstoning",

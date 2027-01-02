@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { BackgroundSettings } from "@/components/settings/overview/BackgroundSettings";
+import type { ThemeArtwork } from "@/hooks/useThemeArtwork";
 
 const background = vi.hoisted(() => ({
-  hasBackground: true, image: null as Blob | null, blur: 5, veil: 88, busy: false, ready: true, loadError: false, error: false,
-  upload: vi.fn(), remove: vi.fn(), setStyle: vi.fn(), retry: vi.fn(), clearError: vi.fn(),
+  hasBackground: true, image: null as Blob | null, artwork: null as ThemeArtwork | null, blur: 5, veil: 88, busy: false, ready: true, loadError: false, error: false,
+  upload: vi.fn(), remove: vi.fn(), setStyle: vi.fn(), saveArtwork: vi.fn(), retry: vi.fn(), clearError: vi.fn(),
 }));
 vi.mock("@/providers/BackgroundProvider", () => ({ useBackground: () => background }));
 vi.mock("@/hooks/useObjectUrl", () => ({ useObjectUrl: (image: Blob | null) => image ? "blob:preview" : null }));
@@ -12,12 +13,14 @@ vi.mock("@/hooks/useObjectUrl", () => ({ useObjectUrl: (image: Blob | null) => i
 beforeEach(() => {
   vi.clearAllMocks();
   background.image = new Blob(["image"], { type: "image/png" });
+  background.artwork = null;
   background.blur = 5;
   background.veil = 88;
   background.error = false;
   background.remove.mockResolvedValue(true);
   background.upload.mockResolvedValue(true);
   background.setStyle.mockResolvedValue(true);
+  background.saveArtwork.mockResolvedValue(undefined);
 });
 
 const custom = () => screen.getByRole("button", { name: "Custom" });
@@ -116,17 +119,22 @@ it("shows a useful error for oversized files before saving", () => {
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 });
 
-it("previews background fade and saves it with the blur", async () => {
+it("previews legacy wallpaper at the safe floor without marking it changed and saves an edited fade with the blur", async () => {
+  background.veil = 0;
   render(<BackgroundSettings active="wallpaper" />);
   fireEvent.click(custom());
-  fireEvent.change(screen.getByRole("slider", { name: "Background fade" }), { target: { value: "40" } });
-  expect(screen.getByText("40%")).toBeTruthy();
-  expect(screen.getByRole("slider", { name: "Background fade" }).style.getPropertyValue("--slider-progress")).toBe("40%");
+  const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
+  expect(fadeSlider).toHaveAttribute("min", "70");
+  expect(fadeSlider).toHaveValue("70");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.change(fadeSlider, { target: { value: "76" } });
+  expect(screen.getByText("76%")).toBeTruthy();
+  expect(fadeSlider.style.getPropertyValue("--slider-progress")).toBe("20%");
   expect(screen.getByRole("dialog").querySelector(".background-settings-preview")?.getAttribute("style"))
-    .toContain("--custom-background-tint: 0.4");
+    .toContain("--custom-background-tint: 0.76");
   expect(background.setStyle).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith(5, 40));
+  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith(5, 76));
 });
 
 it("selects an image from the preview without saving before confirmation", () => {
@@ -177,7 +185,7 @@ it("guards dirty background drafts against accidental Escape and backdrop dismis
   expect(screen.getByRole("slider", { name: "Blur" })).toHaveProperty("value", "5");
 });
 
-it("renders sample readability text, warns on low background fade, and surfaces load errors via retry toast", () => {
+it("renders sample readability text, warns below the WCAG fade threshold, and surfaces load errors via retry toast", () => {
   background.loadError = true;
   background.ready = false;
   const { rerender } = render(<BackgroundSettings />);
@@ -193,8 +201,46 @@ it("renders sample readability text, warns on low background fade, and surfaces 
   expect(screen.getByText("Sample conversation text")).toBeTruthy();
   const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
   expect(fadeSlider.getAttribute("aria-describedby")).toBeNull();
-  fireEvent.change(fadeSlider, { target: { value: "0" } });
+  fireEvent.change(fadeSlider, { target: { value: "80" } });
+  expect(fadeSlider.getAttribute("aria-describedby")).toBeNull();
+  expect(screen.queryByText(/harder to read/i)).toBeNull();
+  fireEvent.change(fadeSlider, { target: { value: "79" } });
   const warning = screen.getByText(/harder to read/i);
   expect(warning).toHaveAttribute("role", "status");
   expect(fadeSlider.getAttribute("aria-describedby")).toBe(warning.id);
+});
+
+it("previews texture legibility per mode, enforces fade guardrails, and saves texture fade", async () => {
+  const lightBlob = new Blob(["light"], { type: "image/png" });
+  background.artwork = { light: lightBlob, dark: null, veil: 88 };
+  const onApply = vi.fn();
+  render(<BackgroundSettings active="texture" onApply={onApply} />);
+  fireEvent.click(custom());
+
+  const dialog = screen.getByRole("dialog");
+  const lightPreview = dialog.querySelector<HTMLElement>('.artwork-preview[data-mode="light"]');
+  const darkPreview = dialog.querySelector<HTMLElement>('.artwork-preview[data-mode="dark"]');
+  expect(lightPreview).toHaveAttribute("data-has-image", "true");
+  expect(darkPreview).not.toHaveAttribute("data-has-image");
+  expect(lightPreview?.querySelector("img")?.style.opacity).toBe("0.12");
+  expect(screen.getByText("Sample conversation text")).toBeTruthy();
+
+  const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
+  expect(fadeSlider).toHaveAttribute("min", "70");
+  expect(fadeSlider.getAttribute("aria-describedby")).toBeNull();
+  fireEvent.change(fadeSlider, { target: { value: "80" } });
+  expect(screen.queryByText(/harder to read/i)).toBeNull();
+  fireEvent.change(fadeSlider, { target: { value: "76" } });
+  const warning = screen.getByText(/harder to read/i);
+  expect(warning).toHaveAttribute("role", "status");
+  expect(fadeSlider.getAttribute("aria-describedby")).toBe(warning.id);
+  expect(lightPreview?.querySelector("img")?.style.opacity).toBe("0.24");
+
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(background.saveArtwork).toHaveBeenCalledWith({
+    light: lightBlob,
+    dark: null,
+    veil: 76,
+  }));
+  expect(onApply).toHaveBeenCalledWith("custom");
 });

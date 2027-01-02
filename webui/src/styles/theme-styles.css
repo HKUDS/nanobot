@@ -37,7 +37,20 @@
 @media (forced-colors: none) {
   html[data-theme-style="paper"] { --style-art: var(--style-paper); }
   html[data-theme-style="sunset"] { --style-art: var(--style-sunset); }
-  html[data-theme-style="custom"] { --style-art: var(--style-custom); }
+  html[data-theme-style="custom"] {
+    --style-art: var(--style-custom);
+    --muted-foreground: 240 4% 34%;
+    --sidebar-muted-foreground: 240 4% 32%;
+    --content-link: #155c65;
+    --content-link-hover: #104950;
+  }
+
+  html.dark[data-theme-style="custom"] {
+    --muted-foreground: 0 0% 74%;
+    --sidebar-muted-foreground: 0 0% 76%;
+    --content-link: #91d6de;
+    --content-link-hover: #d9ebe9;
+  }
 
   html[data-theme-style] {
     --background: 36 33% 98%;
@@ -76,8 +89,16 @@
     opacity: 0.45;
   }
 
+  html[data-theme-style="custom"] :where(
+    [data-thread-art],
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
+    [data-testid="remote-management-surface"]
+  )::before {
+    opacity: var(--custom-texture-opacity, 0.12);
+  }
+
   html[data-theme-style="custom"] [data-thread-art="reading"]::before {
-    opacity: 0.18;
+    opacity: var(--custom-texture-opacity, 0.12);
   }
 
   html[data-theme-style="sunset"] [data-thread-art="reading"]::before,
@@ -105,6 +126,10 @@
     -webkit-mask-image: none;
     mask-image: none;
     opacity: 1;
+  }
+
+  html[data-theme-style="custom"] [data-thread-art="hero"]::before {
+    opacity: var(--custom-texture-hero-opacity, 0.18);
   }
 
   @media (prefers-contrast: no-preference) and (not (prefers-reduced-transparency: reduce)) {

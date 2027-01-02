@@ -741,6 +741,71 @@ describe("bootstrap", () => {
         expect(plainGlass["--liquid-glass-surface-bg"]).toBe("hsl(var(--card))");
         expect(plainGlass["--liquid-glass-panel-bg"]).toBe("hsl(var(--popover))");
         expect(plainGlass["--liquid-glass-modal-bg"]).toBe("hsl(var(--popover))");
+
+        // Custom wallpaper guardrails preserve AA >= 4.5 for primary, muted, and link tokens
+        const wallpaper = parseVars("src/styles/custom-background.css", "html[data-custom-background]");
+        const customBgLight = { ...light, ...wallpaper };
+        const customBgDark = { ...dark, ...wallpaper, ...parseVars("src/styles/custom-background.css", "html[data-custom-background].dark") };
+        const minTint = Number(customBgLight["--custom-background-min-tint"]);
+        const defaultTint = Number(customBgLight["--custom-background-tint"]);
+        expect(minTint).toBeGreaterThanOrEqual(0.7);
+        for (const tint of [defaultTint, 0.8]) {
+          const lightCanvas = blend(hslToRgb(resolveVar(customBgLight, "--background")), [0, 0, 0], tint);
+          const darkCanvas = blend(hslToRgb(resolveVar(customBgDark, "--background")), [1, 1, 1], tint);
+          expect(contrast(hslToRgb(resolveVar(customBgLight, "--foreground")), lightCanvas)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hslToRgb(resolveVar(customBgLight, "--muted-foreground")), lightCanvas)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hexToRgb(customBgLight["--content-link"]), lightCanvas)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hslToRgb(resolveVar(customBgDark, "--foreground")), darkCanvas)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hslToRgb(resolveVar(customBgDark, "--muted-foreground")), darkCanvas)).toBeGreaterThanOrEqual(4.5);
+          for (const key of ["--content-link", "--content-link-hover"]) {
+            expect.soft(contrast(hexToRgb(customBgDark[key]), darkCanvas)).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+        expect(
+          contrast(
+            hslToRgb(resolveVar(customBgLight, "--foreground")),
+            blend(hslToRgb(resolveVar(customBgLight, "--background")), [0, 0, 0], minTint),
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrast(
+            hslToRgb(resolveVar(customBgDark, "--foreground")),
+            blend(hslToRgb(resolveVar(customBgDark, "--background")), [1, 1, 1], minTint),
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+
+        // Toast cards preserve AA >= 4.5 for text, muted copy, and action links even over zero-veil extremes
+        const toastLightVars = parseVars(
+          "src/components/ui/toast.css",
+          ":where(html:is([data-theme-style], [data-custom-background]):not(.dark)) .toast-card",
+        );
+        const [lightToastRgb, lightToastAlpha] = parseRgba(glassLight["--liquid-glass-toast-bg"]);
+        const [darkToastRgb, darkToastAlpha] = parseRgba(glassDark["--liquid-glass-toast-bg"]);
+        const lightToastOverBlack = blend(lightToastRgb, [0, 0, 0], lightToastAlpha);
+        const darkToastOverWhite = blend(darkToastRgb, [1, 1, 1], darkToastAlpha);
+        expect(contrast(hslToRgb(resolveVar(light, "--popover-foreground")), lightToastOverBlack)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hslToRgb(resolveVar(light, "--muted-foreground")), lightToastOverBlack)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hexToRgb(toastLightVars["--content-link"]), lightToastOverBlack)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hslToRgb(resolveVar(dark, "--popover-foreground")), darkToastOverWhite)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hslToRgb(resolveVar(dark, "--muted-foreground")), darkToastOverWhite)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hexToRgb(dark["--content-link"]), darkToastOverWhite)).toBeGreaterThanOrEqual(4.5);
+
+        // Custom texture mode preserves AA >= 4.5 at default (12%) and threshold (20%) opacity
+        const texture = parseVars("src/styles/theme-styles.css", 'html[data-theme-style="custom"]');
+        const customTexLight = { ...light, ...styleLight, ...texture };
+        const customTexDark = { ...dark, ...styleDark, ...texture, ...parseVars("src/styles/theme-styles.css", 'html.dark[data-theme-style="custom"]') };
+        for (const opacity of [0.12, 0.2]) {
+          const lightTex = blend([0, 0, 0], hslToRgb(resolveVar(customTexLight, "--background")), opacity);
+          const darkTex = blend([1, 1, 1], hslToRgb(resolveVar(customTexDark, "--background")), opacity);
+          expect(contrast(hslToRgb(resolveVar(customTexLight, "--foreground")), lightTex)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hslToRgb(resolveVar(customTexLight, "--muted-foreground")), lightTex)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hexToRgb(customTexLight["--content-link"]), lightTex)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hslToRgb(resolveVar(customTexDark, "--foreground")), darkTex)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(hslToRgb(resolveVar(customTexDark, "--muted-foreground")), darkTex)).toBeGreaterThanOrEqual(4.5);
+          for (const key of ["--content-link", "--content-link-hover"]) {
+            expect.soft(contrast(hexToRgb(customTexDark[key]), darkTex)).toBeGreaterThanOrEqual(4.5);
+          }
+        }
       });
     });
   });
