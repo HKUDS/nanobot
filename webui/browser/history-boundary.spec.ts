@@ -360,10 +360,7 @@ test("non-display pages hold the header across latest/navigation and retry the f
       await page.setViewportSize({ width: 1440, height: 900 });
       const { body, header } = await openSettledHistory(page, navigate ? "&navigate=1" : "");
       if (navigate) {
-        const rail = page.getByTestId("prompt-rail-scroll");
-        await rail.getByRole("button").first().focus();
-        await page.keyboard.press("Home");
-        await page.getByRole("button", { name: "Jump to message: Question 38", exact: true }).click();
+        await jumpViaRail(page, 38);
         await expect.poll(() => history.reads.length).toBe(1);
         history.complete();
         await expect(body.getByText("Question 38", { exact: true })).toBeInViewport();
@@ -1011,10 +1008,7 @@ test("navigation-window and cross-path rail jumps keep feedback visible and retr
       await page.goto("/browser/fixture.html?case=history-boundary&navigate=1");
       const body = page.getByTestId("thread-message-region");
       await expect(body).toBeVisible();
-      const rail = page.getByTestId("prompt-rail-scroll");
-      await rail.getByRole("button").first().focus();
-      await page.keyboard.press("Home");
-      await page.getByRole("button", { name: "Jump to message: Question 38", exact: true }).click();
+      await jumpViaRail(page, 38);
       await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
       await expect(body.locator(".thread-history-slot")).toHaveCount(0);
       history.complete();
@@ -1214,9 +1208,20 @@ test("navigation-window and cross-path rail jumps keep feedback visible and retr
 async function jumpViaRail(page: Page, index: number) {
   const rail = page.getByTestId("prompt-rail-scroll");
   await expect(rail).toBeVisible();
-  await rail.getByRole("button").first().focus();
-  await page.keyboard.press(index < 26 ? "Home" : "End");
-  await rail.getByRole("button", { name: `Jump to message: Question ${index}`, exact: true }).click();
+  const marker = (i: number) => rail.getByRole("button", { name: `Jump to message: Question ${i}`, exact: true });
+  await rail.getByRole("button").first().press("Home");
+  await expect(marker(0)).toBeFocused();
+
+  // Only the first window is mounted after Home. Wheel by the measured marker pitch.
+  const pitch = (await marker(1).boundingBox())!.y - (await marker(0).boundingBox())!.y;
+  const delta = index * pitch - (await rail.boundingBox())!.height / 2;
+  if (delta > 0) {
+    await rail.hover();
+    await page.mouse.wheel(0, delta);
+    await expect.poll(() => rail.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  }
+  await expect(marker(index)).toBeInViewport({ ratio: 1 });
+  await marker(index).click();
 }
 
 test("failed Blocks animate without visible text, dedupe retries, and use theme loading/error colors", async ({ page }) => {

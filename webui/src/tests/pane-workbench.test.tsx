@@ -1241,6 +1241,15 @@ describe("goal-island", () => {
       const trigger = screen.getByRole("button", { name: "Show full goal" });
       expect(trigger).toHaveClass("touch-target", "focus-visible:ring-2", "focus-visible:ring-ring");
     });
+
+    it("spaces ThreadHeader action groups with 4px gap", () => {
+      render(<Conversation />);
+      for (const side of ["start", "end"] as const) {
+        const group = document.querySelector(`[data-header-controls="${side}"]`);
+        expect(group).toHaveClass("gap-1");
+        expect(group).not.toHaveClass("gap-0.5");
+      }
+    });
   });
 });
 

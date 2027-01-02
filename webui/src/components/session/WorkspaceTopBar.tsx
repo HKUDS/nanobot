@@ -70,7 +70,7 @@ import type { ShellView } from "@/shell-route";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
-const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-7 w-6 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const sessionMenuClass = "w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]";
 
 function useMenuState() {
@@ -105,7 +105,7 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
   }}>
     <DropdownMenuTrigger asChild>
       <button type="button" ref={trigger} aria-label={label} data-testid={testId}
-        className={alignToCapsule ? "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" : breadcrumbArrowClass}>
+        className={alignToCapsule ? "host-no-drag touch-target-hit group/crumb inline-flex h-7 w-6 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" : breadcrumbArrowClass}>
         <ChevronRight className={cn(
           "h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ease-out",
           open ? "rotate-90" : "rtl:rotate-180",
@@ -295,8 +295,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     if (!isSplitChat) return button;
     return (
       <div key={key} className={cn(
-        "group/pane host-no-drag relative isolate inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-0.5 rounded-full transition-colors xl:max-w-[13.5rem]",
-        onDetachPane ? "ps-3 pe-1" : "px-3",
+        "group/pane host-no-drag relative isolate inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-1.5 rounded-full transition-colors xl:max-w-[13.5rem] [@media(pointer:coarse)]:min-w-28",
+        onDetachPane ? "ps-3 pe-0.5" : "px-3",
         current ? "text-foreground" : "text-muted-foreground/75 hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]",
       )}>
         {current && <SegmentedHighlight layoutId="topbar-split-pill"
@@ -309,7 +309,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               onDetachPane(key);
             }}
             className={cn(
-              "icon-action inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-[opacity,background-color,color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.12]",
+              "icon-action inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-[opacity,background-color,color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.12]",
               current ? "opacity-80" : "opacity-75 media-hover:opacity-0 media-hover:group-hover/pane:opacity-100 group-focus-within/pane:opacity-100",
             )}
           >
@@ -580,9 +580,9 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           ref={leftCapsuleRef}
           data-testid="topbar-left-capsule"
           className={cn(
-            "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-0.5 rounded-full transition-colors",
+            "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-1 rounded-full transition-colors",
             hasChatBreadcrumb || hasSurfaceBreadcrumb
-              ? cn("min-w-0 ps-0.5 md:ps-1", capsuleEndPadding())
+              ? cn("min-w-0 ps-0.5 md:ps-1.5", capsuleEndPadding())
               : "w-9 shrink-0 justify-center px-0",
           )}
         >
@@ -643,7 +643,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           )}
 
           {currentSurface && <nav aria-label={t("workspace.navigation.breadcrumb")}
-            className="flex min-w-0 items-center gap-0.5 text-ui leading-[1.25]"
+            className="flex min-w-0 items-center gap-1 text-ui leading-[1.25]"
           >
             <BreadcrumbMenu {...rootMenu} label={t("workspace.navigation.switchView")} alignToCapsule={false} className="zen-no-scrollbar w-48">
               {rootMenu.open && <>
@@ -661,7 +661,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           </nav>}
 
           {hasChatBreadcrumb && (
-            <div className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-ui leading-normal md:flex", !editing && "overflow-x-clip overflow-y-visible")}>
+            <div className={cn("hidden min-w-0 flex-1 items-center gap-1 text-ui leading-normal md:flex", !editing && "overflow-x-clip overflow-y-visible")}>
               {activeSession ? (
                 <>
                   <button type="button" {...projectButton}
@@ -671,7 +671,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   </button>
                   {projectsMenu}
                   {isSplitChat ? editor || (
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible ps-0.5">
+                    <div className="zen-no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible ps-0.5 [@media(pointer:coarse)]:overflow-x-auto [@media(pointer:coarse)]:py-2">
                       {visiblePanes.map(sessionTitle)}
                     </div>
                   ) : !showSessionDetail && (
@@ -714,12 +714,12 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             data-edit-title={editing ? activeSession.title : undefined}
             className={cn(
               "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full ps-2.5 text-ui leading-normal md:inline-flex",
-              !editing && hasSwitchTarget ? "pe-2" : "pe-3.5",
+              !editing && hasSwitchTarget ? "pe-1.5" : "pe-3.5",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
           >
             <MutedHandleBadge handle={activeSession.session.handle} />
-            {editor || <span className="inline-flex min-w-0 items-center gap-0.5">
+            {editor || <span className="inline-flex min-w-0 items-center gap-1">
               {sessionTitle(activeSession)}
               {parentProvenance && (
                 <HoverHint content={t("thread.subagents.fromParent", { parent: parentProvenance.label })} side="bottom">
@@ -765,23 +765,24 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         <div
           ref={rightCapsuleRef}
           data-testid="topbar-right-capsule"
-          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:gap-0 max-md:px-0.5"
+          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-1 rounded-full px-1.5 max-md:min-w-9 max-md:justify-center max-md:gap-0 max-md:px-0.5"
         >
-          <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
+          <div className="flex h-7 shrink-0 items-center gap-1 [&:not(:has(button))]:hidden">
             {overlayTopBar && <div
               ref={setThreadActionsHost}
               data-testid="topbar-thread-actions"
-              className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-full [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.06] [&_button:hover]:text-foreground dark:[&_button:hover]:bg-white/[0.09] [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
+              className="host-no-drag flex h-7 shrink-0 items-center gap-1 empty:hidden [&_[data-workbench-pane-action]]:gap-1 [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-full [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.06] [&_button:hover]:text-foreground dark:[&_button:hover]:bg-white/[0.09] [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
             />}
-            <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 md:inline-block" />
+            <span aria-hidden data-testid="topbar-thread-separator" className="mx-0.5 hidden h-4 w-px shrink-0 bg-border/60 md:inline-block" />
           </div>
 
           <div className={cn(
-            "flex h-7 items-center gap-0.5 transition-opacity duration-200",
+            "flex h-7 items-center gap-1 transition-opacity duration-200 md:gap-1.5",
             inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}>
             {newChat.button}
             {search.button}
+            <span aria-hidden data-testid="topbar-actions-separator" className="mx-0.5 hidden h-4 w-px shrink-0 bg-border/60 md:inline-block" />
             {props.availableUpdate && props.onOpenUpdates && (
               <UpdateNotice {...props.availableUpdate} onOpen={props.onOpenUpdates} collapsed placement="topbar" />
             )}

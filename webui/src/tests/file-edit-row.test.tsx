@@ -20,6 +20,18 @@ describe("file edit row", () => {
   it("keeps the open net patch through pending and failed attempts without re-highlighting unchanged text", () => {
     vi.mocked(DiffSyntaxHighlight).mockClear();
     const { rerender } = render(show(row));
+    const openFileButton = screen.getByRole("button", { name: "Open file test.ts" });
+    expect(openFileButton).toHaveClass(
+      "h-6",
+      "w-6",
+      "[@media(pointer:coarse)]:h-8",
+      "[@media(pointer:coarse)]:w-8",
+      "opacity-70",
+      "media-hover:opacity-45",
+      "media-hover:group-hover/file-commit:opacity-100",
+      "group-focus-within/file-commit:opacity-100",
+    );
+    expect(openFileButton).not.toHaveClass("p-0.5", "opacity-0");
     const toggle = screen.getByTestId("file-edit-diff-toggle");
     fireEvent.click(toggle);
     const body = screen.getByTestId("file-edit-diff");

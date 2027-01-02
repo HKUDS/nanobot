@@ -153,8 +153,21 @@ async function minPatchLuma(page: Page, clip: { x: number; y: number; width: num
   }, png.toString("base64"));
 }
 
-test("project breathing fill, movable panel/mobile sheet, handle colors across themes, and auto-pin yielding", async ({ context }) => {
+test("project breathing fill, movable panel/mobile sheet, handle colors across themes, and auto-pin yielding", async ({ context, browser }) => {
   test.setTimeout(120_000);
+
+  const touchPage = await browser.newPage({ hasTouch: true });
+  try {
+    await openActiveTopics(touchPage, 820, titles, true);
+    const bar = touchPage.getByTestId("workspace-top-bar");
+    const current = bar.getByRole("button", { name: /Rename: Review release notes/ });
+    await expect(current).toBeInViewport();
+    expect((await current.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await bar.getByRole("button", { name: titles[1], exact: true }).tap();
+    await expect(bar.getByRole("button", { name: /Rename: Check browser layout/ })).toBeInViewport();
+  } finally {
+    await touchPage.close();
+  }
 
   // Project fill breathing and unread hold across 1440px and 390px
   for (const width of [1440, 390]) {

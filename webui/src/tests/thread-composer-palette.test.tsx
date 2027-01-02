@@ -559,7 +559,9 @@ describe("ThreadComposer", () => {
       </ComposerUsagePopover>,
     );
     const context = screen.getByTestId("composer-context-usage");
-    expect(context).toHaveClass("size-5", "rounded-full");
+    expect(context).toHaveClass("touch-target", "h-7", "w-7", "rounded-full");
+    expect(context).not.toHaveClass("size-5");
+    expect(context.querySelector("svg")).toHaveClass("size-[15px]");
     expect(screen.getByTestId("composer-context-meter")).toBeInTheDocument();
     expect(context).toHaveAccessibleName("Context 7%. Open context usage");
     fireEvent.focus(context);
@@ -702,6 +704,8 @@ describe("ThreadComposer", () => {
       expect(meta, variant).toContainElement(access);
       const usage = screen.getByTestId("composer-context-usage");
       expect(meta, variant).toContainElement(usage);
+      expect(usage, variant).toHaveClass("h-7", "w-auto");
+      expect(usage, variant).not.toHaveClass("size-5", "w-7");
       expect(usage, variant).toHaveTextContent(/^50%$/);
       expect(usage, variant).toHaveAccessibleName("Context 50%. Open context usage");
       expect(access.closest(".thread-composer-footer-primary"), variant).toBeNull();

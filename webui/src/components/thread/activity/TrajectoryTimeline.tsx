@@ -47,7 +47,7 @@ const EMPTY_MCP_MAP = new Map<string, McpServer>();
 const HINT_CLASS = "font-mono text-[11.5px] leading-snug";
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const ROW_CONTENT = "flex min-w-0 flex-1 items-center gap-1.5";
-const ICON_BUTTON = "shrink-0 rounded-mark p-0.5 text-muted-foreground/60 transition-[color,opacity] duration-150 hover:text-foreground focus-visible:opacity-100";
+const ICON_BUTTON = "inline-flex h-6 w-6 -my-0.5 shrink-0 items-center justify-center rounded-md text-muted-foreground/75 transition-[color,background-color,opacity] duration-150 hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] focus-visible:opacity-100 [@media(pointer:coarse)]:my-0 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8";
 
 type FilePreview = { onOpenFilePreview?: (path: string) => void };
 type Layout = { onLayoutChange: () => void };
@@ -734,9 +734,9 @@ function TerminalRow({ anchorIndex, command, fullCommand, output, prefixVerb, st
             type="button"
             onClick={copy}
             aria-label={copyLabel}
-            className={cn(ICON_BUTTON, FOCUS, open || copied ? "opacity-100" : "opacity-0 group-hover/term:opacity-100")}
+            className={cn(ICON_BUTTON, FOCUS, open || copied ? "opacity-100" : "opacity-70 media-hover:opacity-45 media-hover:group-hover/term:opacity-100 group-focus-within/term:opacity-100")}
           >
-            {copied ? <Check className="h-3 w-3 text-diff-added-foreground" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+            {copied ? <Check className="h-3.5 w-3.5 text-diff-added-foreground" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         </HoverHint>
         {expandable && <RowChevron open={open} kind="terminal" />}
@@ -1013,9 +1013,9 @@ export function TrajectoryFileEditRow({ anchorIndex = 0, edit, displayMode, onOp
                 event.stopPropagation();
                 preview();
               }}
-              className={cn(ICON_BUTTON, FOCUS, "opacity-0 group-hover/file-commit:opacity-100")}
+              className={cn(ICON_BUTTON, FOCUS, open ? "opacity-100" : "opacity-70 media-hover:opacity-45 media-hover:group-hover/file-commit:opacity-100 group-focus-within/file-commit:opacity-100")}
             >
-              <ExternalLink className="h-3 w-3" aria-hidden />
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
             </button>
           </HoverHint>
         )}
