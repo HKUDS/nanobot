@@ -1,0 +1,99 @@
+name: Sync main into opted-in PRs
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: auto-sync-main
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main' &&
+      vars.AUTO_SYNC_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: auto-sync
+      deployment: false
+    steps:
+      # The App's synchronize event starts normal PR CI without a workflow approval.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.AUTO_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTO_SYNC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Update labeled branches without checking out PR code
+        shell: python
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+        run: |
+          import json
+          import os
+          import subprocess
+          import time
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          root = f'repos/{repo}'
+
+          def pages(path):
+              data = subprocess.check_output(['gh', 'api', '--paginate', '--slurp', f'{root}/{path}'])
+              for page in json.loads(data):
+                  yield from page
+
+          def opted_in(pr):
+              head = pr['head']
+              return (pr['state'] == 'open' and pr['base']['ref'] == 'main'
+                      and (head['repo'] or {}).get('full_name') == repo and head['ref'] != 'main'
+                      and any(label['name'] == 'auto-sync' for label in pr['labels']))
+
+          def notify(pr):
+              path = f"issues/{pr['number']}/comments"
+              marker = f"<!-- auto-sync-conflict {pr['head']['sha']} -->"
+              if any((c['user'] or {}).get('login') == os.environ['BOT'] and marker in c['body']
+                     for c in pages(f'{path}?per_page=100')):
+                  return
+              author = (pr['user'] or {}).get('login')
+              mention = f'@{author} ' if author else ''
+              body = f'{mention}Please resolve the conflicts with `main` manually. Auto-sync skipped this branch.\n\n{marker}'
+              subprocess.run(['gh', 'api', f'{root}/{path}', '-f', f'body={body}', '--silent'], check=True)
+
+          def sync(number, sha):
+              comparison = f'{root}/compare/{sha}...main?per_page=1'
+              if not int(subprocess.check_output(['gh', 'api', comparison, '--jq', '.ahead_by'])):
+                  return
+
+              url = f'{root}/pulls/{number}'
+              # A GET can start an asynchronous mergeability calculation.
+              for delay in (0, 2, 5):
+                  time.sleep(delay)
+                  pr = json.loads(subprocess.check_output(['gh', 'api', url]))
+                  if not opted_in(pr) or pr['head']['sha'] != sha:
+                      return
+                  if pr['mergeable'] is not None:
+                      break
+              else:
+                  print(f'#{number} mergeability pending, deferring until the next sync')
+                  return
+              if not pr['mergeable']:
+                  notify(pr)
+                  return
+              subprocess.run(['gh', 'api', '-X', 'PUT', f'{url}/update-branch',
+                              '-f', f'expected_head_sha={sha}', '--silent'], check=True)
+              print(f'#{number} branch update requested')
+
+          failed = []
+          for pr in pages('pulls?state=open&base=main&per_page=100'):
+              if opted_in(pr):
+                  try:
+                      sync(pr['number'], pr['head']['sha'])
+                  except subprocess.CalledProcessError:
+                      failed.append(pr['number'])
+          if failed:
+              raise SystemExit(f'GitHub API failed for PRs {failed}')
