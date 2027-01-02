@@ -163,7 +163,7 @@ export function SettingsRow({ title, description, note, targetId, children }: Ro
   const titleId = useId();
   return (
     <div className="settings-row" data-settings-target={targetId}>
-      <div className="min-w-0">
+      <div className={cn("min-w-0", note && "flex-1")}>
         <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
         </div>

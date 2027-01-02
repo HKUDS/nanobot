@@ -50,7 +50,7 @@ function Row({ control, hint, note }: { control: Control; hint?: boolean; note?:
     <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
   </span></div> : bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"));
   return <div data-settings-skeleton-row className="settings-row">
-    {note ? <div className="min-w-0">
+    {note ? <div className="min-w-0 flex-1">
       {label}
       <p className="mt-1 text-caption leading-5 text-transparent">{note}</p>
     </div> : label}
