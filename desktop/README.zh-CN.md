@@ -10,6 +10,10 @@ nanobot 桌面端在本机运行 [Python 网关](../nanobot/)，用系统自带�
 
 ## 构建
 
+三端一起打包：在 GitHub Actions 打开 [Build desktop candidates](../.github/workflows/desktop-candidate.yml)，
+点击 **Run workflow**，选择分支和版本：**beta**（默认黑金版）、**stable**（普通版）或 **both**（两版）。
+这只生成[测试安装包](docs/development.md#desktop-candidates)，不会发布新版本。
+
 进入 `desktop/`，只执行当前平台的命令。需要 Git、Python 3.11+ 和 Bun 1.3.13。
 首次构建会下载依赖，不会发布任何产物。
 

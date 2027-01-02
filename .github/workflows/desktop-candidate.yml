@@ -1,0 +1,144 @@
+name: Build desktop candidates
+run-name: Desktop ${{ inputs.channel }} · ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Test installers (visible to repository readers for one day)
+        type: choice
+        options: [beta, stable, both]
+        default: beta
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      uv: ${{ steps.tools.outputs.uv }}
+      fingerprint: ${{ steps.lock.outputs.fingerprint }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tools
+        run: jq -r '"uv=" + .targets["linux-x64"].uv.version' release.json >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+          enable-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.13
+          no-cache: true
+      - id: lock
+        run: python3 scripts/prepare_core.py --local
+      - name: Build the shared core and WebUI once
+        run: python3 scripts/build_core_wheel.py --store
+      - id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-inputs-${{ github.run_attempt }}
+          path: |
+            desktop/artifacts/core.lock.json
+            desktop/resources/nanobot/nanobot_ai-*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON('{"stable":["stable"],"beta":["beta"],"both":["stable","beta"]}')[inputs.channel] }}
+        target:
+          - {id: macos-arm64, runner: macos-15}
+          - {id: macos-x64, runner: macos-15-intel}
+          - {id: win-x64, runner: windows-2025}
+          - {id: linux-x64, runner: ubuntu-24.04}
+          - {id: linux-arm64, runner: ubuntu-24.04-arm}
+    name: ${{ matrix.target.id }} (${{ matrix.channel }})
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 45
+    env:
+      DESKTOP_CHANNEL: ${{ matrix.channel }}
+      TARGET: ${{ matrix.target.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.core.outputs.artifact }}
+          merge-multiple: true
+          path: desktop
+      - name: Replay the exact dependency lock
+        env:
+          LOCK_SHA: ${{ needs.core.outputs.fingerprint }}
+        shell: bash
+        run: python scripts/prepare_core.py --locked "$LOCK_SHA"
+
+      - name: Build and check the disk image
+        if: runner.os == 'macOS'
+        env:
+          NANOBOT_DESKTOP_BUILD_NUMBER: ${{ github.run_number }}
+          SKIP_WHEEL: '1'
+        run: |
+          scripts/macos/build.sh "$TARGET"
+          scripts/macos/verify-artifacts.sh "$TARGET"
+          scripts/macos/smoke.sh "$TARGET"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build, install and uninstall the offline installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/validate-release.ps1
+          ./scripts/fetch-uv.ps1
+          ./scripts/fetch-nsis.ps1
+          $env:PATH = "$PWD\.tools\nsis;$env:PATH"
+          ./scripts/build.ps1 -Channel $env:DESKTOP_CHANNEL -SkipWheel
+          ./scripts/verify-artifacts.ps1 -Channel $env:DESKTOP_CHANNEL
+          ./scripts/smoke-installer.ps1 -Channel $env:DESKTOP_CHANNEL
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.os == 'Linux'
+        with:
+          version: ${{ needs.core.outputs.uv }}
+          enable-cache: false
+      - name: Build, install and check the Debian package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi desktop-file-utils
+          /usr/bin/python3 scripts/build_linux.py --channel "$DESKTOP_CHANNEL" --skip-wheel --deb
+          (cd dist && sha256sum --check *.deb.sha256)
+          sudo apt-get install -y ./dist/*.deb
+          /usr/bin/python3 scripts/smoke_linux.py "$DESKTOP_CHANNEL"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.channel }}-${{ matrix.target.id }}-${{ github.run_attempt }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+            desktop/dist/*.deb
+            desktop/dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

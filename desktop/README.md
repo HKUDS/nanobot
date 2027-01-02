@@ -12,6 +12,11 @@ There is no second frontend or bundled Chromium.
 
 ## Build
 
+For all platforms, use [Build desktop candidates](../.github/workflows/desktop-candidate.yml)
+in GitHub Actions. Select **Run workflow**, choose a branch and select **beta**
+(default), **stable** (regular app) or **both**. The run builds test installers,
+not a release. See [what to download](docs/development.md#desktop-candidates).
+
 Run the commands for **one platform** from `desktop/`. You need Git, Python 3.11+
 and Bun 1.3.13. The first build downloads dependencies. It does not publish anything.
 
